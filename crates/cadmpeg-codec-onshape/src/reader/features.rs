@@ -33,6 +33,16 @@ pub(super) fn value<'a>(feature: &'a Value, key: &str) -> Option<&'a str> {
     parameter(feature, key).ok()?.get("value")?.as_str()
 }
 
+/// The key of the flag that reverses the first direction of an extrude.
+/// `oppositeExtrudeDirection` replaces `oppositeDirection` where both are stored.
+pub(super) fn extrude_reversal_key(feature: &Value) -> &'static str {
+    if parameter(feature, "oppositeExtrudeDirection").is_ok() {
+        "oppositeExtrudeDirection"
+    } else {
+        "oppositeDirection"
+    }
+}
+
 pub(super) fn check_symmetric_bound(feature: &Value) -> Reading<()> {
     if value(feature, "endBound") == Some("SYMMETRIC") {
         for key in ["hasSecondDirection", "hasOffset"] {
@@ -1513,18 +1523,18 @@ pub(super) fn map(
             }
             let profile = profile?;
             if value(feature, "endBound") == Some("SYMMETRIC") {
-                let normal = profile.as_ref().and_then(|profile| {
+                let frame = profile.as_ref().and_then(|profile| {
                     let id = match profile {
                         Profile::Sketch(id) | Profile::Regions { sketch: id, .. } => id,
                         Profile::Entities(entities) => &entities.sketch,
                     };
                     let sketches = inputs.sketches.borrow();
-                    sketch::find(&sketches, id.as_str()).map(|sketch| sketch.frame.normal)
+                    sketch::find(&sketches, id.as_str()).map(|sketch| sketch.frame)
                 });
                 let confirmed = value(feature, "operationType") == Some("NEW")
                     && inputs.symmetric_caps(
                         ordinal,
-                        normal,
+                        frame,
                         length(feature, "depth", history)?,
                     )?;
                 if !confirmed {

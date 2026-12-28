@@ -993,18 +993,18 @@ impl<'a> Inputs<'a> {
     }
 
     /// Whether the state after the new body of `ordinal` has exactly two planes
-    /// parallel to the sketch plane, `depth` apart. Two planes with another
-    /// distance contradict the reading.
+    /// parallel to the sketch plane, each half of `depth` from it. Two planes
+    /// with other distances contradict the reading.
     pub(super) fn symmetric_caps(
         &self,
         ordinal: usize,
-        normal: Option<[f64; 3]>,
+        sketch: Option<super::sketch::SketchFrame>,
         depth: f64,
     ) -> Mapping<bool> {
-        let Some(normal) = normal else {
+        let Some(sketch) = sketch else {
             return Ok(false);
         };
-        let normal = unit(normal)?;
+        let normal = unit(sketch.normal)?;
         let path = format!("{}/bodydetails/{}.json", self.prefix, ordinal + 1);
         let Ok(response) = self.bundle.json(&path) else {
             return Ok(false);
@@ -1023,8 +1023,7 @@ impl<'a> Inputs<'a> {
                     .all(|v| v.abs() <= PROFILE_NORMAL_PARALLEL_TOLERANCE)
                 {
                     offsets.push(
-                        frame
-                            .origin
+                        sub(frame.origin, sketch.origin)
                             .into_iter()
                             .zip(normal)
                             .map(|(a, b)| a * b)
@@ -1038,8 +1037,11 @@ impl<'a> Inputs<'a> {
         if offsets.len() != 2 {
             return Ok(false);
         }
-        if (offsets[1] - offsets[0] - depth).abs() > PROFILE_PLANE_OFFSET_TOLERANCE_MM {
-            return Err("SYMMETRIC endBound stored caps contradict depth as the total distance between caps parallel to the sketch plane".into());
+        if [offsets[0] + depth / 2.0, offsets[1] - depth / 2.0]
+            .iter()
+            .any(|gap| gap.abs() > PROFILE_PLANE_OFFSET_TOLERANCE_MM)
+        {
+            return Err("SYMMETRIC endBound stored caps contradict depth as the total distance between caps centred on the sketch plane".into());
         }
         Ok(true)
     }

@@ -953,12 +953,8 @@ fn extrude(
         )?,
         _ => return Err("endBound is outside the admitted extrusion limits".into()),
     };
-    let reversed = if features::parameter(source.record, "oppositeExtrudeDirection").is_ok() {
-        source.usage.account(&["oppositeDirection"]);
-        source.flag("oppositeExtrudeDirection")?
-    } else {
-        source.flag("oppositeDirection")?
-    };
+    source.usage.account(&["oppositeDirection"]);
+    let reversed = source.flag(features::extrude_reversal_key(source.record))?;
     let second = !symmetric && source.flag("hasSecondDirection")?;
     if !second {
         source.usage.account(&[

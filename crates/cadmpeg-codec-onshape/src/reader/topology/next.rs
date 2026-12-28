@@ -571,7 +571,7 @@ fn read_profile(
     let normal = unit(frame.normal)?;
     let x = unit(frame.u_axis)?;
     let y = cross(normal, x);
-    let reversed = features::enabled(feature, "oppositeDirection")?;
+    let reversed = features::enabled(feature, features::extrude_reversal_key(feature))?;
     let travel = normal.map(|v| if reversed { -v } else { v });
     let frame = Frame {
         origin,
