@@ -17,18 +17,6 @@
         "code": {
           "kind": "namespaced",
           "value": {
-            "code": "writer.product-metadata-not-represented",
-            "kind": "metadata_not_transferred",
-            "namespace": "iges"
-          }
-        },
-        "message": "definition iges:model:product-definition#D1 has no subfigure fields for source_name",
-        "severity": "warning"
-      },
-      {
-        "code": {
-          "kind": "namespaced",
-          "value": {
             "code": "writer.minimum-resolution-adjusted",
             "kind": "metadata_not_transferred",
             "namespace": "iges"
