@@ -15,12 +15,12 @@ use cadmpeg_ir::geometry::analytic::{
     PlaneSurface, SphereSurface, TorusSurface,
 };
 use cadmpeg_ir::geometry::{
-    Curve, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
+    Curve, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface, SurfaceGeometry,
 };
-use cadmpeg_ir::ids::{CurveId, EdgeId};
+use cadmpeg_ir::ids::{CurveId, EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{Angle, NonNegativeLength, NonZeroLength, PositiveLength, PositiveReal};
-use cadmpeg_ir::topology::{BodyKind, EdgeCarrier, Sense};
+use cadmpeg_ir::topology::{BodyKind, Coedge, EdgeCarrier, Face, Sense};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3};
 use cadmpeg_ir::units::{FiniteVector, OrthonormalFrame3, UnitVector3};
 
@@ -1186,6 +1186,49 @@ pub(super) fn clamp_edge_ranges_to_carrier_domains(
     Ok(())
 }
 
+/// The faces that cover a sphere or a torus whole: each stated loop runs only
+/// over edges that collapse to a point, as the poles of a sphere do.
+pub fn whole_closed_faces<'a>(
+    faces: &'a [Face],
+    coedges: &'a [Coedge],
+    surfaces: &'a [Surface],
+    collapsed: impl Fn(&EdgeId) -> bool,
+) -> FastSet<&'a FaceId> {
+    let closed = surfaces
+        .iter()
+        .filter(|surface| {
+            matches!(
+                surface.geometry,
+                SurfaceGeometry::Solved(
+                    SolvedSurfaceGeometry::Sphere(_) | SolvedSurfaceGeometry::Torus(_)
+                )
+            )
+        })
+        .map(|surface| &surface.id)
+        .collect::<FastSet<_>>();
+    let mut loops = faces
+        .iter()
+        .filter(|face| closed.contains(&face.surface))
+        .flat_map(|face| face.loops.stated().map(|id| (id, None)))
+        .collect::<FastMap<_, Option<bool>>>();
+    if loops.is_empty() {
+        return FastSet::default();
+    }
+    for coedge in coedges {
+        if let Some(whole) = loops.get_mut(&coedge.owner_loop) {
+            *whole = Some(whole.unwrap_or(true) && collapsed(&coedge.edge));
+        }
+    }
+    faces
+        .iter()
+        .filter(|face| {
+            let mut stated = face.loops.stated().peekable();
+            stated.peek().is_some() && stated.all(|id| loops.get(id) == Some(&Some(true)))
+        })
+        .map(|face| &face.id)
+        .collect()
+}
+
 /// Solid or sheet kind of a faced body without wire topology, from the edge
 /// and sense of each coedge use.
 ///
@@ -1415,6 +1458,13 @@ pub(super) fn classify_body_kinds(out: &mut AsmBrep, collapsed: &FastSet<EdgeId>
         .filter(|sidedness| sidedness.containment.is_some())
         .map(|sidedness| &sidedness.face)
         .collect::<FastSet<_>>();
+    let whole = if collapsed.is_empty() {
+        FastSet::default()
+    } else {
+        whole_closed_faces(&out.faces, &out.coedges, &out.surfaces, |edge| {
+            collapsed.contains(edge)
+        })
+    };
     let mut loop_bodies = FastMap::with_capacity_and_hasher(
         out.loops.len(),
         cadmpeg_ir::index::FastBuildHasher::default(),
@@ -1423,8 +1473,8 @@ pub(super) fn classify_body_kinds(out: &mut AsmBrep, collapsed: &FastSet<EdgeId>
         let Some(&body_ord) = face_bodies.get(&face.id) else {
             continue;
         };
-        let loopless = face.loops.stated().next().is_none();
-        if !loopless || double_sided.contains(&face.id) {
+        let unbounded = face.loops.stated().next().is_none() || whole.contains(&face.id);
+        if !unbounded || double_sided.contains(&face.id) {
             body_has_bounded_faces[body_ord] = true;
         }
         for loop_id in face.loops.stated() {

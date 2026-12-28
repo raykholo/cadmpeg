@@ -1838,3 +1838,65 @@ fn decode_graph_purpose_parity_model_neutral_state_unit_history() {
     assert!(state.annotation_records.is_empty());
     assert!(history.withheld.is_empty());
 }
+
+/// The kind of a body of one face on `surface`, whose two loops each run over
+/// one edge from a vertex to itself with the curve reference `curve`.
+fn kind_of_face_over_two_poles(
+    surface: &str,
+    sides: &str,
+    curve: &str,
+) -> cadmpeg_ir::topology::BodyKind {
+    let head = "$-1 -1 $-1";
+    let text = format!(
+        "23200 0 1 0 \n14 cadmpeg-tests 4 ACIS 0 \n1 1e-06 1e-10 \n\
+         body {head} $1 $-1 $-1 #\n\
+         lump {head} $-1 $2 $0 #\n\
+         shell {head} $-1 $-1 $3 $-1 $1 #\n\
+         face {head} $-1 $5 $2 $-1 $4 forward {sides} #\n\
+         {surface}\n\
+         loop {head} $6 $7 $3 #\n\
+         loop {head} $-1 $8 $3 #\n\
+         coedge {head} $7 $7 $-1 $9 forward $5 0 $-1 #\n\
+         coedge {head} $8 $8 $-1 $10 forward $6 0 $-1 #\n\
+         edge {head} $11 0 $11 1 $7 {curve} forward @7 unknown #\n\
+         edge {head} $12 0 $12 1 $8 {curve} forward @7 unknown #\n\
+         vertex {head} $9 0 $13 #\n\
+         vertex {head} $10 0 $14 #\n\
+         point {head} 0 0 5 #\n\
+         point {head} 0 0 -5 #\n\
+         ellipse-curve {head} 0 0 0 0 0 1 5 0 0 1 I I #\n\
+         End-of-ASM-data \n"
+    );
+    let brep =
+        crate::test_support::polyhedron::decode_text(&text, crate::brep::DecodePurpose::Model);
+    assert_eq!(brep.faces.len(), 1);
+    assert_eq!(brep.coedges.len(), 2);
+    brep.bodies[0].kind
+}
+
+#[test]
+fn a_sphere_whose_edges_are_its_poles_is_a_solid() {
+    use cadmpeg_ir::topology::BodyKind;
+
+    let sphere = "sphere-surface $-1 -1 $-1 0 0 0 5 1 0 0 0 0 1 forward_v I I I I #";
+    assert_eq!(
+        kind_of_face_over_two_poles(sphere, "single", "$-1"),
+        BodyKind::Solid
+    );
+    // Void on both sides of the face.
+    assert_eq!(
+        kind_of_face_over_two_poles(sphere, "double out", "$-1"),
+        BodyKind::Sheet
+    );
+    // An edge along a curve bounds area.
+    assert_eq!(
+        kind_of_face_over_two_poles(sphere, "single", "$15"),
+        BodyKind::Sheet
+    );
+    // A plane has no whole face.
+    let plane = "plane-surface $-1 -1 $-1 0 0 0 0 0 1 1 0 0 forward_v I I I I #";
+    assert_eq!(
+        kind_of_face_over_two_poles(plane, "single", "$-1"),
+        BodyKind::Sheet
+    );
+}

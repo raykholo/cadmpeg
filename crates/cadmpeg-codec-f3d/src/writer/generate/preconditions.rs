@@ -1598,6 +1598,12 @@ pub(super) fn derived_body_kinds(
                 })
         })
     };
+    let whole = cadmpeg_asm::brep::geometry::whole_closed_faces(
+        &geometry.faces,
+        &geometry.coedges,
+        &geometry.surfaces,
+        collapsed,
+    );
     let derive = |body: &cadmpeg_ir::topology::Body| {
         let shell_ids = geometry
             .regions
@@ -1634,6 +1640,8 @@ pub(super) fn derived_body_kinds(
             cadmpeg_ir::topology::BodyKind::Wire
         } else if has_wires {
             cadmpeg_ir::topology::BodyKind::General
+        } else if face_ids.iter().all(|face| whole.contains(face)) {
+            cadmpeg_ir::topology::BodyKind::Solid
         } else {
             cadmpeg_asm::brep::geometry::faced_body_kind(
                 geometry
