@@ -2648,6 +2648,7 @@ pub fn clone_graph(graph: &AsmBrep) -> AsmBrep {
                     body_regions: graph.chain_order.body_regions.clone(),
                     shell_faces: graph.chain_order.shell_faces.clone(),
                 },
+                nearly_closed_bodies: graph.nearly_closed_bodies.clone(),
                 order: graph.order.clone(),
             }
         };

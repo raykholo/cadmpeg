@@ -286,7 +286,12 @@ that exact edge list or free vertex and defaults to out when no match exists.
 
 A nonnegative `chunk[1]` value is the face's `asm_face_key`, used by embedding formats for Design-side joins. `-1` is a null key. The field is retained independently for every emitted face.
 
-`sides` and `containment` are separate enum chunks. Single-sided faces end after `sides`; double-sided faces carry `containment`.
+`sides` and `containment` are separate enum chunks. Single-sided faces end after `sides`; double-sided faces carry `containment`. A single-sided face bounds material on one side. A double-sided face with containment `out` has void on both sides and belongs to a sheet. A double-sided face with containment `in` has material on both sides.
+
+In a body that also owns a single-sided face, a double-sided face with containment `in` bounds the material once for each side. The neutral topology states the stored face as single-sided and a second face for it, on the same surface, with the opposite sense and with its loops and coedges in the opposite direction. The two uses of an edge by the two sides close that edge. `topology.inner-face-both-sides` names the body.
+
+The records do not state whether a body is a solid. A sheet can own only single-sided faces. The uses of the edges decide: a body is a solid when each edge that does not collapse to a point has as many forward as reversed uses. `topology.body-nearly-closed` names a sheet of four or more single-sided faces with at most one open edge in ten.
+
 The sense token is relative to the native surface carrier. Decoding a reversed spline carrier, an inward-normal cone carrier, a negative-minor torus carrier on the outer sheet, or a positive-minor torus carrier on the inner sheet reverses the sense in the normalized B-rep while retaining the native token; writing applies the same reversal back to the token.
 
 **Loop (61 B):** `chunk[3]` @+34 = next_loop (`-1` terminates the chain), `chunk[4]` @+43 = first_coedge, `chunk[5]` @+52 = owner_face. Loop order is defined by the `next_loop` references, not stream position; the first loop is not an outer-loop marker.

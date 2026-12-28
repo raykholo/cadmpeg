@@ -24,7 +24,9 @@ mod dense;
 pub mod emit;
 pub mod geometry;
 pub mod given_up;
+pub mod inner_faces;
 pub mod key_maps;
+pub mod open_bodies;
 pub mod records;
 mod sheet_components;
 pub mod stats;
@@ -171,6 +173,10 @@ pub struct AsmBrep {
     /// fitting a B-spline approximation rather than an exact analytic curve.
     #[serde(skip)]
     pub approximated_procedural_curve_edges: Vec<ApproximatedProceduralCurveEdge>,
+    /// Bodies stated as sheets whose faces close on almost all of their
+    /// edges; the embedding codec names each one.
+    #[serde(skip)]
+    pub nearly_closed_bodies: Vec<open_bodies::NearlyClosedBody>,
     /// The pass and record that emitted each row, where a decode by unit
     /// records them ([`units`]).
     #[serde(skip)]
@@ -354,6 +360,7 @@ impl<'de> Deserialize<'de> for AsmBrep {
             withheld: Vec::new(),
             undecoded_procedural_curve_edges: Vec::new(),
             approximated_procedural_curve_edges: Vec::new(),
+            nearly_closed_bodies: Vec::new(),
             order: None,
         })
     }
@@ -409,6 +416,7 @@ impl AsmBrep {
             withheld,
             undecoded_procedural_curve_edges,
             approximated_procedural_curve_edges,
+            nearly_closed_bodies,
         );
         self.stats.merge(&other.stats);
     }
@@ -1081,7 +1089,14 @@ fn decode_graph(
 
         attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
         let collapsed = collapsed_edges_dense(records, &view, &reach_bits, &mut id_cache);
+        let current = matches!(purpose, Purpose::Model(_) | Purpose::Neutral(_));
+        if current {
+            inner_faces::state_opposite_sides(&mut out, format);
+        }
         classify_body_kinds(&mut out, &collapsed);
+        if current {
+            out.nearly_closed_bodies = open_bodies::nearly_closed_bodies(&out, &collapsed);
+        }
     } else {
         attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
     }

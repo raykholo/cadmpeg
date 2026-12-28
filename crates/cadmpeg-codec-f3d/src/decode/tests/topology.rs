@@ -1587,3 +1587,80 @@ fn decode_reports_dangling_edge_curve_references() {
         .expect("dangling edge-curve loss note");
     assert!(note.message.contains("Native kinds: dangling-reference=1."));
 }
+
+#[test]
+fn a_body_with_a_face_stated_for_both_sides_is_named_once() {
+    use cadmpeg_ir::ids::{BodyId, FaceId, RegionId, ShellId, SurfaceId};
+    use cadmpeg_ir::topology::{Body, BodyKind, Face, FaceLoops, Region, Sense, Shell};
+
+    let id = |kind: &str, key: u32| format!("f3d:brep:{kind}#{key}");
+    let body = BodyId::mint(id("entity", 1)).expect("identity grammar");
+    let region = RegionId::mint(id("entity", 2)).expect("identity grammar");
+    let shell = ShellId::mint(id("entity", 3)).expect("identity grammar");
+    let face = |kind: &str, key: u32| Face {
+        id: FaceId::mint(id(kind, key)).expect("identity grammar"),
+        shell: shell.clone(),
+        surface: SurfaceId::mint(id("entity", 9)).expect("identity grammar"),
+        sense: Sense::Forward,
+        loops: FaceLoops::unspecified(Vec::new()),
+        name: None,
+        color: None,
+        tolerance: None,
+    };
+    let mut asm = cadmpeg_asm::brep::AsmBrep {
+        bodies: vec![Body {
+            id: body.clone(),
+            kind: BodyKind::Solid,
+            transform: None,
+            name: Some("Part".to_owned()),
+            color: None,
+            visible: None,
+            unstated: None,
+        }],
+        regions: vec![Region::new(region.clone(), body, vec![shell.clone()])],
+        shells: vec![Shell::new(shell.clone(), region)],
+        faces: vec![face("entity", 4), face("entity", 5)],
+        ..Default::default()
+    };
+    let mut losses = Vec::new();
+    crate::decode::push_inner_face_losses(&mut losses, &asm);
+    assert!(losses.is_empty());
+
+    asm.faces.push(face("opposite-face", 4));
+    asm.faces.push(face("opposite-face", 5));
+    crate::decode::push_inner_face_losses(&mut losses, &asm);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        crate::loss::F3dLossCode::TopologyInnerFaceBothSides.kind()
+    );
+    assert_eq!(losses[0].severity, cadmpeg_ir::report::Severity::Info);
+}
+
+#[test]
+fn a_nearly_closed_body_is_a_warning_that_names_it() {
+    use cadmpeg_asm::brep::open_bodies::NearlyClosedBody;
+    use cadmpeg_ir::ids::BodyId;
+
+    let code = crate::loss::F3dLossCode::TopologyBodyNearlyClosed.kind();
+    let mut brep = crate::brep::Brep::default();
+    assert!(crate::decode::geometry_losses(&brep)
+        .iter()
+        .all(|loss| loss.code != code));
+
+    let body = BodyId::mint("f3d:brep:entity#1").expect("identity grammar");
+    brep.asm.nearly_closed_bodies.push(NearlyClosedBody {
+        body: body.clone(),
+        faces: 23,
+        open_edges: 3,
+        edges: 36,
+    });
+    let losses = crate::decode::geometry_losses(&brep);
+    let named = losses
+        .iter()
+        .filter(|loss| loss.code == code)
+        .collect::<Vec<_>>();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].severity, cadmpeg_ir::report::Severity::Warning);
+    assert!(named[0].message.contains(body.as_str()));
+}

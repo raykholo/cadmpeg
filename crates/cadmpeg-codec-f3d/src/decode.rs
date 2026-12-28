@@ -5582,6 +5582,7 @@ struct BrepCapacities {
     unbounded_faces: usize,
     undecoded_procedural_curve_edges: usize,
     approximated_procedural_curve_edges: usize,
+    nearly_closed_bodies: usize,
     sketch_curve_links: usize,
     persistent_design_links: usize,
     persistent_subentity_tags: usize,
@@ -5622,6 +5623,7 @@ fn total_brep_capacities(streams: &[Result<ModelStream, CodecError>]) -> BrepCap
         unbounded_faces: 0,
         undecoded_procedural_curve_edges: 0,
         approximated_procedural_curve_edges: 0,
+        nearly_closed_bodies: 0,
         sketch_curve_links: 0,
         persistent_design_links: 0,
         persistent_subentity_tags: 0,
@@ -5678,6 +5680,7 @@ fn total_brep_capacities(streams: &[Result<ModelStream, CodecError>]) -> BrepCap
             unbounded_faces,
             undecoded_procedural_curve_edges,
             approximated_procedural_curve_edges,
+            nearly_closed_bodies,
         );
         add_brep!(
             part;
@@ -5746,6 +5749,7 @@ fn reserve_remaining_brep_capacities(brep: &mut Brep, totals: &BrepCapacities) {
         unbounded_faces,
         undecoded_procedural_curve_edges,
         approximated_procedural_curve_edges,
+        nearly_closed_bodies,
     );
     reserve_brep!(
         sketch_curve_links,
@@ -6225,6 +6229,46 @@ impl std::fmt::Display for KindCounts<'_> {
     }
 }
 
+/// The name of `body` for a message, or nothing where it has none.
+fn quoted_body_name(asm: &cadmpeg_asm::brep::AsmBrep, body: &cadmpeg_ir::ids::BodyId) -> String {
+    asm.bodies
+        .iter()
+        .find(|row| row.id == *body)
+        .and_then(|row| row.name.as_deref())
+        .map_or_else(String::new, |name| format!(" \"{name}\""))
+}
+
+/// Charges `topology.inner-face-both-sides` for each body that owns a face
+/// inside its material.
+fn push_inner_face_losses(
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+    asm: &cadmpeg_asm::brep::AsmBrep,
+) {
+    let mut shells = std::collections::BTreeMap::<&str, usize>::new();
+    for face in &asm.faces {
+        if cadmpeg_asm::brep::inner_faces::is_opposite_face(&face.id) {
+            *shells.entry(face.shell.as_str()).or_default() += 1;
+        }
+    }
+    for (shell, faces) in shells {
+        let region = asm.regions.iter().find(|region| {
+            region
+                .stated_shells()
+                .any(|stated| stated.as_str() == shell)
+        });
+        let Some(region) = region else { continue };
+        let name = quoted_body_name(asm, &region.body);
+        push_loss_vec(
+            losses,
+            F3dLossCode::TopologyInnerFaceBothSides,
+            format_args!(
+                "body {}{name} stores {faces} double-sided face(s) inside its material; each states a face for both of its sides",
+                region.body.as_str()
+            ),
+        );
+    }
+}
+
 fn geometry_losses(decoded: &Brep) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     let s = &decoded.asm.stats;
     let mut losses = Vec::new();
@@ -6279,6 +6323,21 @@ fn geometry_losses(decoded: &Brep) -> Vec<cadmpeg_ir::report::loss::LossNote> {
                 face.record_index,
                 face.surface_kind,
                 face.face.as_str()
+            ),
+        );
+    }
+    push_inner_face_losses(&mut losses, &decoded.asm);
+    for open in &decoded.asm.nearly_closed_bodies {
+        push_loss_vec(
+            &mut losses,
+            F3dLossCode::TopologyBodyNearlyClosed,
+            format_args!(
+                "body {}{} is stated as a sheet: {} of the {} edges of its {} faces are open",
+                open.body.as_str(),
+                quoted_body_name(&decoded.asm, &open.body),
+                open.open_edges,
+                open.edges,
+                open.faces
             ),
         );
     }

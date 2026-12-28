@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Fixture helpers for ASM and its codec consumers.
 
+#[cfg(test)]
+pub(crate) mod polyhedron;
 pub mod sab;
 
 #[cfg(test)]
