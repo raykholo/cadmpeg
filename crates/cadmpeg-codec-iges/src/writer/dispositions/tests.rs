@@ -147,12 +147,12 @@ fn check(
             failures.push(format!("{name} {id}: no fixed-column Directory entry"));
             continue;
         };
-        owned.push((id, disposition, source_facts.changed_in(&without)));
+        owned.push((id, disposition, sequence, source_facts.changed_in(&without)));
     }
     let claimed = owned
         .iter()
-        .filter(|(_, disposition, _)| *disposition == NativeDisposition::Regenerated)
-        .flat_map(|(_, _, facts)| facts.keys())
+        .filter(|(_, disposition, _, _)| *disposition == NativeDisposition::Regenerated)
+        .flat_map(|(_, _, _, facts)| facts.keys())
         .collect::<BTreeSet<_>>();
     let claimed_facts = source_facts.claimed(claimed.iter().copied());
     let written_facts = output_facts.buckets(Compared::Regenerated);
@@ -162,7 +162,7 @@ fn check(
         readback::decoded_from(id).is_some_and(|sequence| charged.entities.contains(&sequence))
     };
     let (mut regenerated, mut dropped) = (0_usize, 0_usize);
-    for (id, disposition, facts) in &owned {
+    for (id, disposition, sequence, facts) in &owned {
         if *disposition == NativeDisposition::Regenerated {
             regenerated += 1;
             if facts.is_empty() {
@@ -188,11 +188,10 @@ fn check(
             }
         } else {
             dropped += 1;
-            let sequence = super::entity_sequence(id);
             let facts = facts
                 .iter()
                 .filter(|(fact_id, fact)| {
-                    !fact.is_of_a_product() || readback::decoded_from(fact_id) == sequence
+                    !fact.is_of_a_product() || readback::decoded_from(fact_id) == Some(*sequence)
                 })
                 .collect::<BTreeMap<_, _>>();
             let changed = facts
