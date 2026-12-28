@@ -705,9 +705,12 @@ A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
 `query = qSketchRegion(id + "<featureId>", <filterInnerLoops>);` selects
 the regions of that sketch named by the query string; its
 `deterministicIds` do not restrict that selection. With `filterInnerLoops`
-equal to `false` the selection is every region of the sketch. With `true`
-it excludes each region fully contained in another region. A selected region retains the loops directly inside it as hole
-boundaries.
+equal to `false` the selection is every region of the sketch. This selection
+fills the counters of a sketch text, which a text profile leaves open. A feature
+that takes the faces of the sketch refuses it where a character of a solid text
+can have a counter. A feature that takes the curves or points of the sketch
+does not. With `true` it excludes each region fully contained in another region.
+A selected region retains the loops directly inside it as hole boundaries.
 
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the

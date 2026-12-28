@@ -1516,6 +1516,7 @@ fn a_filtered_query_that_is_not_a_region_query_keeps_the_extrude_native() {
 }
 
 mod planes;
+mod text_regions;
 mod tied_regions;
 
 #[test]
