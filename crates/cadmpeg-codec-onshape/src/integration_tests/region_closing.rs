@@ -314,6 +314,10 @@ enum OnFace {
     NotImprinted,
     /// `Divider`, with a later extrude of the whole sketch.
     AlsoWhole,
+    /// `Divider`, with a later loft whose sections take the region.
+    AlsoLoft,
+    /// `Divider`, where only the sections of a loft take the region.
+    OnlyLoft,
     /// Lines that close a region inside the face and run past its corners.
     Closed,
     /// `Closed` on a face with one edge whose curve is not read.
@@ -372,8 +376,23 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         whole["name"] = json!("whole");
         whole["parameters"][2]["queries"] = json!([{
             "btType":"BTMIndividualSketchRegionQuery-140","featureId":"side-sketch"}]);
+        let section = json!({"parameters":[{"parameterId":"sheetProfileEntities",
+            "queries":boss["parameters"][2]["queries"]}]});
+        let mut loft = boss.clone();
+        loft["featureId"] = json!("loft");
+        loft["name"] = json!("loft");
+        loft["featureType"] = json!("loft");
+        loft["parameters"] = json!([{"parameterId":"bodyType","value":"SOLID"},
+            {"parameterId":"operationType","value":"NEW"},
+            {"parameterId":"sheetProfilesArray","items":[section.clone(), section]}]);
         let features = value["features"].as_array_mut().unwrap();
-        features.extend([sketch, boss]);
+        features.push(sketch);
+        if form != OnFace::OnlyLoft {
+            features.push(boss);
+        }
+        if matches!(form, OnFace::AlsoLoft | OnFace::OnlyLoft) {
+            features.push(loft);
+        }
         if form == OnFace::AlsoWhole {
             features.push(whole);
         }
@@ -448,6 +467,30 @@ fn projected(result: &DecodeResult) -> Vec<Value> {
         .map(|entity| json::to_value(&entity.definition).unwrap())
         .filter(|definition| definition.to_string().contains("\"project\""))
         .collect()
+}
+
+// The sections of a loft are read after the sketches are stated, so they can use only the face
+// edges that an earlier reading added to the sketch.
+#[test]
+fn a_loft_section_takes_only_the_face_edges_that_the_sketch_states() {
+    let late = |result: &DecodeResult| {
+        result.report().losses.iter().any(|loss| {
+            OnshapeLossCode::LoftNotSupported.matches(loss)
+                && loss
+                    .message
+                    .contains("the design already states the sketch without them")
+        })
+    };
+    let result = on_face(OnFace::AlsoLoft, 1);
+    assert!(!late(&result), "{:?}", result.report().losses);
+    let loft = review::design_operation(result.ir(), "loft");
+    assert_eq!(loft["kind"], "loft", "{:?}", result.report().losses);
+    assert_eq!(projected(&result).len(), 3);
+    review::validate(result);
+    let result = on_face(OnFace::OnlyLoft, 1);
+    assert!(late(&result), "{:?}", result.report().losses);
+    assert!(projected(&result).is_empty());
+    review::validate(result);
 }
 
 // The line cuts the lower and the upper face edge, so on its left the region has the left face

@@ -648,6 +648,16 @@ fn state_face_edges(
     if !edges.iter().any(|edge| used.contains(&edge.curve.id)) {
         return Ok(());
     }
+    if inputs.sketches_stated.get()
+        && edges
+            .iter()
+            .any(|edge| used.contains(&edge.curve.id) && !edge.bounds_region)
+    {
+        return Err(
+            "edges of the sketched face close the region, and the design already states the sketch without them"
+                .into(),
+        );
+    }
     let whole = inputs
         .profiles
         .borrow()

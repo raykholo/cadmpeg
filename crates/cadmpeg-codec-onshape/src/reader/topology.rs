@@ -211,6 +211,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) sampling_report: std::cell::RefCell<super::Report>,
     assumed_states: std::cell::RefCell<BTreeSet<usize>>,
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
+    /// Whether the design already states the sketches, so that they gain no more curves.
+    pub(super) sketches_stated: std::cell::Cell<bool>,
     /// The stored states before the edge blends, by their positions.
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
     /// The references of the construction planes, by the positions of the features.
@@ -353,6 +355,7 @@ impl<'a> Inputs<'a> {
             sampling_report: std::cell::RefCell::default(),
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
+            sketches_stated: std::cell::Cell::default(),
             blend_states: std::cell::RefCell::default(),
             plane_references: std::cell::RefCell::default(),
             refused_queries: std::cell::RefCell::default(),

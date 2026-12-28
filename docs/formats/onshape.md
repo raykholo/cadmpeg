@@ -2098,7 +2098,9 @@ stated. The stored query does not name the face edges, so the reader records
 curves alone close a region that the face edges divide, or when the face has an
 edge that the reader cannot state, because that edge can divide the region. When another feature selects the
 whole sketch, the later of the two features refuses, because the whole sketch
-would gain the face edges.
+would gain the face edges. The sections of a loft are read after the sketches are
+stated. A section refuses when its region needs a face edge that no earlier
+feature added to the sketch.
 
 A region query that stores no deterministic id, and resolves to one face
 description, selected no face when the bundle was captured. It adds no region,

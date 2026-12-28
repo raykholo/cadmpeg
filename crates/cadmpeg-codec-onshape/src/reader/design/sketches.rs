@@ -86,6 +86,7 @@ pub(super) fn project(
             outcome.unread.push(owner);
         }
     }
+    inputs.sketches_stated.set(true);
     Ok(outcome)
 }
 
