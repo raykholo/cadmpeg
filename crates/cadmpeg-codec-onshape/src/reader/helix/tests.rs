@@ -49,6 +49,27 @@ fn a_whole_turn_ends_above_the_start_with_the_tangent_of_the_rise_over_the_circu
 }
 
 #[test]
+fn a_half_turn_ends_opposite_the_start() {
+    let helix = Helix {
+        frame: SketchFrame {
+            origin: [1.0, 1.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            u_axis: [1.0, 0.0, 0.0],
+        },
+        start: [2.0, 1.0, 0.0],
+        radius: 1.0,
+        law: Law::HeightTurns {
+            height: 1.0,
+            turns: 0.5,
+        },
+        hand: Hand::Right,
+        on_face: false,
+    };
+    let (end, _) = helix.end().unwrap();
+    assert!(close(end, [0.0, 1.0, 1.0]));
+}
+
+#[test]
 fn a_start_angle_turns_the_start_about_the_advance_direction() {
     for (z, expected) in [(1.0, [0.0, 1.0, 0.0]), (-1.0, [0.0, -1.0, 0.0])] {
         let x = turned([0.0, 0.0, z], [1.0, 0.0, 0.0], std::f64::consts::FRAC_PI_2);
