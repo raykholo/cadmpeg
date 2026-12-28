@@ -3860,19 +3860,59 @@ pub(crate) fn component_path_carriers(
         .collect())
 }
 
-/// Count the component-path records of one Design stream whose path elements
-/// are all local references but that neither the two-element current-pose form
-/// nor the any-length local form admits.
+/// A component-path record whose path elements are all local references but
+/// that no local path form admits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnadmittedLocalPath {
+    /// The record's own index.
+    pub(crate) carrier_record_index: u64,
+    /// The record that each path element names, in path order.
+    pub(crate) elements: Vec<u64>,
+}
+
+/// The component-path records of one Design stream whose path elements are all
+/// local references but that neither the two-element current-pose form nor the
+/// any-length local form admits.
 pub(crate) fn unadmitted_local_component_paths(
     bytes: &[u8],
     meta: &crate::metastream::MetaStream,
     serializer_magic: Option<u32>,
-) -> Result<usize, CodecError> {
+) -> Result<Vec<UnadmittedLocalPath>, CodecError> {
     Ok(component_path_records(bytes, meta)?
         .iter()
         .filter_map(|record| bytes.get(record.offset..record.end))
-        .filter(|body| local_component_path_unadmitted(body, serializer_magic))
-        .count())
+        .filter_map(|body| unadmitted_local_component_path(body, serializer_magic))
+        .collect())
+}
+
+/// The path of a component-path record that has only local path elements and
+/// matches neither the two-element current-pose form nor the any-length local
+/// form.
+pub(crate) fn unadmitted_local_component_path(
+    body: &[u8],
+    serializer_magic: Option<u32>,
+) -> Option<UnadmittedLocalPath> {
+    if !local_component_path_unadmitted(body, serializer_magic) {
+        return None;
+    }
+    let (members, _) = occurrence_path_members(body)?;
+    let elements = members
+        .iter()
+        .map(|(element, _)| element.local().map(|(record_index, _)| record_index))
+        .collect::<Option<Vec<_>>>()?;
+    Some(UnadmittedLocalPath {
+        carrier_record_index: View::u64_le_at(body, 7)?,
+        elements,
+    })
+}
+
+/// Whether a component-path record has only local path elements and matches
+/// neither the two-element current-pose form nor the any-length local form.
+pub(crate) fn local_component_path_unadmitted(body: &[u8], serializer_magic: Option<u32>) -> bool {
+    occurrence_path_members(body)
+        .is_some_and(|(members, _)| members.iter().all(|(element, _)| element.local().is_some()))
+        && local_component_path_pose(body, serializer_magic).is_none()
+        && component_path_carrier(body, serializer_magic).is_none()
 }
 
 /// Count the component-path records of one Design stream, whatever their form.
@@ -3899,15 +3939,6 @@ pub(crate) fn unread_component_paths(
                 && component_path_carrier(body, serializer_magic).is_none()
         })
         .count())
-}
-
-/// Whether a component-path record has only local path elements and matches
-/// neither the two-element current-pose form nor the any-length local form.
-pub(crate) fn local_component_path_unadmitted(body: &[u8], serializer_magic: Option<u32>) -> bool {
-    occurrence_path_members(body)
-        .is_some_and(|(members, _)| members.iter().all(|(element, _)| element.local().is_some()))
-        && local_component_path_pose(body, serializer_magic).is_none()
-        && component_path_carrier(body, serializer_magic).is_none()
 }
 
 /// Re-read a retained component-path record through the carrier parser and

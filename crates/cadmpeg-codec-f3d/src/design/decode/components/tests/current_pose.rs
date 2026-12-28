@@ -196,6 +196,71 @@ fn a_local_component_path_with_typed_references_is_reported_unadmitted() {
     ));
 }
 
+/// A path element of a foreign inline type leaves the record unread. The
+/// occurrence that the record names keeps the record's index, and the wire form
+/// carries it.
+#[test]
+fn an_unadmitted_component_path_marks_the_occurrence_it_names() {
+    use crate::records::feature::assembly_features::{
+        DesignComponentOccurrence, DesignComponentOccurrenceDraft,
+        DesignComponentOccurrencePlacement,
+    };
+    let magic = Some(crate::metastream::MODERN_SERIALIZER_MAGIC);
+    let occurrence = |record_index: u32| {
+        DesignComponentOccurrence::try_new(DesignComponentOccurrenceDraft {
+            id: format!("f3d:Design/BulkStream.dat:design-component-occurrence#{record_index}"),
+            class_tag: crate::records::references::DesignClassTag::try_from("290".to_owned())
+                .unwrap(),
+            record_index,
+            byte_offset: u64::from(record_index),
+            component_record_index: 159,
+            component_guid: "2ad641b3-9ea3-4e5f-a4da-926c3faeccae"
+                .to_owned()
+                .try_into()
+                .unwrap(),
+            occurrence_guid: crate::records::mesh::DesignRelaxedGuidText::try_from(
+                "9d257e32-3a1f-45da-bbec-cfc658b575dc".to_owned(),
+            )
+            .unwrap()
+            .into(),
+            placement: DesignComponentOccurrencePlacement::Base,
+            owner_entity: 1,
+        })
+        .unwrap()
+    };
+    let identity = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let carrier = local_component_path_carrier(11, 159, 10, identity);
+    assert_eq!(
+        crate::xref::unadmitted_local_component_path(&carrier, magic),
+        None
+    );
+    let foreign = with_typed_reference(&carrier, 159, "2ad641b3-9ea3-4e5f-a4da-926c3faeccae");
+    let path = crate::xref::unadmitted_local_component_path(&foreign, magic).unwrap();
+    assert_eq!(path.carrier_record_index, 11);
+    assert_eq!(path.elements, [159, 10]);
+
+    let mut occurrences = [occurrence(10), occurrence(20)];
+    super::super::bind_unread_poses(&mut occurrences, &[path]);
+    assert_eq!(occurrences[0].unread_pose_records, [11]);
+    assert!(occurrences[1].unread_pose_records.is_empty());
+
+    let wire = cadmpeg_core::serde_erase::json::to_value(&occurrences[0]).unwrap();
+    assert_eq!(wire["unread_pose_records"], serde_json::json!([11]));
+    assert_eq!(
+        cadmpeg_core::serde_erase::json::from_value::<DesignComponentOccurrence>(wire).unwrap(),
+        occurrences[0]
+    );
+    assert!(cadmpeg_core::serde_erase::json::to_value(&occurrences[1])
+        .unwrap()
+        .get("unread_pose_records")
+        .is_none());
+}
+
 pub(super) const COMPONENT_TYPE: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
 pub(super) const OCCURRENCE_TYPE: &str = "CE2913AA-CFE0-4F04-9102-24424ED3BCFA";
 
