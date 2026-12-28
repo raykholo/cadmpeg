@@ -51,6 +51,7 @@ const TABLE_LEAD: [u8; 12] = [4, 0, 0, 0, 8, 0, 0, 0, 2, 0, 0, 0];
 
 /// The most bytes and records that the search for the flexible parts of one
 /// document passes over.
+// resource-cap: MAX_WORK = 4
 const MAX_WORK: usize = 1 << 28;
 
 /// A circle in the coordinates of the assembly, in millimetres.

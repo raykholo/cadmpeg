@@ -28,6 +28,7 @@ const CLASS_REFERENCE_BIT: u16 = 0x8000;
 /// The shortest and the longest class name.
 const CLASS_NAME: std::ops::RangeInclusive<usize> = 4..=61;
 /// The most components on one path.
+// resource-cap: MAX_PATH = 2
 const MAX_PATH: u32 = 64;
 /// The bytes of a feature between its two document names and its first string.
 const FEATURE_STAMP: usize = 7;
