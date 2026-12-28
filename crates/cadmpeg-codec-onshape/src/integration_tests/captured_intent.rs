@@ -273,6 +273,9 @@ fn circle_seam_region_bundle(
                 side
             ])
         };
+        // Right cap crosses angle seam 0 / TAU (from -pi/3 to +pi/3 CCW).
+        // With clockwise=false: order 0 = +pi/3, order 1 = 5*pi/3 (-pi/3); so start(-1) = order 1, end(1) = order 0.
+        // With clockwise=true: native order 0 = 5*pi/3 (lowest CW native), order 1 = pi/3; CW goes pi/3 -> 5*pi/3 so start(-1)=order 1, end(1)=order 0.
         let (v_start, v_end) = (1, 0);
         let face = json!({
             "entityType": "FACE", "historyType": "CREATION", "queryType": "IMPRINT",
@@ -285,7 +288,7 @@ fn circle_seam_region_bundle(
                             "entityType": "EDGE", "historyType": "CREATION", "queryType": "IMPRINT",
                             "operationId": [format!("{sketch_op}.imprint")],
                             "derivedFrom": src("ring"),
-                            "disambiguationData": [{"disambiguationType": "TOPOLOGY", "entities": [vtx(v_start, 1), vtx(v_end, -1)]}]
+                            "disambiguationData": [{"disambiguationType": "TOPOLOGY", "entities": [vtx(v_start, -1), vtx(v_end, 1)]}]
                         },
                         if clockwise { -1 } else { 1 }
                     ],
@@ -315,7 +318,7 @@ fn circle_seam_region_bundle(
             Some("conflict") => {
                 let mut left_face = face.clone();
                 left_face["disambiguationData"][0]["entities"][0][0]["disambiguationData"][0]
-                    ["entities"] = json!([vtx(0, 1), vtx(1, -1)]);
+                    ["entities"] = json!([vtx(0, -1), vtx(1, 1)]);
                 left_face["disambiguationData"][0]["entities"][1][1] = json!(1);
                 query["deterministicIds"] = json!(["cap", "cap"]);
                 replace_query(
