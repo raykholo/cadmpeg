@@ -782,8 +782,12 @@ its ends, and of the centre of an arc, lie where that geometry puts them. A
 solved entity that is otherwise missing, has another form, or does not agree keeps the geometry of `features.json` and charges the same
 loss. A `sketches.json` whose
 `sketches` table is empty or unreadable, or whose row lists no `entities`,
-charges the same loss for each sketch that it leaves unsolved. A suppressed
-sketch without a solved row charges no loss.
+charges the same loss for each sketch that it leaves unsolved. A linked Part
+Studio without `sketches.json` whose external entry states a configuration
+charges each sketch too, because `features.json` states the geometry of the
+last edit and not that of the configuration. Any other studio without
+`sketches.json` charges none, and neither does a suppressed sketch without a
+solved row.
 
 The parameters of a circular arc count from the direction `xDir`, `yDir`
 counterclockwise, or clockwise where `clockwise` is `true`. The parameters of an

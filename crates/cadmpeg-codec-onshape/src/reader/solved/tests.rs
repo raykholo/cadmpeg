@@ -27,7 +27,7 @@ fn applied(listed: &Value, solved: &[Value], suppressed: bool) -> (Value, Report
         "suppressed":suppressed,"entities":[listed]}]});
     let response = json!({"sketches":[{"featureId":"sketch","entities":solved}]});
     let mut report = Report::default();
-    apply(&mut history, Some(&response), &mut report);
+    apply(&mut history, Solution::Stored(&response), &mut report);
     (history["features"][0]["entities"][0].clone(), report)
 }
 
@@ -202,6 +202,70 @@ fn a_half_ellipse_moves_and_charges_the_radius_that_its_ends_do_not_reach() {
 }
 
 #[test]
+fn an_elliptical_arc_whose_ends_do_not_state_a_radius_charges_a_loss() {
+    for (start, end, ends, losses) in [
+        (0.0, PI, [[0.004, 0.0], [-0.004, 0.0]], 1),
+        (FRAC_PI_2, 3.0 * FRAC_PI_2, [[0.0, 0.002], [0.0, -0.002]], 1),
+        (0.0, FRAC_PI_2, [[0.004, 0.0], [0.0, 0.002]], 0),
+    ] {
+        let listed = listed_segment(
+            start,
+            end,
+            &json!({"btType":"BTCurveGeometryEllipse-1189","clockwise":false,"radius":0.004,
+                "minorRadius":0.002,"xCenter":0.0,"yCenter":0.0,"xDir":1.0,"yDir":0.0}),
+        );
+        let solved = [
+            point("curve.start", ends[0][0], ends[0][1]),
+            point("curve.end", ends[1][0], ends[1][1]),
+            segment(
+                "skEllipticalArc",
+                start,
+                end,
+                &json!({"center2d":{"x":0.0,"y":0.0},"majorAxis2d":{"x":1.0,"y":0.0}}),
+            ),
+        ];
+        let (entity, report) = applied(&listed, &solved, false);
+        assert!(close(&entity["geometry"]["minorRadius"], 0.002));
+        assert_eq!(charged(&report), losses, "{start} {end}");
+    }
+}
+
+#[test]
+fn a_solved_file_without_readable_sketches_charges_each_active_sketch() {
+    let listed = json!({"btType":"BTMSketchPoint-158","entityId":"curve","x":0.001,"y":0.0});
+    let losses = |solution: Solution<'_>, suppressed: bool| {
+        let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
+            "suppressed":suppressed,"entities":[listed]}]});
+        let mut report = Report::default();
+        apply(&mut history, solution, &mut report);
+        charged(&report)
+    };
+    for response in [
+        json!({"sketches":[]}),
+        json!({"sketches":"none"}),
+        json!({}),
+        json!({"sketches":[{"featureId":"sketch","entities":"none"}]}),
+    ] {
+        assert_eq!(losses(Solution::Stored(&response), false), 1, "{response}");
+        assert_eq!(losses(Solution::Stored(&response), true), 0, "{response}");
+    }
+    assert_eq!(losses(Solution::Missing, false), 0);
+}
+
+#[test]
+fn text_takes_the_solved_baseline_and_height() {
+    let listed = json!({"btType":"BTMSketchTextEntity-1761","entityId":"curve","text":"A",
+        "baselineStartX":0.0,"baselineStartY":0.02,"baselineDirectionX":0.015,
+        "baselineDirectionY":0.0,"ascent":0.01});
+    let solved = json!({"sketchEntityType":"skText","sketchEntityId":"curve","height":0.011,
+        "textString":"A","lowerLeftCornerPosition2d":{"x":0.0,"y":0.026},
+        "baselineDirection2d":{"x":0.015,"y":0.0}});
+    let (entity, report) = applied(&listed, &[solved], false);
+    assert!(close(&entity["baselineStartY"], 0.026) && close(&entity["ascent"], 0.011));
+    assert_eq!(charged(&report), 0);
+}
+
+#[test]
 fn a_missing_solved_entity_charges_a_loss_unless_the_sketch_is_suppressed() {
     let listed = json!({"btType":"BTMSketchPoint-158","entityId":"curve","x":0.001,"y":0.0});
     for suppressed in [false, true] {
@@ -311,7 +375,7 @@ fn an_elliptical_arc_without_proof_of_its_sense_runs_counterclockwise() {
     let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
         "entities":[listed]}]});
     let mut report = Report::default();
-    apply(&mut history, None, &mut report);
+    apply(&mut history, Solution::Missing, &mut report);
     let entity = &history["features"][0]["entities"][0];
     assert_eq!(entity["geometry"]["clockwise"], false);
     assert_eq!(entity["startParam"], 0.0);

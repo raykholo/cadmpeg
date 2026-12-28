@@ -9,7 +9,7 @@
 //! record states `clockwise`. An arc whose solved end points do not prove its
 //! sense is read so, with a loss.
 
-use super::{coordinate, number, rows, Mapping, Report};
+use super::{coordinate, external, number, rows, Mapping, Report};
 use crate::archive::Bundle;
 use crate::loss::OnshapeLossCode;
 use cadmpeg_ir::math::period::nearest_turn;
@@ -23,6 +23,11 @@ type Row = Map<String, Value>;
 type Solved<'a> = BTreeMap<&'a str, &'a Value>;
 
 pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
+    let manifest = bundle.json("manifest.json").cloned().unwrap_or_default();
+    let configured = |path: &str| {
+        path.strip_suffix("/features.json")
+            .is_some_and(|folder| !external::configured(&manifest, folder).is_empty())
+    };
     let json = bundle.json_mut();
     let studios: Vec<(String, String)> = json
         .keys()
@@ -35,7 +40,12 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
         let Some(mut history) = json.remove(&path) else {
             continue;
         };
-        apply(&mut history, json.get(&solved), report);
+        let solution = match json.get(&solved) {
+            Some(response) => Solution::Stored(response),
+            None if configured(&path) => Solution::MissingForConfiguration,
+            None => Solution::Missing,
+        };
+        apply(&mut history, solution, report);
         json.insert(path, history);
     }
 }
@@ -44,12 +54,25 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
 /// counterclockwise without a proof. The sides of such a curve are not read.
 pub(super) const ASSUMED_SENSE: &str = "assumedSense";
 
-/// Writes the solved geometry of `response`, where the studio has one, over the
+/// The solved sketches that a bundle holds for a studio.
+#[derive(Clone, Copy)]
+enum Solution<'a> {
+    Stored(&'a Value),
+    Missing,
+    /// None, and the studio is read in a stated configuration, which can solve
+    /// the sketches again.
+    MissingForConfiguration,
+}
+
+/// Writes the solved geometry of `source`, where the studio has one, over the
 /// geometry of the sketches in `history`. Everything that the solved sketch does
 /// not state stays. Then reads each elliptical arc counterclockwise whose sense
 /// no solved end point proves.
-fn apply(history: &mut Value, response: Option<&Value>, report: &mut Report) {
-    let sketches = response.map_or(Ok(&[][..]), |response| rows(response, "sketches"));
+fn apply(history: &mut Value, source: Solution<'_>, report: &mut Report) {
+    let sketches = match source {
+        Solution::Stored(response) => rows(response, "sketches"),
+        Solution::Missing | Solution::MissingForConfiguration => Ok(&[][..]),
+    };
     let (sketches, missing) = match sketches {
         Ok(sketches) => (
             sketches,
@@ -103,16 +126,21 @@ fn apply(history: &mut Value, response: Option<&Value>, report: &mut Report) {
                 .unwrap_or("without entityId")
                 .to_owned();
             // A studio without a solved sketch charges no unread solution.
-            let result = if response.is_none() {
-                Ok(Settled::default())
-            } else {
-                solution
-                    .ok_or_else(|| missing.clone())
-                    .and_then(|solution| match solution.get(id.as_str()) {
-                        Some(row) => solve(entity, row, solution),
-                        None if unmoved(entity, solution) == Ok(true) => Ok(Settled::default()),
-                        None => Err("the solved sketch has no such entity".into()),
-                    })
+            let result = match source {
+                Solution::Missing => Ok(Settled::default()),
+                Solution::MissingForConfiguration => Err(
+                    "the bundle has no solved sketch for the configuration of the studio"
+                        .to_owned(),
+                ),
+                Solution::Stored(_) => {
+                    solution
+                        .ok_or_else(|| missing.clone())
+                        .and_then(|solution| match solution.get(id.as_str()) {
+                            Some(row) => solve(entity, row, solution),
+                            None if unmoved(entity, solution) == Ok(true) => Ok(Settled::default()),
+                            None => Err("the solved sketch has no such entity".into()),
+                        })
+                }
             };
             let proven = result.as_ref().is_ok_and(|settled| settled.sense);
             let unread = match result {
