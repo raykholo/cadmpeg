@@ -235,6 +235,39 @@ fn rollback_carriers_report_each_assumption_once() {
 }
 
 #[test]
+fn rollback_cone_and_torus_each_charge_their_own_axis_assumption() {
+    let cone = json!({"type":"CONE","origin":[0.0,0.0,0.0],"axis":[0.0,0.0,1.0],
+        "radius":0.001,"halfAngle":0.5});
+    let torus = json!({"type":"TORUS","origin":[0.0,0.0,0.0],"axis":[0.0,0.0,1.0],
+        "majorRadius":0.004,"minorRadius":0.001});
+    for (surface, kind) in [(cone, "cone"), (torus, "torus")] {
+        let mut state = body(0.002);
+        state[0]["faces"][0]["surface"] = surface;
+        let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+        let carriers: Vec<_> = result
+            .ir()
+            .design
+            .evaluations
+            .iter()
+            .flat_map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records.surfaces)
+            .map(|surface| json::to_value(&surface.geometry).unwrap()["value"]["kind"].clone())
+            .collect();
+        assert_eq!(carriers, [json!(kind)]);
+        let axis: Vec<String> = result
+            .report()
+            .losses
+            .iter()
+            .map(|loss| loss.code.to_string())
+            .filter(|code| code.contains("evaluation") && code.contains("axis"))
+            .collect();
+        assert_eq!(
+            axis,
+            [format!("onshape/history.evaluation-{kind}-axis-assumed")]
+        );
+    }
+}
+
+#[test]
 fn rollback_stored_loops_keep_order_roles_and_repeated_edge_uses() {
     let mut state = body(0.002);
     state[0]["faces"][0]["loops"] = json!([{"isOuter":true,"coedges":[
