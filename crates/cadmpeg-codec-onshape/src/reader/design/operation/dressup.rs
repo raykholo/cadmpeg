@@ -800,7 +800,7 @@ pub(super) fn hole(
             .usage
             .account(&["offsetDistance", "oppositeOffsetDirection"]);
     }
-    let points = super::source_profile(
+    let points = super::curve_profile(
         source,
         if features::parameter(source.record, "locations").is_ok() {
             "locations"
@@ -1084,7 +1084,9 @@ fn sketch_positions(
     } else {
         "entities"
     };
-    let profile = features::profile(source.record, key, context.topology).ok()?;
+    let profile = features::profile(source.record, key, context.topology)
+        .ok()?
+        .into_curves();
     let sketches = context.topology.sketches.borrow();
     let (id, picked) = match &profile {
         Profile::Entities(entities) => (&entities.sketch, Some(&entities.entities)),
