@@ -28,6 +28,21 @@ pub(super) enum Profile {
     },
 }
 
+impl Profile {
+    /// The profile of a feature that takes curves or points: the sketch where the query selects
+    /// it as a whole.
+    pub(super) fn into_curves(self) -> Self {
+        match self {
+            Self::Regions {
+                sketch,
+                every_curve: true,
+                ..
+            } => Self::Sketch(sketch),
+            profile => profile,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct TrimmedRegion {
     pub(super) outer: Vec<RingUse>,

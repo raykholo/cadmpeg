@@ -725,7 +725,7 @@ pub(super) fn hole(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<Fe
             .account(&["offsetDistance", "oppositeOffsetDirection"]);
     }
     source.account_inactive_quantities();
-    let points = super::source_profile(source, features::hole_profile_key(source.record), context)?;
+    let points = super::curve_profile(source, features::hole_profile_key(source.record), context)?;
     let start = hole_start(source, context)?;
     let owned = |role| context.owned(source, role);
     let length = |key, role| positive_length(source, context, key, role);
@@ -969,7 +969,9 @@ fn sketch_positions(
     } else {
         "entities"
     };
-    let profile = features::profile(source.record, key, context.topology).ok()?;
+    let profile = features::profile(source.record, key, context.topology)
+        .ok()?
+        .into_curves();
     let sketches = context.topology.sketches.borrow();
     let (id, picked) = match &profile {
         Profile::Entities(entities) => (&entities.sketch, Some(&entities.entities)),
