@@ -242,6 +242,7 @@ fn records(
         }
         let mut members = Vec::new();
         let first_edge = topology.edges.len();
+        let mut open_arcs = 0_usize;
         for edge in optional_rows(body, "edges")? {
             let edge_native = text(edge, "id")?;
             let edge_id = id("edge", edge_native);
@@ -293,15 +294,25 @@ fn records(
             }
             add(
                 &mut topology.curves,
-                json!({"id":curve_id,"geometry":geometry}),
+                json!({"id":curve_id,"geometry":&geometry}),
             )?;
             let mut record = json!({"id":edge_id,"carrier":{"curve":curve_id}});
             if !ends.is_null() {
+                let ellipse =
+                    geometry.pointer("/value/kind").and_then(Value::as_str) == Some("ellipse");
+                open_arcs += usize::from((circle || ellipse) && ends["start"] != ends["end"]);
                 record["ends"] = ends;
             }
             name("edge", &edge_id, edge_native);
             add(&mut topology.edges, record)?;
             members.push(json!({"kind":"wire_edge","id":edge_id}));
+        }
+        if open_arcs > 0 {
+            report.push_coded(
+                native,
+                OnshapeLossCode::EvaluationArcRangeUnstated,
+                format!("{open_arcs} circle or ellipse edges of the rollback body state two end vertices and no parameter range; which of the two arcs between the vertices is the edge is not stated"),
+            );
         }
         let used: BTreeSet<_> = topology.edges[first_edge..]
             .iter()
