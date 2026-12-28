@@ -16,7 +16,7 @@ use super::super::geometry::{entry_transform, SourceSequences};
 use super::super::properties::{
     attached_properties, attached_property, PropertyRead, PropertyValue,
 };
-use super::super::push_attributed_loss;
+use super::super::{push_attributed_loss, retained_note};
 use super::{placement_affine, ProjectInputs};
 use crate::directory::DirectoryEntry;
 use crate::ids::{self, Stem};
@@ -34,6 +34,8 @@ struct Names<'map, 'source> {
     records: &'map BTreeMap<u32, &'source ParameterRecord>,
 }
 
+/// Projects the admitted instances that a root instance reaches, and reports
+/// each admitted instance that stays native.
 pub(super) fn project(
     ir: &mut CadIr,
     inputs: ProjectInputs<'_>,
@@ -42,12 +44,34 @@ pub(super) fn project(
     losses: &mut Vec<LossNote>,
     ctx: &DecodeContext<'_>,
 ) -> Result<(), CodecError> {
+    let settled = project_reached(ir, inputs, admitted, sequences, losses, ctx)?;
+    for entry in inputs.directory.iter().filter(|entry| {
+        matches!(entry.entity_type, 408 | 420)
+            && entry.form == 0
+            && admitted.contains(&entry.sequence)
+            && !settled.contains(&entry.sequence)
+    }) {
+        losses.push(retained_note(entry));
+    }
+    Ok(())
+}
+
+/// The instances that have a neutral occurrence or a loss of their own.
+fn project_reached(
+    ir: &mut CadIr,
+    inputs: ProjectInputs<'_>,
+    admitted: &BTreeSet<u32>,
+    sequences: &SourceSequences,
+    losses: &mut Vec<LossNote>,
+    ctx: &DecodeContext<'_>,
+) -> Result<BTreeSet<u32>, CodecError> {
+    let mut settled = BTreeSet::new();
     if !inputs
         .directory
         .iter()
         .any(|entry| matches!(entry.entity_type, 408 | 420) && entry.form == 0)
     {
-        return Ok(());
+        return Ok(settled);
     }
     let entries = crate::directory::by_sequence(inputs.directory);
     let records = crate::parameter::by_directory(inputs.parameters);
@@ -92,7 +116,7 @@ pub(super) fn project(
         definitions.insert(entry.sequence, Definition { members, transform });
     }
     if !roots_known {
-        return Ok(());
+        return Ok(settled);
     }
     let mut instances = BTreeMap::new();
     for entry in inputs.directory.iter().filter(|entry| {
@@ -121,9 +145,14 @@ pub(super) fn project(
             continue;
         };
         match local.compose(content.transform) {
-            Ok(transform) => { instances.insert(entry.sequence, (definition, transform)); }
-            Err(_) => push_attributed_loss(losses, entry, IgesLossCode::OccurrencePlacementMalformed,
-                format_args!("instance and definition transformation composition is non-finite; neutral occurrence is not represented")),
+            Ok(transform) => {
+                instances.insert(entry.sequence, (definition, transform));
+            }
+            Err(_) => {
+                settled.insert(entry.sequence);
+                push_attributed_loss(losses, entry, IgesLossCode::OccurrencePlacementMalformed,
+                    format_args!("instance and definition transformation composition is non-finite; neutral occurrence is not represented"));
+            }
         }
     }
     let roots: Vec<u32> = inputs
@@ -151,7 +180,7 @@ pub(super) fn project(
         }
     }
     if reached.is_empty() {
-        return Ok(());
+        return Ok(settled);
     }
 
     let mut bodies = BTreeMap::<u32, Vec<BodyId>>::new();
@@ -197,6 +226,7 @@ pub(super) fn project(
                     losses,
                     ctx,
                 )?;
+                settled.insert(*member);
                 definition.occurrences.push(occurrence.id.clone());
                 ir.model.occurrences.push(occurrence);
             } else if let Some(member_bodies) = bodies.get(member) {
@@ -228,11 +258,12 @@ pub(super) fn project(
             losses,
             ctx,
         )?;
+        settled.insert(sequence);
         root.occurrences.push(occurrence.id.clone());
         ir.model.occurrences.push(occurrence);
     }
     ir.model.product_definitions.push(root);
-    Ok(())
+    Ok(settled)
 }
 
 fn record_name(record: &ParameterRecord) -> &[u8] {

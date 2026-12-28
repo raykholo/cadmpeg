@@ -10,9 +10,7 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::Cause;
 
-use super::super::{
-    pointer, push_attributed_loss, push_entity_loss, push_entity_loss_needing, retained_note,
-};
+use super::super::{pointer, push_attributed_loss, push_entity_loss, push_entity_loss_needing};
 use super::{
     placement_affine, subfigure_definition_directory_fields,
     subfigure_definition_label_display_valid, subfigure_definition_transform_valid,
@@ -350,10 +348,6 @@ pub(super) fn project(
                 });
             let definition_decoded = decoded.contains(&instance.definition);
             if matches!(instance.fields, InstanceFields::Valid) && connected && definition_decoded {
-                // Keep valid Type 408/420 instances in `decoded` so native occurrence
-                // expansion runs, while charging EntityRetainedUnprojected because
-                // no neutral product occurrence is emitted.
-                losses.push(retained_note(entry));
                 decoded.insert(*sequence);
                 continue;
             }

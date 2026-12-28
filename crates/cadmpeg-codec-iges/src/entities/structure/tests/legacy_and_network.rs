@@ -828,14 +828,16 @@ fn bad_transform_on_one_definition_does_not_block_other_root_occurrences() {
 }
 
 #[test]
-fn valid_subfigure_instances_report_unprojected_loss() {
+fn a_subfigure_instance_without_an_occurrence_reports_unprojected_loss() {
     let source = owned_test_file(&[
         OwnedTestEntity::new(116, 0, "PT", "00010000", "116,1,2,3,0;"),
         OwnedTestEntity::new(308, 0, "DEF", "00000200", "308,0,3HDEF,1,1;"),
         OwnedTestEntity::new(408, 0, "INST1", "00000000", "408,3,0,0,0,1;"),
-        OwnedTestEntity::new(408, 0, "INST2", "00000000", "408,3,1,0,0,1;"),
+        OwnedTestEntity::new(408, 0, "INST2", "00010000", "408,3,1,0,0,1;"),
+        OwnedTestEntity::new(308, 0, "UNUSED", "00000200", "308,1,6HUNUSED,1,7;"),
     ]);
     let result = decode(source);
+    assert_eq!(result.ir().model.occurrences.len(), 1);
     let tags = result
         .report()
         .losses
@@ -843,9 +845,10 @@ fn valid_subfigure_instances_report_unprojected_loss() {
         .filter(|loss| loss.code == IgesLossCode::EntityRetainedUnprojected.kind())
         .filter_map(|loss| source_tag(loss))
         .collect::<Vec<_>>();
-    assert!(
-        tags.contains(&"directory_entry:D5") && tags.contains(&"directory_entry:D7"),
-        "tags={tags:?} losses={:#?}",
+    assert_eq!(
+        tags,
+        ["directory_entry:D7"],
+        "{:#?}",
         result.report().losses
     );
 }

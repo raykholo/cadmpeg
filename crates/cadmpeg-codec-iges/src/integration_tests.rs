@@ -989,9 +989,7 @@ fn cumulative_l8_domain_fixtures_validate_without_loss() {
             );
         } else if matches!(name, "subfigures" | "network") {
             assert!(
-                loss_codes
-                    .iter()
-                    .all(|code| *code == IgesLossCode::EntityRetainedUnprojected.kind()),
+                loss_codes.is_empty(),
                 "{name}: {:#?}",
                 result.report().losses
             );
