@@ -613,9 +613,8 @@ pub(crate) fn read(
         )));
     }
     let mut projection = native.into_projection();
-    if let Some(manager) = flexible_sections.manager() {
-        nested_visibility::NestedVisibility::read(ctx, manager)?.apply(&mut projection);
-    }
+    nested_visibility::NestedVisibility::read(ctx, flexible_sections.managers())?
+        .apply(&mut projection);
     if ctx.depth() != DecodeDepth::Geometry {
         if let Some(active) = active {
             project_joints(
@@ -1136,7 +1135,19 @@ fn native_project(
     )?;
     walk.report_links();
     walk.report_given_up()?;
+    let own_shape = models.values().any(|model| {
+        model.references.iter().any(|reference| {
+            let part = reference
+                .attribute("swModelRef")
+                .and_then(|id| models.get(id))
+                .filter(|part| !walk.is_assembly_model(part));
+            part.is_some_and(|part| has_own_shape(*reference, part.configuration_id))
+        })
+    });
     tally.report(&mut native);
+    if own_shape {
+        native.state_own_shape();
+    }
     Ok(native)
 }
 

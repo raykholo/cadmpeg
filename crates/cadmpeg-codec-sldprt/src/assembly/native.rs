@@ -45,6 +45,9 @@ pub(super) struct NativeAssembly {
     root_instances: Vec<super::mirror::RootInstance>,
     /// The part instances that have a shape of their own.
     flexible_parts: Vec<FlexibleInstance>,
+    /// Whether a part instance of any model has a shape of its own. Such an
+    /// instance can be suppressed, or belong to another configuration.
+    states_own_shape: bool,
 }
 
 /// A part instance that has a shape of its own in the assembly.
@@ -138,6 +141,12 @@ impl NativeAssembly {
         });
     }
 
+    /// States that an instance in the component tree has a shape of its own,
+    /// in the active configuration or in another one, suppressed or not.
+    pub(super) fn state_own_shape(&mut self) {
+        self.states_own_shape = true;
+    }
+
     /// The flexible parts that the root model places, with their names.
     pub(super) fn root_flexible_parts(&self) -> Vec<(&OccurrenceId, &str)> {
         self.flexible_parts
@@ -149,10 +158,11 @@ impl NativeAssembly {
 
     /// Reports the flexible parts: one loss for each occurrence with a shape of
     /// its own, or one loss without an occurrence where the document holds
-    /// flexible part references and no instance names such a shape.
+    /// flexible part references and no instance in the whole component tree
+    /// names such a shape.
     pub(super) fn report_flexible_parts(&mut self, references: bool) {
         let code = SldprtLossCode::AssemblyFlexiblePartShapeNotTransferred;
-        if references && self.flexible_parts.is_empty() {
+        if references && !self.states_own_shape && self.flexible_parts.is_empty() {
             self.losses.push(code.note(
                 "The assembly holds the references of a flexible part, and no component instance \
                  names a shape of its own. The shape is not transferred; the occurrence keeps the \

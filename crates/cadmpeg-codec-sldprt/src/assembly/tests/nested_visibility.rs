@@ -98,14 +98,19 @@ fn manager(strings: usize, state: u32, outer: u16, inner: &str) -> Vec<u8> {
 
 /// The assembly with `Sub-1`, whose own document states `hidden` of its `Pin-1`.
 fn read(manager: Vec<u8>, hidden: &str) -> AssemblyProjection {
+    read_all(vec![manager], hidden)
+}
+
+fn read_all(managers: Vec<Vec<u8>>, hidden: &str) -> AssemblyProjection {
     let tree = two_instances_of_one_part("0", "").replace(
         r#"<swReference id="14" "#,
         &format!(r#"<swReference id="14" swHidden="{hidden}" "#),
     );
-    let blocks = vec![
-        named_block(crate::assembly::TREE_SECTION, tree.into_bytes()),
-        named_block("Contents/CMgr", manager),
-    ];
+    let managers = managers
+        .into_iter()
+        .map(|manager| named_block("Contents/CMgr", manager));
+    let tree = named_block(crate::assembly::TREE_SECTION, tree.into_bytes());
+    let blocks = std::iter::once(tree).chain(managers).collect();
     crate::assembly::read(&ctx(), &synthetic_scan(blocks, Vec::new()))
         .expect("read")
         .expect("an assembly document")
@@ -173,4 +178,52 @@ fn a_component_that_the_tree_does_not_place_is_reported() {
     let assembly = read(manager(4, HIDDEN, FIRST_COMPONENT, "Pin-9"), "NO");
     assert!(overrides(&assembly).is_empty());
     assert_eq!(unresolved(&assembly), 1);
+}
+
+#[test]
+fn the_choices_of_two_sections_that_differ_are_reported() {
+    let hidden = manager(4, HIDDEN, FIRST_COMPONENT, "Pin-1");
+    let shown = manager(4, SHOWN, FIRST_COMPONENT, "Pin-1");
+    for managers in [[hidden.clone(), shown.clone()], [shown, hidden]] {
+        let assembly = read_all(managers.to_vec(), "NO");
+        assert!(overrides(&assembly).is_empty());
+        assert_eq!(unresolved(&assembly), 1);
+    }
+}
+
+/// The section of [`manager`] with `before` in front of the list of the nested
+/// component.
+fn manager_with(state: u32, before: &[u8]) -> Vec<u8> {
+    let list = [tag(7), words(&[2])].concat();
+    let whole = manager(4, state, FIRST_COMPONENT, "Pin-1");
+    let at = whole
+        .windows(list.len())
+        .position(|window| window == list)
+        .expect("the nested list");
+    [&whole[..at], before, &whole[at..]].concat()
+}
+
+#[test]
+fn a_list_of_a_sub_assembly_component_takes_no_state_from_another_component() {
+    // The state is neither hidden nor shown, so no object is found for it.
+    let assembly = read(manager(4, 3, FIRST_COMPONENT, "Pin-1"), "NO");
+    assert!(overrides(&assembly).is_empty());
+    assert_eq!(unresolved(&assembly), 1);
+
+    // The list belongs to a reference to an edge, and not to the state.
+    let edge = manager_with(HIDDEN, &declared("moCompEdge_c"));
+    let assembly = read(edge, "NO");
+    assert!(overrides(&assembly).is_empty());
+    assert_eq!(unresolved(&assembly), 1);
+}
+
+#[test]
+fn the_objects_of_a_reference_chain_keep_the_state_for_the_list() {
+    let chain = [declared("moContextChainComponent_c"), vec![0; 4]].concat();
+    let assembly = read(manager_with(HIDDEN, &chain), "NO");
+    let visible = overrides(&assembly)
+        .into_iter()
+        .map(|(.., visible)| visible);
+    assert_eq!(visible.collect::<Vec<_>>(), [Some(false)]);
+    assert_eq!(unresolved(&assembly), 0);
 }

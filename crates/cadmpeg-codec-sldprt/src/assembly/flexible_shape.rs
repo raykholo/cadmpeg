@@ -6,9 +6,9 @@
 //! that the part's features follow in this instance, with the geometry of its
 //! new entity, and a display mesh of the instance.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_core::decode::{index_from_u32, DecodeContext, View};
+use cadmpeg_core::decode::{index_from_u32, DecodeContext, View, WorkBudget};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::ids::OccurrenceId;
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -48,6 +48,10 @@ const CIRCLE_MARK: [u8; 14] = [
 ];
 /// The first descriptor of a face's triangle table.
 const TABLE_LEAD: [u8; 12] = [4, 0, 0, 0, 8, 0, 0, 0, 2, 0, 0, 0];
+
+/// The most bytes and records that the search for the flexible parts of one
+/// document passes over.
+const MAX_WORK: usize = 1 << 28;
 
 /// A circle in the coordinates of the assembly, in millimetres.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -115,9 +119,14 @@ impl<'a> Sections<'a> {
         }
     }
 
+    /// The configuration manager sections that differ.
+    pub(super) fn managers(&self) -> &[&'a [u8]] {
+        &self.managers
+    }
+
     /// The configuration manager section, or `None` where the document holds
     /// none, or two that differ.
-    pub(super) fn manager(&self) -> Option<&'a [u8]> {
+    fn manager(&self) -> Option<&'a [u8]> {
         sole(self.managers.iter().copied())
     }
 
@@ -134,8 +143,9 @@ impl<'a> Sections<'a> {
 
     /// Whether the document holds a reference of a flexible part.
     pub(super) fn hold_references(&self) -> bool {
-        self.manager()
-            .is_some_and(|payload| memmem::find(payload, REFERENCE_CLASS).is_some())
+        self.managers
+            .iter()
+            .any(|payload| memmem::find(payload, REFERENCE_CLASS).is_some())
     }
 
     /// Read what the document states about the flexible instances `instances`
@@ -144,6 +154,17 @@ impl<'a> Sections<'a> {
         &self,
         ctx: &DecodeContext<'_>,
         instances: &[(&OccurrenceId, &str)],
+    ) -> Result<Vec<FlexiblePart>, CodecError> {
+        self.read_within(ctx, instances, &WorkBudget::new(MAX_WORK))
+    }
+
+    /// As [`Self::read`]. A part that `work` does not reach has no shape, no
+    /// references, and no mesh.
+    pub(super) fn read_within(
+        &self,
+        ctx: &DecodeContext<'_>,
+        instances: &[(&OccurrenceId, &str)],
+        work: &WorkBudget,
     ) -> Result<Vec<FlexiblePart>, CodecError> {
         if instances.is_empty() {
             return Ok(Vec::new());
@@ -156,14 +177,23 @@ impl<'a> Sections<'a> {
             Some(payload) => mesh_directory(ctx, payload)?.unwrap_or_default(),
             None => Vec::new(),
         };
+        let mut blocks = BTreeMap::new();
         let mut parts = Vec::new();
         for (occurrence, name) in instances {
             ctx.charge_entities(1, "read SolidWorks flexible part")?;
+            let reached = work.charge_by(strings.len().saturating_add(directory.len()));
             let record = self
                 .manager()
+                .filter(|_| reached)
                 .and_then(|payload| component_record(payload, &strings, name));
-            let mesh = match sole(directory.iter().filter(|entry| entry.instance == **name)) {
-                Some(entry) => self.mesh(ctx, &directory, entry)?,
+            let entry = sole(directory.iter().filter(|entry| entry.instance == **name));
+            let mesh = match entry.filter(|_| reached) {
+                Some(entry) => {
+                    let blocks = blocks
+                        .entry(entry.section.as_str())
+                        .or_insert_with(|| self.blocks(&directory, &entry.section, work));
+                    self.mesh(ctx, blocks, entry, work)?
+                }
                 None => None,
             };
             let key = occurrence
@@ -181,27 +211,57 @@ impl<'a> Sections<'a> {
         Ok(parts)
     }
 
+    /// Where the blocks that `directory` names start in `section`.
+    fn blocks(&self, directory: &[MeshEntry], section: &str, work: &WorkBudget) -> Blocks {
+        let mut blocks = Blocks::new();
+        let payload = self.meshes.get(section).copied().flatten();
+        let Some(payload) = payload.filter(|payload| work.charge_by(payload.len())) else {
+            return blocks;
+        };
+        let keys = directory
+            .iter()
+            .filter(|entry| entry.section == section)
+            .map(|entry| &entry.key)
+            .collect::<BTreeSet<_>>();
+        for (at, window) in payload.windows(MeshEntry::KEY_LEN).enumerate() {
+            let Ok(key) = <&BlockKey>::try_from(window) else {
+                continue;
+            };
+            if keys.contains(key) {
+                blocks
+                    .entry(*key)
+                    .and_modify(|first| *first = None)
+                    .or_insert(Some(at));
+            }
+        }
+        blocks
+    }
+
     /// The mesh that `entry` names, or `None` where its block is not found
     /// once or does not hold the number of faces that it states.
     fn mesh(
         &self,
         ctx: &DecodeContext<'_>,
-        directory: &[MeshEntry],
+        blocks: &Blocks,
         entry: &MeshEntry,
+        work: &WorkBudget,
     ) -> Result<Option<Vec<FaceMesh>>, CodecError> {
         let Some(payload) = self.meshes.get(entry.section.as_str()).copied().flatten() else {
             return Ok(None);
         };
-        let Some(start) = entry.block(payload) else {
+        let Some(start) = blocks.get(&entry.key).copied().flatten() else {
             return Ok(None);
         };
-        let end = directory
-            .iter()
-            .filter(|other| other.section == entry.section)
-            .filter_map(|other| other.block(payload))
+        let end = blocks
+            .values()
+            .flatten()
+            .copied()
             .filter(|other| *other > start)
             .min()
             .unwrap_or(payload.len());
+        if !work.charge_by(end - start) {
+            return Ok(None);
+        }
         let head = start + MeshEntry::KEY_LEN;
         let (Some(faces), Some(block)) = (View::u32_le_at(payload, head), payload.get(head..end))
         else {
@@ -256,8 +316,8 @@ struct Text {
     value: String,
 }
 
-/// The framed strings of a section, in order. Text that is no valid string is
-/// left out.
+/// The framed strings of a section, in order. Empty strings, and text that is
+/// no valid string, are left out.
 fn framed_strings(ctx: &DecodeContext<'_>, payload: &[u8]) -> Result<Vec<Text>, CodecError> {
     let mut strings = Vec::new();
     let mut from = 0;
@@ -274,11 +334,13 @@ fn framed_strings(ctx: &DecodeContext<'_>, payload: &[u8]) -> Result<Vec<Text>, 
         match read_framed_string(ctx, &mut view) {
             Ok(Some(text)) => {
                 from = view.position();
-                strings.push(Text {
-                    start,
-                    end: from,
-                    value: text.value,
-                });
+                if !text.value.is_empty() {
+                    strings.push(Text {
+                        start,
+                        end: from,
+                        value: text.value,
+                    });
+                }
             }
             Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
             Ok(None) | Err(_) => {}
@@ -303,10 +365,7 @@ fn component_record(payload: &[u8], strings: &[Text], name: &str) -> Option<Comp
         .enumerate()
         .filter(|(_, text)| is_shape(text))
         .filter(|(index, shape)| {
-            let mut before = strings[..*index]
-                .iter()
-                .rev()
-                .filter(|text| !text.value.is_empty());
+            let mut before = strings[..*index].iter().rev();
             before.next().map(|text| text.value.as_str()) == shape_configuration(&shape.value)
                 && before.next().is_some_and(|text| text.value == name)
         });
@@ -344,10 +403,7 @@ fn references(payload: &[u8], strings: &[Text], end: usize) -> Option<Vec<ShapeR
             };
             let adjoining = feature.end == entity.start && entity.end == description.start;
             let tag = reference_tag(payload.get(..feature.start.checked_sub(4)?)?)?;
-            let described = !feature.value.is_empty()
-                && !entity.value.is_empty()
-                && !description.value.is_empty();
-            (adjoining && described).then_some((tag, feature, entity, description.end))
+            adjoining.then_some((tag, feature, entity, description.end))
         })
         .collect::<Vec<_>>();
     let (first, ..) = heads.first()?;
@@ -424,17 +480,19 @@ struct MeshEntry {
     /// same shape holds it.
     section: String,
     /// The ordinal and the stamp that open the block of the mesh.
-    key: [u8; MeshEntry::KEY_LEN],
+    key: BlockKey,
 }
+
+/// The bytes that open the block of a mesh.
+type BlockKey = [u8; MeshEntry::KEY_LEN];
+
+/// The offset of each block that a section holds, or `None` where it holds the
+/// key twice.
+type Blocks = BTreeMap<BlockKey, Option<usize>>;
 
 impl MeshEntry {
     /// The u32 ordinal and the eight stamp bytes.
     const KEY_LEN: usize = 12;
-
-    /// The offset of the block of this mesh in its section.
-    fn block(&self, payload: &[u8]) -> Option<usize> {
-        sole(memmem::find_iter(payload, &self.key))
-    }
 }
 
 /// The entries of the mesh directory: a u32 `2`, a u32, the u32 number of

@@ -271,13 +271,63 @@ fn opens(bytes: &[u8], at: usize, class: &[u8], classes: &Classes<'_>) -> bool {
     }
 }
 
+/// What the objects before a list state about it.
+#[derive(Clone, Copy)]
+enum Before {
+    /// The state of a component. Its list comes next, inside the objects of a
+    /// reference chain.
+    State(u32),
+    /// The owner of a state, without a state that is read.
+    Owner,
+    /// Another object. A list after it belongs to a reference to a face or an
+    /// edge, for example of a mate or of a flexible part.
+    Other,
+}
+
+impl Before {
+    fn then(self, object: Object<'_>, payload: &[u8]) -> Self {
+        match object.class {
+            STATE => View::u32_le_at(payload, object.body).map_or(Self::Owner, Self::State),
+            STATE_OWNER => Self::Owner,
+            CONTEXT | CHAIN => self,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl NestedVisibility {
+    /// Read the configuration manager sections `payloads`, which all differ.
+    ///
+    /// Only one section can be the one that applies. Where there are more, no
+    /// choice is kept.
+    pub(super) fn read(ctx: &DecodeContext<'_>, payloads: &[&[u8]]) -> Result<Self, CodecError> {
+        if let [payload] = payloads {
+            return Self::read_section(ctx, payload);
+        }
+        let mut unread = (0, 0);
+        for payload in payloads {
+            let section = Self::read_section(ctx, payload)?;
+            let nested = |visible| {
+                let choices = section.choices.iter();
+                choices
+                    .filter(|choice| choice.path.len() > 1 && choice.visible == visible)
+                    .count()
+            };
+            unread.0 = unread.0.max(section.unread.0 + nested(false));
+            unread.1 = unread.1.max(section.unread.1 + nested(true));
+        }
+        Ok(Self {
+            choices: Vec::new(),
+            unread,
+        })
+    }
+
     /// Read the configuration manager section `payload`.
     ///
     /// One reference that does not lead to an object of its class means that
     /// the indices are not certain, and a wrong index could name another
     /// component. Then no choice is kept.
-    pub(super) fn read(ctx: &DecodeContext<'_>, payload: &[u8]) -> Result<Self, CodecError> {
+    fn read_section(ctx: &DecodeContext<'_>, payload: &[u8]) -> Result<Self, CodecError> {
         let archive = Archive::read(ctx, payload)?;
         let configurations = archive
             .objects
@@ -287,11 +337,10 @@ impl NestedVisibility {
         let mut whole = configurations == 1 && archive.is_short();
         let mut nested = (0, 0);
         let mut choices = Vec::new();
-        let mut state = None;
+        let mut before = Before::Other;
         for object in archive.objects.values() {
-            if object.class == STATE {
-                state = View::u32_le_at(payload, object.body);
-            }
+            let from = before;
+            before = from.then(*object, payload);
             if object.class != LIST {
                 continue;
             }
@@ -299,7 +348,12 @@ impl NestedVisibility {
                 whole = false;
                 continue;
             };
-            let visible = state == Some(2);
+            // A list of one component states nothing below the root model, so a
+            // reference to a root component needs no state.
+            if count == 1 && matches!(from, Before::Other) {
+                continue;
+            }
+            let visible = matches!(from, Before::State(2));
             if count > 1 {
                 let side = if visible {
                     &mut nested.1
@@ -308,7 +362,7 @@ impl NestedVisibility {
                 };
                 *side += 1;
             }
-            whole &= matches!(state, Some(1 | 2));
+            whole &= matches!(from, Before::State(1 | 2));
             let mut at = object.body + 4;
             let mut path = Vec::new();
             let mut documents = None;

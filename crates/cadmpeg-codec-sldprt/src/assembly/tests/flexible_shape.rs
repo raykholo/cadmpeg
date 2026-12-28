@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use cadmpeg_core::decode::WorkBudget;
+use cadmpeg_ir::ids::OccurrenceId;
+
 use super::flexible::two_instances_of_one_part;
 use super::{ctx, named_block, synthetic_scan};
-use crate::assembly::flexible_shape::FlexiblePart;
+use crate::assembly::flexible_shape::{FlexiblePart, Sections};
 use crate::test_support::tessellation::descriptor;
 
 const DECLARED: &[u8] = b"\xff\xff\x01\x00\x1a\x00moFlexiblePartExtRefData_c";
@@ -246,4 +249,50 @@ fn a_mesh_with_another_number_of_faces_than_it_states_is_not_read() {
     assert!(!mesh(2, vec![face(FLAT)]));
     assert!(!mesh(1, vec![face(FLAT), face(RAISED)]));
     assert!(!mesh(0, Vec::new()));
+}
+
+#[test]
+fn the_search_for_the_meshes_grows_with_the_section_and_not_with_its_square() {
+    let paths = |count: usize| {
+        (1..=count)
+            .map(|number| format!("Pin-{number}@Top"))
+            .collect::<Vec<_>>()
+    };
+    let read_parts = |count: usize, limit: usize| {
+        let paths = paths(count);
+        let blocks = paths
+            .iter()
+            .map(|path| (path.as_str(), 1, vec![face(FLAT)]))
+            .collect::<Vec<_>>();
+        let (directory, section) = meshes(&blocks);
+        let mut sections = Sections::default();
+        sections.push_mesh("Directory", &directory);
+        sections.push_mesh("000-000-001", &section);
+        let ids = (1..=count)
+            .map(|number| OccurrenceId::mint(format!("test:model:occurrence#{number}")).unwrap())
+            .collect::<Vec<_>>();
+        let names = (1..=count)
+            .map(|number| format!("Pin-{number}"))
+            .collect::<Vec<_>>();
+        let instances = ids
+            .iter()
+            .zip(names.iter().map(String::as_str))
+            .collect::<Vec<_>>();
+        let work = WorkBudget::new(limit);
+        let parts = sections
+            .read_within(&ctx(), &instances, &work)
+            .expect("read");
+        assert_eq!(parts.len(), count);
+        let meshes = parts.iter().filter(|part| part.mesh.is_some()).count();
+        (meshes, section.len())
+    };
+    let count = 100;
+    let (found, length) = read_parts(count, usize::MAX);
+    assert_eq!(found, count);
+    // One pass over the section, one over the blocks, and the directory once
+    // for each part.
+    let enough = 2 * length + count * count;
+    assert_eq!(read_parts(count, enough).0, count);
+    // A part that is not reached has no mesh.
+    assert_eq!(read_parts(count, length / 2).0, 0);
 }

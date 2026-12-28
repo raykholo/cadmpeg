@@ -11,13 +11,15 @@ use crate::loss::SldprtLossCode;
 /// its component tree and `manager` as its configuration manager section: the
 /// occurrence each names, and its message.
 fn flexible_part_losses(text: String, manager: &[u8]) -> Vec<(Option<String>, String)> {
-    let scan = synthetic_scan(
-        vec![
-            named_block(crate::assembly::TREE_SECTION, text.into_bytes()),
-            named_block("Contents/CMgr", manager.to_vec()),
-        ],
-        Vec::new(),
-    );
+    losses_with_managers(text, &[manager])
+}
+
+fn losses_with_managers(text: String, managers: &[&[u8]]) -> Vec<(Option<String>, String)> {
+    let managers = managers
+        .iter()
+        .map(|manager| named_block("Contents/CMgr", manager.to_vec()));
+    let tree = named_block(crate::assembly::TREE_SECTION, text.into_bytes());
+    let scan = synthetic_scan(std::iter::once(tree).chain(managers).collect(), Vec::new());
     crate::assembly::read(&ctx(), &scan)
         .expect("read")
         .expect("an assembly document")
@@ -70,10 +72,27 @@ fn a_flexible_part_without_an_instance_that_names_it_is_reported_without_a_name(
     assert_eq!(unnamed.len(), 1, "{unnamed:?}");
     assert_eq!(unnamed[0].0, None);
 
+    // Two sections that differ: each of them can hold the references.
+    for managers in [[&b"moMate"[..], references], [references, b"moMate"]] {
+        let tree = two_instances_of_one_part("0", "");
+        assert_eq!(losses_with_managers(tree, &managers), unnamed);
+    }
+}
+
+#[test]
+fn a_flexible_part_that_the_active_configuration_does_not_show_is_no_loss() {
+    let references = b"moFlexiblePartExtRefData_c";
     let suppressed = two_instances_of_one_part("1", r#" swSuppressed="YES""#);
-    let suppressed = flexible_part_losses(suppressed, references);
-    assert_eq!(suppressed.len(), 1, "{suppressed:?}");
-    assert_eq!(suppressed[0].0, None);
+    assert!(flexible_part_losses(suppressed, references).is_empty());
+
+    // The root model of another configuration.
+    let rigid = two_instances_of_one_part("0", "");
+    let other = format!(
+        r#"<swModel id="21" swFileRef="1" swConfigurationId="1"><swReference id="22" swName="Pin" swReferenceNumber="2" swModelRef="8" swConfigurationId="1" swTransform="{IDENTITY}"/></swModel></swModelList>"#
+    );
+    let both = rigid.replace("</swModelList>", &other);
+    assert_ne!(both, rigid);
+    assert!(flexible_part_losses(both, references).is_empty());
 }
 
 #[test]
