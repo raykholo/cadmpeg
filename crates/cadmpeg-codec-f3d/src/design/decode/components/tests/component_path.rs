@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Component-path carriers of any length.
 
+use super::current_pose::{with_typed_reference, COMPONENT_TYPE, OCCURRENCE_TYPE};
 use crate::records::component_path::{
     ComponentPathTransform, DesignComponentPath, DesignComponentPathElement,
     DesignComponentPathElementKind as Kind,
@@ -81,6 +82,25 @@ fn a_path_of_any_length_keeps_each_element_and_its_discriminator() {
         assert_eq!(carrier.elements, elements);
         assert_eq!(carrier.transform, Some(translation(0.5)));
     }
+}
+
+#[test]
+fn a_path_of_typed_elements_reads_with_zero_instance_discriminators() {
+    let magic = Some(crate::metastream::MODERN_SERIALIZER_MAGIC);
+    let elements = [(159, 0), (200, 0), (300, 0), (400, 0)];
+    let mut bytes = path_carrier_with_tail(11, &elements, translation(0.5), false);
+    for (record, type_guid) in [
+        (159, COMPONENT_TYPE),
+        (200, OCCURRENCE_TYPE),
+        (300, OCCURRENCE_TYPE),
+        (400, OCCURRENCE_TYPE),
+    ] {
+        bytes = with_typed_reference(&bytes, record, type_guid);
+    }
+    let carrier = crate::xref::component_path_carrier(&bytes, magic).expect("typed path");
+    assert_eq!(carrier.elements, elements);
+    assert_eq!(carrier.transform, Some(translation(0.5)));
+    assert!(!crate::xref::local_component_path_unadmitted(&bytes, magic));
 }
 
 #[test]
