@@ -786,6 +786,45 @@ impl<'a> ModelTables<'a> {
         Some((vertex?, curves))
     }
 
+    /// The one vertex of a ring whose edges all collapse to it, and their
+    /// curves. Unlike [`Self::point_loop`], the coedges can have pcurves: the
+    /// caller knows that the face covers its closed surface whole.
+    pub(super) fn collapsed_ring(
+        &self,
+        lp: &Loop,
+    ) -> Option<(&'a cadmpeg_ir::ids::VertexId, Vec<&'a str>)> {
+        let mut vertex = None;
+        let mut curves = Vec::new();
+        for coedge_id in lp.coedges() {
+            let coedge = self.coedges.get(coedge_id.as_str()).copied()?;
+            if coedge.use_curve.is_some() {
+                return None;
+            }
+            let edge = self.edges.get(coedge.edge.as_str()).copied()?;
+            let start = single_vertex(edge)?;
+            if vertex.is_some_and(|vertex| vertex != start) {
+                return None;
+            }
+            vertex = Some(start);
+            if let Some(curve) = edge.curve() {
+                let curve = self.curves.get(curve.as_str()).copied()?;
+                if !matches!(
+                    curve.geometry.solved(),
+                    Some(SolvedCurveGeometry::Degenerate(_))
+                ) {
+                    return None;
+                }
+                curves.push(curve.id.as_str());
+            } else if !self
+                .collapsed_curveless_coedges
+                .contains(coedge_id.as_str())
+            {
+                return None;
+            }
+        }
+        Some((vertex?, curves))
+    }
+
     fn is_point_loop(&self, lp: &Loop) -> bool {
         let mut vertex = None;
         for coedge_id in lp.coedges() {
@@ -1306,7 +1345,32 @@ pub(super) fn emit_face_with<'a, S: EmitStore<'a>>(
     }
 
     let face_loops = face.loops.boundary()?;
-    let loop_ids: Vec<&'a LoopId> = face_loops.iter().collect();
+    let mut loop_ids: Vec<&'a LoopId> = face_loops.iter().collect();
+    let whole = matches!(outer_bound, Some(OuterBound::Closed(_)));
+    if let Some(OuterBound::Closed(bound)) = &outer_bound {
+        if matches!(bound.as_ref(), closed_surfaces::ClosedBound::Seams(_)) {
+            // The seams bound the whole surface. A loop over collapsed edges
+            // adds no boundary to them.
+            for loop_id in std::mem::take(&mut loop_ids) {
+                let tables = s.tables();
+                let ring = tables
+                    .loops
+                    .get(loop_id.as_str())
+                    .copied()
+                    .and_then(|lp| tables.collapsed_ring(lp));
+                let Some((vertex, curves)) = ring else {
+                    continue;
+                };
+                let point = tables.vertices.get(vertex.as_str()).copied();
+                for curve in curves {
+                    s.record_point_loop_curve(curve);
+                }
+                if let Some(vertex) = point {
+                    s.record_point_loop_point(vertex.point.as_str());
+                }
+            }
+        }
+    }
     let seam_ring: Vec<bool> = loop_ids
         .iter()
         .map(|loop_id| s.tables().seam_rings.contains_key(loop_id.as_str()))
@@ -1320,7 +1384,7 @@ pub(super) fn emit_face_with<'a, S: EmitStore<'a>>(
         let loop_id = loop_ids[index];
         let lid = loop_id.as_str();
         let beside_a_bound = !bound_refs.is_empty() || face_bounds.iter().any(Option::is_some);
-        if let Some(loop_ref) = emit_loop_with(s, lid, beside_a_bound) {
+        if let Some(loop_ref) = emit_loop_with(s, lid, beside_a_bound, whole) {
             let kind = if face.loop_role(loop_id) == LoopBoundaryRole::Outer {
                 "FACE_OUTER_BOUND"
             } else {
@@ -1435,6 +1499,7 @@ fn emit_loop_with<'a, S: EmitStore<'a>>(
     s: &mut S,
     loop_id: &'a str,
     beside_a_bound: bool,
+    whole: bool,
 ) -> Option<Ref> {
     let Some(lp) = s.tables().loops.get(loop_id).copied() else {
         s.topology_relation_loss(
@@ -1449,6 +1514,7 @@ fn emit_loop_with<'a, S: EmitStore<'a>>(
         LoopBoundary::Ring(_) => s
             .tables()
             .point_loop(lp)
+            .or_else(|| whole.then(|| s.tables().collapsed_ring(lp)).flatten())
             .map(|(vertex, curves)| (vertex, curves, Vec::new()))
             .or_else(|| {
                 beside_a_bound

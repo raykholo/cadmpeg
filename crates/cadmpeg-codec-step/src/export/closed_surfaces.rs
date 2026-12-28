@@ -44,13 +44,15 @@ impl Builder<'_> {
         let Some(face_loops) = face.loops.boundary() else {
             return Ok(None);
         };
+        let mut vertex_loops = false;
+        let mut collapsed_rings = false;
         for id in face_loops {
-            if !self
-                .loops
-                .get(id.as_str())
-                .is_some_and(|lp| matches!(lp.boundary, LoopBoundary::Vertex { .. }))
-            {
-                return Ok(None);
+            match self.loops.get(id.as_str()).copied() {
+                Some(lp) if matches!(lp.boundary, LoopBoundary::Vertex { .. }) => {
+                    vertex_loops = true;
+                }
+                Some(lp) if self.tables.collapsed_ring(lp).is_some() => collapsed_rings = true,
+                _ => return Ok(None),
             }
         }
         let Some(surface) = self
@@ -98,7 +100,7 @@ impl Builder<'_> {
                 }))
             }
             SolvedSurfaceGeometry::Torus(_) => return Ok(self.spindle_bound(face)),
-            SolvedSurfaceGeometry::Nurbs(n) => {
+            SolvedSurfaceGeometry::Nurbs(n) if !collapsed_rings => {
                 let tolerance = if face_loops.is_empty() {
                     0.0
                 } else {
@@ -121,6 +123,8 @@ impl Builder<'_> {
             Ok(Some(bound))
         } else if matches!(bound, ClosedBound::Poles(_)) {
             Ok(Some(ClosedBound::Stated))
+        } else if !vertex_loops {
+            Ok(Some(bound))
         } else {
             Ok(None)
         }

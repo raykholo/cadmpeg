@@ -2092,15 +2092,18 @@ round the sphere, and its direction states which side of the circle the face
 covers.
 
 An `ADVANCED_FACE` in an advanced BREP retains the nonempty `FACE.bounds`
-cardinality. A whole spherical face can have a `VERTEX_LOOP` at a pole. A
-whole ring-torus face can have one seam loop: two closed edges meet at one
-vertex, and the loop uses each edge once in each direction. Each seam curve
-has two pcurves on the face surface, one at each end of the corresponding
-periodic parameter interval. A `SEAM_EDGE` selects the pcurve of its use.
-The same topology applies to a doubly periodic B-spline surface, with exact
-B-spline isolines as the seam curves. A periodic B-spline surface whose two
-remaining domain sides collapse to poles has vertex boundaries at those
-poles. A closed shell over one such whole face has zero open edge uses.
+cardinality. A whole spherical face can have a `VERTEX_LOOP` at a pole. The
+writer states a loop of a whole sphere or spindle-torus sheet whose edges all
+collapse to one vertex as such a `VERTEX_LOOP`. On a whole ring torus such a
+loop adds no boundary, and the writer leaves it out. A whole ring-torus face
+can have one seam loop: two closed edges meet at one vertex, and the loop uses
+each edge once in each direction. Each seam curve has two pcurves on the face
+surface, one at each end of the corresponding periodic parameter interval. A
+`SEAM_EDGE` selects the pcurve of its use. The same topology applies to a
+doubly periodic B-spline surface, with exact B-spline isolines as the seam
+curves. A periodic B-spline surface whose two remaining domain sides collapse
+to poles has vertex boundaries at those poles. A closed shell over one such
+whole face has zero open edge uses.
 
 A `DEGENERATE_TOROIDAL_SURFACE` has positive major radius `R`, tube radius
 `r > R`, and a boolean `select_outer`. Its parameterization is
