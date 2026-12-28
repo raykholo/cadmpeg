@@ -318,6 +318,8 @@ enum OnFace {
     Closed,
     /// `Closed` on a face with one edge whose curve is not read.
     ClosedUnread,
+    /// `Closed` on a face that stores no loops.
+    ClosedLoopless,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -337,7 +339,10 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         sketch["featureId"] = json!("side-sketch");
         sketch["name"] = json!("side-sketch");
         sketch["constraints"] = json!([]);
-        let mut entities = if matches!(form, OnFace::Closed | OnFace::ClosedUnread) {
+        let mut entities = if matches!(
+            form,
+            OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless
+        ) {
             let mut cut = line("cut", [6.0, 1.0], [6.0, 9.0]);
             cut["isConstruction"] = json!(true);
             vec![
@@ -395,15 +400,23 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
     let coedges: Vec<_> = (0..4)
         .map(|i| json!({"edgeId":format!("rim{i}"),"orientation":true}))
         .collect();
+    let loops = if form == OnFace::ClosedLoopless {
+        json!([])
+    } else {
+        json!([{"type":"OUTER","coedges":coedges}])
+    };
     let state = json!({"btType":"BTExportModelBodiesResponse-734",
         "microversionId":{"theId":"synthetic-microversion"},
         "bodies":[{"id":"body","vertices":vertices,"edges":edges,"faces":[{"id":"side","orientation":true,
-            "loops":[{"type":"OUTER","coedges":coedges}],
+            "loops":loops,
             "surface":{"type":"PLANE","origin":point([0.0, 0.0]),
                 "normal":{"x":0.0,"y":0.0,"z":1.0}}}]}]});
     let mut matrix = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":[
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 0.0, 1.0]}]});
-    if matches!(form, OnFace::Closed | OnFace::ClosedUnread) {
+    if matches!(
+        form,
+        OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless
+    ) {
         // Without this list the file does not show that it holds no curve `gone`.
         matrix["sketches"][0]["entities"] = json!([]);
     }
@@ -513,12 +526,14 @@ fn a_closed_region_on_a_face_with_an_unread_edge_is_refused() {
     let result = on_face(OnFace::Closed, 1);
     assert_eq!(outer(&result, "boss").len(), 4);
     review::validate(result);
-    let result = on_face(OnFace::ClosedUnread, 1);
-    assert!(
-        refused(&result, "can divide the region and are not used"),
-        "{:?}",
-        result.report().losses
-    );
+    for form in [OnFace::ClosedUnread, OnFace::ClosedLoopless] {
+        let result = on_face(form, 1);
+        assert!(
+            refused(&result, "can divide the region and are not used"),
+            "{:?}",
+            result.report().losses
+        );
+    }
 }
 
 // The pick also names `cut`, which is construction geometry, or `gone`, which no file holds.
