@@ -510,3 +510,15 @@ Need: The feature list of a linked Part Studio with a suppression that depends o
 Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
 
 Note: The decoder takes `suppressed` and charges `history.suppression-configuration-assumed`.
+
+## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
+
+Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?
+
+Known: On counterclockwise circles and arcs the faces of the resulting bodies show that `-1` marks the start and `1` the end (`onshape.md`, directed trimmed sketch regions). No stored state that shows a trimmed ellipse or a trimmed clockwise arc was available.
+
+Need: Extrude regions that a part of an ellipse and a part of a clockwise arc bound, each longer and shorter than half a turn, and compare the faces of the resulting bodies with the vertex sides.
+
+Conflict: The opposite reading keeps the other part of the curve and gives another profile.
+
+Note: The decoder reads the stored direction of the curve and charges `sketch.region-arc-sense-assumed`.
