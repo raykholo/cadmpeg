@@ -32,7 +32,6 @@ cadmpeg_ir::loss_codes! {
     OccurrenceExpansionCyclic => "occurrence.expansion-cyclic",
     OccurrenceRootInferenceBlocked => "occurrence.root-inference-blocked",
     OccurrencePlacementMalformed => "occurrence.placement-malformed",
-    ProductMemberNotRepresented => "product.member-not-represented",
     ProductNameNotRepresented => "product.name-not-represented",
     ProductNameAmbiguous => "product.name-ambiguous",
     ProductBodyOwnershipAmbiguous => "product.body-ownership-ambiguous",
@@ -177,7 +176,6 @@ impl IgesLossCode {
             | Self::OccurrenceExpansionCyclic
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
-            | Self::ProductMemberNotRepresented
             | Self::ProductNameNotRepresented
             | Self::ProductNameAmbiguous
             | Self::ProductBodyOwnershipAmbiguous
@@ -307,9 +305,7 @@ impl IgesLossCode {
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
             | Self::ProjectionInvalid => LossTaxonomy::DecodeDiagnostic,
-            Self::ProductMemberNotRepresented | Self::ProductBodyOwnershipAmbiguous => {
-                LossTaxonomy::ObjectRecordsUntransferred
-            }
+            Self::ProductBodyOwnershipAmbiguous => LossTaxonomy::ObjectRecordsUntransferred,
             Self::ProductNameNotRepresented
             | Self::ProductNameAmbiguous
             | Self::FaceNameAmbiguous
@@ -464,7 +460,6 @@ mod tests {
                 "occurrence.expansion-cyclic",
                 "occurrence.root-inference-blocked",
                 "occurrence.placement-malformed",
-                "product.member-not-represented",
                 "product.name-not-represented",
                 "product.name-ambiguous",
                 "product.body-ownership-ambiguous",

@@ -207,18 +207,6 @@ pub(super) fn project(
                         definition.bodies.push(body.clone());
                     }
                 }
-            } else if matches!(entries[member].entity_type, 412 | 414) && admitted.contains(member)
-            {
-                push_attributed_loss(
-                    losses,
-                    entry,
-                    IgesLossCode::ProductMemberNotRepresented,
-                    format_args!(
-                        "array member D{member} retains its native base, pattern parameters and \
-                         selection mask; expanded body ownership and selected placements are \
-                         not represented"
-                    ),
-                );
             }
         }
         ir.model.product_definitions.push(definition);

@@ -736,11 +736,6 @@ fn read_without_instances_keeps_all_bodies_at_the_document_root() {
         read.ir().model.product_definitions[0].bodies,
         vec![read.ir().geometry.bodies[0].id.clone()]
     );
-    assert!(!read
-        .report()
-        .losses
-        .iter()
-        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
 }
 
 #[test]
@@ -907,7 +902,7 @@ fn read_malformed_members_suppress_root_inference() {
 }
 
 #[test]
-fn read_arrays_remain_native_with_an_explicit_product_loss() {
+fn read_arrays_in_a_definition_remain_native_with_one_loss() {
     use crate::test_support::test_owned::owned_spec;
     for (parameters, arena_name) in [
         ("412,1,1,0,0,0,2,2,10,10,0,0,0;", "rectangular_arrays"),
@@ -922,11 +917,14 @@ fn read_arrays_remain_native_with_an_explicit_product_loss() {
         assert_valid_model(read.ir());
         assert_eq!(arena(&read, arena_name).len(), 1);
         assert_eq!(read.ir().model.occurrences.len(), 1);
-        assert!(read
-            .report()
-            .losses
-            .iter()
-            .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+        let arrays = read.report().losses.iter().filter(|loss| {
+            loss.code == IgesLossCode::EntityRetainedUnprojected.kind()
+                && loss
+                    .provenance
+                    .as_ref()
+                    .is_some_and(|source| source.tag.as_deref() == Some("directory_entry:D3"))
+        });
+        assert_eq!(arrays.count(), 1);
     }
 }
 
@@ -990,21 +988,4 @@ fn read_geometry_depth_keeps_the_product_graph() {
                 .any(|loss| loss.code == IgesLossCode::ProjectionInvalid.kind()));
         }
     }
-}
-
-#[test]
-fn read_unreferenced_array_does_not_charge_product_member_loss() {
-    use crate::test_support::test_owned::owned_spec;
-
-    let read = decode(owned_spec(
-        "LINE 110,0,0,0,1,0,0;\nARRAY 412,1,1,0,0,0,2,2,10,10,0,0,0;\nPART@00000200 308,0,4HPart,1,1;\nUSE 408,5;",
-    ));
-    assert_valid_model(read.ir());
-    assert_eq!(arena(&read, "rectangular_arrays").len(), 1);
-    assert_eq!(read.ir().model.occurrences.len(), 1);
-    assert!(!read
-        .report()
-        .losses
-        .iter()
-        .any(|loss| loss.code == IgesLossCode::ProductMemberNotRepresented.kind()));
 }

@@ -659,7 +659,7 @@ A blank status of `01` makes an occurrence hidden. Instance colors and levels ke
 
 Curves, points, notes, and other members without a decoded body or child occurrence keep their existing projections and charge no product loss. A definition with no body or child occurrence contributes its name and its incoming occurrences. A curve or point in the free-geometry wire body remains at the document root. Type 320 and Type 420 placements use the same neutral path, including their three positive scale factors. Their type flags, reference designators, display templates, and connect-point correspondence remain in the native arenas, because the neutral product records have no corresponding members.
 
-Type 412 and Type 414 arrays that are members of a placed definition remain in their native arenas and charge `iges/product.member-not-represented`. Those arenas retain base identity, pattern parameters, and selection masks; they contain no expanded selected placements or neutral body ownership for the base. No array placement is inferred from an unexpanded native record.
+Type 412 and Type 414 arrays that are members of a placed definition remain in their native arenas, and each charges `iges/entity.retained-unprojected`. Those arenas retain base identity, pattern parameters, and selection masks; they contain no expanded selected placements or neutral body ownership for the base. No array placement is inferred from an unexpanded native record.
 
 ### Semantic subfigure output
 
