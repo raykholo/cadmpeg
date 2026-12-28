@@ -283,11 +283,12 @@ fn curve_path(
             .ok_or("the path edges do not form one open or closed chain")?
     };
     let ordered = order.into_iter().map(|at| ids[at]).collect::<Vec<_>>();
-    Ok(picks::selection(picks::edge_picks(
+    Ok(picks::selection(picks::witnessed_picks(
         source,
         "edges",
         &ordered,
         Some(&state),
+        picks::WitnessKind::Edge,
     )?)?)
 }
 

@@ -590,3 +590,36 @@ fn empty_mate_limits_and_connector_query_state_no_quantity() {
     };
     assert!(limits.is_empty());
 }
+
+#[test]
+fn enabled_unknown_switch_and_unrelated_parameter_report_unresolved_limits() {
+    for (parameters, expected) in [
+        (
+            json!([{"parameterId":"enableAngularOffset","value":true}]),
+            "enableAngularOffset",
+        ),
+        (
+            json!([{"parameterId":"limitsEnabled","value":false},{"parameterId":"customLimitStiffness","value":5.0}]),
+            "customLimitStiffness",
+        ),
+    ] {
+        let mut def = definition();
+        def["rootAssembly"]["features"] = json!([mate("nativeMate", "REVOLUTE")]);
+        let bytes = edited(def, |members| {
+            members["assemblies/assembly/features.json"]["features"] =
+                json!([{"featureId":"nativeMate","parameters":parameters}]);
+        });
+        let (_, report) = decode(&bytes);
+        assert_eq!(
+            count(
+                &report,
+                "onshape/assembly.mate-limits-unresolved",
+                expected,
+                Charge::Note
+            ),
+            1,
+            "{parameters}: {:?}",
+            report.losses()
+        );
+    }
+}

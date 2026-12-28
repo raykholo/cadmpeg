@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Evaluated mate connector projection.
 
+use super::Rows;
 use super::{key, Structure};
-use super::{split_rows, Rows};
 use crate::archive::source_record;
 use crate::error::Error;
 use crate::loss::OnshapeLossCode;
@@ -38,6 +38,7 @@ pub(in crate::reader) struct Mate {
 pub(super) fn project(
     structure: &mut Structure<'_, '_>,
     assembly: &Value,
+    features: &super::Rows<'_>,
     path: &[String],
     suppressed: bool,
     source: &str,
@@ -46,14 +47,14 @@ pub(super) fn project(
     if structure.mate_exhausted {
         return Ok(());
     }
-    let features = match split_rows(assembly, "features") {
-        Rows::Read(features) => features,
+    let features = match features {
+        Rows::Read(features) => *features,
         Rows::Bounded(reason) => {
             structure.mate_loss(
                 &mut notes,
                 &key(path),
                 OnshapeLossCode::MateUnsupported,
-                reason,
+                reason.clone(),
             )?;
             return Ok(());
         }
@@ -62,7 +63,7 @@ pub(super) fn project(
                 &format!("{source}/features"),
                 &key(path),
                 (Cause::Unreadable, OnshapeLossCode::MateUnsupported),
-                reason,
+                reason.clone(),
             );
             return Ok(());
         }
@@ -578,10 +579,9 @@ fn quantities(
             continue;
         }
         let tokens = name_tokens(&name);
-        // A boolean enable switch states a mode. It is not a limit value.
         if null
             || switches.iter().any(|switch| switch.governs(&tokens))
-            || (value.is_boolean() && Switch::new(&name).is_some())
+            || (value.as_bool() == Some(true) && MODE_SWITCHES.contains(&name.as_str()))
             || value.as_bool() == Some(false)
             || (offset && states_zero(value))
         {
@@ -721,6 +721,16 @@ fn name_tokens(name: &str) -> Vec<String> {
     tokens
 }
 
+/// The switches that state a mode when on. Another switch that is on names a limit or offset
+/// that has no reading.
+const MODE_SWITCHES: [&str; 5] = [
+    "limitsEnabled",
+    "offsetEnabled",
+    "mateOffsetEnabled",
+    "minimumLimitEnabled",
+    "maximumLimitEnabled",
+];
+
 /// An `enable` switch: the limit or offset family it names and the
 /// qualifying words of its own name. The word `mate` qualifies nothing.
 struct Switch {
@@ -752,6 +762,25 @@ impl Switch {
             .iter()
             .filter(|token| !is_family(token.as_str()))
             .collect();
+        if self.qualifiers.is_empty() {
+            return own.iter().all(|token| {
+                matches!(
+                    token.as_str(),
+                    "minimum"
+                        | "maximum"
+                        | "min"
+                        | "max"
+                        | "value"
+                        | "x"
+                        | "y"
+                        | "z"
+                        | "axial"
+                        | "euler"
+                        | "cone"
+                        | "angle"
+                )
+            });
+        }
         self.qualifiers.iter().all(|token| own.contains(&token))
             || (!own.is_empty() && own.iter().all(|token| self.qualifiers.contains(token)))
     }

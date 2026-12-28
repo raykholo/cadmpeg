@@ -494,11 +494,12 @@ fn edge_circle(
         return Ok(None);
     };
     let radial = topology::sub(circle.start, circle.center);
-    let picked = picks::edge_picks(
+    let picked = picks::witnessed_picks(
         source,
         key,
         &[circle.edge.as_str()],
         context.state(source).as_deref(),
+        picks::WitnessKind::Edge,
     )?;
     Ok(Some(AxisCircle {
         center: circle.center,

@@ -161,33 +161,63 @@ pub(super) fn set_references<'a>(
 /// How a query list is read: with its repeats, or as a set.
 type Listed = for<'a, 'b> fn(&'a Source<'b>, &'static str) -> Reading<Vec<&'a str>>;
 
-pub(super) fn edge_picks(
-    source: &Source<'_>,
-    key: &str,
-    ids: &[&str],
-    state: Option<&InputState>,
-) -> Mapping<Vec<Picked>> {
-    witnessed_picks(source, key, ids, |id| {
-        state
-            .and_then(|state| state.samples.iter().find(|sample| sample.edge == id))
-            .map(witness)
-    })
+#[derive(Clone, Copy)]
+pub(super) enum WitnessKind {
+    Edge,
+    Face,
 }
 
 fn produced(source: &Source<'_>, key: &str, id: &str) -> Mapping<Picked> {
     native(id, source.producer(key, id).map(NativeOwner::Feature))
 }
 
-fn witnessed_picks(
+pub(super) fn witnessed_picks(
     source: &Source<'_>,
     key: &str,
     ids: &[&str],
-    witness_of: impl Fn(&str) -> Option<Witness>,
+    state: Option<&InputState>,
+    kind: WitnessKind,
 ) -> Mapping<Vec<Picked>> {
+    let edges = matches!(kind, WitnessKind::Edge)
+        .then_some(())
+        .and(state)
+        .filter(|s| ids.len() > 1 && s.samples.len() > 1)
+        .map(|s| {
+            s.samples
+                .iter()
+                .map(|e| (e.edge.as_str(), e))
+                .collect::<std::collections::HashMap<_, _>>()
+        });
+    let faces = matches!(kind, WitnessKind::Face)
+        .then_some(())
+        .and(state)
+        .filter(|s| ids.len() > 1 && s.faces.len() > 1)
+        .map(|s| {
+            s.faces
+                .iter()
+                .map(|f| (f.face.as_str(), f))
+                .collect::<std::collections::HashMap<_, _>>()
+        });
     ids.iter()
         .map(|id| {
             let mut picked = produced(source, key, id)?;
-            picked.witness = witness_of(id);
+            picked.witness = match (kind, state) {
+                (WitnessKind::Edge, Some(s)) => edges
+                    .as_ref()
+                    .map_or_else(
+                        || s.samples.iter().find(|e| e.edge == *id),
+                        |m| m.get(id).copied(),
+                    )
+                    .map(witness),
+                (WitnessKind::Face, Some(s)) => faces
+                    .as_ref()
+                    .map_or_else(
+                        || s.faces.iter().find(|f| f.face == *id),
+                        |m| m.get(id).copied(),
+                    )
+                    .and_then(face_witness),
+                (_, None) => None,
+            };
             Ok(picked)
         })
         .collect()
@@ -245,7 +275,7 @@ pub(super) fn edge_start(
     let other_planes = samples
         .iter()
         .any(|sample| level(sample).is_none_or(|other| (other - start).abs() > EDGE_LEVEL_MM));
-    let picked = edge_picks(source, KEY, &[id], Some(&state))?;
+    let picked = witnessed_picks(source, KEY, &[id], Some(&state), WitnessKind::Edge)?;
     source.usage.account(&[KEY]);
     Ok(Some(EdgeStart {
         point: Construction::new(
@@ -324,18 +354,25 @@ fn principal_entity(name: &str) -> Option<PrincipalEntity> {
     }
 }
 
-/// The default plane, or the construction-plane feature, that the one query under `key` names.
-fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
-    let name = features::datum_plane(source.record, key)?;
-    let Some(entity) = name.as_deref().and_then(principal_entity) else {
-        return Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
-            feature,
-            part: None,
-        }));
-    };
-    Ok(Some(PickTarget::Principal {
-        entity,
-        container: None,
+/// The construction-plane feature that the one query under `key` names or, where
+/// `allow_principal` holds, the default plane.
+fn plane_target(
+    source: &Source<'_>,
+    key: &str,
+    allow_principal: bool,
+) -> Reading<Option<PickTarget>> {
+    if allow_principal {
+        let name = features::datum_plane(source.record, key)?;
+        if let Some(entity) = name.as_deref().and_then(principal_entity) {
+            return Ok(Some(PickTarget::Principal {
+                entity,
+                container: None,
+            }));
+        }
+    }
+    Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
+        feature,
+        part: None,
     }))
 }
 
@@ -371,28 +408,14 @@ pub(super) fn vertex_construction(
     ))
 }
 
-/// The plane of the construction-plane feature that the one query under `key` names.
-pub(super) fn datum_construction(
-    source: &Source<'_>,
-    key: &'static str,
-) -> Reading<Option<Construction<kinds::Plane>>> {
-    let Some(feature) = datum(source, key)? else {
-        return Ok(None);
-    };
-    source.usage.account(&[key]);
-    coincident_plane(PickTarget::Datum {
-        feature,
-        part: None,
-    })
-    .map(Some)
-}
-
-/// The default or construction plane that the one query under `key` names.
+/// The construction plane, or where `allow_principal` holds the default plane, that the one
+/// query under `key` names.
 pub(super) fn plane_construction(
     source: &Source<'_>,
     key: &'static str,
+    allow_principal: bool,
 ) -> Reading<Option<Construction<kinds::Plane>>> {
-    let Some(target) = plane_target(source, key)? else {
+    let Some(target) = plane_target(source, key, allow_principal)? else {
         return Ok(None);
     };
     source.usage.account(&[key]);
@@ -441,7 +464,7 @@ fn listed_in<O: MemberOrder>(
     state: Option<&InputState>,
     listed: Listed,
 ) -> Reading<Selection<O>> {
-    if let Some(target) = plane_target(source, key)? {
+    if let Some(target) = plane_target(source, key, true)? {
         source.usage.account(&[key]);
         return Ok(selection(vec![Picked::new(target)])?);
     }
@@ -452,7 +475,13 @@ fn listed_in<O: MemberOrder>(
             format!("{key} has no selected ids"),
         ));
     }
-    Ok(selection(face_picks(source, key, &ids, state)?)?)
+    Ok(selection(witnessed_picks(
+        source,
+        key,
+        &ids,
+        state,
+        WitnessKind::Face,
+    )?)?)
 }
 
 /// Whether every face that `key` selects is a plane in `state`.
@@ -472,19 +501,6 @@ pub(super) fn planar(
     }))
 }
 
-pub(super) fn face_picks(
-    source: &Source<'_>,
-    key: &str,
-    ids: &[&str],
-    state: Option<&InputState>,
-) -> Mapping<Vec<Picked>> {
-    witnessed_picks(source, key, ids, |id| {
-        state
-            .and_then(|state| state.faces.iter().find(|sample| sample.face == id))
-            .and_then(face_witness)
-    })
-}
-
 fn face_witness(sample: &FaceSample) -> Option<Witness> {
     Some(Witness {
         point: Some(FinitePoint3::new(sample.origin.into())?),
@@ -493,13 +509,10 @@ fn face_witness(sample: &FaceSample) -> Option<Witness> {
     })
 }
 
-pub(in crate::reader::design) fn model_edge(
-    sample: &EdgeSample,
-    maker: Option<&FeatureId>,
-) -> Mapping<OrderedSelection> {
-    let mut picked = native(&sample.edge, maker.cloned().map(NativeOwner::Feature))?;
-    picked.witness = Some(witness(sample));
-    selection(vec![picked])
+#[derive(Clone, Copy)]
+pub(in crate::reader::design) enum ModelRef<'a> {
+    Edge(&'a EdgeSample),
+    Vertex(&'a ModelVertex),
 }
 
 /// The pick of `external`, geometry outside the sketch that names it.
@@ -532,15 +545,22 @@ pub(in crate::reader::design) fn outside(external: &External) -> Mapping<Ordered
     selection(vec![picked])
 }
 
-pub(in crate::reader::design) fn model_vertex(
-    vertex: &ModelVertex,
+pub(in crate::reader::design) fn model_pick(
+    target: ModelRef<'_>,
     maker: Option<&FeatureId>,
 ) -> Mapping<OrderedSelection> {
-    let mut picked = native(&vertex.id, maker.cloned().map(NativeOwner::Feature))?;
-    picked.witness = Some(Witness {
-        point: FinitePoint3::new(vertex.at.into()),
-        ..Witness::default()
-    });
+    let (id, witness) = match target {
+        ModelRef::Edge(sample) => (sample.edge.as_str(), witness(sample)),
+        ModelRef::Vertex(vertex) => (
+            vertex.id.as_str(),
+            Witness {
+                point: FinitePoint3::new(vertex.at.into()),
+                ..Witness::default()
+            },
+        ),
+    };
+    let mut picked = native(id, maker.cloned().map(NativeOwner::Feature))?;
+    picked.witness = Some(witness);
     selection(vec![picked])
 }
 
@@ -675,27 +695,19 @@ fn listed_ids<O: MemberOrder>(
             format!("{key} has no selected ids"),
         ));
     }
-    Ok(owned_ids(source, key, ids)?)
+    Ok(native_ids(&ids, Some((source, key)))?)
 }
 
-pub(super) fn owned_ids<O: MemberOrder>(
-    source: &Source<'_>,
-    key: &str,
-    ids: Vec<&str>,
+pub(in crate::reader::design) fn native_ids<O: MemberOrder>(
+    ids: &[&str],
+    owner: Option<(&Source<'_>, &str)>,
 ) -> Mapping<Selection<O>> {
     selection(
-        ids.into_iter()
-            .map(|id| produced(source, key, id))
-            .collect::<Mapping<_>>()?,
-    )
-}
-
-pub(in crate::reader::design) fn named_ids<O: MemberOrder>(
-    ids: Vec<&str>,
-) -> Mapping<Selection<O>> {
-    selection(
-        ids.into_iter()
-            .map(|id| native(id, None))
+        ids.iter()
+            .map(|id| match owner {
+                Some((source, key)) => produced(source, key, id),
+                None => native(id, None),
+            })
             .collect::<Mapping<_>>()?,
     )
 }
