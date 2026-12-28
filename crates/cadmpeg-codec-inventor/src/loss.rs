@@ -49,6 +49,12 @@ pub(crate) enum InventorLossCode {
     /// A face states no loop on a plane, cylinder, or cone; the face is
     /// stated partial.
     TopologyFaceBoundaryUnstated,
+    /// A body stated as a sheet closes on almost all of its edges, and the
+    /// source stores no other use of the open edges.
+    TopologyBodyNearlyClosed,
+    /// The decode leaves out a face, or a side of a face, of a body that is
+    /// closed otherwise.
+    TopologyBodyFaceLeftOut,
     /// A stored body states that it is not part of the part's final solid,
     /// and the neutral geometry holds it as a body of the model.
     TopologyBodyOutsideFinalSolid,
@@ -673,6 +679,8 @@ impl InventorLossCode {
                 "geometry.tolerant-coedge-extension-tail-unread"
             }
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
+            Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::TopologyBodyOutsideFinalSolid => "topology.body-outside-final-solid",
             Self::RseSegmentPairUntyped => "rse.segment-pair-untyped",
             Self::RseAuxiliarySectionUntyped => "rse.auxiliary-section-untyped",
@@ -1004,9 +1012,10 @@ impl InventorLossCode {
             | Self::GeometryProceduralSurfaceNotTransferred
             | Self::AssemblyChangedSolidNative
             | Self::AssemblyCosmeticWeldNative => LossTaxonomy::GeometryNotTransferred,
-            Self::TopologyFaceBoundaryUnstated | Self::TopologyBodyOutsideFinalSolid => {
-                LossTaxonomy::TopologyNotTransferred
-            }
+            Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyFaceBoundaryUnstated
+            | Self::TopologyBodyFaceLeftOut
+            | Self::TopologyBodyOutsideFinalSolid => LossTaxonomy::TopologyNotTransferred,
             Self::DrawingNativeOnly
             | Self::RseSegmentPairUntyped
             | Self::RseAuxiliarySectionUntyped
@@ -1297,6 +1306,8 @@ mod tests {
                 "geometry.tolerant-coedge-extension-unsettled",
                 "geometry.tolerant-coedge-extension-tail-unread",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "topology.body-outside-final-solid",
                 "rse.segment-pair-untyped",
                 "rse.auxiliary-section-untyped",

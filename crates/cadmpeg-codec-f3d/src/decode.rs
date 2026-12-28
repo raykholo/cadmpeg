@@ -25,6 +25,7 @@ use cadmpeg_ir::annotations::StreamHandle;
 use cadmpeg_core::container::ContainerRole;
 
 use crate::native::F3dNative;
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_typed, AsmTransferRemainder};
 use cadmpeg_core::decode::ArenaClass;
 use cadmpeg_core::decode::{DecodeContext, DecodeDepth, Product};
@@ -1764,6 +1765,7 @@ impl<'a> F3dDecodeSession<'a> {
             withheld: _,
             undecoded_procedural_curve_edges: _,
             approximated_procedural_curve_edges: _,
+            nearly_closed_bodies: _,
         } = asm_remainder;
         let (subds, subd_losses) = crate::tsm::decode(ctx, scan, &mut given_up)?;
         // No v11 form states a `cage` yet (its forms are unresolved), so each
@@ -6330,14 +6332,14 @@ fn geometry_losses(decoded: &Brep) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     for open in &decoded.asm.nearly_closed_bodies {
         push_loss_vec(
             &mut losses,
-            F3dLossCode::TopologyBodyNearlyClosed,
+            match open.gap {
+                Gap::Stored => F3dLossCode::TopologyBodyNearlyClosed,
+                Gap::LeftOut => F3dLossCode::TopologyBodyFaceLeftOut,
+            },
             format_args!(
-                "body {}{} is stated as a sheet: {} of the {} edges of its {} faces are open",
+                "body {}{} is not closed: {open}",
                 open.body.as_str(),
-                quoted_body_name(&decoded.asm, &open.body),
-                open.open_edges,
-                open.edges,
-                open.faces
+                quoted_body_name(&decoded.asm, &open.body)
             ),
         );
     }

@@ -3391,6 +3391,15 @@ fn merge_live(target: &mut LiveState, source: &LiveState) {
     merge_bits(&mut target.vertices, &source.vertices);
 }
 
+/// The faces that a face record states. A pick names a record, never the
+/// second side that the decode states for a face inside the material.
+fn stored_faces(topology: &Topology) -> impl Iterator<Item = &cadmpeg_ir::topology::Face> {
+    topology
+        .faces
+        .iter()
+        .filter(|face| !cadmpeg_asm::brep::inner_faces::is_opposite_face(&face.id))
+}
+
 fn apply_delta(
     live: &mut LiveState,
     records: &Topology,
@@ -3436,7 +3445,7 @@ fn apply_delta(
             Arc::make_mut(&mut live.bodies).insert(idx);
         }
     }
-    for face in &records.faces {
+    for face in stored_faces(records) {
         let idx = pool.intern_face(&face.id);
         if !live.faces.contains(idx) {
             Arc::make_mut(&mut live.faces).insert(idx);
@@ -3513,7 +3522,7 @@ impl OwnedReach {
             }
         }
         let mut shell_faces = FastMap::<String, Vec<FaceId>>::default();
-        for face in &geometry.faces {
+        for face in stored_faces(geometry) {
             shell_faces
                 .entry(face.shell.as_str().to_owned())
                 .or_default()
@@ -3613,7 +3622,7 @@ impl<'a> BorrowedReach<'a> {
             }
         }
         let mut shell_faces = FastMap::<&'a str, Vec<&'a FaceId>>::default();
-        for face in &geometry.faces {
+        for face in stored_faces(geometry) {
             shell_faces
                 .entry(face.shell.as_str())
                 .or_default()

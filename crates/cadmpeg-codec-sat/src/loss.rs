@@ -47,6 +47,12 @@ pub(crate) enum SatLossCode {
     /// A face states no loop on a plane, cylinder, or cone; the face is
     /// stated partial.
     TopologyFaceBoundaryUnstated,
+    /// A body stated as a sheet closes on almost all of its edges, and the
+    /// source stores no other use of the open edges.
+    TopologyBodyNearlyClosed,
+    /// The decode leaves out a face, or a side of a face, of a body that is
+    /// closed otherwise.
+    TopologyBodyFaceLeftOut,
     /// A body-owned source wire cannot use the IR's shell ownership.
     TopologyWireOwnerUnprojected,
     /// A framed record has no leading source-name component.
@@ -88,6 +94,8 @@ impl SatLossCode {
             Self::VertexToleranceUnresolved => "vertex.tolerance-unresolved",
             Self::EdgeToleranceUnresolved => "edge.tolerance-unresolved",
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
+            Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::TopologyWireOwnerUnprojected => "topology.wire-owner-unprojected",
             Self::SourceRecordNameUnresolved => "source.record-name-unresolved",
             Self::SourceRecordExtensionsUnprojected => "source.record-extensions-unprojected",
@@ -114,6 +122,8 @@ impl SatLossCode {
             | Self::EdgeToleranceUnresolved
             | Self::VertexToleranceUnresolved
             | Self::TopologyFaceBoundaryUnstated
+            | Self::TopologyBodyNearlyClosed
+            | Self::TopologyBodyFaceLeftOut
             | Self::TopologyWireOwnerUnprojected
             | Self::SourceRecordNameUnresolved
             | Self::SourceRecordExtensionsUnprojected
@@ -143,7 +153,10 @@ impl SatLossCode {
             | Self::SourceStreamLayoutUnprojected => LossTaxonomy::GeometryNotTransferred,
             Self::GeometryHelixAxisAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::SourceDialectUnverified => LossTaxonomy::SourceDialectUnverified,
-            Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
+            Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyFaceBoundaryUnstated | Self::TopologyBodyFaceLeftOut => {
+                LossTaxonomy::TopologyNotTransferred
+            }
             Self::SourceRecordExtensionsUnprojected => LossTaxonomy::GeometryNotTransferred,
             Self::SourceConcatenatedStreamsRecovered
             | Self::HeaderMetadataNoncanonical
@@ -247,6 +260,8 @@ mod tests {
                 "vertex.tolerance-unresolved",
                 "edge.tolerance-unresolved",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "topology.wire-owner-unprojected",
                 "source.record-name-unresolved",
                 "source.record-extensions-unprojected",

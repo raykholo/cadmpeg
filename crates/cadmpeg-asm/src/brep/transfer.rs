@@ -55,6 +55,9 @@ pub struct AsmTransferRemainder {
     /// Cacheless procedural curve edges recovered by fitting an approximate
     /// cubic B-spline curve; the embedding codec emits an approximation loss.
     pub approximated_procedural_curve_edges: Vec<ApproximatedProceduralCurveEdge>,
+    /// Bodies with a gap in a boundary that is closed otherwise; the
+    /// embedding codec charges one loss for each.
+    pub nearly_closed_bodies: Vec<super::open_bodies::NearlyClosedBody>,
 }
 
 /// Neutral geometry and source links available to an inspecting codec.
@@ -208,7 +211,7 @@ pub fn transfer_typed(
         withheld,
         undecoded_procedural_curve_edges,
         approximated_procedural_curve_edges,
-        nearly_closed_bodies: _,
+        nearly_closed_bodies,
         order: _,
     } = brep;
     ir.model.attributes.extend(attributes);
@@ -236,6 +239,7 @@ pub fn transfer_typed(
             withheld,
             undecoded_procedural_curve_edges,
             approximated_procedural_curve_edges,
+            nearly_closed_bodies,
         },
     ))
 }

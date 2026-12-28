@@ -1395,8 +1395,12 @@ pub(crate) enum F3dLossCode {
     /// A double-sided face lies inside the material of a solid body; the body
     /// states a face for each side.
     TopologyInnerFaceBothSides,
-    /// A body stated as a sheet closes on almost all of its edges.
+    /// A body stated as a sheet closes on almost all of its edges, and the
+    /// source stores no other use of the open edges.
     TopologyBodyNearlyClosed,
+    /// The decode leaves out a face, or a side of a face, of a body that is
+    /// closed otherwise.
+    TopologyBodyFaceLeftOut,
     /// No ASM BREP stream was found or selected as the document geometry stream.
     MissingGeometryStream,
     /// An `XREF` path cycles through a member already on the resolution stack.
@@ -2456,6 +2460,7 @@ impl F3dLossCode {
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
             Self::TopologyInnerFaceBothSides => "topology.inner-face-both-sides",
             Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::MissingGeometryStream => "container.missing-geometry-stream",
             Self::XrefCycle => "xref.cycle",
             Self::XrefMemberMissing => "xref.member-missing",
@@ -3214,6 +3219,7 @@ impl F3dLossCode {
             | Self::DesignSketchDimensionUnbound
             | Self::SketchRelationFinalByteAssumed
             | Self::TopologyBodyNearlyClosed
+            | Self::TopologyBodyFaceLeftOut
             | Self::TopologyFaceBoundaryUnstated => Severity::Warning,
         }
     }
@@ -3927,6 +3933,7 @@ impl F3dLossCode {
             Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
             Self::TopologyInnerFaceBothSides => LossTaxonomy::CarrierSummary,
             Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyBodyFaceLeftOut => LossTaxonomy::TopologyNotTransferred,
             Self::MissingGeometryStream => LossTaxonomy::MissingGeometryStream,
             Self::SourceDialectUnverified | Self::KernelDialectUnverified => {
                 LossTaxonomy::SourceDialectUnverified
@@ -4693,6 +4700,7 @@ mod tests {
                 "topology.face-boundary-unstated",
                 "topology.inner-face-both-sides",
                 "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "container.missing-geometry-stream",
                 "xref.cycle",
                 "xref.member-missing",

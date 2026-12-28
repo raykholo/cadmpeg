@@ -50,6 +50,7 @@ fn a_stored_state_that_states_a_helix_with_an_assumed_axis_charges_a_loss_keyed_
     for (head, charged) in [(Topology::default(), true), (helix("own"), false)] {
         let state = StateRecords {
             helix_axes_assumed: 2,
+            one_sided_inner_faces: 0,
             ..records(helix("own"))
         };
         let outcome = run(

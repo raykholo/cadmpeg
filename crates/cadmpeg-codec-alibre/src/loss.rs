@@ -47,6 +47,12 @@ pub(crate) enum AlibreLossCode {
     TopologyFaceOwnerUnprojected,
     /// A face states no loop on an unbounded surface, which no face covers whole.
     TopologyFaceBoundaryUnstated,
+    /// A body stated as a sheet closes on almost all of its edges, and the
+    /// source stores no other use of the open edges.
+    TopologyBodyNearlyClosed,
+    /// The decode leaves out a face, or a side of a face, of a body that is
+    /// closed otherwise.
+    TopologyBodyFaceLeftOut,
     /// A framed record has no leading source-name component.
     SourceRecordNameUnresolved,
     /// Integers of the extended entity base have no neutral projection.
@@ -158,6 +164,8 @@ impl AlibreLossCode {
             Self::TopologyShellUnprojected => "topology.shell-unprojected",
             Self::TopologyFaceOwnerUnprojected => "topology.face-owner-unprojected",
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
+            Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::SourceRecordNameUnresolved => "source.record-name-unresolved",
             Self::SourceRecordExtensionsUnprojected => "source.record-extensions-unprojected",
             Self::SourceDialectUnverified => "source.kernel-dialect-unverified",
@@ -224,6 +232,8 @@ impl AlibreLossCode {
             | Self::TopologyShellUnprojected
             | Self::TopologyFaceOwnerUnprojected
             | Self::TopologyFaceBoundaryUnstated
+            | Self::TopologyBodyNearlyClosed
+            | Self::TopologyBodyFaceLeftOut
             | Self::SourceRecordNameUnresolved
             | Self::SourceRecordExtensionsUnprojected
             | Self::SourceDialectUnverified
@@ -289,7 +299,10 @@ impl AlibreLossCode {
                 LossTaxonomy::SourceDialectUnverified
             }
             Self::GeometryHelixAxisAssumed => LossTaxonomy::DecodeDiagnostic,
-            Self::TopologyFaceBoundaryUnstated => LossTaxonomy::TopologyNotTransferred,
+            Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyFaceBoundaryUnstated | Self::TopologyBodyFaceLeftOut => {
+                LossTaxonomy::TopologyNotTransferred
+            }
             Self::ContainerNoncanonical | Self::SourceRecordNameUnresolved => {
                 LossTaxonomy::NoncanonicalSourceSyntax
             }
@@ -378,6 +391,8 @@ mod tests {
                 "topology.shell-unprojected",
                 "topology.face-owner-unprojected",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "source.record-name-unresolved",
                 "source.record-extensions-unprojected",
                 "source.kernel-dialect-unverified",

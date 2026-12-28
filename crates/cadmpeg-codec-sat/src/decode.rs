@@ -4,6 +4,7 @@
 use cadmpeg_asm::acis_header;
 use cadmpeg_asm::asm_header;
 use cadmpeg_asm::brep::given_up::WithheldRecord;
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_into_ir, transfer_typed, AsmTransferRemainder};
 use cadmpeg_asm::brep::{decode_with_header, AsmBrep, DecodePurpose};
 use cadmpeg_asm::kernel_header::{BinaryHeader, KernelHeader};
@@ -606,6 +607,7 @@ fn build_result(
         withheld,
         undecoded_procedural_curve_edges: _,
         approximated_procedural_curve_edges: _,
+        nearly_closed_bodies,
     } = if geometry_only {
         transfer_typed(ctx, &mut ir, brep)?.1
     } else {
@@ -615,6 +617,13 @@ fn build_result(
         .iter()
         .map(|record| unprojected.give_up_withheld(ctx, record))
         .collect::<Result<Vec<_>, _>>()?;
+    for open in &nearly_closed_bodies {
+        let code = match open.gap {
+            Gap::Stored => SatLossCode::TopologyBodyNearlyClosed,
+            Gap::LeftOut => SatLossCode::TopologyBodyFaceLeftOut,
+        };
+        losses.push(code.note(format!("body {} is not closed: {open}", open.body.as_str())));
+    }
     for face in &unbounded_faces {
         losses.push(SatLossCode::TopologyFaceBoundaryUnstated.note(format!(
             "face record {} states no loop on a {}, which no face covers whole: face {} is stated partial",

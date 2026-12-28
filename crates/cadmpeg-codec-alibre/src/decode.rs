@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_into_ir, AsmTransferRemainder};
 use cadmpeg_asm::brep::{decode_with_header, AsmBrep, DecodePurpose};
 use cadmpeg_asm::kernel_header::{KernelHeader, RefWidth};
@@ -293,8 +294,16 @@ fn from_kernel(
             withheld: _,
             undecoded_procedural_curve_edges: _,
             approximated_procedural_curve_edges: _,
+            nearly_closed_bodies,
         },
     ) = transfer_into_ir(ctx, &mut ir, cadmpeg_ir::codec_id!(FORMAT), brep)?;
+    for open in &nearly_closed_bodies {
+        let code = match open.gap {
+            Gap::Stored => AlibreLossCode::TopologyBodyNearlyClosed,
+            Gap::LeftOut => AlibreLossCode::TopologyBodyFaceLeftOut,
+        };
+        losses.push(code.note(format!("body {} is not closed: {open}", open.body.as_str())));
+    }
     for face in &unbounded_faces {
         losses.push(AlibreLossCode::TopologyFaceBoundaryUnstated.note(format!(
             "face record {} states no loop on a {}, which no face covers whole: face {} is stated partial",

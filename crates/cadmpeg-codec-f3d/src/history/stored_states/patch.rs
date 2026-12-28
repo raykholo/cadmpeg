@@ -2413,6 +2413,7 @@ impl Patch {
                 unknowns: full.unknowns,
                 notes: full.notes,
                 helix_axes_assumed: asm.stats.helix_axes_assumed,
+                one_sided_inner_faces: super::one_sided_inner_faces(asm, selected),
                 sequence,
                 dirty,
                 prior: None,

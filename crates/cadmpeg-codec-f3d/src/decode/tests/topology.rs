@@ -1639,28 +1639,37 @@ fn a_body_with_a_face_stated_for_both_sides_is_named_once() {
 
 #[test]
 fn a_nearly_closed_body_is_a_warning_that_names_it() {
-    use cadmpeg_asm::brep::open_bodies::NearlyClosedBody;
+    use cadmpeg_asm::brep::open_bodies::{Gap, NearlyClosedBody};
     use cadmpeg_ir::ids::BodyId;
 
-    let code = crate::loss::F3dLossCode::TopologyBodyNearlyClosed.kind();
-    let mut brep = crate::brep::Brep::default();
-    assert!(crate::decode::geometry_losses(&brep)
+    let codes = [
+        crate::loss::F3dLossCode::TopologyBodyNearlyClosed.kind(),
+        crate::loss::F3dLossCode::TopologyBodyFaceLeftOut.kind(),
+    ];
+    let empty = crate::brep::Brep::default();
+    assert!(crate::decode::geometry_losses(&empty)
         .iter()
-        .all(|loss| loss.code != code));
+        .all(|loss| !codes.contains(&loss.code)));
 
-    let body = BodyId::mint("f3d:brep:entity#1").expect("identity grammar");
-    brep.asm.nearly_closed_bodies.push(NearlyClosedBody {
-        body: body.clone(),
-        faces: 23,
-        open_edges: 3,
-        edges: 36,
-    });
-    let losses = crate::decode::geometry_losses(&brep);
-    let named = losses
-        .iter()
-        .filter(|loss| loss.code == code)
-        .collect::<Vec<_>>();
-    assert_eq!(named.len(), 1);
-    assert_eq!(named[0].severity, cadmpeg_ir::report::Severity::Warning);
-    assert!(named[0].message.contains(body.as_str()));
+    for (gap, code) in [Gap::Stored, Gap::LeftOut].into_iter().zip(&codes) {
+        let mut brep = crate::brep::Brep::default();
+        let body = BodyId::mint("f3d:brep:entity#1").expect("identity grammar");
+        brep.asm.nearly_closed_bodies.push(NearlyClosedBody {
+            body: body.clone(),
+            faces: 23,
+            open_edges: 3,
+            edges: 36,
+            one_sided_inner_faces: 0,
+            gap,
+        });
+        let losses = crate::decode::geometry_losses(&brep);
+        let named = losses
+            .iter()
+            .filter(|loss| codes.contains(&loss.code))
+            .collect::<Vec<_>>();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].code, *code);
+        assert_eq!(named[0].severity, cadmpeg_ir::report::Severity::Warning);
+        assert!(named[0].message.contains(body.as_str()));
+    }
 }

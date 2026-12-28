@@ -6,10 +6,11 @@
 //! one side for each face, so the decode states a second face with the
 //! opposite sense on the same surface.
 
-use cadmpeg_ir::ids::{CoedgeId, FaceId, LoopId};
+use cadmpeg_ir::ids::{BodyId, CoedgeId, FaceId, LoopId};
 use cadmpeg_ir::topology::{Coedge, Face, FaceLoops, Loop, LoopBoundary, LoopRing, Sense};
 
 use super::records::FaceContainment;
+use super::units::Pass;
 use super::{AsmBrep, FastMap, FastSet};
 use crate::ids::{brep_id, IdFormat};
 
@@ -21,7 +22,7 @@ pub fn is_opposite_face(face: &FaceId) -> bool {
     face.as_str().contains(OPPOSITE_FACE)
 }
 
-fn record_index(id: &str) -> Option<u64> {
+fn record_index(id: &str) -> Option<usize> {
     id.rsplit_once('#')?.1.parse().ok()
 }
 
@@ -33,8 +34,8 @@ fn opposite(sense: Sense) -> Sense {
 }
 
 /// The faces inside the material: containment `in`, in a body that also owns
-/// a single-sided face.
-fn faces_inside_material(out: &AsmBrep) -> Vec<usize> {
+/// a single-sided face. Each comes with its position and its body.
+fn faces_inside_material(out: &AsmBrep) -> Vec<(usize, &BodyId)> {
     let mut inside = FastSet::default();
     let mut double_sided = FastSet::default();
     for sidedness in &out.face_sidedness {
@@ -67,18 +68,27 @@ fn faces_inside_material(out: &AsmBrep) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, face)| inside.contains(&face.id))
-        .filter(|(_, face)| {
-            shell_bodies
-                .get(&face.shell)
-                .is_some_and(|body| bounded_bodies.contains(body))
+        .filter_map(|(index, face)| {
+            let body = shell_bodies.get(&face.shell)?;
+            bounded_bodies.contains(body).then_some((index, *body))
         })
-        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The body of each face inside the material whose second side the graph does
+/// not state. A graph that dropped its sidedness records names none.
+#[must_use]
+pub fn one_sided_inner_faces(graph: &AsmBrep) -> Vec<&BodyId> {
+    faces_inside_material(graph)
+        .into_iter()
+        .map(|(_, body)| body)
         .collect()
 }
 
 /// The second side of one face, with positions of the coedges it opposes.
 struct OppositeSide {
     source: FaceId,
+    record: usize,
     face: Face,
     loops: Vec<Loop>,
     coedges: Vec<(usize, Coedge)>,
@@ -93,12 +103,8 @@ fn opposite_side(
     coedges: &FastMap<&CoedgeId, usize>,
     format: IdFormat,
 ) -> Option<OppositeSide> {
-    let face_id = brep_id!(
-        format,
-        FaceId,
-        "opposite-face",
-        record_index(face.id.as_str())?
-    );
+    let record = record_index(face.id.as_str())?;
+    let face_id = brep_id!(format, FaceId, "opposite-face", record);
     let loop_id = |id: &LoopId| {
         Some(brep_id!(
             format,
@@ -117,6 +123,7 @@ fn opposite_side(
     };
     let mut side = OppositeSide {
         source: face.id.clone(),
+        record,
         face: Face {
             id: face_id.clone(),
             sense: opposite(face.sense),
@@ -208,7 +215,9 @@ pub(super) fn state_opposite_sides(out: &mut AsmBrep, format: IdFormat) {
             .collect::<FastMap<_, _>>();
         inside
             .into_iter()
-            .filter_map(|index| opposite_side(out, &out.faces[index], &loops, &coedges, format))
+            .filter_map(|(index, _)| {
+                opposite_side(out, &out.faces[index], &loops, &coedges, format)
+            })
             .collect::<Vec<_>>()
     };
     let stated = sides
@@ -221,6 +230,7 @@ pub(super) fn state_opposite_sides(out: &mut AsmBrep, format: IdFormat) {
         }
     }
     for side in sides {
+        out.mark(Pass::OppositeSides, side.record);
         out.faces.push(side.face);
         out.loops.extend(side.loops);
         for (at, coedge) in side.coedges {

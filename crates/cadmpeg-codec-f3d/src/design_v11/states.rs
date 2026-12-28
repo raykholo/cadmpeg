@@ -3118,6 +3118,17 @@ impl<'r> Reader<'r, '_> {
                 )));
             }
         }
+        if !records.faces.is_empty() {
+            for faces in sources
+                .iter()
+                .map(|source| source.one_sided_inner_faces)
+                .filter(|&faces| faces != 0)
+            {
+                self.losses.push(F3dLossCode::TopologyBodyFaceLeftOut.note(format!(
+                    "{evaluation}: {faces} double-sided face(s) inside the material of the stored state state one side only; the body is not closed there"
+                )));
+            }
+        }
         let noted = sources
             .iter()
             .flat_map(|source| &source.notes)

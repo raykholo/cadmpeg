@@ -8,6 +8,7 @@ use cadmpeg_ir::annotations::StreamHandle;
 use cadmpeg_ir::native::native_record_id;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_into_ir, AsmTransferRemainder};
 use cadmpeg_asm::brep::AsmBrep;
 use cadmpeg_core::decode::{ArenaClass, DecodeContext, DecodeDepth, View};
@@ -877,6 +878,7 @@ fn decode_container<'a>(
             withheld: _,
             undecoded_procedural_curve_edges: _,
             approximated_procedural_curve_edges: _,
+            nearly_closed_bodies: mut kernel_open_bodies,
         },
     ) = transfer_into_ir(ctx, &mut ir, cadmpeg_ir::codec_id!("inventor"), kernel_brep)?;
     let history_framing = match &container.rse.active_carrier {
@@ -1323,6 +1325,7 @@ fn decode_container<'a>(
             kernel_unknowns.extend(remainder.unknowns);
             kernel_annotations.extend(remainder.annotation_records);
             kernel_unbounded_faces.extend(remainder.unbounded_faces);
+            kernel_open_bodies.extend(remainder.nearly_closed_bodies);
             losses.extend(kernel_stats_losses(&remainder.stats));
             changed_solid_stats = Some(remainder.stats);
         }
@@ -1374,6 +1377,16 @@ fn decode_container<'a>(
             }
         }
         losses.extend(kernel_stats_losses(&kernel_stats));
+        for open in &kernel_open_bodies {
+            let code = match open.gap {
+                Gap::Stored => InventorLossCode::TopologyBodyNearlyClosed,
+                Gap::LeftOut => InventorLossCode::TopologyBodyFaceLeftOut,
+            };
+            losses.push(code.note(format!(
+                "body {} is not closed: {open}.",
+                open.body.as_str()
+            )));
+        }
         for face in &kernel_unbounded_faces {
             losses.push(InventorLossCode::TopologyFaceBoundaryUnstated.note(format!(
                 "ASM face record {} states no loop on a {}, which no face covers whole: face {} is stated partial.",

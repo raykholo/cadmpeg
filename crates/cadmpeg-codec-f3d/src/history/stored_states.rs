@@ -122,6 +122,9 @@ pub(crate) struct StateRecords {
     /// The helix records of the state's graph whose axis the decode states
     /// because they store the zero vector.
     pub(crate) helix_axes_assumed: usize,
+    /// The faces inside the material of the kept bodies that state one side
+    /// only.
+    pub(crate) one_sided_inner_faces: usize,
     /// The number of the records among those the read decodes, the head
     /// first.
     pub(crate) sequence: u64,
@@ -1711,6 +1714,15 @@ struct ParallelInput<'a, 'b> {
     subtypes: &'b cadmpeg_asm::nurbs::toks::SubtypeTable,
 }
 
+/// The faces inside the material of the bodies `kept` that state one side
+/// only.
+fn one_sided_inner_faces(asm: &AsmBrep, kept: &[BodyId]) -> usize {
+    cadmpeg_asm::brep::inner_faces::one_sided_inner_faces(asm)
+        .into_iter()
+        .filter(|body| kept.contains(body))
+        .count()
+}
+
 fn prior_for_patch(state: &StateRecords) -> StateRecords {
     StateRecords {
         records: state.records.clone(),
@@ -1718,6 +1730,7 @@ fn prior_for_patch(state: &StateRecords) -> StateRecords {
         unknowns: Vec::new(),
         notes: Vec::new(),
         helix_axes_assumed: state.helix_axes_assumed,
+        one_sided_inner_faces: state.one_sided_inner_faces,
         sequence: state.sequence,
         dirty: None,
         prior: None,
@@ -2126,6 +2139,7 @@ impl StateDecoder<'_> {
         sequence: u64,
     ) -> Result<Result<StateRecords, String>, CodecError> {
         let helix_axes_assumed = asm.stats.helix_axes_assumed;
+        let one_sided_inner_faces = one_sided_inner_faces(&asm, kept);
         let mut brep = Brep::from_asm(asm)?;
         brep.retain_bodies(ctx, kept)?;
         if let Some(namespace) = self.blob.namespace {
@@ -2150,6 +2164,7 @@ impl StateDecoder<'_> {
                     unknowns: brep.asm.unknowns,
                     notes,
                     helix_axes_assumed,
+                    one_sided_inner_faces,
                     sequence,
                     dirty: None,
                     prior: None,

@@ -85,6 +85,7 @@ pub(crate) enum Pass {
     InheritedAttributes,
     Unknowns,
     PointEdges,
+    OppositeSides,
     End,
 }
 
@@ -108,7 +109,8 @@ impl Pass {
             Self::InheritedAttributes => 15,
             Self::Unknowns => 16,
             Self::PointEdges => 17,
-            Self::End => 18,
+            Self::OppositeSides => 18,
+            Self::End => 19,
         }
     }
 }
@@ -328,6 +330,11 @@ impl AsmBrep {
                 mark_arena!(order, self, edges);
                 mark_arena!(order, self, points);
                 mark_arena!(order, self, curves);
+            }
+            Pass::OppositeSides => {
+                mark_arena!(order, self, faces);
+                mark_arena!(order, self, loops);
+                mark_arena!(order, self, coedges);
             }
             Pass::End => {}
         }

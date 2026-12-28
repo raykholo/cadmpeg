@@ -159,6 +159,17 @@ fn unit(v: [f64; 3]) -> [f64; 3] {
     v.map(|value| value / length)
 }
 
+/// `text` with the token `token` of record `record` replaced by `value`.
+pub(crate) fn with_token(text: &str, record: usize, token: usize, value: &str) -> String {
+    let mut lines = text.lines().map(str::to_owned).collect::<Vec<_>>();
+    let line = &mut lines[3 + record];
+    let mut tokens = line.split(' ').collect::<Vec<_>>();
+    tokens[token] = value;
+    *line = tokens.join(" ");
+    lines.push(String::new());
+    lines.join("\n")
+}
+
 /// Decodes the SAT text of a body.
 pub(crate) fn decode_text(text: &str, purpose: DecodePurpose) -> AsmBrep {
     super::with_service_context(text.as_bytes(), |ctx| {

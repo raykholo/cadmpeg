@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `IronCAD` scene decode.
 
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_into_ir, AsmTransferRemainder};
 use cadmpeg_asm::brep::AsmBrep;
 use cadmpeg_asm::dialect::KernelHeaderRef;
@@ -214,6 +215,7 @@ fn transfer(
         withheld: _,
         undecoded_procedural_curve_edges: _,
         approximated_procedural_curve_edges: _,
+        nearly_closed_bodies,
     } = match brep {
         Some(brep) => transfer_into_ir(ctx, &mut ir, cadmpeg_ir::codec_id!("ironcad"), brep)?.1,
         None => AsmTransferRemainder {
@@ -224,6 +226,7 @@ fn transfer(
             withheld: Vec::new(),
             undecoded_procedural_curve_edges: Vec::new(),
             approximated_procedural_curve_edges: Vec::new(),
+            nearly_closed_bodies: Vec::new(),
         },
     };
     let acis_unknowns = unknowns.len();
@@ -249,6 +252,13 @@ fn transfer(
         ir.geometry.pcurves.extend(geometry.pcurves);
         ir.geometry.subds.extend(geometry.subds);
         unknowns.extend(decoded.unknowns);
+    }
+    for open in &nearly_closed_bodies {
+        let code = match open.gap {
+            Gap::Stored => IronCadLossCode::BodyNearlyClosed,
+            Gap::LeftOut => IronCadLossCode::BodyFaceLeftOut,
+        };
+        losses.push(code.note(format!("body {} is not closed: {open}", open.body.as_str())));
     }
     for face in &unbounded_faces {
         losses.push(IronCadLossCode::FaceBoundaryUnstated.note(format!(
