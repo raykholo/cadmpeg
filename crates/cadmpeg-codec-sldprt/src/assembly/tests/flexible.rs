@@ -34,7 +34,7 @@ fn flexible_part_losses(text: String, manager: &[u8]) -> Vec<(Option<String>, St
 /// Two instances of part model 8, which holds configuration 0, and one of
 /// sub-assembly model 5. The second part instance names the configuration
 /// `second`, and `more` holds its other attributes.
-fn two_instances_of_one_part(second: &str, more: &str) -> String {
+pub(super) fn two_instances_of_one_part(second: &str, more: &str) -> String {
     let references = format!(
         r#"<swReference id="4" swName="Pin" swReferenceNumber="1" swModelRef="8" swConfigurationId="0" swTransform="{IDENTITY}"/>
 <swReference id="7" swName="Pin" swReferenceNumber="2" swModelRef="8" swConfigurationId="{second}"{more} swTransform="{IDENTITY}"/>

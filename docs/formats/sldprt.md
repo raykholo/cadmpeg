@@ -4580,7 +4580,7 @@ An `.sldasm` assembly document uses the container of §1. A document is an assem
 - `swHeader/swFile` lists documents. `id` is the file identity, `swDocType` is `ASSEMBLY` or `PART`, and `swPath` is the absolute path that the saving system used. The first `swFile` is the assembly document itself.
 - `swModelList/swModel` is one model of one document in one configuration. `id` is the model identity, `swFileRef` is the `swFile` identity and `swConfigurationName` is the configuration name. The `swName` of a sub-assembly model is the name of the top assembly, not of the sub-assembly; the document name comes from the `swFile` path.
 - The `swReference` children of an assembly model are its placed component instances. `id` is the instance identity and `swModelRef` is the model of the component. A component whose model's `swFile` has `swDocType` `ASSEMBLY` is a sub-assembly. A model with `swReference` children is an assembly model. `swName` and `swReferenceNumber` make the instance name `<swName>-<swReferenceNumber>`. `swSuppressed`, `swHidden`, `swFlexible`, `swExcludeFromBOM`, and `swIsVirtualComponent` are `YES` or `NO`. An instance with `swExcludeFromBOM="YES"` states `excluded_from_bom` (CADIR §8.1). A sub-assembly instance with `swFlexible="YES"` is flexible: the assembly solves the placements of its components for that instance. The `swReference` children of the `swModelRef` model hold placements that all instances of that model share, not the placements solved for one instance; the display data holds those (§11.6).
-- `swConfigurationId` is on `swModel` and on `swReference`. An instance of a part document's stored shape has the value of its model. A part that is flexible in the assembly has a shape that the assembly solves for that instance; the instance has a value different from the model's, with the same `swConfigurationName` and `swFlexible="NO"`. `Contents/CMgr` of such an assembly holds the class `moFlexiblePartExtRefData_c`. The part document does not hold the solved shape. The occurrence keeps the part document's shape, and one `assembly.flexible-part-shape-not-transferred` loss for each such instance names it. An assembly that holds the class and no such instance gets the loss once, without a name.
+- `swConfigurationId` is on `swModel` and on `swReference`. An instance of a part document's stored shape has the value of its model. A part that is flexible in the assembly has a shape that the assembly solves for that instance; the instance has a value different from the model's, with the same `swConfigurationName` and `swFlexible="NO"`. `Contents/CMgr` of such an assembly holds the class `moFlexiblePartExtRefData_c`. The part document does not hold the solved shape. §11.9 gives what the assembly stores for it. The occurrence keeps the part document's shape, and one `assembly.flexible-part-shape-not-transferred` loss for each such instance names it. An assembly that holds the class and no such instance gets the loss once, without a name.
 - A suppressed instance (`swSuppressed="YES"`) keeps its `id`, `swModelRef`, and `swTransform`. The model of a suppressed sub-assembly keeps its `swReference` children, also when every instance of that model is suppressed. Each child states its own `swSuppressed` value; the suppression of a parent instance does not change it.
 - `swConfigurationList/swConfiguration` lists the configurations of the assembly document. Exactly one has `swMostRecentConfiguration="YES"`; its `swModelRef` is the root model of the active configuration. Other configurations can have other root models, for example the generated `<name>-_flexible<n>` configuration of a flexible sub-assembly.
 
@@ -4745,6 +4745,62 @@ Additional mate-level assumptions and omissions report the following losses:
 - `assembly.mate-reading-assumed`: width mates, and symmetric mates that take their third component entity as the symmetry plane.
 - `assembly.mate-limits-unread`: limit mates (whose joints omit bounds).
 - `assembly.mate-value-unread`: gear mates (whose joints omit ratios), and non-perpendicular mates whose alignment word is `0` when both connectors are planes or both are axes (whose joints omit alignment).
+
+### 11.9 Flexible parts
+
+The assembly stores no solid for a part that is flexible in it (§11.1). It stores the references that the part's features follow in that instance, and a display mesh of the instance.
+
+`Contents/CMgr` holds a record for each component. The record of a flexible part has these framed strings (§2), in this order, among other data: the instance name, the name of the part's configuration, and the name of the shape, `<configuration>-_flexible<n>`. The framed name of the display state, which starts with `<`, comes after the references and ends them.
+
+A u16 LE number of references comes directly before the first reference. A reference is an object of the class `moFlexiblePartExtRefData_c`, opened by a class declaration or by a class reference (a u16 LE tag with bit 15 set):
+
+| Field | Form |
+| --- | --- |
+| Feature | u32 LE, the source identifier of the part's feature that holds the reference |
+| Feature name | Framed string |
+| Entity kind | Framed string, for example `Edge` |
+| Description | Framed string that names the entity of the part document's own shape |
+| Entity | The objects that select the new entity |
+
+A circular edge ends its selection with eight `ff` bytes, six zero bytes, the center (three f64 LE), the axis (three f64 LE), the radius (f64 LE), and a u32 LE flag, `0` or `1`. The values are in metres, in the coordinates of the assembly. The geometry of other entity kinds is not read.
+
+`FaceTessellations/Directory` lists the display meshes of the instances: u32 LE `2`, a u32 LE, and the u32 LE number of entries. An entry holds:
+
+| Field | Form |
+| --- | --- |
+| Ordinal | u32 LE, from `1` |
+| Instance path | Framed string, as in §11.6 |
+| Not read | Five u32 LE |
+| Stamp | Eight bytes |
+| Section | Framed string: the mesh is in `FaceTessellations/<section>`. The string is empty for an instance whose shape has its mesh in the entry of another instance |
+| Block ordinal | u32 LE |
+| Not read | Four u32 LE |
+
+The block of a mesh starts with the block ordinal, the stamp, and the u32 LE number of faces. Each face has one descriptor table of the `DisplayLists` form (§8). The positions are in metres, in the coordinates of the part. The block ends where the next block of the section starts.
+
+The native arena `assembly_flexible_parts` holds one record for each flexible part that the root model places: its occurrence, the name of the shape, the references with the circle of each circular edge, and the mesh of each face, in millimetres. A record that states another number of references than it holds has no references. A mesh with another number of tables than its block states is left out.
+
+### 11.10 Visibility inside sub-assemblies
+
+`swHidden` (§11.1) of a component inside a sub-assembly is the state that the sub-assembly's own document gives it. An assembly can hide or show that component for itself. `Contents/CMgr` holds this choice.
+
+`Contents/CMgr` is an MFC `CArchive` serialization. The first object of a class has a class declaration: `ffff`, a u16 LE schema, a u16 LE name length, and the ASCII class name. A later object has a u16 LE tag with bit 15 set, whose other bits are the index of the class. A u16 LE without bit 15 is the index of an object that comes earlier. Indices start at 1. A class declaration takes one index, and the object after it takes the next one.
+
+The state of a component is an object of `moConfig_c`. Its first field is a u32 LE: `1` is hidden, `2` is shown. The next `moExtFeatureList_c` object names the component: a u32 LE count, then that many `moExtFeature_c` objects or indices, from the outermost component to the component itself. A count of 1 names a component of the root model, for which the state agrees with `swHidden`. A `moExtFeature_c` object has these fields:
+
+| Field | Form |
+| --- | --- |
+| Document path | `moCStringHandle_c` object or index; the object holds one framed string (§2) |
+| Document title | `moCStringHandle_c` object or index |
+| Stamp | 7 bytes |
+| Strings | One framed string in files with `swVersion` 8000, two in 9000, four in 17000 and later, where a zero byte comes before the last one |
+| Mark | `ffffffff`, a zero byte, and a u32 LE number |
+| Instance name | `moCStringHandle_c` object or index: `<swName>-<swReferenceNumber>` |
+| Rest | 10 or 12 bytes, a framed string, `ffffffff`, and 4 bytes |
+
+A flexible sub-assembly also has records whose paths start in its own document. The two document names of the first component tell them apart. A path of the decoded document leads from the root model to a component by its instance names.
+
+A choice that differs from the component's own state is an override of the root occurrence, with the path below it and `visible` (CADIR §8.1). When one reference does not lead to an object of its class, no choice is transferred. One `assembly.nested-visibility-not-transferred` loss counts the choices that are not transferred.
 
 ## 12. Codec digests
 

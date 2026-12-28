@@ -44,10 +44,12 @@ use self::native::{
 };
 use self::solved::{Arrangement, DisplayPlacements};
 
+mod flexible_shape;
 mod joints;
 mod mates;
 mod mirror;
 mod native;
+mod nested_visibility;
 mod solved;
 
 /// Section that holds the component instance tree.
@@ -62,8 +64,6 @@ const MATE_CLASS_TOKEN: &[u8] = b"moMate";
 /// The section that holds the configuration manager's component records.
 const CONFIGURATION_MANAGER_SECTION: &str = "Contents/CMgr";
 
-/// The class of the references that the shape of a flexible part follows.
-const FLEXIBLE_PART_TOKEN: &[u8] = b"moFlexiblePartExtRefData_c";
 /// The feature tree index section of a block-envelope or compound-file
 /// document.
 const KEYWORDS_SECTION: &str = "swXmlContents/KeyWords";
@@ -87,6 +87,8 @@ pub(crate) struct AssemblyProjection {
     given_up: Vec<GivenUpPart>,
     /// The mate records, which the native namespace keeps.
     mates: Vec<mates::MateRecord>,
+    /// The flexible parts of the root model, which the native namespace keeps.
+    flexible_parts: Vec<flexible_shape::FlexiblePart>,
     /// The joint features of the active configuration's mates, in list
     /// order.
     joints: Vec<Feature>,
@@ -200,6 +202,13 @@ impl AssemblyProjection {
                 .native
                 .namespace_mut(cadmpeg_ir::codec_id!("sldprt"))
                 .set_arena(ctx, mates::ARENA, &self.mates)?;
+        }
+        if ctx.wants_native("sldprt") && !self.flexible_parts.is_empty() {
+            decoded
+                .ir
+                .native
+                .namespace_mut(cadmpeg_ir::codec_id!("sldprt"))
+                .set_arena(ctx, flexible_shape::ARENA, &self.flexible_parts)?;
         }
         if let Some(root) = root {
             state_mirrors(ctx, &mut decoded.ir, root, self.mirrors)?;
@@ -444,7 +453,7 @@ pub(crate) fn read(
     let mut display = None;
     let mut displays_differ = false;
     let mut keywords = None;
-    let mut flexible_part = false;
+    let mut flexible_sections = flexible_shape::Sections::default();
     let mut configuration_payloads = NamedPayloads::new();
     for section in scan.sections() {
         let parasolid = !section.ps_streams().is_empty() || section.ps_probe_capped();
@@ -491,7 +500,9 @@ pub(crate) fn read(
                 Some(_) => {}
             }
         } else if unwrapped == CONFIGURATION_MANAGER_SECTION {
-            flexible_part |= contains(section.payload(), FLEXIBLE_PART_TOKEN);
+            flexible_sections.push_manager(section.payload());
+        } else if let Some(name) = unwrapped.strip_prefix(flexible_shape::MESH_PREFIX) {
+            flexible_sections.push_mesh(name, section.payload());
         } else if unwrapped == KEYWORDS_SECTION {
             keywords.get_or_insert(section.payload());
         } else if let Some(index) = mate_list_index(unwrapped) {
@@ -528,7 +539,8 @@ pub(crate) fn read(
         }
         None => NativeAssembly::structure_lost(unreadable),
     };
-    native.report_flexible_parts(flexible_part);
+    let flexible_parts = flexible_sections.read(ctx, &native.root_flexible_parts())?;
+    native.report_flexible_parts(flexible_sections.hold_references());
     if !embedded.is_empty() {
         native.push_loss(
             SldprtLossCode::AssemblyEmbeddedDocumentsNotTransferred.note(format!(
@@ -601,6 +613,9 @@ pub(crate) fn read(
         )));
     }
     let mut projection = native.into_projection();
+    if let Some(manager) = flexible_sections.manager() {
+        nested_visibility::NestedVisibility::read(ctx, manager)?.apply(&mut projection);
+    }
     if ctx.depth() != DecodeDepth::Geometry {
         if let Some(active) = active {
             project_joints(
@@ -613,6 +628,7 @@ pub(crate) fn read(
         }
     }
     projection.mates = mates.records;
+    projection.flexible_parts = flexible_parts;
     projection.carries_parasolid = carries_parasolid;
     if ctx.wants(Product::ModelingHistory) {
         projection.state_listed_mirrors(
@@ -1678,7 +1694,8 @@ impl<'a> Walk<'_, 'a> {
                 && suppressed != Some(true)
                 && has_own_shape(reference, child_model.configuration_id)
             {
-                self.native.push_own_shape(instance.1.clone(), name.clone());
+                self.native
+                    .push_flexible_part(instance.1.clone(), name.clone(), path.len() == 1);
             }
             let child_definition = match &prototype {
                 NativePrototype::Local(definition) => Some(definition.clone()),
