@@ -12,7 +12,7 @@ use cadmpeg_ir::geometry::analytic::PlaneSurface;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_parasolid::xt::layout_profile::ParasolidFixedLayout;
 use cadmpeg_parasolid::xt::node_kind::NodeKind;
-use cadmpeg_parasolid::xt::topology::Graph;
+use cadmpeg_parasolid::xt::topology::{Graph, Node};
 use memchr::memmem;
 
 /// The magic of a compressed stream.
@@ -65,7 +65,7 @@ pub(crate) fn plane(
     if graph.kind_count(NodeKind::Face) != 1 {
         return Ok(None);
     }
-    let mut surfaces = graph.nodes().filter_map(|node| node.surface_geometry());
+    let mut surfaces = graph.nodes().filter_map(Node::surface_geometry);
     Ok(match (surfaces.next(), surfaces.next()) {
         (Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane))), None) => Some(plane),
         _ => None,
