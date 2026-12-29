@@ -8,7 +8,8 @@
 
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::geometry::{PlaneSurface, SolvedSurfaceGeometry, SurfaceGeometry};
+use cadmpeg_ir::geometry::analytic::PlaneSurface;
+use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_parasolid::xt::layout_profile::ParasolidFixedLayout;
 use cadmpeg_parasolid::xt::node_kind::NodeKind;
 use cadmpeg_parasolid::xt::topology::Graph;

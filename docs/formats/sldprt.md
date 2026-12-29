@@ -4768,7 +4768,7 @@ A circular edge ends its selection with eight `ff` bytes, six zero bytes, the ce
 
 A straight edge ends its selection with i32 `-1`, the start and the end of its parameter range (two f64 LE), a point (three f64 LE), the unit direction (three f64 LE), and a zero u32 LE. The parameter is the length from the point along the direction, in metres. A reference with the entity kind `Face` can hold a straight edge too: a sketch point that lies on the face lies on that edge.
 
-A face ends its selection with the stored face of an in-context reference (§2.4), in the coordinates of the assembly. The plane of a flat face is read. The geometry of other entities is not read.
+A face ends its selection with the stored face of an in-context reference (§2.3), in the coordinates of the assembly. The plane of a flat face is read. The geometry of other entities is not read.
 
 `FaceTessellations/Directory` lists the display meshes of the instances: u32 LE `2`, a u32 LE, and the u32 LE number of entries. An entry holds:
 

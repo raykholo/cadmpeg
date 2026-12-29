@@ -23,7 +23,7 @@ use crate::loss::SldprtLossCode;
 use crate::records::{FeatureInputComponentPathEntry, FeatureInputLane};
 use cadmpeg_core::decode::View;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
-use cadmpeg_ir::geometry::PlaneSurface;
+use cadmpeg_ir::geometry::analytic::PlaneSurface;
 use std::collections::{HashMap, HashSet};
 
 const EPS_TERMINATIONS_ENRICH_HISTORY_EXTRUSION_TERMINATIONS_E9: f64 = 1.0e-9;
