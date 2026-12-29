@@ -13,7 +13,8 @@ use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
 use cadmpeg_ir::design::options::{
     Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, SymmetricMeasure,
 };
-use cadmpeg_ir::design::selection::SetSelection;
+use cadmpeg_ir::design::selection::{Members, Picks, SetSelection, Witness};
+use cadmpeg_ir::geometry::{InlineSurface, PlaneSurface};
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
@@ -825,6 +826,7 @@ impl Reader<'_> {
                 condition,
                 reference,
                 selection,
+                plane,
                 ..
             }) => {
                 if *condition == FaceCondition::OffsetFromFace {
@@ -841,7 +843,7 @@ impl Reader<'_> {
                     }
                 }
                 Some(Limit::ToGeometry {
-                    target: self.face(selection.as_deref(), reference.as_str()),
+                    target: witnessed(self.face(selection.as_deref(), reference.as_str()), *plane),
                     offset: None,
                     extend: None,
                     far: None,
@@ -1023,6 +1025,24 @@ impl Reader<'_> {
     }
 }
 
+/// `faces` with the plane that the reference stores for its one face.
+fn witnessed(mut faces: SetSelection, plane: Option<PlaneSurface>) -> SetSelection {
+    let (Some(plane), Picks::Named(members)) = (plane, &mut faces.picks) else {
+        return faces;
+    };
+    if let [pick] = members.as_slice() {
+        let mut pick = pick.clone();
+        pick.witness
+            .get_or_insert_with(Witness::default)
+            .surface
+            .get_or_insert(InlineSurface::Plane(plane));
+        if let Ok(picks) = Members::new(vec![pick]) {
+            *members = picks;
+        }
+    }
+    faces
+}
+
 /// The curve of `entity`, where the solid can test it.
 fn curve(entity: &SketchEntity<Planar>) -> Option<Curve> {
     let curve = match &entity.definition {
@@ -1071,5 +1091,30 @@ mod tests {
         assert!(notes
             .iter()
             .any(|note| { note.code == SldprtLossCode::DesignExtrudeTerminationUnread.kind() }));
+    }
+
+    #[test]
+    fn the_one_face_an_extrude_ends_at_keeps_the_plane_that_its_reference_stores() {
+        let origin = FinitePoint3::new(Point3::new(0.0, 0.0, 12.5)).unwrap();
+        let plane = PlaneSurface::new(origin, cadmpeg_ir::units::OrthonormalFrame3::IDENTITY);
+        let surfaces = |faces: &[&str]| {
+            let selection = SetSelection {
+                at: cadmpeg_ir::design::selection::Anchor::Input,
+                picks: named(faces.iter().map(|face| text(face, None))).unwrap(),
+                native: None,
+            };
+            let Picks::Named(members) = witnessed(selection, Some(plane)).picks else {
+                panic!("named picks")
+            };
+            let surface = |pick: &cadmpeg_ir::design::selection::Picked| {
+                pick.witness
+                    .as_ref()
+                    .and_then(|witness| witness.surface.clone())
+            };
+            members.as_slice().iter().map(surface).collect::<Vec<_>>()
+        };
+        assert_eq!(surfaces(&["a"]), [Some(InlineSurface::Plane(plane))]);
+        // The one plane does not say which of two faces it belongs to.
+        assert_eq!(surfaces(&["a", "b"]), [None, None]);
     }
 }

@@ -535,6 +535,7 @@ fn an_extrude_to_a_face_that_no_vector_names_keeps_the_reference_of_its_lane() {
             reference: FaceReference::Canonical("face".into()),
             selection: None,
             identity: "face".into(),
+            plane: None,
         })
     };
     let boss = ended(&[], face(FaceCondition::ToFace));

@@ -5,7 +5,6 @@ use super::component_paths::{
     is_dissected_profile_feature, is_profile_feature_object,
 };
 use super::extrusion_start::WalkedStartTags;
-use super::is_class_token;
 use super::parameters::value_only_scalar_offset;
 use super::scalars::FeatureObjectNames;
 use super::selections::{
@@ -16,6 +15,7 @@ use super::selections::{
     is_component_vector_selector, is_component_vector_selector_for_role, sweep_section_source_at,
     COMPACT_EDGE_VECTOR_MARKER,
 };
+use super::{is_class_token, stored_face};
 use crate::carchive::rules::endspec::{up_to_vertex_handle_tail, POINT_BYTES};
 use crate::classification::{native_object_class, NativeClassKind};
 use crate::layout::extrusion_end_spec_header as end_spec;
@@ -23,6 +23,7 @@ use crate::loss::SldprtLossCode;
 use crate::records::{FeatureInputComponentPathEntry, FeatureInputLane};
 use cadmpeg_core::decode::View;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
+use cadmpeg_ir::geometry::PlaneSurface;
 use std::collections::{HashMap, HashSet};
 
 const EPS_TERMINATIONS_ENRICH_HISTORY_EXTRUSION_TERMINATIONS_E9: f64 = 1.0e-9;
@@ -58,6 +59,9 @@ pub(crate) enum Termination {
         /// The surface selection that holds the face.
         selection: Option<String>,
         identity: String,
+        /// The plane of the face, where the reference keeps a copy of a flat
+        /// face of another document.
+        plane: Option<PlaneSurface>,
     },
 }
 
@@ -653,12 +657,13 @@ fn end_specs(
                                 end_spec_end,
                             )? {
                                 return Ok(Some(compact_termination_face_vote(
+                                    ctx,
                                     FaceCondition::OffsetFromFace,
                                     lane,
                                     feature_id,
                                     lane_key,
-                                    reference,
-                                )));
+                                    reference..end,
+                                )?));
                             }
                             if compact_extrusion_through_all_both_at(&lane.native_payload, offset) {
                                 return Ok(Some(Termination::ThroughAllBoth));
@@ -698,7 +703,7 @@ fn end_specs(
                                     format!("sldprt:feature-input:{prefix}:{lane_key}:{reference}");
                                 return Ok(Some(Termination::ToVertex { reference, point }));
                             }
-                            Ok(compact_extrusion_to_face_at(
+                            compact_extrusion_to_face_at(
                                 ctx,
                                 &lane.native_payload,
                                 offset,
@@ -706,13 +711,15 @@ fn end_specs(
                             )?
                             .map(|reference| {
                                 compact_termination_face_vote(
+                                    ctx,
                                     FaceCondition::ToFace,
                                     lane,
                                     feature_id,
                                     lane_key,
-                                    reference,
+                                    reference..end,
                                 )
-                            }))
+                            })
+                            .transpose()
                         })()?;
                     if let Some(candidate) = candidate {
                         let travel = match &candidate {
@@ -1038,7 +1045,14 @@ fn consensus_termination_vote(votes: &[Option<Termination>]) -> Option<Terminati
         }
     }
     let mut consensus = first.clone();
-    if let Termination::Face { reference, .. } = &mut consensus {
+    if let Termination::Face {
+        reference, plane, ..
+    } = &mut consensus
+    {
+        let same_plane = |vote: &Termination| matches!(vote, Termination::Face { plane: other, .. } if other == plane);
+        if !votes.iter().flatten().all(same_plane) {
+            *plane = None;
+        }
         if !votes
             .iter()
             .filter_map(Option::as_ref)
@@ -1050,13 +1064,21 @@ fn consensus_termination_vote(votes: &[Option<Termination>]) -> Option<Terminati
     Some(consensus)
 }
 
+/// The vote of the face reference that starts at the start of `span`, in a
+/// feature whose object ends at its end.
 fn compact_termination_face_vote(
+    ctx: &DecodeContext<'_>,
     condition: FaceCondition,
     lane: &FeatureInputLane,
     feature_ref: &str,
     lane_key: &str,
-    offset: usize,
-) -> Termination {
+    span: std::ops::Range<usize>,
+) -> Result<Termination, cadmpeg_core::CodecError> {
+    let offset = span.start;
+    let plane = match stored_face::reference(&lane.native_payload, offset, span.end) {
+        Some(record) => stored_face::plane(ctx, record)?,
+        None => None,
+    };
     let reference = format!("sldprt:feature-input:single-face-ref:{lane_key}:{offset}");
     let selection = lane.surface_selections.iter().find(|selection| {
         selection.feature_ref == feature_ref
@@ -1086,7 +1108,7 @@ fn compact_termination_face_vote(
         }
         None => reference.clone(),
     };
-    Termination::Face {
+    Ok(Termination::Face {
         condition,
         reference: FaceReference::Lane {
             reference,
@@ -1094,7 +1116,8 @@ fn compact_termination_face_vote(
         },
         selection: selection.map(|selection| selection.id.clone()),
         identity,
-    }
+        plane,
+    })
 }
 
 pub(super) fn is_extrusion_end_spec_owner(feature: &crate::records::Feature) -> bool {

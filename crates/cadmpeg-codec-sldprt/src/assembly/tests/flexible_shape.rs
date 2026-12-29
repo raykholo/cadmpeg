@@ -6,6 +6,8 @@ use cadmpeg_ir::ids::OccurrenceId;
 use super::flexible::two_instances_of_one_part;
 use super::{ctx, named_block, synthetic_scan};
 use crate::assembly::flexible_shape::{FlexiblePart, Sections};
+use crate::resolved_features::stored_face::tests::stored;
+use crate::test_support::parasolid::tilted_triangle_body;
 use crate::test_support::tessellation::descriptor;
 
 const DECLARED: &[u8] = b"\xff\xff\x01\x00\x1a\x00moFlexiblePartExtRefData_c";
@@ -29,6 +31,17 @@ fn circle(center: [f64; 3], radius: f64) -> Vec<u8> {
         bytes.extend(value.to_le_bytes());
     }
     bytes.extend([1, 0, 0, 0, 0, 0]);
+    bytes
+}
+
+/// The block of a straight edge: its values are in metres.
+fn line(range: [f64; 2], point: [f64; 3], direction: [f64; 3]) -> Vec<u8> {
+    let mut bytes = vec![0; 5];
+    bytes.extend([0xff; 4]);
+    for value in range.iter().chain(&point).chain(&direction) {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend([0; 8]);
     bytes
 }
 
@@ -227,6 +240,61 @@ fn each_reference_of_a_flexible_part_keeps_its_own_edge() {
     // read in part.
     assert_eq!(radii(2), None);
     assert_eq!(radii(4), None);
+}
+
+#[test]
+fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
+    let edge = |range, direction| {
+        let geometry = line(range, [0.25, -0.5, 0.125], direction);
+        let references = [
+            reference(DECLARED, "Rail", "Edge", &geometry),
+            // The source stands an edge for a face that a sketch point lies on.
+            reference(DECLARED_BEFORE, "Stop", "Face", &geometry),
+        ];
+        let manager = component("Pin-2", "Default-_flexible1", 2, &references);
+        let parts = read(manager, Vec::new(), Vec::new());
+        serde_json::to_value(parts[0].references.as_ref().expect("both references")).unwrap()
+    };
+    let read_line = cadmpeg_core::json!({
+        "start": {"x": 250.0, "y": -500.0, "z": 125.0},
+        "end": {"x": 250.0, "y": -375.0, "z": 125.0},
+    });
+    let along_y = edge([0.0, 0.125], [0.0, 1.0, 0.0]);
+    assert_eq!(along_y[0]["line"], read_line);
+    assert_eq!(along_y[1]["line"], read_line);
+    assert!(along_y[0].get("circle").is_none());
+    // A range without length and a direction that is no unit vector are no edge.
+    assert!(edge([0.125, 0.125], [0.0, 1.0, 0.0])[0]
+        .get("line")
+        .is_none());
+    assert!(edge([0.0, 0.125], [0.0, 0.5, 0.0])[0].get("line").is_none());
+}
+
+#[test]
+fn a_flat_face_of_a_flexible_part_is_read_as_its_plane() {
+    let face = stored(&tilted_triangle_body());
+    let references = [reference(DECLARED, "Post", "Face", &face)];
+    let manager = component("Pin-2", "Default-_flexible1", 1, &references);
+    let parts = read(manager, Vec::new(), Vec::new());
+    let [reference] = parts[0].references.as_deref().expect("the reference") else {
+        panic!("one reference")
+    };
+    let normal = reference.plane.expect("a plane").frame().axis().get();
+    assert_eq!([normal.x, normal.y, normal.z], [0.0, 1.0, 0.0]);
+    assert_eq!((&reference.circle, &reference.line), (&None, &None));
+}
+
+#[test]
+fn the_last_component_needs_no_display_state_after_its_references() {
+    let edge = reference(DECLARED, "Rim", "Edge", &circle([0.0; 3], 0.5));
+    let mut manager = component("Pin-2", "Default-_flexible1", 1, &[edge]);
+    manager.truncate(manager.len() - text("<Default>_Display State 1").len());
+    // The section goes on with strings of its own.
+    manager.extend([vec![0; 6], text("Default"), vec![0; 9]].concat());
+    let parts = read(manager, Vec::new(), Vec::new());
+    let references = parts[0].references.as_ref().expect("the reference");
+    assert_eq!(references.len(), 1);
+    assert!(references[0].circle.is_some());
 }
 
 #[test]

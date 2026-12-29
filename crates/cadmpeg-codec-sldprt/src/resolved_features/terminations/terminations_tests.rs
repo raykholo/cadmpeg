@@ -825,6 +825,7 @@ fn termination_consensus_uses_stable_reference_identity_across_lanes() {
         },
         selection: None,
         identity: identity.into(),
+        plane: None,
     };
     let first = vote("lane-0:100", "components:1,2,3");
     let second = vote("lane-1:200", "components:1,2,3");
