@@ -47,7 +47,10 @@ pub(super) fn undivided(
 ) -> Mapping<()> {
     let faced = match &solved.face {
         Ok(edges) if edges.is_empty() => return Ok(()),
-        Ok(edges) => Net::new(solved, edges, recovery),
+        Ok(edges) => Net::new(solved, edges, recovery).and_then(|net| {
+            net.require_clear_ends(recovery)?;
+            Ok(net)
+        }),
         Err(reason) => Err(reason.clone()),
     }
     .map_err(|reason| {
@@ -79,6 +82,7 @@ pub(super) fn region(
     let drawn = Net::new(solved, &[], recovery)?;
     let found = bordered(&drawn, listed)?;
     if let Some(face) = found {
+        drawn.require_clear_ends(recovery)?;
         undivided(
             solved,
             drawn.face_area(face)?,
@@ -103,7 +107,10 @@ pub(super) fn region(
         }
     };
     match bordered(&faced, listed)? {
-        Some(face) => faced.region(face, recovery),
+        Some(face) => {
+            faced.require_clear_ends(recovery)?;
+            faced.region(face, recovery)
+        }
         None => Err(gap(&faced, listed, recovery)?),
     }
 }

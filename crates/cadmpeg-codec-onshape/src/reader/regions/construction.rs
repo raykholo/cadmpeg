@@ -565,7 +565,7 @@ impl Net {
     }
 
     /// Refuses a free curve end that comes too close to another curve to be called free.
-    fn require_clear_ends(&self, recovery: &mut Recovery) -> Mapping<()> {
+    pub(super) fn require_clear_ends(&self, recovery: &mut Recovery) -> Mapping<()> {
         for &at in &self.loose {
             let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
             recovery.budget.work(self.edges.len())?;

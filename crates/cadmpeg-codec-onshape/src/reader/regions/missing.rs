@@ -65,6 +65,7 @@ pub(super) fn face(
     let [face] = candidates.as_slice() else {
         return Err(NO_SOURCE_CURVE.into());
     };
+    net.require_clear_ends(recovery)?;
     undivided(
         solved,
         net.face_area(*face)?,

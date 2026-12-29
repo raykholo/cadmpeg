@@ -326,6 +326,8 @@ enum OnFace {
     ClosedLoopless,
     /// `Closed` on a cap face that the plane query names without a stored id.
     ClosedCap,
+    /// `Closed` with a line across the region that ends 0.0001 mm before `divider`.
+    ClosedShort,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -347,7 +349,11 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         sketch["constraints"] = json!([]);
         let mut entities = if matches!(
             form,
-            OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless | OnFace::ClosedCap
+            OnFace::Closed
+                | OnFace::ClosedUnread
+                | OnFace::ClosedLoopless
+                | OnFace::ClosedCap
+                | OnFace::ClosedShort
         ) {
             let mut cut = line("cut", [6.0, 1.0], [6.0, 9.0]);
             cut["isConstruction"] = json!(true);
@@ -363,6 +369,9 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         };
         if form == OnFace::Traced {
             entities.push(line("traced", [0.0, 0.0], [20.0, 0.0]));
+        }
+        if form == OnFace::ClosedShort {
+            entities.push(line("short", [4.0, 5.0], [7.9999, 5.0]));
         }
         sketch["entities"] = json!(entities);
         sketch["parameters"][0]["queries"][0] = json!({"deterministicIds":["side"],
@@ -444,7 +453,11 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 0.0, 1.0]}]});
     if matches!(
         form,
-        OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless | OnFace::ClosedCap
+        OnFace::Closed
+            | OnFace::ClosedUnread
+            | OnFace::ClosedLoopless
+            | OnFace::ClosedCap
+            | OnFace::ClosedShort
     ) {
         // Without this list the file does not show that it holds no curve `gone`.
         matrix["sketches"][0]["entities"] = json!([]);
@@ -531,6 +544,16 @@ fn a_line_across_the_sketched_face_bounds_a_region_with_the_face_edges() {
         );
         review::validate(result);
     }
+}
+
+#[test]
+fn a_closed_region_with_a_curve_that_ends_short_of_its_boundary_is_refused() {
+    let result = on_face(OnFace::ClosedShort, 1);
+    assert!(
+        refused(&result, "ends too close to another curve"),
+        "{:?}",
+        result.report().losses
+    );
 }
 
 #[test]
