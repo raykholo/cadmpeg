@@ -8,6 +8,7 @@ use crate::records::node_type::{
     AXIS_VALUES, CHAR_VALUES, DIRECTION_VALUES, INT_VALUES, POINT_VALUES, REAL_VALUES, TAG_VALUES,
     UNICODE_VALUES, VECTOR_VALUES,
 };
+use crate::records::primary::Node;
 use crate::records::{DataType, PrimaryRecords};
 use crate::xmt::NonNullXmt;
 use cadmpeg_core::decode::View;
@@ -224,6 +225,12 @@ pub(crate) fn entity_value_records_of_nodes<'a>(
         if !starts.contains(&range.start) {
             continue;
         }
+        if node.kind() == TAG_VALUES {
+            if let Some(record) = tag_record_of_node(bytes, &node) {
+                records.tags.push(record);
+            }
+            continue;
+        }
         let frame = (|| {
             let tag = u8::try_from(node.kind()).ok()?;
             let values = node.variable_range("values", value_data_type(node.kind())?)?;
@@ -240,6 +247,22 @@ pub(crate) fn entity_value_records_of_nodes<'a>(
         }
     }
     Ok(records)
+}
+
+/// The values of a framed TAG_VALUES node, each in the encoding of a pointer.
+fn tag_record_of_node(bytes: &[u8], node: &Node<'_>) -> Option<ValueRecord<CountedValues<u32>>> {
+    let range = node.range();
+    let mut at = node.variable_range("values", value_data_type(TAG_VALUES)?)?;
+    let mut values = Vec::new();
+    while at.start < at.end {
+        values.push(read_xmt(bytes, &mut at.start)?);
+    }
+    Some(retained(
+        range.start,
+        range.end,
+        NonNullXmt::try_from(node.index()).ok()?,
+        CountedValues::new(values).ok()?,
+    ))
 }
 
 /// The data type of the `values` field of a value node type.

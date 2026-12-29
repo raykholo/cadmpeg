@@ -693,7 +693,8 @@ fn consume_field(
         return Ok(());
     }
     let width = match data_type {
-        DataType::Pointer => {
+        // A tag value has the encoding of a pointer.
+        DataType::Pointer | DataType::Unestablished(b't') => {
             for _ in 0..count {
                 let Some(value) = crate::pointer::read(view) else {
                     return Err(StopReason::IncompleteField);

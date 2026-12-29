@@ -353,3 +353,34 @@ fn counted_value_frames_require_nonempty_payloads() {
         assert!(super::value_record_frame_at(&bytes, 0).is_none());
     }
 }
+
+#[test]
+fn tag_values_of_a_framed_node_have_the_encoding_of_pointers() {
+    let description = b": TRANSMIT FILE (partition) tag values";
+    let schema = b"SCH_999_13006";
+    let mut bytes = b"PS".to_vec();
+    bytes.extend(u32::try_from(description.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(description);
+    bytes.extend(u32::try_from(schema.len()).unwrap().to_be_bytes());
+    bytes.extend_from_slice(schema);
+    bytes.extend(0u32.to_be_bytes());
+    let start = bytes.len();
+    bytes.extend_from_slice(&[0, 88]);
+    bytes.extend(3u32.to_be_bytes());
+    bytes.extend_from_slice(&[0, 12]);
+    for target in [11, 1, 40_000] {
+        crate::pointer::write(&mut bytes, target).unwrap();
+    }
+    let end = bytes.len();
+    bytes.extend_from_slice(&[0, 1, 0, 1]);
+    let primary = crate::records::PrimaryRecords::read(&bytes)
+        .unwrap()
+        .unwrap();
+    let starts = [start].into_iter().collect();
+    let tags = super::entity_value_records_of_nodes(&bytes, &primary, &starts)
+        .unwrap()
+        .tags;
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0].byte_len, end - start);
+    assert_eq!(tags[0].value.as_slice(), [11, 1, 40_000]);
+}

@@ -326,29 +326,50 @@ fn primary_hvec_uses_three_double_values_per_element() {
 #[test]
 fn primary_unknown_scalar_stops_without_resynchronizing() {
     with_decode_context(|_ctx| {
-        for scalar in *b"qt" {
-            let mut bytes = header(13006, true);
-            bytes.extend(edge(true, 11));
-            let start = bytes.len();
-            bytes.extend_from_slice(&[0, 250, 1, 3]);
-            bytes.extend_from_slice(b"NEW");
-            bytes.push(4);
-            bytes.extend_from_slice(b"Node");
-            bytes.push(6);
-            bytes.extend_from_slice(b"opaque");
-            bytes.extend_from_slice(&[0, 0, 0, 1, 1, scalar, 0, 12]);
-            bytes.extend(edge(false, 13));
-            bytes.extend(END);
-            let parsed = PrimaryRecords::read(&bytes).unwrap().unwrap();
-            assert_eq!(parsed.records.len(), 1);
-            assert_eq!(
-                parsed.end,
-                PrimaryEnd::Stopped {
-                    offset: start,
-                    reason: StopReason::UnsupportedScalar
-                }
-            );
+        let mut bytes = header(13006, true);
+        bytes.extend(edge(true, 11));
+        let start = bytes.len();
+        bytes.extend_from_slice(&[0, 250, 1, 3]);
+        bytes.extend_from_slice(b"NEW");
+        bytes.push(4);
+        bytes.extend_from_slice(b"Node");
+        bytes.push(6);
+        bytes.extend_from_slice(b"opaque");
+        bytes.extend_from_slice(&[0, 0, 0, 1, 1, b'q', 0, 12]);
+        bytes.extend(edge(false, 13));
+        bytes.extend(END);
+        let parsed = PrimaryRecords::read(&bytes).unwrap().unwrap();
+        assert_eq!(parsed.records.len(), 1);
+        assert_eq!(
+            parsed.end,
+            PrimaryEnd::Stopped {
+                offset: start,
+                reason: StopReason::UnsupportedScalar
+            }
+        );
+    });
+}
+
+#[test]
+fn primary_tag_values_have_the_encoding_of_pointers() {
+    with_decode_context(|_ctx| {
+        let mut bytes = header(13006, true);
+        bytes.extend(edge(true, 11));
+        let start = bytes.len();
+        bytes.extend_from_slice(&[0, 88, 255]);
+        bytes.extend_from_slice(&3u32.to_be_bytes());
+        bytes.extend_from_slice(&[0, 12]);
+        for target in [11, 1, 40_000] {
+            crate::pointer::write(&mut bytes, target).unwrap();
         }
+        let end = bytes.len();
+        bytes.extend(edge(false, 13));
+        bytes.extend(END);
+        let parsed = PrimaryRecords::read(&bytes).unwrap().unwrap();
+        assert_eq!(parsed.records.len(), 3);
+        assert_eq!(parsed.records[1].range, start..end);
+        assert_eq!(parsed.records[1].fields[0], end - 8..end);
+        assert!(matches!(parsed.end, PrimaryEnd::Terminated { .. }));
     });
 }
 

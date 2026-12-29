@@ -1725,7 +1725,7 @@ XMT.
 |   85 | POINT_VALUES | `00 55 [ff], count:u32 BE, xmt, xyz[count]`                                                                                                                |
 |   86 | VECTOR_VALUES | `00 56 [ff], count:u32 BE, xmt, xyz[count]`                                                                                                               |
 |   87 | AXIS_VALUES  | `00 57 [ff], vector_count:u32 BE, xmt, xyz[vector_count]`                                                                                                  |
-|   88 | TAG_VALUES   | `00 58 [ff], count:u32 BE, xmt, value[count]:u32 BE`                                                                                                       |
+|   88 | TAG_VALUES   | `00 58 [ff], count:u32 BE, xmt, value[count]:reference`                                                                                                    |
 |   89 | DIRECTION_VALUES | `00 59 [ff], count:u32 BE, xmt, xyz[count]`                                                                                                            |
 |   98 | UNICODE_VALUES | `00 62 [ff], count:u32 BE, xmt, code_unit[count]:u16 BE`                                                                                                  |
 |   99 | FIELD_NAMES  | `00 63 [ff], name_count:u32 BE, xmt, name[name_count]`                                                                                                     |
