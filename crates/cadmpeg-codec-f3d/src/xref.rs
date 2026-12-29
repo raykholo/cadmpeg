@@ -3791,13 +3791,11 @@ pub(crate) fn local_component_path_poses(
     meta: &crate::metastream::MetaStream,
     serializer_magic: Option<u32>,
 ) -> Result<Vec<LocalComponentPathPose>, CodecError> {
-    Ok(
-        typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?
-            .iter()
-            .filter_map(|record| bytes.get(record.offset..record.end))
-            .filter_map(|body| local_component_path_pose(body, serializer_magic))
-            .collect(),
-    )
+    Ok(component_path_records(bytes, meta)?
+        .iter()
+        .filter_map(|record| bytes.get(record.offset..record.end))
+        .filter_map(|body| local_component_path_pose(body, serializer_magic))
+        .collect())
 }
 
 /// A component-path carrier whose path elements are all local records.

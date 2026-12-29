@@ -338,6 +338,15 @@ fn bytes_after_the_last_component_path_record_are_no_part_of_it() {
             assert_eq!(carrier.carrier_record_index, 101);
             assert_eq!(carrier.transform, Some(translation(0.5)));
             assert_eq!(carrier.frame_bytes, last);
+            // The route of a path from a component to its occurrence reads the same record.
+            let poses = crate::xref::local_component_path_poses(&bulk, &meta, magic).unwrap();
+            assert_eq!(
+                poses
+                    .iter()
+                    .map(|pose| (pose.carrier_record_index, pose.frame_bytes.as_slice()))
+                    .collect::<Vec<_>>(),
+                [(100, first.as_slice()), (101, last.as_slice())]
+            );
             // Before another primary record the same bytes belong to the record.
             let records = [[first.as_slice(), &residue].concat(), last.clone()];
             assert_eq!(unread_paths_of(&records), 1);
