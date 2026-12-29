@@ -1634,7 +1634,7 @@ impl FinalizePath {
         &self,
         bodies: &[cadmpeg_ir::topology::Body],
         has_pending_body_source: bool,
-        stores_binary_brep: bool,
+        scan: &ContainerScan<'_>,
     ) -> Option<std::collections::BTreeSet<cadmpeg_ir::ids::BodyId>> {
         match self {
             Self::Geometry(_) => Some(
@@ -1647,7 +1647,7 @@ impl FinalizePath {
             Self::Bodyless(inputs)
                 if !has_pending_body_source
                     && (inputs.model_body_maps_empty
-                        || !stores_binary_brep && bodies.is_empty()) =>
+                        || bodies.is_empty() && container::brep_entries(scan).next().is_none()) =>
             {
                 Some(std::collections::BTreeSet::new())
             }
@@ -2458,7 +2458,7 @@ impl<'a> F3dDecodeSession<'a> {
             !prereqs.design_body_members.is_empty()
                 || !prereqs.design_body_bindings.is_empty()
                 || container::text_brep_names(scan).next().is_some(),
-            container::design_breps(scan).next().is_some(),
+            scan,
         );
         let hidden_bodies = self
             .native

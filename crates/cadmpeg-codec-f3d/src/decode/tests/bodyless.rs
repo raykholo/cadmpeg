@@ -143,7 +143,7 @@ fn empty_model_body_ownership_is_final_without_sketch_wire_ownership() {
     let archive = crate::test_support::zip_fixture::f3d_with_smbh(&wire);
     let decoded = cadmpeg_ir::codec::Codec::decode(
         &crate::F3dCodec,
-        &mut std::io::Cursor::new(archive),
+        &mut std::io::Cursor::new(&archive),
         &cadmpeg_ir::codec::DecodeOptions::default(),
     )
     .unwrap();
@@ -158,22 +158,26 @@ fn empty_model_body_ownership_is_final_without_sketch_wire_ownership() {
                 unjoined: 0,
             },
         });
-        let bodies = path.component_bodies(&decoded.ir().geometry.bodies, false, false);
-        if model_body_maps_empty {
-            assert!(bodies.unwrap().is_empty());
-        } else {
-            assert!(bodies.is_none());
-        }
-        assert!(path
-            .component_bodies(&decoded.ir().geometry.bodies, true, false)
-            .is_none());
+        crate::test_support::zip_fixture::with_scan(&archive, |scan| {
+            let bodies = path.component_bodies(&decoded.ir().geometry.bodies, false, scan);
+            if model_body_maps_empty {
+                assert!(bodies.unwrap().is_empty());
+            } else {
+                assert!(bodies.is_none());
+            }
+            assert!(path
+                .component_bodies(&decoded.ir().geometry.bodies, true, scan)
+                .is_none());
+        });
     }
 }
 
 /// A design that names no body map has no body to wait for when it stores no
-/// BREP entry and declares no body.
+/// BREP entry and declares no body. An entry whose payload does not open is a
+/// stored entry.
 #[test]
 fn a_design_without_a_body_source_has_a_final_empty_body_set() {
+    use crate::test_support::zip_fixture::{f3d_with_smbh, with_scan};
     let path = super::super::FinalizePath::Bodyless(super::super::DeferredBodylessInputs {
         model_body_maps_empty: false,
         model_body_maps_explicitly_empty: false,
@@ -183,18 +187,31 @@ fn a_design_without_a_body_source_has_a_final_empty_body_set() {
             unjoined: 0,
         },
     });
-    for (has_pending_body_source, stores_binary_brep, is_final) in [
-        (false, false, true),
-        (true, false, false),
-        (false, true, false),
-        (true, true, false),
-    ] {
-        let bodies = path.component_bodies(&[], has_pending_body_source, stores_binary_brep);
-        assert_eq!(
-            bodies,
-            is_final.then(std::collections::BTreeSet::new),
-            "pending {has_pending_body_source}, binary {stores_binary_brep}"
-        );
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    crate::test_support::manifest_fixture::write_synthetic_manifests(
+        &mut writer,
+        crate::zip_write::file_options(zip::CompressionMethod::Stored),
+    );
+    let without_entry = writer.finish().unwrap().into_inner();
+    let smbh = crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh();
+    let opened = f3d_with_smbh(&smbh);
+    let mut unopened = opened.clone();
+    let payload = unopened
+        .windows(smbh.len())
+        .position(|window| window == smbh)
+        .unwrap();
+    unopened[payload] ^= 1;
+    for (archive, entries, opens) in [(without_entry, 0, 0), (opened, 1, 1), (unopened, 1, 0)] {
+        with_scan(&archive, |scan| {
+            assert_eq!(crate::container::brep_entries(scan).count(), entries);
+            assert_eq!(crate::container::design_breps(scan).count(), opens);
+            assert_eq!(
+                path.component_bodies(&[], false, scan),
+                (entries == 0).then(std::collections::BTreeSet::new),
+                "{entries} entries, {opens} open"
+            );
+            assert!(path.component_bodies(&[], true, scan).is_none());
+        });
     }
 }
 
@@ -224,7 +241,12 @@ fn component_body_coverage_uses_saved_edge_origin_and_keeps_ordinary_bodies() {
         primary_model_brep_name: "BREP.source.smbh".to_owned(),
         annotation_records: Vec::new(),
     });
-    let required = path.component_bodies(&bodies, true, true).unwrap();
+    let archive = crate::test_support::zip_fixture::f3d_with_smbh(
+        &crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh(),
+    );
+    let required = crate::test_support::zip_fixture::with_scan(&archive, |scan| {
+        path.component_bodies(&bodies, true, scan).unwrap()
+    });
     let expected = bodies[..3]
         .iter()
         .map(|body| body.id.clone())
