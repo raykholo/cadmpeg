@@ -468,7 +468,7 @@ Need: Save blind and through holes with each start for a sketch above the part, 
 
 Conflict: A different start changes the depth of a blind hole and the first body that a hole cuts.
 
-Note: The decoder reads a `SKETCH` start as the part start only where the rollback state shows the part face at every position. It takes the drilling direction as against the sketch normal. Every other `SKETCH` start charges `history.parameter-not-projected`.
+Note: The decoder reads a `SKETCH` start as the part start only where the rollback state shows the part face at every position. That test does not show whether the part also has material above the sketch plane, where a `PART` start can lie higher. The decoder takes the drilling direction as against the sketch normal. Every other `SKETCH` start charges `history.parameter-not-projected`.
 
 ## ONSHAPE-051 — Variable fillet radius law between vertices
 
@@ -563,3 +563,15 @@ Need: Extrude regions that a part of an ellipse and a part of a clockwise arc bo
 Conflict: The opposite reading keeps the other part of the curve and gives another profile.
 
 Note: The decoder reads the stored direction of the curve and charges `sketch.region-arc-sense-assumed`.
+
+## ONSHAPE-073 — Regions of a sketch on a face with inner loops
+
+Question: Does the stored query of a sketch region name an edge of the sketched face that lies inside the listed sketch curves?
+
+Known: The edges of the sketched face divide the regions of a sketch with `disableImprinting` false (`onshape.md`). A region query lists the sketch curves of its outer loop.
+
+Need: Draw a circle around a hole of a planar face, extrude the region between the circle and the hole, and compare the stored query and the faces of the final body with those of the same sketch on a face without a hole.
+
+Conflict: A region that the sketch curves close alone fills the hole of the face.
+
+Note: The decoder compares a region with the edges of the sketched face where the query does not list the complete boundary. It states a complete listed boundary without that comparison.
