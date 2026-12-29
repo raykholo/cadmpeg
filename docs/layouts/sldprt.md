@@ -4980,7 +4980,7 @@ Parsed by:
 
 ## `component_profile_source_placements`
 
-Spec §2 · layout: byte offsets · size: 85 B
+Spec §2 · layout: byte offsets · size: 89 B
 
 Parsed by:
 - `crates/cadmpeg-codec-sldprt/src/resolved_features/selections.rs`
@@ -4993,6 +4993,7 @@ Parsed by:
 | 45 | 4 | `source` | `u32` | little | spec | Other unextended children place the source record at prefix +45 |
 | 69 | 4 | `extended_source` | `u32` | little | spec | the source record starts at prefix +69 or at prefix +81 |
 | 81 | 4 | `late_extended_source` | `u32` | little | spec | the source record starts at prefix +69 or at prefix +81 |
+| 85 | 4 | `versioned_source` | `u32` | little | spec | the source record starts at prefix +85 |
 
 Unstated regions:
 
@@ -5023,13 +5024,16 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 64 | 8 | `twist` | `f64` | little | spec | stores the twist in radians as an f64 at options +64 |
+| 72 | 8 | `turns` | `f64` | little | spec | its number of turns as an f64 at options +72 |
 | 86 | 2 | `circular_section` | `u16` | little | spec | Their circular-section selector u16 |
 | 88 | 2 | `section_word` | `u16` | little | spec | A zero section word follows the selector · value `0` |
 | 90 | 8 | `diameter` | `f64` | little | spec | The section diameter f64 is in metres |
 
 Unstated regions:
 
-- `0..86` (86 B): Sweep options before the section fields.
+- `0..64` (64 B): Sweep options before the twist.
+- `80..86` (6 B): Sweep options between the twist and the section fields.
 - `98..105` (7 B): Sweep options after the section diameter.
 
 ## `sweep_reference_blob_trailer`
