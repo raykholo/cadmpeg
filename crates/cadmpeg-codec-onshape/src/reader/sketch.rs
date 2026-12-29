@@ -671,6 +671,17 @@ pub(super) fn map(
             }
         }
     }
+    if imprinted
+        && matches!(
+            plane_pick(queries(feature, "sketchPlane")?, &|native| history
+                .plane(native)
+                .is_ok())?,
+            PlanePick::Cap
+        )
+    {
+        *face_edges.borrow_mut() =
+            Err("the cap face that the sketch lies on has no stored id".into());
+    }
     let frame = SketchFrame::from_json(&plane)?;
     frame.value()?;
     let mut loci = BTreeMap::new();

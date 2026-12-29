@@ -324,6 +324,8 @@ enum OnFace {
     ClosedUnread,
     /// `Closed` on a face that stores no loops.
     ClosedLoopless,
+    /// `Closed` on a cap face that the plane query names without a stored id.
+    ClosedCap,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -345,7 +347,7 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         sketch["constraints"] = json!([]);
         let mut entities = if matches!(
             form,
-            OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless
+            OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless | OnFace::ClosedCap
         ) {
             let mut cut = line("cut", [6.0, 1.0], [6.0, 9.0]);
             cut["isConstruction"] = json!(true);
@@ -366,6 +368,14 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         sketch["parameters"][0]["queries"][0] = json!({"deterministicIds":["side"],
             "queryString":query_string(&json!({"entityType":"FACE","historyType":"CREATION",
                 "queryType":"SWEPT_FACE","operationId":["raised-plate.opExtrude"]}))});
+        if form == OnFace::ClosedCap {
+            sketch["parameters"][0]["queries"][0] = json!({
+                "queryString":query_string(&json!({"entityType":"FACE","historyType":"CREATION",
+                    "queryType":"CAP_FACE","isStart":false,
+                    "operationId":["raised-plate.opExtrude"]}))});
+            sketch["plane"] = json!({"origin":{"x":0.0,"y":0.0,"z":0.005},
+                "normal":{"x":0.0,"y":0.0,"z":1.0},"x":{"x":1.0,"y":0.0,"z":0.0}});
+        }
         sketch["parameters"][1]["value"] = json!(form == OnFace::NotImprinted);
         let mut boss = value["features"][1].clone();
         boss["featureId"] = json!("boss");
@@ -434,7 +444,7 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 0.0, 1.0]}]});
     if matches!(
         form,
-        OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless
+        OnFace::Closed | OnFace::ClosedUnread | OnFace::ClosedLoopless | OnFace::ClosedCap
     ) {
         // Without this list the file does not show that it holds no curve `gone`.
         matrix["sketches"][0]["entities"] = json!([]);
@@ -569,7 +579,11 @@ fn a_closed_region_on_a_face_with_an_unread_edge_is_refused() {
     let result = on_face(OnFace::Closed, 1);
     assert_eq!(outer(&result, "boss").len(), 4);
     review::validate(result);
-    for form in [OnFace::ClosedUnread, OnFace::ClosedLoopless] {
+    for form in [
+        OnFace::ClosedUnread,
+        OnFace::ClosedLoopless,
+        OnFace::ClosedCap,
+    ] {
         let result = on_face(form, 1);
         assert!(
             refused(&result, "can divide the region and are not used"),
