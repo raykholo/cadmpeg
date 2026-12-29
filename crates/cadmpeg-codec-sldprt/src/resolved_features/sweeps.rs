@@ -359,12 +359,19 @@ fn votes<'a>(
     (votes, retained)
 }
 
+/// The largest difference in radians between the twist that a sweep stores and
+/// its dimension, which is shown rounded.
+const EPS_SHOWN_TWIST: f64 = 1.0e-3;
+
 /// The operands of a sweep that its lanes store.
 pub(crate) struct SweepOperands {
     /// The record whose sketch or curve is the path.
     pub(crate) path: Option<String>,
     /// The radius of a generated circular section.
     pub(crate) radius: Option<PositiveLength>,
+    /// Whether the dimension `D4` of the record is the twist over the path,
+    /// positive right-handed about the path's direction.
+    pub(crate) twisted: bool,
 }
 
 /// The operands of the sweep `record` that every lane that holds it stores.
@@ -383,11 +390,20 @@ pub(crate) fn operands(
         return None;
     }
     let source = operand.source;
+    let shown = record
+        .parameters
+        .get("D4")
+        .and_then(|value| crate::history::literals::parse_angle_rad(value));
+    let twisted = operand
+        .twist
+        .zip(shown)
+        .is_some_and(|(stored, shown)| (stored - shown.get()).abs() <= EPS_SHOWN_TWIST);
     Some(SweepOperands {
         path: source
             .and_then(|source| producer(source, record, histories))
             .map(|feature| feature.id.clone()),
         radius: operand.radius_mm.and_then(PositiveLength::new),
+        twisted,
     })
 }
 

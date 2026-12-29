@@ -13,6 +13,9 @@ pub(super) struct Operand {
     pub(super) offset: usize,
     pub(super) source: Option<u32>,
     pub(super) radius_mm: Option<f64>,
+    /// The twist over the path in radians, positive right-handed about the
+    /// path's direction.
+    pub(super) twist: Option<f64>,
     pub(super) header_assumed: bool,
 }
 
@@ -89,6 +92,32 @@ fn circular_radius(payload: &[u8], offset: usize) -> Option<f64> {
     let radius_mm = diameter_m * 500.0;
     (radius_mm.is_finite() && radius_mm > 0.0).then_some(radius_mm)
 }
+
+/// The options of a sweep whose section turns with a stated twist, without the
+/// angle, the turns and the section fields: byte offsets and values that are
+/// not zero.
+const TWISTED: [(usize, u8); 6] = [(4, 8), (14, 0xf0), (15, 0x3f), (34, 2), (56, 1), (60, 1)];
+
+/// The twist that the sweep options at `offset` state. Only options of the one
+/// form that a solid confirms state it: a setting for the other sense, whose
+/// place is not known, would leave the mirror image.
+fn twist(payload: &[u8], offset: usize) -> Option<f64> {
+    let frame = payload.get(offset..offset.checked_add(options::LEN)?)?;
+    let values = options::TWIST..options::TURNS + std::mem::size_of::<f64>();
+    let known = frame.iter().enumerate().all(|(at, byte)| {
+        let value = TWISTED
+            .iter()
+            .find_map(|&(offset, value)| (offset == at).then_some(value));
+        values.contains(&at) || *byte == value.unwrap_or(0)
+    });
+    let angle = View::f64_le_at(frame, options::TWIST)?;
+    let turns = View::f64_le_at(frame, options::TURNS)?;
+    let same = (angle - turns * std::f64::consts::TAU).abs() <= EPS_TWIST * angle.abs();
+    (known && angle.is_finite() && angle > 0.0 && same).then_some(angle)
+}
+
+/// The largest relative difference between a twist and its number of turns.
+const EPS_TWIST: f64 = 1.0e-9;
 
 /// The end of the `moWireContact_c` body that starts at `body`.
 pub(in crate::resolved_features) fn wire_contact_end(payload: &[u8], body: usize) -> Option<usize> {
@@ -319,13 +348,13 @@ pub(super) fn path(lane: &FeatureInputLane, start: usize, end: usize) -> Read {
         Placement::Absent => return Read::Absent,
     };
     let record = component_profile_path_record_at(payload, prefix);
-    let radius_mm = record
-        .and_then(|(_, end, _)| component_end(payload, end))
-        .and_then(|options| circular_radius(payload, options));
+    let options = record.and_then(|(_, end, _)| component_end(payload, end));
+    let radius_mm = options.and_then(|options| circular_radius(payload, options));
     let operand = Operand {
         offset,
         source: record.map(|(source, _, _)| source),
         radius_mm,
+        twist: options.and_then(|options| twist(payload, options)),
         header_assumed: record.is_some_and(|(_, _, assumed)| assumed),
     };
     if stored {

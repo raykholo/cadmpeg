@@ -1535,7 +1535,7 @@ fn sweep_source_feature<'a>(
     Some(producer)
 }
 
-fn history_object_offsets(
+pub(super) fn history_object_offsets(
     histories: &[crate::records::FeatureHistory],
     lane: &FeatureInputLane,
 ) -> Vec<(u64, String)> {

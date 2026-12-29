@@ -166,6 +166,8 @@ pub(crate) mod template_dimensions;
 
 pub(crate) mod terminations;
 
+pub(crate) mod thin_walls;
+
 pub(crate) mod walked_patterns;
 
 pub(crate) mod suppression;

@@ -17689,6 +17689,20 @@ endianness = "little"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/sweeps/read.rs"
 
 [[record.field]]
+name = "twist"
+offset = 64
+type = "f64"
+source = "spec"
+anchor = "stores the twist in radians as an f64 at options +64"
+
+[[record.field]]
+name = "turns"
+offset = 72
+type = "f64"
+source = "spec"
+anchor = "its number of turns as an f64 at options +72"
+
+[[record.field]]
 name = "circular_section"
 offset = 86
 type = "u16"
@@ -17712,8 +17726,13 @@ anchor = "The section diameter f64 is in metres"
 
 [[record.gap]]
 offset = 0
-size = 86
-note = "Sweep options before the section fields."
+size = 64
+note = "Sweep options before the twist."
+
+[[record.gap]]
+offset = 80
+size = 6
+note = "Sweep options between the twist and the section fields."
 
 [[record.gap]]
 offset = 98

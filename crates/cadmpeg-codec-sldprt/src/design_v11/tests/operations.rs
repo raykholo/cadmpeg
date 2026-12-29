@@ -27,6 +27,7 @@ use crate::resolved_features::sweeps::SweepOperands;
 use crate::resolved_features::terminations::CombineSelection;
 
 mod class_operations;
+mod walls_and_twists;
 
 /// The operation that a record of `class` alone, with the dimensions
 /// `dimensions`, states beside operands that the loss names.
@@ -1003,6 +1004,7 @@ fn a_sweep_of_a_generated_circle_joins_the_bodies_before_it() {
         let operands = SweepOperands {
             path: None,
             radius: radius.and_then(PositiveLength::new),
+            twisted: false,
         };
         objects.sweeps.insert(record.id.clone(), operands);
         if joined {
@@ -1156,36 +1158,6 @@ fn combine_body_paths_keep_their_producers_and_local_identifiers() {
         assert!(
             matches!(&body.native.as_ref().unwrap().value, NativeNameValue::Text(value) if value.as_str() == local)
         );
-    }
-}
-
-#[test]
-fn a_thin_class_or_kind_states_no_form_of_its_result() {
-    for (tag, kind, class) in [
-        ("Extrusion", "BossExtrude", "moBossThin_c"),
-        ("Extrusion", "CutExtrude", "moCutThin_c"),
-        ("Extrusion", "Cut-Extrude-Thin", "moExtrusion_c"),
-        ("Revolve", "Revolve", "moRevolutionThin_c"),
-    ] {
-        let history = format!(
-            r#"<Keywords Name="Part"><{tag} Name="Thin1" Type="{kind}" id="9"/></Keywords>"#
-        );
-        let ir = part_with_history(history.as_bytes(), &[(class, "Thin1", 9)]);
-        let native = crate::test_support::native::load_under(
-            ir.native.namespace("sldprt").unwrap(),
-            cadmpeg_core::decode::ResourceLimits::default(),
-            ir.tolerances.linear,
-        )
-        .unwrap();
-        let (timeline, _, typed) = typed_timeline(&ir, &native);
-        let feature = timeline_feature(&timeline, "Thin1");
-        let output = match &feature.definition.operation {
-            Operation::Extrude(extrude) => &extrude.output,
-            Operation::Revolve(revolve) => &revolve.output,
-            other => panic!("{class}: {other:?}"),
-        };
-        assert_eq!(output.body, None, "{class}");
-        assert!(unread(feature, &typed).contains("the wall of a thin feature"));
     }
 }
 
@@ -1448,6 +1420,7 @@ fn a_lane_sweep_path_does_not_claim_the_entire_sketch() {
         SweepOperands {
             path: Some(source.id.clone()),
             radius: None,
+            twisted: false,
         },
     );
     let (timeline, _, typed) = super::typed_timeline_with_read(&ir, &native, None, objects, &read);
@@ -1470,6 +1443,7 @@ fn a_lane_sweep_path_does_not_claim_the_entire_sketch() {
         SweepOperands {
             path: Some(source.id.clone()),
             radius: None,
+            twisted: false,
         },
     );
     let (timeline, _, _) = super::typed_timeline_with_read(&ir, &native, None, objects, &read);

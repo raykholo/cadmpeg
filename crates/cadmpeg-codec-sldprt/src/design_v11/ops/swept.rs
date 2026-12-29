@@ -7,21 +7,22 @@ use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::design::ops::swept::{
     Guide, Loft, LoftShape, Rib, Section, SectionForm, SectionShape, SpineLimits, Sweep,
-    SweepControls, SweepSection,
+    SweepControls, SweepSection, Twist,
 };
 use cadmpeg_ir::design::options::{
     BodyForm, Boolean, BooleanOp, NativeOptions, ProfileRef, SolidOutput, Targets, Thickness,
+    ThinWall,
 };
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, NativeOwner, OrderedSelection, PickTarget, Picks, Selection,
 };
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::PositiveLength;
+use cadmpeg_ir::scalar::{Angle, PositiveLength};
 
 use super::super::profile_check::{Difference, Unchecked};
 use super::super::swept::profile;
 use super::picks::{named, text};
-use super::sizes::LENGTH;
+use super::sizes::{ANGLE, LENGTH};
 use super::{Out, Reader};
 use crate::history::classify::matches_alnum_ascii;
 use crate::loss::SldprtLossCode;
@@ -69,6 +70,10 @@ impl Reader<'_> {
     /// The form of a result that is a `sheet` or a solid.
     pub(super) fn form(&mut self, sheet: bool) -> Option<BodyForm> {
         if self.thin() {
+            if let Some(wall) = self.centered_wall().filter(|_| !sheet) {
+                self.inferred("definition.operation.value.output.body");
+                return Some(BodyForm::Thin(wall));
+            }
             self.unread("the wall of a thin feature");
             return None;
         }
@@ -77,6 +82,17 @@ impl Reader<'_> {
         } else {
             BodyForm::Solid
         })
+    }
+
+    /// The wall of a thin extrude that lies equally on both sides of the
+    /// profile, as thick as the dimension `D5`.
+    fn centered_wall(&mut self) -> Option<ThinWall> {
+        let centered = &self.context.read.objects.centered_walls;
+        if !centered.contains(&self.record.id) {
+            return None;
+        }
+        self.named_size("D5", &LENGTH, PositiveLength::new)
+            .map(|thickness| ThinWall::new(Thickness::Symmetric(thickness)))
     }
 
     /// The result of the feature, whose record states `op`. A `sheet` is a
@@ -301,7 +317,15 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
             Some(reader.selection(picks))
         })
         .unwrap_or_else(|| reader.unread_picks("the path of a sweep"));
-    reader.unread("the orientation and the twist of a sweep");
+    let twist = stored
+        .filter(|stored| stored.twisted)
+        .and_then(|_| reader.named_size("D4", &ANGLE, Angle::new))
+        .map(Twist::Angle);
+    reader.unread(if twist.is_some() {
+        "the orientation of a sweep"
+    } else {
+        "the orientation and the twist of a sweep"
+    });
     if reader.record.input_class.is_some() {
         reader.out.sweep_options.push(reader.feature.id.clone());
     }
@@ -323,7 +347,7 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         path,
         controls: SweepControls {
             orientation: None,
-            twist: None,
+            twist,
             scaling: None,
         },
         guides: Vec::new(),

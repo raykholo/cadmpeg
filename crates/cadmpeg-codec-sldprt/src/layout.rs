@@ -4801,6 +4801,10 @@ pub(crate) mod sweep_reference_blob_prefix {
 pub(crate) mod sweep_options {
     /// Record length in bytes. Spec §2.
     pub(crate) const LEN: usize = 105;
+    /// Offset of `twist` (`f64`, little-endian). Spec §2.
+    pub(crate) const TWIST: usize = 64;
+    /// Offset of `turns` (`f64`, little-endian). Spec §2.
+    pub(crate) const TURNS: usize = 72;
     /// Offset of `circular_section` (`u16`, little-endian). Spec §2.
     pub(crate) const CIRCULAR_SECTION: usize = 86;
     /// Offset of `section_word` (`u16`, little-endian). Spec §2.

@@ -82,6 +82,9 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) sweep_paths: HashMap<String, SweepReferencePath>,
     /// The sweeps whose lanes state that they join.
     pub(in crate::design_v11) joined_sweeps: HashSet<String>,
+    /// The thin extrusions whose wall lies equally on both sides of the
+    /// profile.
+    pub(in crate::design_v11) centered_walls: HashSet<String>,
 }
 
 impl<'a> Objects<'a> {
@@ -237,6 +240,7 @@ impl<'a> Objects<'a> {
             lofts: loft_operands,
             sweep_paths: sweep_reference_paths(histories, lanes),
             joined_sweeps,
+            centered_walls: crate::resolved_features::thin_walls::centered(histories, lanes),
         })
     }
 

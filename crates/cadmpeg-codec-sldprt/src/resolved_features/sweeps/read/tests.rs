@@ -108,3 +108,37 @@ fn an_extended_path_header_keeps_its_independent_word() {
         assert!(operand.header_assumed);
     }
 }
+
+/// The options of a sweep that turns its section by `turns` turns.
+fn twisted(options: &mut [u8], turns: f64) {
+    options.fill(0);
+    options[4] = 8;
+    options[8..16].copy_from_slice(&1.0f64.to_le_bytes());
+    options[34] = 2;
+    options[56] = 1;
+    options[60] = 1;
+    options[64..72].copy_from_slice(&(turns * std::f64::consts::TAU).to_le_bytes());
+    options[72..80].copy_from_slice(&turns.to_le_bytes());
+}
+
+#[test]
+fn sweep_options_of_the_confirmed_form_state_the_twist() {
+    let (mut lane, _, options) = input(false, false);
+    let span = options..options + 105;
+    let read = |lane: &FeatureInputLane| placed(lane, 0, lane.native_payload.len()).twist;
+    assert_eq!(read(&lane), None);
+    twisted(&mut lane.native_payload[span.clone()], 1.25);
+    assert_eq!(read(&lane), Some(1.25 * std::f64::consts::TAU));
+    // The sense of any other setting is not known, nor that of a negative turn.
+    for (at, value) in [(4, 9), (56, 2), (60, 0), (80, 1), (100, 1)] {
+        twisted(&mut lane.native_payload[span.clone()], 1.25);
+        lane.native_payload[options + at] = value;
+        assert_eq!(read(&lane), None, "{at}");
+    }
+    twisted(&mut lane.native_payload[span.clone()], -1.25);
+    assert_eq!(read(&lane), None);
+    // An angle that is not its own number of turns is something else.
+    twisted(&mut lane.native_payload[span], 1.25);
+    lane.native_payload[options + 72..options + 80].copy_from_slice(&1.5f64.to_le_bytes());
+    assert_eq!(read(&lane), None);
+}

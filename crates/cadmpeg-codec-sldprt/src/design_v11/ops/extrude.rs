@@ -11,7 +11,7 @@ use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, Planar, PlanarCurve, SketchEntity};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
 use cadmpeg_ir::design::options::{
-    Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, SymmetricMeasure,
+    BodyForm, Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, SymmetricMeasure,
 };
 use cadmpeg_ir::design::selection::{Members, Picks, SetSelection, Witness};
 use cadmpeg_ir::geometry::analytic::PlaneSurface;
@@ -442,7 +442,8 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
         if !reader.thin() {
             reader.unread("the body form of an extrude");
         }
-        output.body = None;
+        // The thickness of a thin extrude is its dimension `D5`.
+        output.body = output.body.filter(|form| matches!(form, BodyForm::Thin(_)));
     }
     FeatureOperation::Extrude(Box::new(Extrude {
         profile: profile.unwrap_or_else(|| reader.unread_picks("the profile of an extrude")),
