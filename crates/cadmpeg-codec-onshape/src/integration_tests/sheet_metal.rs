@@ -343,7 +343,7 @@ fn absent_or_unknown_hem_alignment_refuses_as_a_native_form() {
     }
 }
 
-fn extruded_wall_extent(rows: &[(&str, Value)]) -> Value {
+fn extruded_wall(rows: &[(&str, Value)]) -> cadmpeg_ir::codec::DecodeResult {
     let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
         if path.ends_with("/features.json") {
             let feature = &mut value["features"][1];
@@ -363,7 +363,11 @@ fn extruded_wall_extent(rows: &[(&str, Value)]) -> Value {
             );
         }
     });
-    let result = review::decode(&bytes);
+    review::decode(&bytes)
+}
+
+fn extruded_wall_extent(rows: &[(&str, Value)]) -> Value {
+    let result = extruded_wall(rows);
     let operation = review::design_operation(result.ir(), "Plate");
     assert_eq!(
         operation["kind"],
@@ -375,24 +379,29 @@ fn extruded_wall_extent(rows: &[(&str, Value)]) -> Value {
 }
 
 #[test]
-fn both_ends_of_a_sheet_metal_extrusion_lie_along_the_profile_normal() {
-    let at = |value: f64| json!({"kind":"amount","value":{"kind":"literal","value":value}});
-    for (reversed, opposite, start, end) in [
-        (false, false, 10.0, 20.0),
-        (false, true, -10.0, 20.0),
-        (true, false, 20.0, -10.0),
-        (true, true, 20.0, 10.0),
-    ] {
-        let extent = extruded_wall_extent(&[
-            ("oppositeExtrudeDirection", json!(reversed)),
-            ("symmetric", json!(false)),
-            ("endBound", json!("BLIND")),
-            ("hasSecondDirection", json!(true)),
-            ("secondDirectionBound", json!("BLIND")),
-            ("secondDirectionOppositeDirection", json!(opposite)),
-        ]);
-        assert_eq!(extent["start"], at(start), "{reversed} {opposite}");
-        assert_eq!(extent["end"], at(end), "{reversed} {opposite}");
+fn a_sheet_metal_extrusion_with_a_second_direction_stays_native() {
+    for bound in ["BLIND", "THROUGH_ALL"] {
+        for (reversed, opposite) in [(false, false), (false, true), (true, false), (true, true)] {
+            let result = extruded_wall(&[
+                ("oppositeExtrudeDirection", json!(reversed)),
+                ("symmetric", json!(false)),
+                ("endBound", json!("BLIND")),
+                ("hasSecondDirection", json!(true)),
+                ("secondDirectionBound", json!(bound)),
+                ("secondDirectionOppositeDirection", json!(opposite)),
+            ]);
+            let operation = review::design_operation(result.ir(), "Plate");
+            assert_ne!(operation["kind"], "sheet_metal", "{bound}: {operation}");
+            assert!(
+                result.report().losses.iter().any(|loss| {
+                    loss.code.to_string() == "onshape/sheet-metal.form-native"
+                        && loss.message.contains("ONSHAPE-074")
+                }),
+                "{:?}",
+                result.report().losses
+            );
+            review::validate(result);
+        }
     }
 }
 

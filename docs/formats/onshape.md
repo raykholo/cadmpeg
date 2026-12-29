@@ -1768,7 +1768,7 @@ a second side with an offset from a face or body stays native. A `BLIND`
 second side charges `extrude.second-direction-assumed` in the last four rows,
 and in the first row where the second flag is stored: there only a side that
 ends on a face establishes the sense (ONSHAPE-071). A `sheetMetalStart`
-extrusion states its sense against the profile normal (`Sheet-metal controls`).
+extrusion with a second direction stays native (`Sheet-metal controls`).
 
 `UP_TO_SURFACE` selects faces and `UP_TO_BODY` selects bodies, through
 `endBoundEntityFace` and `endBoundEntityBody` for the first side and through
@@ -2038,12 +2038,14 @@ and `IN_PLACE` keeps the fold tangent to the edge's side face. The reading of
 refuses a hem with no `hemAlignment` or another value as a native form.
 `oppositeDirection` controls the fold direction.
 
-A `sheetMetalStart` extrusion takes its travel and its two ends from the same
-rows as an extrude. `oppositeExtrudeDirection` turns the travel against the
-profile normal. `secondDirectionOppositeDirection` is relative to the profile
-normal and not to the travel: when it is false, the second end lies against the
-normal. A CADIR contour flange has no direction and measures its span along the
-profile normal, so the decoder exchanges the two ends of a turned travel.
+A `sheetMetalStart` extrusion takes its travel and its ends from the same rows
+as an extrude. `oppositeExtrudeDirection` turns the travel against the profile
+normal. No stored data establishes the side that
+`secondDirectionOppositeDirection` states here, so an extrusion with
+`hasSecondDirection` true and `symmetric` false stays native and charges
+`sheet-metal.form-native` (ONSHAPE-074). A CADIR contour flange has no direction
+and measures its span along the profile normal, so the decoder exchanges the two
+ends of a turned travel.
 
 `sheetMetalCornerBreak` selects corners with `entities`. `allowEdgeOverflow`
 must be false; `keepEdges` is then inactive. `blendType = FILLET` with

@@ -575,3 +575,15 @@ Need: Draw a circle around a hole of a planar face, extrude the region between t
 Conflict: A region that the sketch curves close alone fills the hole of the face.
 
 Note: The decoder compares a region with the edges of the sketched face where the query does not list the complete boundary. It states a complete listed boundary without that comparison.
+
+## ONSHAPE-074 — Second direction of a sheet-metal extrusion
+
+Question: On which side of the sketch plane does the second end of a `sheetMetalStart` extrusion lie for each value of `oppositeExtrudeDirection` and `secondDirectionOppositeDirection`?
+
+Known: The record stores both flags as Booleans and both depths. A solid `extrude` settles the sense of its own flags (`onshape.md`, Extrude limits), but it names its first flag `oppositeDirection`.
+
+Need: Save a sheet-metal extrusion of one line with two unequal blind depths for each value of the two flags, and compare the height ranges of the final bodies.
+
+Conflict: The two senses put the second depth on opposite sides of the sketch plane.
+
+Note: The decoder keeps such an extrusion native and charges `sheet-metal.form-native`.

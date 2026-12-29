@@ -311,22 +311,13 @@ pub(super) fn project<'a>(
                         _ => return Err("sheet-metal extrusion bound remains native".into()),
                     };
                     let symmetric = source.flag("symmetric")?;
-                    let second = (!symmetric && source.flag("hasSecondDirection")?).then(|| {
-                        super::second_end(
-                            source,
-                            context.owned(source, "AgainstDistance"),
-                            reversed,
-                        )?
-                        .filter(|limit| {
-                            !matches!(limit, cadmpeg_ir::design::ops::shared::Limit::Next)
-                        })
-                        .ok_or_else(|| {
-                            super::Refusal::from(
-                                "sheet-metal second extrusion bound remains native",
-                            )
-                        })
-                    });
-                    let span = features::assemble_extrusion_span(end, symmetric, second)?;
+                    if !symmetric && source.flag("hasSecondDirection")? {
+                        return Err(
+                            "the side of the second sheet-metal extrusion direction is not established (ONSHAPE-074)"
+                                .into(),
+                        );
+                    }
+                    let span = features::assemble_extrusion_span(end, symmetric, None)?;
                     if reversed {
                         span.turned()
                     } else {
