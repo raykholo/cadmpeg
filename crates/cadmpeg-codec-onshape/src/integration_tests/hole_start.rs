@@ -123,6 +123,75 @@ fn an_unproven_sketch_hole_start_names_the_missing_proof() {
     }
 }
 
+/// Moves the stored points of `state` to the height `z` in millimetres.
+fn raise(state: &mut Value, z: f64) {
+    match state {
+        Value::Array(rows) => rows.iter_mut().for_each(|row| raise(row, z)),
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if ["origin", "startPoint", "midPoint", "endPoint"].contains(&key.as_str()) {
+                    value["z"] = json!(z / 1000.0);
+                } else {
+                    raise(value, z);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn a_sketch_hole_start_is_not_proven_on_an_assumed_in_plane_frame() {
+    let bytes = part_studio("hole-forms", |document| {
+        let features = document["features"].as_array_mut().unwrap();
+        features[5]["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"parameterId":"startStyle","value":"SKETCH"}));
+        // A sketch on a construction plane without a stored attachment matrix.
+        features[2]["parameters"][0]["queries"] = json!([{
+            "btType":"BTMIndividualCreatedByQuery-137","featureId":"Raised"}]);
+        features.insert(
+            2,
+            json!({"btType":"BTMFeature-134","featureId":"Raised","name":"Raised",
+                "featureType":"cPlane","parameters":[
+                    {"parameterId":"cplaneType","value":"OFFSET"},
+                    {"parameterId":"entities","queries":[{
+                        "btType":"BTMIndividualCreatedByQuery-137","featureId":"Top"}]},
+                    {"parameterId":"offset","expression":"7 mm"},
+                    {"parameterId":"oppositeDirection","value":false}]}),
+        );
+        if let Some(index) = document.get_mut("rollbackIndex") {
+            *index = json!(index.as_u64().unwrap() + 1);
+        }
+    });
+    let mut floor = hole_floor(None, true);
+    raise(&mut floor, 7.0);
+    let bytes = members(&bytes, |members| {
+        members.insert(
+            "partstudios/studio/bodydetails/index.json".into(),
+            cadmpeg_core::serde_erase::json::to_vec(&json!([6])).unwrap(),
+        );
+        members.insert(
+            "partstudios/studio/bodydetails/6.json".into(),
+            cadmpeg_core::serde_erase::json::to_vec(&floor).unwrap(),
+        );
+    });
+    let result = decode(&bytes);
+    let message = "parameter startStyle uses the sketch plane as the hole depth reference, and the sketch has an assumed in-plane frame, which does not place the hole positions; subject: Tapped";
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.message == message),
+        "{:#?}",
+        result.report().losses
+    );
+    assert!(unstated(&result, "Tapped"));
+    validate(result);
+}
+
 #[test]
 fn start_style_decides_a_hole_start_that_the_older_row_contradicts() {
     for (style, older) in [("PART", true), ("SKETCH", false)] {

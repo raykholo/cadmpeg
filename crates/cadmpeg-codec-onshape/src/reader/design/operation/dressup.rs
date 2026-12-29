@@ -950,9 +950,20 @@ macro_rules! unproven {
 /// Proves that a depth from the sketch plane equals a depth from the part:
 /// every hole position lies on a stored input face in the sketch plane.
 fn sketch_start(source: &Source<'_>, context: &Context<'_, '_>) -> Result<(), &'static str> {
-    let (frame, points) = sketch_positions(source, context).ok_or(unproven!(
+    let (sketch, frame, points) = sketch_positions(source, context).ok_or(unproven!(
         "the hole positions are not all stated sketch points or centres"
     ))?;
+    // A turned frame moves the hole positions to other places of the face.
+    if context
+        .topology
+        .assumed_sketch_frames
+        .borrow()
+        .contains(&sketch)
+    {
+        return Err(unproven!(
+            "the sketch has an assumed in-plane frame, which does not place the hole positions"
+        ));
+    }
     let state = context
         .topology
         .rollback_state(source.ordinal, source.record)
@@ -989,12 +1000,12 @@ fn sketch_start(source: &Source<'_>, context: &Context<'_, '_>) -> Result<(), &'
         })
 }
 
-/// The sketch frame and the model positions of the picked hole locations. A
+/// The sketch, its frame and the model positions of the picked hole locations. A
 /// whole-sketch pick takes every point and every circle or arc center.
 fn sketch_positions(
     source: &Source<'_>,
     context: &Context<'_, '_>,
-) -> Option<(SketchFrame, Vec<[f64; 3]>)> {
+) -> Option<(String, SketchFrame, Vec<[f64; 3]>)> {
     let key = if features::parameter(source.record, "locations").is_ok() {
         "locations"
     } else {
@@ -1043,7 +1054,7 @@ fn sketch_positions(
         .into_iter()
         .map(|p| std::array::from_fn(|i| frame.origin[i] + p.u * frame.u_axis[i] + p.v * v_axis[i]))
         .collect();
-    Some((frame, points))
+    Some((sketch.id.as_str().to_owned(), frame, points))
 }
 
 fn text(value: &str) -> Mapping<NonBlankString> {
