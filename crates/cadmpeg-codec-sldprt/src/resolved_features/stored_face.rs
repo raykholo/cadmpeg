@@ -122,7 +122,7 @@ pub(crate) mod tests {
         let policy = DecodePolicy::service();
         let (ctx, _) = DecodeContext::from_root_bytes(record, &arena, &policy).unwrap();
         let plane = plane(&ctx, record).unwrap()?;
-        let normal = plane.frame().axis().get();
+        let normal = plane.frame().axis().as_raw();
         Some([normal.x, normal.y, normal.z])
     }
 
