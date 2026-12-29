@@ -279,7 +279,8 @@ fn a_flat_face_of_a_flexible_part_is_read_as_its_plane() {
     let [reference] = parts[0].references.as_deref().expect("the reference") else {
         panic!("one reference")
     };
-    let normal = reference.plane.expect("a plane").frame().axis().get();
+    let plane = reference.plane.expect("a plane");
+    let normal = plane.frame().axis().as_raw();
     assert_eq!([normal.x, normal.y, normal.z], [0.0, 1.0, 0.0]);
     assert_eq!((&reference.circle, &reference.line), (&None, &None));
 }
