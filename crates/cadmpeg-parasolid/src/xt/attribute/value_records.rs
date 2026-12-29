@@ -249,7 +249,7 @@ pub(crate) fn entity_value_records_of_nodes<'a>(
     Ok(records)
 }
 
-/// The values of a framed TAG_VALUES node, each in the encoding of a pointer.
+/// The values of a framed `TAG_VALUES` node, each in the encoding of a pointer.
 fn tag_record_of_node(bytes: &[u8], node: &Node<'_>) -> Option<ValueRecord<CountedValues<u32>>> {
     let range = node.range();
     let mut at = node.variable_range("values", value_data_type(TAG_VALUES)?)?;
