@@ -50,6 +50,8 @@ const CIRCLE_MARK: [u8; 14] = [
 ];
 /// The bytes before the parameter range of a straight edge.
 const LINE_MARK: [u8; 4] = [0xff; 4];
+/// The length of the range, the point and the direction of a straight edge.
+const LINE_LEN: usize = 64;
 /// How far the squared length of a stored direction can be from one.
 const UNIT_TOLERANCE: f64 = 1e-9;
 /// The first descriptor of a face's triangle table.
@@ -532,7 +534,7 @@ fn circle_at(record: &[u8], at: usize) -> Option<ReferenceCircle> {
 
 /// The one straight edge in the record of a reference: its mark, then the
 /// range of its parameter as two f64, a point and the direction as three f64
-/// each, in metres, and a zero u32.
+/// each, in metres, and a zero u32, or one zero byte that ends the record.
 fn line(record: &[u8]) -> Option<ReferenceLine> {
     sole(
         record
@@ -550,7 +552,10 @@ fn line_at(record: &[u8], at: usize) -> Option<ReferenceLine> {
     let mut three = || Some([view.f64_le()?, view.f64_le()?, view.f64_le()?]);
     let ([x, y, z], [dx, dy, dz]) = (three()?, three()?);
     let unit = (dx.mul_add(dx, dy.mul_add(dy, dz * dz)) - 1.0).abs() <= UNIT_TOLERANCE;
-    if !unit || view.u32_le()? != 0 {
+    // One zero byte ends the record where another reference follows at once.
+    let after = record.get(at.checked_add(LINE_LEN)?..)?;
+    let ends = after == [0] || after.starts_with(&[0; 4]);
+    if !unit || !ends {
         return None;
     }
     let point = |along: f64| {

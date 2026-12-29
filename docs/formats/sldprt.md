@@ -4766,7 +4766,7 @@ A u16 LE number of references comes directly before the first reference. A refer
 
 A circular edge ends its selection with eight `ff` bytes, six zero bytes, the center (three f64 LE), the axis (three f64 LE), the radius (f64 LE), and a u32 LE flag, `0` or `1`. The values are in metres, in the coordinates of the assembly.
 
-A straight edge ends its selection with i32 `-1`, the start and the end of its parameter range (two f64 LE), a point (three f64 LE), the unit direction (three f64 LE), and a zero u32 LE. The parameter is the length from the point along the direction, in metres. A reference with the entity kind `Face` can hold a straight edge too: a sketch point that lies on the face lies on that edge.
+A straight edge ends its selection with i32 `-1`, the start and the end of its parameter range (two f64 LE), a point (three f64 LE), the unit direction (three f64 LE), and a zero u32 LE, or one zero byte where the next reference follows at once. The parameter is the length from the point along the direction, in metres. A reference with the entity kind `Face` can hold a straight edge too: a sketch point that lies on the face lies on that edge.
 
 A face ends its selection with the stored face of an in-context reference (§2.3), in the coordinates of the assembly. The plane of a flat face is read. The geometry of other entities is not read.
 

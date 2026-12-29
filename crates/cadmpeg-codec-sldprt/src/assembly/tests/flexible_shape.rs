@@ -244,10 +244,12 @@ fn each_reference_of_a_flexible_part_keeps_its_own_edge() {
 
 #[test]
 fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
-    let edge = |range, direction| {
+    let edge_before = |zeros: usize, range, direction| {
         let geometry = line(range, [0.25, -0.5, 0.125], direction);
+        // The other reference follows the first one after `zeros` zero bytes.
+        let short = &geometry[..geometry.len() - 8 + zeros];
         let references = [
-            reference(DECLARED, "Rail", "Edge", &geometry),
+            reference(DECLARED, "Rail", "Edge", short),
             // The source stands an edge for a face that a sketch point lies on.
             reference(DECLARED_BEFORE, "Stop", "Face", &geometry),
         ];
@@ -255,6 +257,7 @@ fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
         let parts = read(manager, Vec::new(), Vec::new());
         serde_json::to_value(parts[0].references.as_ref().expect("both references")).unwrap()
     };
+    let edge = |range, direction| edge_before(8, range, direction);
     let read_line = cadmpeg_core::json!({
         "start": {"x": 250.0, "y": -500.0, "z": 125.0},
         "end": {"x": 250.0, "y": -375.0, "z": 125.0},
@@ -263,6 +266,12 @@ fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
     assert_eq!(along_y[0]["line"], read_line);
     assert_eq!(along_y[1]["line"], read_line);
     assert!(along_y[0].get("circle").is_none());
+    let read_before = |zeros| {
+        let both = edge_before(zeros, [0.0, 0.125], [0.0, 1.0, 0.0]);
+        both[0].get("line").cloned()
+    };
+    assert_eq!(read_before(1), Some(read_line));
+    assert_eq!(read_before(2), None);
     // A range without length and a direction that is no unit vector are no edge.
     assert!(edge([0.125, 0.125], [0.0, 1.0, 0.0])[0]
         .get("line")
