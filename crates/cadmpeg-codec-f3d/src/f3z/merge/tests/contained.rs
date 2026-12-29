@@ -968,24 +968,26 @@ fn a_nested_design_carrier_can_name_the_nested_occurrence_first() {
         path
     };
     // Component, document placement, nested occurrence in the source bytes.
-    let occurrence_first = reordered([2, 0, 1]);
-    let pose = crate::xref::contained_component_path_pose(&occurrence_first, None).unwrap();
-    assert_eq!(
-        (
-            pose.component_record_index,
-            pose.contained_record_index,
-            pose.placement_record_index,
-            pose.owner_record_indices.as_slice(),
-            pose.role.as_str(),
-            pose.transform,
-        ),
-        (152, 166, 8506, &[][..], ROLE, Some(world))
-    );
-    assert!(crate::xref::component_path_names_contained(
-        &occurrence_first,
-        8506,
-        166
-    ));
+    for order in [[2, 0, 1], [1, 2, 0]] {
+        let bytes = reordered(order);
+        let pose = crate::xref::contained_component_path_pose(&bytes, None).unwrap();
+        assert_eq!(
+            (
+                pose.component_record_index,
+                pose.contained_record_index,
+                pose.placement_record_index,
+                pose.owner_record_indices.as_slice(),
+                pose.role.as_str(),
+                pose.transform,
+            ),
+            (152, 166, 8506, &[][..], ROLE, Some(world)),
+            "{order:?}"
+        );
+        assert!(
+            crate::xref::component_path_names_contained(&bytes, 8506, 166),
+            "{order:?}"
+        );
+    }
     // The specification gives no form with the component before the nested
     // occurrence and the document placement last.
     assert!(crate::xref::contained_component_path_pose(&reordered([0, 2, 1]), None).is_none());

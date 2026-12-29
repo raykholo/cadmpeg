@@ -3580,18 +3580,13 @@ fn contained_elements(members: &PathMembers, nested: bool) -> Option<ContainedEl
     let [(first, _), (second, _), (third, _), rest @ ..] = members.as_slice() else {
         return None;
     };
-    let (component, contained, placement, owners) = if first.local().is_some() {
+    let (first_target, second_target, placement, owners) = if first.local().is_some() {
         if second.local().is_some() {
-            let [(component, _), (contained, _)] = members.get(members.len().checked_sub(2)?..)?
+            let [(before_last, _), (last, _)] = members.get(members.len().checked_sub(2)?..)?
             else {
                 return None;
             };
-            (
-                component,
-                contained,
-                first,
-                members.get(1..members.len() - 2)?,
-            )
+            (before_last, last, first, members.get(1..members.len() - 2)?)
         } else {
             (second, third, first, rest)
         }
@@ -3601,6 +3596,16 @@ fn contained_elements(members: &PathMembers, nested: bool) -> Option<ContainedEl
         (second, first, third, rest)
     } else {
         (first, second, third, rest)
+    };
+    // Behind the local elements of a nested design's carrier the component and
+    // the occurrence stand in either order; their types tell them apart.
+    let (component, contained) = if nested
+        && first.local().is_some()
+        && cross_document_target(second_target, ROOT_COMPONENT_TYPE_GUID).is_some()
+    {
+        (second_target, first_target)
+    } else {
+        (first_target, second_target)
     };
     let (component_record_index, component_role) =
         cross_document_target(component, ROOT_COMPONENT_TYPE_GUID)?;
