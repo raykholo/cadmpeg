@@ -835,7 +835,7 @@ fn a_sheet_metal_rule_takes_the_k_factor_only_where_it_is_the_bend_calculation()
             .iter()
             .filter(|loss| {
                 OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                    && loss.message.contains("bendCalculationType")
+                    && review::names_parameter(&loss.message, "bendCalculationType")
             })
             .count();
         assert_eq!(unread, usize::from(!stated), "{kind:?}");
