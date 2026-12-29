@@ -3062,8 +3062,9 @@ pub(crate) struct ContainedPathPose {
 /// component of a design that the referenced design places, this document's
 /// occurrence placement, and that nested occurrence's placement in the
 /// referenced design, with the document placement before or after the root
-/// component. Legacy target elements are also admitted in locals-first,
-/// document-first, nested, and multi-occurrence forms.
+/// component, or with the nested occurrence's placement before both. Legacy
+/// target elements are also admitted in locals-first, document-first, nested,
+/// and multi-occurrence forms.
 pub(crate) fn contained_component_path_pose(
     body: &[u8],
     serializer_magic: Option<u32>,
@@ -3399,9 +3400,6 @@ fn contained_elements(members: &PathMembers, nested: bool) -> Option<ContainedEl
     let [(first, _), (second, _), (third, _), rest @ ..] = members.as_slice() else {
         return None;
     };
-    if nested && first.local().is_none() && second.local().is_none() {
-        return None;
-    }
     let (component, contained, placement, owners) = if first.local().is_some() {
         if second.local().is_some() {
             let [(component, _), (contained, _)] = members.get(members.len().checked_sub(2)?..)?
@@ -3419,6 +3417,8 @@ fn contained_elements(members: &PathMembers, nested: bool) -> Option<ContainedEl
         }
     } else if second.local().is_some() {
         (first, third, second, rest)
+    } else if nested {
+        (second, first, third, rest)
     } else {
         (first, second, third, rest)
     };
