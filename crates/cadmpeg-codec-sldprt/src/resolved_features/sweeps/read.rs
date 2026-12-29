@@ -205,9 +205,17 @@ impl Read {
         }
     }
 
-    /// Whether two readings state the same operand, by whichever route.
+    /// Whether two readings state the same operand, by whichever route, apart
+    /// from its twist (see [`common_twist`]).
     pub(super) fn agrees(&self, other: &Self) -> bool {
-        self.operand() == other.operand()
+        let placed = |read: &Self| {
+            let operand = read.operand().cloned();
+            operand.map(|operand| Operand {
+                twist: None,
+                ..operand
+            })
+        };
+        placed(self) == placed(other)
     }
 
     /// Whether the path comes from a body the object stores without a class
@@ -220,6 +228,16 @@ impl Read {
     pub(super) fn retains_contact(&self) -> bool {
         matches!(self, Self::Ambiguous | Self::Incomplete)
     }
+}
+
+/// The twist that every reading states, or `None` where one states none or
+/// another.
+pub(super) fn common_twist<'a>(mut reads: impl Iterator<Item = &'a Read>) -> Option<f64> {
+    let twist = |read: &Read| read.operand()?.twist;
+    let first = reads.next().and_then(twist)?;
+    reads
+        .all(|read| twist(read) == Some(first))
+        .then_some(first)
 }
 
 /// How the wire contacts of an object place its sweep path.

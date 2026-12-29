@@ -93,6 +93,7 @@ fn a_centered_wall_is_as_thick_as_its_dimension() {
                     centered.then_some(BodyForm::Thin(wall))
                 );
                 assert_eq!(unread.contains("the wall of a thin feature"), !centered);
+                assert_eq!(unread.contains("the cap ends of a thin feature"), centered);
             },
         );
     }

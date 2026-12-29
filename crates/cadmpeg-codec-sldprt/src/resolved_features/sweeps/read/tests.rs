@@ -122,6 +122,29 @@ fn twisted(options: &mut [u8], turns: f64) {
 }
 
 #[test]
+fn configurations_with_other_twists_agree_on_the_path() {
+    let turned = |turns: Option<f64>| {
+        let (mut lane, _, options) = input(false, false);
+        if let Some(turns) = turns {
+            twisted(&mut lane.native_payload[options..options + 105], turns);
+        }
+        path(&lane, 0, lane.native_payload.len())
+    };
+    let (one, other, none) = (turned(Some(1.25)), turned(Some(1.5)), turned(None));
+    let common = |reads: &[&Read]| common_twist(reads.iter().copied());
+    assert_eq!(common(&[&one, &one]), Some(1.25 * std::f64::consts::TAU));
+    for differs in [&other, &none] {
+        assert!(one.agrees(differs) && differs.agrees(&one));
+        assert_eq!(common(&[&one, differs]), None);
+        assert_eq!(common(&[differs, &one]), None);
+    }
+    // Another path is still another operand.
+    let (mut lane, source, _) = input(false, false);
+    lane.native_payload[source] ^= 1;
+    assert!(!one.agrees(&path(&lane, 0, lane.native_payload.len())));
+}
+
+#[test]
 fn sweep_options_of_the_confirmed_form_state_the_twist() {
     let (mut lane, _, options) = input(false, false);
     let span = options..options + 105;

@@ -240,7 +240,7 @@ impl Out {
         }
         if !self.sweep_options.is_empty() {
             notes.push(SldprtLossCode::FeatureSweepOptionsRetained.note(format!(
-                "Sweep guide curves, orientation, twist, thin-wall and cap settings remain in native records: {}",
+                "Sweep guide curves, orientation, thin-wall and cap settings, and every twist that no sweep states, remain in native records: {}",
                 listed(self.sweep_options.iter().map(|feature| feature.as_str().to_owned()))
             )));
         }

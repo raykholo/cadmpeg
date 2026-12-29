@@ -857,8 +857,14 @@ pub(crate) fn triangle_body() -> Vec<u8> {
 /// A sheet whose one face is a plane through the origin with normal `+y`: the
 /// plane of a sketch whose own normal is `+z` lies at an angle to it.
 pub(crate) fn tilted_triangle_body() -> Vec<u8> {
+    tilted_triangle_body_at([0.0, 0.0, 0.0])
+}
+
+/// The [`tilted_triangle_body`] whose plane has its origin at `origin`, in
+/// metres.
+pub(crate) fn tilted_triangle_body_at(origin: [f64; 3]) -> Vec<u8> {
     let mut nodes = triangle_sheet(&[Triangle::at(10, [0.0, 0.0, 0.0]).on_surface(200)]);
-    nodes.plane(200, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    nodes.plane(200, origin, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
     nodes.stream_body()
 }
 

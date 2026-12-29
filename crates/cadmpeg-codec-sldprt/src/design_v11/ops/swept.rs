@@ -72,6 +72,8 @@ impl Reader<'_> {
         if self.thin() {
             if let Some(wall) = self.centered_wall().filter(|_| !sheet) {
                 self.inferred("definition.operation.value.output.body");
+                // Whether caps close the ends of a hollow wall is not read.
+                self.unread("the cap ends of a thin feature");
                 return Some(BodyForm::Thin(wall));
             }
             self.unread("the wall of a thin feature");
@@ -321,6 +323,10 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         .filter(|stored| stored.twisted)
         .and_then(|_| reader.named_size("D4", &ANGLE, Angle::new))
         .map(Twist::Angle);
+    if twist.is_some() {
+        // The options hold no setting for the sense that is known.
+        reader.inferred("definition.operation.value.controls.twist");
+    }
     reader.unread(if twist.is_some() {
         "the orientation of a sweep"
     } else {

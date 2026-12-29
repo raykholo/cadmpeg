@@ -7,7 +7,7 @@ use super::flexible::two_instances_of_one_part;
 use super::{ctx, named_block, synthetic_scan};
 use crate::assembly::flexible_shape::{FlexiblePart, Sections};
 use crate::resolved_features::stored_face::tests::stored;
-use crate::test_support::parasolid::tilted_triangle_body;
+use crate::test_support::parasolid::tilted_triangle_body_at;
 use crate::test_support::tessellation::descriptor;
 
 const DECLARED: &[u8] = b"\xff\xff\x01\x00\x1a\x00moFlexiblePartExtRefData_c";
@@ -255,7 +255,10 @@ fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
         ];
         let manager = component("Pin-2", "Default-_flexible1", 2, &references);
         let parts = read(manager, Vec::new(), Vec::new());
-        serde_json::to_value(parts[0].references.as_ref().expect("both references")).unwrap()
+        cadmpeg_core::serde_erase::json::to_value(
+            parts[0].references.as_ref().expect("both references"),
+        )
+        .unwrap()
     };
     let edge = |range, direction| edge_before(8, range, direction);
     let read_line = cadmpeg_core::json!({
@@ -281,7 +284,7 @@ fn a_straight_edge_of_a_flexible_part_is_read_with_its_two_ends() {
 
 #[test]
 fn a_flat_face_of_a_flexible_part_is_read_as_its_plane() {
-    let face = stored(&tilted_triangle_body());
+    let face = stored(&tilted_triangle_body_at([0.25, 0.125, -0.5]));
     let references = [reference(DECLARED, "Post", "Face", &face)];
     let manager = component("Pin-2", "Default-_flexible1", 1, &references);
     let parts = read(manager, Vec::new(), Vec::new());
@@ -291,6 +294,9 @@ fn a_flat_face_of_a_flexible_part_is_read_as_its_plane() {
     let plane = reference.plane.expect("a plane");
     let normal = plane.frame().axis().as_raw();
     assert_eq!([normal.x, normal.y, normal.z], [0.0, 1.0, 0.0]);
+    // The stored face is in metres.
+    let origin = plane.origin().get();
+    assert_eq!([origin.x, origin.y, origin.z], [250.0, 125.0, -500.0]);
     assert_eq!((&reference.circle, &reference.line), (&None, &None));
 }
 

@@ -394,8 +394,7 @@ pub(crate) fn operands(
         .parameters
         .get("D4")
         .and_then(|value| crate::history::literals::parse_angle_rad(value));
-    let twisted = operand
-        .twist
+    let twisted = read::common_twist(votes.iter().map(|(_, read)| read))
         .zip(shown)
         .is_some_and(|(stored, shown)| (stored - shown.get()).abs() <= EPS_SHOWN_TWIST);
     Some(SweepOperands {
