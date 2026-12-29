@@ -363,7 +363,7 @@ point of the edge on its carrier. For one of them, the axial offset from the
 cone origin times the sine of the half angle must exceed `1e-6` mm, because a
 point in the plane of the cone origin fits both growth directions. The chain refuses where the rule
 does not apply. It also refuses where such a tangent and its neighbour differ by
-a sine below `1e-4` but are not parallel to `f64` precision. An edge that the
+a sine below `1e-4` but have an absolute cosine below `1 - 1e-9`. An edge that the
 chain does not meet needs no tangent. A next-face termination requires a
 common first intersection across the complete selected profile.
 
