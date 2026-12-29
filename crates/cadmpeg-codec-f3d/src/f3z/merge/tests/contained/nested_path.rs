@@ -2,14 +2,20 @@
 //! Component paths that name an occurrence two or more placements inside an
 //! external occurrence.
 
+use std::collections::BTreeSet;
+
+use super::super::super::{
+    place_contained_poses_in_members_cached, ContainedPass, InstanceScopes, MemberPoseIndex,
+    PoseScope,
+};
 use super::{
-    inline_cross_document, inline_local, nested_retained, placed_reference_edit, reference,
-    translation, NESTED_ROLE, PLACEMENT, ROLE, ROOT_COMPONENT,
+    inline_cross_document, inline_local, nested_retained, occurrence, placed_reference_edit,
+    reference, translation, NESTED_ROLE, PLACEMENT, ROLE, ROOT_COMPONENT,
 };
 use crate::loss::F3dLossCode;
 use crate::records::xref::{XrefCurrentPose, XrefNestedContainedPose, XrefReference};
 use crate::test_support::local_reference;
-use crate::xref::nested_contained_component_path_pose;
+use crate::xref::{nested_contained_component_path_pose, XrefTable};
 
 const CHAIN_ROLE: &str = "eeeeffff-0000-1111-2222-333344445555";
 
@@ -202,5 +208,68 @@ fn an_own_present_pose_keeps_the_insertion_of_a_nested_design_carrier() {
         assert!((x_of(&ir, 3) - insertion).abs() < 1e-9, "{superseded}");
         assert!((x_of(&ir, 5) - part).abs() < 1e-9, "{superseded}");
         assert_eq!(losses, [F3dLossCode::XrefContainedPose.kind()]);
+    }
+}
+
+/// The path moves occurrence 497 from x = 15 mm to 90 mm. Below it stand 498
+/// at x = 22 mm and, below that, 499 at x = 23 mm. An occurrence that a design
+/// outside 497 poses keeps its place. One that no design poses, or that 497's
+/// own design poses, moves along.
+#[test]
+fn a_path_of_several_placements_keeps_the_occurrences_that_an_outer_design_poses() {
+    const INSERTION: usize = 3;
+    const MOVED: usize = 6;
+    const CHILD: usize = 7;
+    const GRANDCHILD: usize = 8;
+    let table = XrefTable {
+        references: vec![with_nested_path([496, 497], translation(9.0, 0.0, 0.0))],
+        ..Default::default()
+    };
+    for (stated, child, grandchild) in [
+        (None, 7.0, 1.0),
+        (Some((CHILD, None)), -68.0, 1.0),
+        (Some((CHILD, Some(INSERTION))), -68.0, 1.0),
+        (Some((CHILD, Some(MOVED))), 7.0, 1.0),
+        (Some((GRANDCHILD, None)), 7.0, -74.0),
+        (Some((GRANDCHILD, Some(CHILD))), 7.0, 1.0),
+    ] {
+        let (mut ir, _, _) = placed_reference_edit(reference(Vec::new()), 10.0, |ir, parents| {
+            parents[MOVED].1 = Some(parents[5].0.clone());
+            for (record, x) in [(498, 7.0), (499, 1.0)] {
+                let id = format!("f3d:role/occurrence-0@model:occurrence#part-{record}");
+                ir.model.occurrences.push(occurrence(&id, None, x));
+                let parent = parents[parents.len() - 1].0.clone();
+                parents.push((id, Some(parent)));
+            }
+        });
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let scopes = InstanceScopes::new();
+        let mut index =
+            MemberPoseIndex::build(&ctx, &ir, ir.native.namespace("f3d").unwrap(), &scopes)
+                .unwrap();
+        index.stated.extend(stated);
+        let mut cached = Some(index);
+        place_contained_poses_in_members_cached(
+            &ctx,
+            &mut ir,
+            &table,
+            &mut Vec::new(),
+            &mut BTreeSet::new(),
+            PoseScope {
+                pass: ContainedPass::Nested,
+                boundary: None,
+                instance_scopes: &scopes,
+            },
+            &mut cached,
+        )
+        .unwrap();
+        for (position, expected) in [(MOVED, 45.0), (CHILD, child), (GRANDCHILD, grandchild)] {
+            let found = x_of(&ir, position);
+            assert!(
+                (found - expected).abs() < 1e-9,
+                "{stated:?}, {position}: {found}, {expected}"
+            );
+        }
+        assert_eq!(cached.unwrap().stated.get(&MOVED), Some(&None));
     }
 }

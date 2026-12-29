@@ -1494,6 +1494,57 @@ struct MemberPoseIndex {
     posed: std::collections::BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
     /// The external occurrences that the paths of contained occurrences moved.
     implied: std::collections::BTreeMap<usize, ImpliedPlacement>,
+    /// The occurrence whose design states the pose of each posed occurrence,
+    /// or `None` for the root design.
+    stated: std::collections::BTreeMap<usize, Option<usize>>,
+}
+
+impl MemberPoseIndex {
+    /// The placements that keep the posed occurrences below `position` where
+    /// their component paths put them when `position` moves from the world
+    /// placement `before` to `after`. A design states a pose in its own frame,
+    /// so only the occurrences that a design outside `position` poses stay.
+    fn kept_below(
+        &self,
+        ir: &cadmpeg_ir::CadIr,
+        position: usize,
+        before: cadmpeg_ir::transform::Transform,
+        after: cadmpeg_ir::transform::Transform,
+    ) -> Result<Vec<(usize, cadmpeg_ir::transform::Transform)>, CodecError> {
+        let overflow = |_| CodecError::malformed("F3Z kept occurrence world transform overflow");
+        let inside = |frame: usize| {
+            std::iter::successors(Some(frame), |&at| {
+                self.parent_positions.get(at).copied().flatten()
+            })
+            .take(self.parent_positions.len())
+            .any(|at| at == position)
+        };
+        let mut kept = Vec::new();
+        let mut pending = vec![(position, before, after)];
+        while let Some((parent, before, after)) = pending.pop() {
+            for &child in self.children.get(&parent).into_iter().flatten() {
+                let Some(occurrence) = ir.model.occurrences.get(child) else {
+                    continue;
+                };
+                let local = occurrence.transform.unwrap_or_default();
+                let stood = before.compose(local).map_err(overflow)?;
+                if self
+                    .stated
+                    .get(&child)
+                    .is_some_and(|frame| !frame.is_some_and(inside))
+                {
+                    let local = after
+                        .try_inverse_affine()
+                        .and_then(|inverse| inverse.compose(stood))
+                        .map_err(overflow)?;
+                    kept.push((child, local));
+                } else {
+                    pending.push((child, stood, after.compose(local).map_err(overflow)?));
+                }
+            }
+        }
+        Ok(kept)
+    }
 }
 
 /// The placement of an external occurrence that follows from the component
@@ -1641,6 +1692,7 @@ impl MemberPoseIndex {
             parent_positions,
             children,
             by_native_ref,
+            stated: std::collections::BTreeMap::new(),
             own_placed: Vec::new(),
             posed: std::collections::BTreeSet::new(),
             implied: std::collections::BTreeMap::new(),
@@ -1920,6 +1972,7 @@ fn place_contained_poses_in_members_cached(
     let mut bound_owned = BTreeSet::new();
     let mut owned_placed = 0usize;
     let mut own_placed = Vec::new();
+    let mut path_targets = BTreeSet::new();
     let mut implied_targets = BTreeMap::<usize, (Transform, Vec<usize>)>::new();
     let mut qualified_constraints = false;
     let saved_state_native = references
@@ -2141,6 +2194,7 @@ fn place_contained_poses_in_members_cached(
                     .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
                 bound_nested.insert((reference.id.as_str(), ordinal));
                 qualified_constraints = true;
+                path_targets.insert(target);
                 target_poses
                     .entry(target)
                     .or_default()
@@ -2289,6 +2343,10 @@ fn place_contained_poses_in_members_cached(
     let mut posed = Vec::with_capacity(placed.len());
     let mut implied = Vec::new();
     let mut moved_inside = 0usize;
+    let stated = placed
+        .iter()
+        .map(|(position, _)| (*position, boundary_index))
+        .collect::<Vec<_>>();
     placed.sort_by_key(|(position, _)| {
         let mut depth = 0;
         let mut at = parent_of(*position);
@@ -2340,6 +2398,18 @@ fn place_contained_poses_in_members_cached(
                 }
             }
         }
+        if path_targets.contains(&position) {
+            let before = parent_world
+                .compose(ir.model.occurrences[position].transform.unwrap_or_default())
+                .map_err(|_| {
+                    CodecError::malformed("F3Z occurrence world transform is not finite")
+                })?;
+            for (below, transform) in pose_index.kept_below(ir, position, before, pose)? {
+                if let Some(occurrence) = ir.model.occurrences.get_mut(below) {
+                    occurrence.transform = Some(transform);
+                }
+            }
+        }
         if let Some(occurrence) = ir.model.occurrences.get_mut(position) {
             if occurrence.transform.unwrap_or_default().rows() == Transform::identity().rows()
                 && local.rows() != Transform::identity().rows()
@@ -2351,6 +2421,7 @@ fn place_contained_poses_in_members_cached(
         }
     }
     pose_index.own_placed.extend(own_placed);
+    pose_index.stated.extend(stated);
     pose_index.posed.extend(posed);
     pose_index.implied.extend(implied);
     if moved_inside != 0 {
