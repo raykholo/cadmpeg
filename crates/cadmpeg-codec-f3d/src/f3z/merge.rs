@@ -1250,20 +1250,20 @@ impl ContainedPass {
         match self {
             Self::Ordered => !xref::contained_pose_is_nested(pose),
             Self::Nested => {
-                pose.owner_record_indices.is_empty()
+                reference.owned_poses.is_empty()
+                    && pose.owner_record_indices.is_empty()
                     && xref::contained_pose_is_nested(pose)
                     && (nested_contained_only(reference)
-                        || (reference.owned_poses.is_empty()
-                            && reference
-                                .placement_source
-                                .as_ref()
-                                .is_some_and(|placement| {
-                                    xref::component_path_names_contained(
-                                        &pose.frame_bytes,
-                                        placement.carrier_record_index,
-                                        pose.contained_record_index,
-                                    )
-                                })))
+                        || reference
+                            .placement_source
+                            .as_ref()
+                            .is_some_and(|placement| {
+                                xref::component_path_names_contained(
+                                    &pose.frame_bytes,
+                                    placement.carrier_record_index,
+                                    pose.contained_record_index,
+                                )
+                            }))
             }
         }
     }
@@ -1294,14 +1294,76 @@ impl ContainedPass {
                         .any(|pose| self.reads(reference, pose))
             }
             Self::Nested => {
-                reference.owned_poses.is_empty()
-                    && reference
+                !reference.nested_contained_poses.is_empty()
+                    || reference
                         .contained_poses
                         .iter()
                         .any(|pose| self.reads(reference, pose))
             }
         }
     }
+}
+
+/// The occurrences that each occurrence holds, by position.
+type OccurrenceChildren =
+    std::collections::HashMap<usize, Vec<usize>, cadmpeg_ir::index::FastBuildHasher>;
+
+/// The scope of an occurrence id, which every occurrence of one placed design shares.
+fn occurrence_scope(ir: &cadmpeg_ir::CadIr, position: usize) -> Option<&str> {
+    ir.model
+        .occurrences
+        .get(position)?
+        .id
+        .as_str()
+        .split_once("@model:")
+        .map(|(scope, _)| scope)
+}
+
+/// The id scope of the design that the direct children of an occurrence belong to.
+fn child_scope<'a>(
+    ir: &'a cadmpeg_ir::CadIr,
+    children: &OccurrenceChildren,
+    position: usize,
+) -> Option<&'a str> {
+    let mut scopes = children
+        .get(&position)?
+        .iter()
+        .map(|&child| occurrence_scope(ir, child));
+    let first = scopes.next()??;
+    scopes.all(|scope| scope == Some(first)).then_some(first)
+}
+
+/// The one occurrence below `position` that a placement record of the design
+/// placed there places.
+fn contained_by_record(
+    ir: &cadmpeg_ir::CadIr,
+    children: &OccurrenceChildren,
+    records: &std::collections::HashMap<String, u64, cadmpeg_ir::index::FastBuildHasher>,
+    position: usize,
+    record: u64,
+) -> Option<usize> {
+    let scope = child_scope(ir, children, position)?;
+    let mut found = None;
+    let mut stack = vec![position];
+    while let Some(parent) = stack.pop() {
+        for &child in children.get(&parent).map_or(&[][..], Vec::as_slice) {
+            // Another design placed below has its own record numbers.
+            if occurrence_scope(ir, child) != Some(scope) {
+                continue;
+            }
+            stack.push(child);
+            let placed_by = ir
+                .model
+                .occurrences
+                .get(child)
+                .and_then(|occurrence| occurrence.native_ref.as_ref())
+                .and_then(|id| records.get(id.as_str()));
+            if placed_by == Some(&record) && found.replace(child).is_some() {
+                return None;
+            }
+        }
+    }
+    found
 }
 
 /// Whether every contained carrier of the reference is of a nested design.
@@ -1854,6 +1916,7 @@ fn place_contained_poses_in_members_cached(
     let mut disagreeing = 0usize;
     let mut owned_disagreeing = 0usize;
     let mut bound = BTreeSet::new();
+    let mut bound_nested = BTreeSet::new();
     let mut bound_owned = BTreeSet::new();
     let mut owned_placed = 0usize;
     let mut own_placed = Vec::new();
@@ -1884,6 +1947,13 @@ fn place_contained_poses_in_members_cached(
                 .count()
                 == 1
         };
+        // An insertion whose own present pose is stored stands there: a carrier of
+        // a nested design places the occurrence that it names, not the insertion.
+        let keeps_own_place = pass == ContainedPass::Nested
+            && reference
+                .current_pose
+                .as_ref()
+                .is_some_and(|pose| !pose.superseded);
         for (instance, (owners, complete)) in instances.into_iter().zip(&instance_owners) {
             let independent = reference.contained_poses.iter().any(|pose| {
                 !xref::contained_pose_is_nested(pose)
@@ -1897,27 +1967,10 @@ fn place_contained_poses_in_members_cached(
                 && reference
                     .contained_poses
                     .iter()
-                    .any(|pose| pass.reads(reference, pose)));
+                    .any(|pose| pass.reads(reference, pose)))
+                || keeps_own_place;
             qualified_constraints |= independent;
-            let member_scopes = children
-                .get(&instance)
-                .into_iter()
-                .flatten()
-                .filter_map(|&child| {
-                    ir.model
-                        .occurrences
-                        .get(child)?
-                        .id
-                        .as_str()
-                        .split_once("@model:")
-                        .map(|(scope, _)| scope)
-                })
-                .collect::<BTreeSet<_>>();
-            let member_scope = if member_scopes.len() == 1 {
-                member_scopes.first().copied()
-            } else {
-                None
-            };
+            let member_scope = child_scope(ir, children, instance);
             // The merged occurrences inside this instance, by their record.
             let mut inside = BTreeMap::<u64, Vec<(usize, Transform)>>::new();
             let mut stack = vec![(instance, Transform::identity())];
@@ -1996,6 +2049,7 @@ fn place_contained_poses_in_members_cached(
                     .compose(stored)
                     .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
                 if independent
+                    && !keeps_own_place
                     && owners.is_empty()
                     && reference.current_pose.is_some()
                     && reference.owned_poses.is_empty()
@@ -2053,7 +2107,45 @@ fn place_contained_poses_in_members_cached(
                     false,
                 ));
             }
-            let own_pose = target_poses.is_empty() || independent;
+            let own_pose =
+                pass == ContainedPass::Ordered && (target_poses.is_empty() || independent);
+            for (ordinal, pose) in reference
+                .nested_contained_poses
+                .iter()
+                .enumerate()
+                .filter(|_| pass == ContainedPass::Nested)
+            {
+                // A carrier that lists local owners states a saved state.
+                if !pose.owner_record_indices.is_empty() || !unique_owners(&[]) {
+                    continue;
+                }
+                let Some(target) =
+                    pose.path_record_indices
+                        .iter()
+                        .try_fold(instance, |position, record| {
+                            contained_by_record(ir, children, records, position, *record)
+                        })
+                else {
+                    continue;
+                };
+                let Some(stored) =
+                    crate::design::components::neutral_affine(pose.transform.map_or(
+                        crate::xref::IDENTITY_ROWS,
+                        crate::records::xref::XrefPlacementTransform::rows,
+                    ))
+                else {
+                    continue;
+                };
+                let stored = source_world
+                    .compose(stored)
+                    .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
+                bound_nested.insert((reference.id.as_str(), ordinal));
+                qualified_constraints = true;
+                target_poses
+                    .entry(target)
+                    .or_default()
+                    .push((0, stored, false));
+            }
             if own_pose {
                 for (ordinal, pose) in reference.owned_poses.iter().enumerate() {
                     let reaches = |(owners, complete): &(Vec<u64>, bool)| {
@@ -2167,7 +2259,17 @@ fn place_contained_poses_in_members_cached(
                 .map(move |(ordinal, _)| (reference.id.as_str(), ordinal))
         })
         .filter(|key| !bound.contains(key))
-        .count();
+        .count()
+        + references
+            .iter()
+            .map(std::ops::Deref::deref)
+            .filter(|_| pass == ContainedPass::Nested)
+            .flat_map(|reference| {
+                (0..reference.nested_contained_poses.len())
+                    .map(move |ordinal| (reference.id.as_str(), ordinal))
+            })
+            .filter(|key| !bound_nested.contains(key))
+            .count();
     let owned_unbound = references
         .iter()
         .map(std::ops::Deref::deref)

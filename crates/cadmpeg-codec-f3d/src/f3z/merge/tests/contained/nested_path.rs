@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Component paths that name an occurrence two or more placements inside an
+//! external occurrence.
+
+use super::{
+    inline_cross_document, inline_local, nested_retained, placed_reference_edit, reference,
+    translation, NESTED_ROLE, PLACEMENT, ROLE, ROOT_COMPONENT,
+};
+use crate::loss::F3dLossCode;
+use crate::records::xref::{XrefCurrentPose, XrefNestedContainedPose, XrefReference};
+use crate::test_support::local_reference;
+use crate::xref::nested_contained_component_path_pose;
+
+/// The path elements: the local placement of the external occurrence, its
+/// contained placement, the placement below that one, and the root component.
+fn elements(path: [u64; 2]) -> [Vec<u8>; 4] {
+    [
+        inline_local(8506, PLACEMENT),
+        inline_cross_document(path[0], PLACEMENT, ROLE),
+        inline_cross_document(path[1], PLACEMENT, NESTED_ROLE),
+        inline_cross_document(152, ROOT_COMPONENT, NESTED_ROLE),
+    ]
+}
+
+/// A carrier that stores the `elements` in the given order and closes with the
+/// chain of the three placements, outermost first.
+fn carrier(entity_id: u64, path: [u64; 2], order: [usize; 4], transform: [[f64; 4]; 4]) -> Vec<u8> {
+    let elements = elements(path);
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&3_u32.to_le_bytes());
+    bytes.extend_from_slice(b"284");
+    bytes.extend_from_slice(&entity_id.to_le_bytes());
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.push(1);
+    bytes.extend_from_slice(&4_u32.to_le_bytes());
+    for element in order {
+        bytes.extend(&elements[element]);
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+    }
+    bytes.push(0);
+    bytes.push(0);
+    for value in transform.into_iter().flatten() {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&3_u32.to_le_bytes());
+    for placement in &elements[..3] {
+        bytes.extend(placement);
+    }
+    bytes.extend(inline_cross_document(152, ROOT_COMPONENT, NESTED_ROLE));
+    bytes.extend(local_reference(3));
+    bytes
+}
+
+fn with_nested_path(path: [u64; 2], world: [[f64; 4]; 4]) -> XrefReference {
+    let bytes = carrier(12, path, [0, 1, 2, 3], world);
+    let pose = nested_contained_component_path_pose(&bytes, None).unwrap();
+    let mut reference = reference(Vec::new());
+    reference.nested_contained_poses = vec![XrefNestedContainedPose {
+        carrier_record_index: pose.carrier_record_index,
+        frame_bytes: bytes.into(),
+        path_record_indices: pose.path_record_indices,
+        owner_record_indices: pose.owner_record_indices,
+        transform: pose.transform.map(|rows| rows.try_into().unwrap()),
+    }];
+    reference
+}
+
+fn x_of(ir: &cadmpeg_ir::CadIr, position: usize) -> f64 {
+    ir.model.occurrences[position]
+        .transform
+        .unwrap_or_default()
+        .rows()[0][3]
+}
+
+#[test]
+fn a_path_of_several_placements_names_them_in_chain_order() {
+    let world = translation(1.0, 2.0, 3.0);
+    for order in [[0, 1, 2, 3], [0, 1, 3, 2], [3, 2, 1, 0], [2, 3, 0, 1]] {
+        let bytes = carrier(12, [496, 497], order, world);
+        let pose = nested_contained_component_path_pose(&bytes, None).unwrap();
+        assert_eq!(pose.carrier_record_index, 12, "{order:?}");
+        assert_eq!(pose.role, ROLE, "{order:?}");
+        assert_eq!(pose.placement_record_index, 8506, "{order:?}");
+        assert_eq!(pose.path_record_indices, [496, 497], "{order:?}");
+        assert!(pose.owner_record_indices.is_empty(), "{order:?}");
+        assert_eq!(pose.transform, Some(world), "{order:?}");
+        assert!(crate::xref::contained_component_path_pose(&bytes, None).is_none());
+    }
+}
+
+#[test]
+fn a_path_of_several_placements_must_fill_its_record() {
+    let mut bytes = carrier(12, [496, 497], [0, 1, 2, 3], translation(1.0, 2.0, 3.0));
+    for end in 0..bytes.len() {
+        assert!(
+            nested_contained_component_path_pose(&bytes[..end], None).is_none(),
+            "{end}"
+        );
+    }
+    bytes.push(0);
+    assert!(nested_contained_component_path_pose(&bytes, None).is_none());
+}
+
+#[test]
+fn a_path_of_several_placements_requires_a_chain_of_its_own_elements() {
+    let world = translation(1.0, 2.0, 3.0);
+    let element = inline_cross_document(497, PLACEMENT, NESTED_ROLE);
+    let other = inline_cross_document(498, PLACEMENT, NESTED_ROLE);
+    let mut bytes = carrier(12, [496, 497], [0, 1, 2, 3], world);
+    let in_chain = bytes
+        .windows(element.len())
+        .rposition(|window| window == element)
+        .unwrap();
+    bytes[in_chain..in_chain + element.len()].copy_from_slice(&other);
+    assert!(nested_contained_component_path_pose(&bytes, None).is_none());
+}
+
+#[test]
+fn a_retained_nested_path_matches_only_its_own_record() {
+    let reference = with_nested_path([496, 497], translation(1.0, 2.0, 3.0));
+    assert!(crate::xref::contained_poses_match(&reference));
+
+    let mut moved = reference.clone();
+    moved.nested_contained_poses[0].transform =
+        Some(translation(1.0, 2.0, 4.0).try_into().unwrap());
+    assert!(!crate::xref::contained_poses_match(&moved));
+
+    let mut renamed = reference;
+    renamed.nested_contained_poses[0].path_record_indices = vec![496, 498];
+    assert!(!crate::xref::contained_poses_match(&renamed));
+}
+
+/// The insertion stands at x = 15 mm and the contained occurrence 30 mm further.
+/// The path puts the occurrence below it at x = 90 mm; the placements above it
+/// stay. The occurrence belongs to the referenced design or to a design that
+/// the referenced design inserts.
+#[test]
+fn a_path_of_several_placements_places_only_its_last_occurrence() {
+    for scope in ["f3d:role/occurrence-0", "f3d:role/occurrence-0/xref/inner"] {
+        let (ir, losses, _) = placed_reference_edit(
+            with_nested_path([496, 497], translation(9.0, 0.0, 0.0)),
+            10.0,
+            |ir, parents| {
+                let id = format!("{scope}@model:occurrence#part-497");
+                ir.model.occurrences[6].id =
+                    cadmpeg_ir::ids::OccurrenceId::mint(id.as_str()).unwrap();
+                parents[6] = (id, Some(parents[5].0.clone()));
+            },
+        );
+        assert!((x_of(&ir, 3) - 10.0).abs() < 1e-9, "{scope}");
+        assert!((x_of(&ir, 5) - 30.0).abs() < 1e-9, "{scope}");
+        assert!((x_of(&ir, 6) - 45.0).abs() < 1e-9, "{scope}");
+        assert_eq!(losses, [F3dLossCode::XrefContainedPose.kind()], "{scope}");
+    }
+}
+
+#[test]
+fn a_path_of_several_placements_that_reaches_no_occurrence_stays_native() {
+    // Occurrence 497 stands beside 496, not below it.
+    let (ir, losses, _) = placed_reference_edit(
+        with_nested_path([496, 497], translation(9.0, 0.0, 0.0)),
+        10.0,
+        |_, _| {},
+    );
+    assert!((x_of(&ir, 6) + 30.0).abs() < 1e-9);
+    assert_eq!(losses, [F3dLossCode::XrefContainedPoseNative.kind()]);
+}
+
+/// The insertion is stored at x = 15 mm with the contained occurrence 30 mm
+/// further, and a nested-design carrier puts that occurrence at x = 90 mm. An
+/// own present pose keeps the insertion, so the occurrence moves inside it; an
+/// outdated one leaves the insertion to the carrier.
+#[test]
+fn an_own_present_pose_keeps_the_insertion_of_a_nested_design_carrier() {
+    for (superseded, insertion, part) in [(false, 10.0, 75.0), (true, 55.0, 30.0)] {
+        let mut reference = reference(vec![nested_retained(12, 496, translation(9.0, 0.0, 0.0))]);
+        reference.current_pose = Some(XrefCurrentPose {
+            carrier_record_index: 11,
+            frame_bytes: Vec::new().into(),
+            transform: Some(translation(1.5, 0.0, 0.0).try_into().unwrap()),
+            last_operation_record_index: None,
+            last_operation_transform: None,
+            superseded,
+        });
+        let (ir, losses, _) = placed_reference_edit(reference, 10.0, |_, _| {});
+        assert!((x_of(&ir, 3) - insertion).abs() < 1e-9, "{superseded}");
+        assert!((x_of(&ir, 5) - part).abs() < 1e-9, "{superseded}");
+        assert_eq!(losses, [F3dLossCode::XrefContainedPose.kind()]);
+    }
+}

@@ -570,6 +570,7 @@ fn legacy_owned_component_path_resolves_local_chain_via_closing_run() {
             transform: parsed_of.transform.map(|m| m.try_into().unwrap()),
             superseded: false,
         }],
+        nested_contained_poses: Vec::new(),
         hidden_contained: Vec::new(),
     };
     assert!(super::super::owned_poses_match(&reference));

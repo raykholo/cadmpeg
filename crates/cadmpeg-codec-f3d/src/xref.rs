@@ -213,6 +213,7 @@ impl ReferenceFieldsJson {
             operation_pose: None,
             contained_poses: Vec::new(),
             owned_poses: Vec::new(),
+            nested_contained_poses: Vec::new(),
             hidden_contained: Vec::new(),
             id,
             ordinal: ordinal_at(ordinal)?,
@@ -826,12 +827,17 @@ fn bind_occurrences(
             .filter_map(|record| bytes.get(record.offset..record.end))
             .filter_map(|body| owned_component_path_pose(body, serializer_magic))
             .collect::<Vec<_>>();
+        let nested = carriers
+            .iter()
+            .filter_map(|record| bytes.get(record.offset..record.end))
+            .filter_map(|body| nested_contained_component_path_pose(body, serializer_magic))
+            .collect::<Vec<_>>();
 
         streams.push((
             placements,
             failures,
             crate::ids::native_scope(&entry.name),
-            (poses, contained, owned),
+            (poses, contained, owned, nested),
         ));
     }
     let mut expanded = Vec::new();
@@ -860,7 +866,7 @@ fn bind_occurrences(
     let mut ambiguous_current_poses = Vec::new();
     for reference in &table.references {
         let mut occurrences = Vec::new();
-        for (placements, _, stream, (poses, contained, owned)) in &streams {
+        for (placements, _, stream, (poses, contained, owned, nested)) in &streams {
             let direct = select_component_insert_transforms(
                 scopes.iter().filter_map(|scope| {
                     let stream = crate::ids::native_stream(&scope.id)?;
@@ -935,7 +941,32 @@ fn bind_occurrences(
                         })
                     })
                     .collect::<Vec<_>>();
-                occurrences.push((placement, stream.clone(), pose, (contained, owned)));
+                let nested = nested
+                    .iter()
+                    .filter(|pose| {
+                        pose.placement_record_index == placement.carrier_record_index
+                            && cross_document_carrier_matches(
+                                &pose.role,
+                                None,
+                                reference.neutron_role.as_str(),
+                                &placement.frame_bytes,
+                            )
+                    })
+                    .filter_map(|pose| {
+                        Some(crate::records::xref::XrefNestedContainedPose {
+                            carrier_record_index: pose.carrier_record_index,
+                            frame_bytes: pose.frame_bytes.clone().into(),
+                            path_record_indices: pose.path_record_indices.clone(),
+                            owner_record_indices: pose.owner_record_indices.clone(),
+                            transform: pose
+                                .transform
+                                .map(crate::records::xref::XrefPlacementTransform::try_from)
+                                .transpose()
+                                .ok()?,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                occurrences.push((placement, stream.clone(), pose, (contained, owned, nested)));
             }
         }
         if occurrences.is_empty() {
@@ -957,7 +988,12 @@ fn bind_occurrences(
             );
         for (
             occurrence_ordinal,
-            (placement, stream, current_pose, (contained_poses, owned_poses)),
+            (
+                placement,
+                stream,
+                current_pose,
+                (contained_poses, owned_poses, nested_contained_poses),
+            ),
         ) in occurrences.into_iter().enumerate()
         {
             let occurrence_id = if keep_reference_id {
@@ -985,6 +1021,7 @@ fn bind_occurrences(
                     .map_err(CodecError::NotImplemented)?,
                 current_pose,
                 contained_poses,
+                nested_contained_poses,
                 owned_poses,
                 ..reference.clone()
             });
@@ -2818,7 +2855,53 @@ pub(crate) fn component_path_names_contained(body: &[u8], placement: u64, target
             .is_some_and(|chain| chain.names_contained(placement, target, elements.role))
 }
 
+/// The local placements of a path, and its contained placements with the link
+/// name of each.
+type NestedPlacements<'a> = (Vec<u64>, Vec<(u64, &'a str)>);
+
 impl ClosingOccurrenceChain<'_> {
+    /// The local and the contained placements of a path in chain order,
+    /// outermost first. The chain names each path placement exactly once, the
+    /// local placements before the contained ones.
+    fn nested_placements<'m>(
+        &self,
+        mut locals: Vec<u64>,
+        mut contained: Vec<(u64, &'m str)>,
+    ) -> Option<NestedPlacements<'m>> {
+        let mut owners = Vec::new();
+        let mut path = Vec::new();
+        let mut at = 0;
+        for _ in 0..self.count {
+            let reference = take_reference(self.references.window(), &mut at)?;
+            match &reference {
+                Reference::Local {
+                    target,
+                    inline_type_guid,
+                } if path.is_empty()
+                    && inline_type_guid.is_none_or(|guid| {
+                        guid.eq_ignore_ascii_case(OCCURRENCE_PLACEMENT_TYPE_GUID)
+                    }) =>
+                {
+                    let member = locals.iter().position(|local| local == target)?;
+                    owners.push(locals.swap_remove(member));
+                }
+                Reference::CrossDocument {
+                    target, link_name, ..
+                } if reference.document_type().is_some_and(|guid| {
+                    guid.eq_ignore_ascii_case(OCCURRENCE_PLACEMENT_TYPE_GUID)
+                }) =>
+                {
+                    let member = contained
+                        .iter()
+                        .position(|(record, role)| record == target && link_name.eq_str(role))?;
+                    path.push(contained.swap_remove(member));
+                }
+                _ => return None,
+            }
+        }
+        (locals.is_empty() && contained.is_empty()).then_some((owners, path))
+    }
+
     fn names_contained(&self, placement: u64, target: u64, role: &str) -> bool {
         if self.count != 2 {
             return false;
@@ -3090,6 +3173,74 @@ pub(crate) fn contained_component_path_pose(
         });
     }
     legacy_contained_component_path_pose(body, serializer_magic)
+}
+
+/// The world pose that a `CommonData` component-path carrier stores for an
+/// occurrence two or more placements inside an external occurrence
+/// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NestedContainedPathPose {
+    /// The carrier's own indexed record.
+    pub(crate) carrier_record_index: u64,
+    /// The occurrence role of the outermost contained placement.
+    pub(crate) role: String,
+    /// This document's occurrence-placement record of the external occurrence.
+    pub(crate) placement_record_index: u64,
+    /// The contained placement records, outermost first.
+    pub(crate) path_record_indices: Vec<u64>,
+    /// The local occurrence carriers that hold the external occurrence, innermost first.
+    pub(crate) owner_record_indices: Vec<u64>,
+    /// `None` is the stored identity form.
+    pub(crate) transform: Option<[[f64; 4]; 4]>,
+    /// The complete carrier record, header included.
+    pub(crate) frame_bytes: Vec<u8>,
+}
+
+/// Parse a component-path carrier of an occurrence two or more placements
+/// inside an external occurrence. The path holds one root component, two or
+/// more cross-document occurrence placements and this document's placements in
+/// any order; the closing occurrence chain names every placement once,
+/// outermost first.
+pub(crate) fn nested_contained_component_path_pose(
+    body: &[u8],
+    serializer_magic: Option<u32>,
+) -> Option<NestedContainedPathPose> {
+    let (members, at) = occurrence_path_members(body)?;
+    if body.get(at) != Some(&0) {
+        return None;
+    }
+    let mut components = 0usize;
+    let mut locals = Vec::new();
+    let mut contained = Vec::new();
+    for (member, _) in &members {
+        if let Some(local) = typed_local_placement(member) {
+            locals.push(local);
+        } else if let Some(target) = cross_document_target(member, OCCURRENCE_PLACEMENT_TYPE_GUID) {
+            contained.push(target);
+        } else {
+            cross_document_target(member, ROOT_COMPONENT_TYPE_GUID)?;
+            components += 1;
+        }
+    }
+    if components != 1 || contained.len() < 2 {
+        return None;
+    }
+    let ClosedPlacement { transform, .. } =
+        component_path_closing(body, at + 1, serializer_magic, decode_rigid_matrix)?;
+    let (mut owners, path) =
+        component_path_closing_chain(body)?.nested_placements(locals, contained)?;
+    let placement_record_index = owners.pop()?;
+    owners.reverse();
+    let (_, role) = path.first()?;
+    Some(NestedContainedPathPose {
+        carrier_record_index: View::u64_le_at(body, 7)?,
+        role: (*role).to_owned(),
+        placement_record_index,
+        path_record_indices: path.iter().map(|(record, _)| *record).collect(),
+        owner_record_indices: owners,
+        transform,
+        frame_bytes: body.to_vec(),
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -3706,7 +3857,7 @@ pub(crate) fn owned_poses_match(reference: &XrefReference) -> bool {
 /// Re-read a reference's retained contained poses through the carrier parser
 /// and require each to name this reference's role and placement record.
 pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
-    if reference.contained_poses.is_empty() {
+    if reference.contained_poses.is_empty() && reference.nested_contained_poses.is_empty() {
         return true;
     }
     let Some(source) = &reference.placement_source else {
@@ -3726,6 +3877,26 @@ pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
                         &source.frame_bytes,
                     )
                     && pose.contained_record_index == retained.contained_record_index
+                    && pose.owner_record_indices == retained.owner_record_indices
+                    && pose.transform
+                        == retained
+                            .transform
+                            .map(crate::records::xref::XrefPlacementTransform::rows)
+            })
+    }) && reference.nested_contained_poses.iter().all(|retained| {
+        [None, Some(crate::metastream::MODERN_SERIALIZER_MAGIC)]
+            .into_iter()
+            .filter_map(|magic| nested_contained_component_path_pose(&retained.frame_bytes, magic))
+            .any(|pose| {
+                pose.carrier_record_index == retained.carrier_record_index
+                    && pose.placement_record_index == source.carrier_record_index
+                    && cross_document_carrier_matches(
+                        &pose.role,
+                        None,
+                        reference.neutron_role.as_str(),
+                        &source.frame_bytes,
+                    )
+                    && pose.path_record_indices == retained.path_record_indices
                     && pose.owner_record_indices == retained.owner_record_indices
                     && pose.transform
                         == retained

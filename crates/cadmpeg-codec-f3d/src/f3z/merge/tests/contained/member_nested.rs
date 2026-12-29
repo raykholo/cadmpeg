@@ -31,12 +31,11 @@ const PARTS: [(&str, u32, f64); 2] = [
 /// A holder member stands at x = 0 and x = 100 mm. Its insertion of a nested
 /// member stands at x = 2 mm, and the insertion's own record of the placement
 /// alone repeats that pose. The ownerless nested carriers put both parts of
-/// the nested member at x = 30 and 37 mm, y = 40 mm, z = 50 mm. The insertion
-/// takes the pose that they imply in the frame of each holder placement, as an
-/// insertion of the root document does, and the parts keep their places inside
-/// it.
+/// the nested member at x = 30 and 37 mm, y = 40 mm, z = 50 mm in the frame of
+/// each holder placement. The insertion keeps the place that its own record
+/// gives, and the parts move inside it.
 #[test]
-fn nested_carriers_of_a_member_move_its_insertion_in_each_placement() {
+fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
     let definition = |id: &str| {
         ProductDefinition::new(ProductDefinitionId::mint(id).unwrap(), Storage::Embedded)
     };
@@ -146,12 +145,12 @@ fn nested_carriers_of_a_member_move_its_insertion_in_each_placement() {
     for instance in 0..2 {
         assert_at(
             format!("f3d:holder-{instance}@model:occurrence#insertion"),
-            [30.0, 40.0, 50.0],
+            [2.0, 0.0, 0.0],
         );
         for (_, record, x) in PARTS {
             assert_at(
                 format!("f3d:holder-{instance}/xref/part@model:occurrence#{record}"),
-                [x, 0.0, 0.0],
+                [28.0 + x, 40.0, 50.0],
             );
         }
     }

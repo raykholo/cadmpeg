@@ -13,6 +13,7 @@ use crate::records::xref::{XrefContainedPose, XrefOwnedPose, XrefPlacementSource
 use crate::test_support::{local_reference, typed_cross_document_reference};
 
 mod member_nested;
+mod nested_path;
 mod owner_chain;
 mod repeated_insertion;
 
@@ -165,6 +166,7 @@ fn with_owned(
         operation_pose: None,
         contained_poses,
         owned_poses,
+        nested_contained_poses: Vec::new(),
         hidden_contained: Vec::new(),
         id: "f3d:xref:reference#0-occurrence-0".to_owned(),
         ordinal: 0,
