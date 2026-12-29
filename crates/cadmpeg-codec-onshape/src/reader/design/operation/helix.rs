@@ -20,8 +20,8 @@ use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature};
 use cadmpeg_ir::design::ops::swept::{Helix, HelixLaw, HelixShape, HelixStart};
 use cadmpeg_ir::design::options::Hand;
 use cadmpeg_ir::design::selection::OrderedSelection;
+use cadmpeg_ir::scalar::FinitePoint3;
 use cadmpeg_ir::scalar::{Angle, PositiveLength, PositiveReal};
-use cadmpeg_ir::units::FinitePoint3;
 
 pub(super) fn standalone(
     source: &Source<'_>,

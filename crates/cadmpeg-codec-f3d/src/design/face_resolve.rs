@@ -22,9 +22,10 @@ use cadmpeg_f3d_native::records::{
         extrude_selection::DesignOperandRole, face::DesignFaceOperand,
     },
 };
-use cadmpeg_ir::geometry::{parallel, SolvedSurfaceGeometry};
+use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::units::UnitVector3;
+use cadmpeg_ir::scalar::UnitVector3;
+use cadmpeg_ir::topology::parallel;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn effective_faces(
@@ -1818,6 +1819,30 @@ pub(super) fn design_angle(parameter: &DesignParameter) -> Option<cadmpeg_ir::sc
     )?)
 }
 
+pub(crate) fn parallel_vectors(
+    first: Vector3,
+    second: Vector3,
+    cos_eps: f64,
+) -> Option<cadmpeg_ir::topology::Sense> {
+    parallel::directions(
+        UnitVector3::new(first)?,
+        UnitVector3::new(second)?,
+        (2.0 * cos_eps).sqrt(),
+    )
+}
+
+pub(crate) fn placement_basis(
+    placement: &DesignSketchPlacement,
+    foot_origin: bool,
+) -> (Point3, [Vector3; 3]) {
+    let rows = placement.transform();
+    let column = |index: usize| Vector3::new(rows[0][index], rows[1][index], rows[2][index]);
+    (
+        placement_origin(placement, foot_origin),
+        [column(0), column(1), column(2)],
+    )
+}
+
 pub(crate) fn placement_origin(placement: &DesignSketchPlacement, foot_origin: bool) -> Point3 {
     let matrix = placement.transform();
     let [x, y, z] = [0, 1, 2].map(|row| matrix[row][3] * PLACEMENT_ORIGIN_SCALE);
@@ -1834,7 +1859,6 @@ pub(crate) fn placement_origin_kind(
     placement: &DesignSketchPlacement,
     foot_origin: bool,
 ) -> Option<cadmpeg_ir::design::ops::sketch::SketchOrigin> {
-    use cadmpeg_f3d_native::records::sketch_placement::DesignSketchFrameForm;
     use cadmpeg_ir::design::ops::sketch::SketchOrigin;
     const EPS_ORIGIN_AT_FOOT_MM: f64 = 1.0e-6;
     if foot_origin {
@@ -1846,15 +1870,7 @@ pub(crate) fn placement_origin_kind(
         .hypot(stored.y - foot.y)
         .hypot(stored.z - foot.z)
         <= EPS_ORIGIN_AT_FOOT_MM;
-    let member = matches!(
-        placement.frame.form(),
-        DesignSketchFrameForm::MemberCompact { .. }
-            | DesignSketchFrameForm::MemberTypedCompact { .. }
-            | DesignSketchFrameForm::MemberNullCompact { .. }
-            | DesignSketchFrameForm::MemberNullExplicit { .. }
-            | DesignSketchFrameForm::MemberExplicit { .. }
-    );
-    (member || at_foot).then_some(SketchOrigin::Stored)
+    (placement.member_run_head() || at_foot).then_some(SketchOrigin::Stored)
 }
 
 pub(crate) fn placement_point(

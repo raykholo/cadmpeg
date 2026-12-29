@@ -10,7 +10,7 @@ use cadmpeg_ir::design::ops::sketch::{
     DefiningRole, Derivation, DerivationMode, EntityDefinition, EntityForm, EntityRole, Planar,
     PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
 };
-use cadmpeg_ir::units::FinitePoint2;
+use cadmpeg_ir::scalar::FinitePoint2;
 use cadmpeg_ir::CadIr;
 use serde_json::Value;
 

@@ -9,7 +9,7 @@ use crate::loss::CreoLossCode;
 
 use super::super::feature_history::dimensions::{
     dimension_measurement_value, feature_relation_table_complete,
-    resolved_feature_dimension_parameter,
+    linear_dimension_measurement_value, resolved_feature_dimension_parameter,
 };
 #[cfg(test)]
 use super::super::sketch::coordinates::resolved_section_coordinates;
@@ -1069,12 +1069,11 @@ pub(super) fn section_equation_axis_distance_constraints_resolved(
             else {
                 return Ok(None);
             };
-            let Some(dimension_value) = dimension_measurement_value(dimension).map(f64::abs) else {
+            let Some(dimension_value) = linear_dimension_measurement_value(dimension).map(f64::abs)
+            else {
                 return Ok(None);
             };
-            if !matches!(dimension.dimension_type, 1..=5)
-                || !approximately_equal(dimension_value, equation.value)
-            {
+            if !approximately_equal(dimension_value, equation.value) {
                 return Ok(None);
             }
             let definition =
@@ -1183,7 +1182,7 @@ fn native_section_dimension_constraint_definition(
     let parameter = match definition
         .dimensions
         .as_ref()
-        .zip(usize::try_from(relation.dimension_id).ok())
+        .zip(relation.dimension_ordinal())
     {
         Some((dimensions, ordinal)) => {
             resolved_feature_dimension_parameter(sketch, dimensions, ordinal)?
@@ -1282,8 +1281,10 @@ fn radius_binding_contradicts(
             .then(|| dimension.value.resolved())
             .flatten()
     };
-    let radius_id = relation.dimension_id;
-    let Some(bound) = radius_of(radius_id) else {
+    let Some((radius_id, bound)) = relation
+        .dimension_id
+        .and_then(|id| Some((id, radius_of(id)?)))
+    else {
         return false;
     };
     let scalars = definition
@@ -1301,7 +1302,7 @@ fn radius_binding_contradicts(
         .iter()
         .flat_map(|relations| &relations.rows)
         .filter(|row| row.bound_radius() == Some(radius_id))
-        .filter_map(|row| radius_of(row.dimension_id));
+        .filter_map(|row| radius_of(row.dimension_id?));
     scalars
         .chain(radial_relations)
         .any(|stated| linear_binding_contradicts(bound, [0.0; 2], [stated, 0.0], None))
@@ -1551,7 +1552,7 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                 let dimension = match definition
                     .dimensions
                     .as_ref()
-                    .zip(usize::try_from(relation.dimension_id).ok())
+                    .zip(relation.dimension_ordinal())
                 {
                     Some((dimensions, ordinal)) => crate::capture_refusal(
                         &mut coordinate_refusal,
@@ -1585,7 +1586,7 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                         });
                     }
                     if relation.relation_type == 0
-                        && matches!(relation.sign, 0 | 1 | 0xf6)
+                        && matches!(relation.sign, -1..=1)
                         && dimension.unit()
                             == crate::feature::definitions::DimensionUnit::SchemaDefined
                         && dimension.value.resolved() == Some(0.0)
@@ -1666,7 +1667,7 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                             ));
                         }
                     }
-                    if relation.relation_type != 0 || !matches!(relation.sign, 0 | 1 | 0xf6) {
+                    if relation.relation_type != 0 || !matches!(relation.sign, -1..=1) {
                         return None;
                     }
                     if let Some(vectors) = relation.operand_vectors {
@@ -1784,7 +1785,7 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                 if (distance_contradicts || typed.is_none())
                     && unique_relation_id
                     && relation.relation_type == 0
-                    && matches!(relation.sign, 0 | 1 | 0xf6)
+                    && matches!(relation.sign, -1..=1)
                 {
                     if let Some((dimension, parameter)) = dimension.as_ref() {
                         let linear = dimension.unit()
@@ -1989,7 +1990,7 @@ mod tests {
                 operands: vec![],
                 operand_vectors: None,
                 sign: 1,
-                dimension_id: 0,
+                dimension_id: Some(0),
                 relation_type: 0,
                 body: vec![],
                 offset: 0,
@@ -2207,7 +2208,7 @@ mod tests {
             operands: Vec::new(),
             operand_vectors: None,
             sign: 1,
-            dimension_id: 0,
+            dimension_id: Some(0),
             relation_type: 0,
             body: Vec::new(),
             offset: 11,
@@ -2288,7 +2289,7 @@ mod binding_tests {
             operands: Vec::new(),
             operand_vectors: None,
             sign: 1,
-            dimension_id: 0,
+            dimension_id: Some(0),
             relation_type: 0,
             body: Vec::new(),
             offset: 11,
