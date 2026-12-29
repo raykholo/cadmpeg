@@ -158,15 +158,43 @@ fn empty_model_body_ownership_is_final_without_sketch_wire_ownership() {
                 unjoined: 0,
             },
         });
-        let bodies = path.component_bodies(&decoded.ir().geometry.bodies, false);
+        let bodies = path.component_bodies(&decoded.ir().geometry.bodies, false, false);
         if model_body_maps_empty {
             assert!(bodies.unwrap().is_empty());
         } else {
             assert!(bodies.is_none());
         }
         assert!(path
-            .component_bodies(&decoded.ir().geometry.bodies, true)
+            .component_bodies(&decoded.ir().geometry.bodies, true, false)
             .is_none());
+    }
+}
+
+/// A design that names no body map has no body to wait for when it stores no
+/// BREP entry and declares no body.
+#[test]
+fn a_design_without_a_body_source_has_a_final_empty_body_set() {
+    let path = super::super::FinalizePath::Bodyless(super::super::DeferredBodylessInputs {
+        model_body_maps_empty: false,
+        model_body_maps_explicitly_empty: false,
+        has_appearance: false,
+        mesh_projection: super::super::MeshProjection {
+            count: 0,
+            unjoined: 0,
+        },
+    });
+    for (has_pending_body_source, stores_binary_brep, is_final) in [
+        (false, false, true),
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+    ] {
+        let bodies = path.component_bodies(&[], has_pending_body_source, stores_binary_brep);
+        assert_eq!(
+            bodies,
+            is_final.then(std::collections::BTreeSet::new),
+            "pending {has_pending_body_source}, binary {stores_binary_brep}"
+        );
     }
 }
 
@@ -196,7 +224,7 @@ fn component_body_coverage_uses_saved_edge_origin_and_keeps_ordinary_bodies() {
         primary_model_brep_name: "BREP.source.smbh".to_owned(),
         annotation_records: Vec::new(),
     });
-    let required = path.component_bodies(&bodies, true).unwrap();
+    let required = path.component_bodies(&bodies, true, true).unwrap();
     let expected = bodies[..3]
         .iter()
         .map(|body| body.id.clone())
