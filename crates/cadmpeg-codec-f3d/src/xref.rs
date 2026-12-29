@@ -56,8 +56,6 @@ const COMPONENT_REFERENCE_ENTRY: &str = "ComponentReferenceData.json";
 const OCCURRENCE_PLACEMENT_TYPE_GUID: &str = "CE2913AA-CFE0-4F04-9102-24424ED3BCFA";
 /// `CommonData` component-path carriers (spec §1.4).
 pub(crate) const COMPONENT_PATH_TYPE_GUID: &str = "3B6814F4-D87B-46BD-AD9D-0BE07880F7BB";
-/// A same-segment reference without an inline type.
-const UNTYPED_REFERENCE_LEN: usize = 11;
 
 /// The parsed `RedirectionsStream.dat` table.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1278,8 +1276,7 @@ fn typed_occurrence_placement_records(
 }
 
 /// The component-path records of one Design stream. The last primary record of
-/// a stream ends at its closing references where zero bytes alone follow them
-/// and both name a record.
+/// a stream ends at its closing references where both name a record.
 fn component_path_records(
     bytes: &[u8],
     meta: &crate::metastream::MetaStream,
@@ -1299,16 +1296,31 @@ fn component_path_records(
     Ok(records)
 }
 
-/// The length of the component-path record that starts `body`, where zero
-/// bytes alone follow it.
+/// The length of the component-path record that starts `body`, from its own
+/// counts. `None` where its closing references do not both name a record, or
+/// where the bytes admit more than one length.
 fn component_path_len(body: &[u8]) -> Option<usize> {
-    let content = body.iter().rposition(|byte| *byte != 0)? + 1;
-    let longest = body.len().min(content + UNTYPED_REFERENCE_LEN);
-    (content..=longest).find(|len| {
-        body.get(..*len)
-            .and_then(component_path_closing_chain)
-            .is_some_and(|chain| chain.closings_name_records)
-    })
+    let (_, at) = occurrence_path_members(body)?;
+    let placement = at.checked_add(1)?;
+    let mut lengths = std::collections::BTreeSet::new();
+    // An identity marker, a marker and a matrix, or a matrix alone.
+    for placement_len in [1, 129, 128] {
+        let tail = placement.checked_add(placement_len)?;
+        for magic in [None, Some(crate::metastream::MODERN_SERIALIZER_MAGIC)] {
+            let Some((len, _)) = placement_tail_end(body, tail, magic, false) else {
+                continue;
+            };
+            if body
+                .get(..len)
+                .and_then(component_path_closing_chain)
+                .is_some_and(|chain| chain.closings_name_records)
+            {
+                lengths.insert(len);
+            }
+        }
+    }
+    let len = lengths.pop_first()?;
+    lengths.is_empty().then_some(len)
 }
 
 /// Return the `BulkStream` record extents registered to one type-table
@@ -4375,10 +4387,23 @@ fn occurrence_path_members(body: &[u8]) -> Option<(PathMembers, usize)> {
 /// closing references are non-null with a target other than `0`.
 fn placement_tail_with(
     body: &[u8],
-    mut at: usize,
+    at: usize,
     serializer_magic: Option<u32>,
     allow_legacy: bool,
 ) -> Option<bool> {
+    placement_tail_end(body, at, serializer_magic, allow_legacy).and_then(
+        |(end, closings_name_records)| (end == body.len()).then_some(closings_name_records),
+    )
+}
+
+/// The end of the three reference runs that close a placement, and whether both
+/// closing references are non-null with a target other than `0`.
+fn placement_tail_end(
+    body: &[u8],
+    mut at: usize,
+    serializer_magic: Option<u32>,
+    allow_legacy: bool,
+) -> Option<(usize, bool)> {
     let count = usize::try_from(View::u32_le_at(body, at)?).ok()?;
     if count > 256 {
         return None;
@@ -4408,11 +4433,10 @@ fn placement_tail_with(
         take_reference(body, &mut at)?,
         take_reference(body, &mut at)?,
     ];
-    (at == body.len()).then(|| {
-        closings
-            .iter()
-            .all(|closing| closing.target().is_some_and(|target| target != 0))
-    })
+    let closings_name_records = closings
+        .iter()
+        .all(|closing| closing.target().is_some_and(|target| target != 0));
+    Some((at, closings_name_records))
 }
 
 /// A matrix whose linear block is orthonormal with determinant `1` or `-1`.

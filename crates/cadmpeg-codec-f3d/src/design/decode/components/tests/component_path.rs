@@ -309,10 +309,39 @@ fn zero_fill_after_the_last_component_path_record_is_no_part_of_it() {
             // The bytes before the next record belong to the record.
             assert_eq!(unread_paths_of(&[filled(&first, &fill), last.clone()]), 1);
         }
-        assert_eq!(
-            unread_paths_of(&[filled(&registered_path(100, tagged), &[0, 0, 1])]),
-            1
-        );
+    }
+}
+
+#[test]
+fn bytes_after_the_last_component_path_record_are_no_part_of_it() {
+    let magic = Some(crate::metastream::MODERN_SERIALIZER_MAGIC);
+    for tagged in [true, false] {
+        let first = registered_path(100, tagged);
+        let last = registered_path(101, tagged);
+        for residue in [
+            vec![0, 0, 1],
+            vec![0xff; 40],
+            local_reference(9),
+            // The end of an earlier copy of the record.
+            last[last.len() - 60..].to_vec(),
+            // A whole earlier copy.
+            last.clone(),
+        ] {
+            let records = [first.clone(), [last.as_slice(), &residue].concat()];
+            assert_eq!(unread_paths_of(&records), 0);
+            let (bulk, meta) = path_stream(&records);
+            let meta = crate::metastream::parse(&meta, "MetaStream.dat").unwrap();
+            let carriers = crate::xref::component_path_carriers(&bulk, &meta, magic).unwrap();
+            let [_, carrier] = &carriers[..] else {
+                panic!("{} carriers", carriers.len());
+            };
+            assert_eq!(carrier.carrier_record_index, 101);
+            assert_eq!(carrier.transform, Some(translation(0.5)));
+            assert_eq!(carrier.frame_bytes, last);
+            // Before another primary record the same bytes belong to the record.
+            let records = [[first.as_slice(), &residue].concat(), last.clone()];
+            assert_eq!(unread_paths_of(&records), 1);
+        }
     }
 }
 
