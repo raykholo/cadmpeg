@@ -176,7 +176,7 @@ fn content_owner(stored: &Record) -> Option<u32> {
         SketchTextLayout::TextexTag {
             second_reference, ..
         } => second_reference,
-        _ => None,
+        SketchTextLayout::TxtTag { .. } => None,
     }
 }
 
