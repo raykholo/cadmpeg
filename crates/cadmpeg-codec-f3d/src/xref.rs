@@ -72,6 +72,9 @@ pub(crate) struct XrefTable {
     /// grammar, and the `pose_unstated` placements that no reference takes.
     pub(crate) placement_failures: Vec<OccurrencePlacementFailure>,
     pub(crate) unbound_legacy_placements: Vec<OccurrencePlacementFailure>,
+    /// The carriers of nested component paths that no reference takes, by
+    /// Design stream and record.
+    pub(crate) unbound_nested_poses: std::collections::BTreeSet<(String, u64)>,
     /// The `pose_unstated` placements that a reference takes, by Design stream
     /// and record.
     pub(crate) unnamed_insertion_frames: std::collections::BTreeSet<(String, u64)>,
@@ -862,6 +865,14 @@ fn bind_occurrences(
             pose_unstated: false,
         })
         .collect();
+    let mut unbound_nested_poses = streams
+        .iter()
+        .flat_map(|(_, _, stream, (_, _, _, nested))| {
+            nested
+                .iter()
+                .map(move |pose| (stream.clone(), pose.carrier_record_index))
+        })
+        .collect::<std::collections::BTreeSet<_>>();
     let mut placement_overrides = Vec::new();
     let mut ambiguous_current_poses = Vec::new();
     for reference in &table.references {
@@ -966,6 +977,9 @@ fn bind_occurrences(
                         })
                     })
                     .collect::<Vec<_>>();
+                for pose in &nested {
+                    unbound_nested_poses.remove(&(stream.clone(), pose.carrier_record_index));
+                }
                 occurrences.push((placement, stream.clone(), pose, (contained, owned, nested)));
             }
         }
@@ -1049,6 +1063,7 @@ fn bind_occurrences(
     }
     table.references = expanded;
     table.unbound_legacy_placements = unbound_legacy_placements;
+    table.unbound_nested_poses = unbound_nested_poses;
     table.placement_overrides = placement_overrides;
     table.ambiguous_current_poses = ambiguous_current_poses;
     Ok(unread)
@@ -2855,18 +2870,27 @@ pub(crate) fn component_path_names_contained(body: &[u8], placement: u64, target
             .is_some_and(|chain| chain.names_contained(placement, target, elements.role))
 }
 
-/// The local placements of a path, and its contained placements with the link
-/// name of each.
-type NestedPlacements<'a> = (Vec<u64>, Vec<(u64, &'a str)>);
+/// One contained placement of a component path.
+#[derive(Clone, Copy)]
+struct ContainedPlacement<'a> {
+    record: u64,
+    document: &'a str,
+    link_name: &'a str,
+}
+
+/// The local placements of a path, and its contained placements.
+type NestedPlacements<'a> = (Vec<u64>, Vec<ContainedPlacement<'a>>);
 
 impl ClosingOccurrenceChain<'_> {
     /// The local and the contained placements of a path in chain order,
     /// outermost first. The chain names each path placement exactly once, the
-    /// local placements before the contained ones.
+    /// local placements before the contained ones. It repeats the record and
+    /// the document of each contained placement, and the link name of the
+    /// outermost one only.
     fn nested_placements<'m>(
         &self,
         mut locals: Vec<u64>,
-        mut contained: Vec<(u64, &'m str)>,
+        mut contained: Vec<ContainedPlacement<'m>>,
     ) -> Option<NestedPlacements<'m>> {
         let mut owners = Vec::new();
         let mut path = Vec::new();
@@ -2886,14 +2910,19 @@ impl ClosingOccurrenceChain<'_> {
                     owners.push(locals.swap_remove(member));
                 }
                 Reference::CrossDocument {
-                    target, link_name, ..
+                    target,
+                    asset_guid,
+                    link_name,
+                    ..
                 } if reference.document_type().is_some_and(|guid| {
                     guid.eq_ignore_ascii_case(OCCURRENCE_PLACEMENT_TYPE_GUID)
                 }) =>
                 {
-                    let member = contained
-                        .iter()
-                        .position(|(record, role)| record == target && link_name.eq_str(role))?;
+                    let member = contained.iter().position(|placement| {
+                        placement.record == *target
+                            && asset_guid.eq_str(placement.document)
+                            && (!path.is_empty() || link_name.eq_str(placement.link_name))
+                    })?;
                     path.push(contained.swap_remove(member));
                 }
                 _ => return None,
@@ -3215,8 +3244,8 @@ pub(crate) fn nested_contained_component_path_pose(
     for (member, _) in &members {
         if let Some(local) = typed_local_placement(member) {
             locals.push(local);
-        } else if let Some(target) = cross_document_target(member, OCCURRENCE_PLACEMENT_TYPE_GUID) {
-            contained.push(target);
+        } else if let Some(placement) = contained_placement(member) {
+            contained.push(placement);
         } else {
             cross_document_target(member, ROOT_COMPONENT_TYPE_GUID)?;
             components += 1;
@@ -3231,12 +3260,12 @@ pub(crate) fn nested_contained_component_path_pose(
         component_path_closing_chain(body)?.nested_placements(locals, contained)?;
     let placement_record_index = owners.pop()?;
     owners.reverse();
-    let (_, role) = path.first()?;
+    let role = path.first()?.link_name;
     Some(NestedContainedPathPose {
         carrier_record_index: View::u64_le_at(body, 7)?,
-        role: (*role).to_owned(),
+        role: role.to_owned(),
         placement_record_index,
-        path_record_indices: path.iter().map(|(record, _)| *record).collect(),
+        path_record_indices: path.iter().map(|placement| placement.record).collect(),
         owner_record_indices: owners,
         transform,
         frame_bytes: body.to_vec(),
@@ -3600,6 +3629,19 @@ fn typed_local_placement(reference: &Reference<String, String>) -> Option<u64> {
         && crate::records::component_path::DesignComponentPathElementKind::Occurrence
             .admits_inline_type(guid))
     .then_some(target)
+}
+
+/// The contained placement that a cross-document occurrence element names.
+fn contained_placement(reference: &Reference<String, String>) -> Option<ContainedPlacement<'_>> {
+    let (record, link_name) = cross_document_target(reference, OCCURRENCE_PLACEMENT_TYPE_GUID)?;
+    let Reference::CrossDocument { asset_guid, .. } = reference else {
+        return None;
+    };
+    Some(ContainedPlacement {
+        record,
+        document: asset_guid,
+        link_name,
+    })
 }
 
 /// The target and link name of a cross-document element of one target type.

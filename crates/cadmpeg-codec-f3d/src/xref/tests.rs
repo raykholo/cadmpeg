@@ -1907,6 +1907,7 @@ mod reference_rows;
 mod compact_generation;
 mod compact_legacy_placement;
 mod local_path_closure;
+mod nested_path_pose;
 mod partial_tables;
 mod prefixed_generation;
 

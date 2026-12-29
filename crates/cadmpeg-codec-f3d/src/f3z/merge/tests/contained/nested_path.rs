@@ -11,6 +11,8 @@ use crate::records::xref::{XrefCurrentPose, XrefNestedContainedPose, XrefReferen
 use crate::test_support::local_reference;
 use crate::xref::nested_contained_component_path_pose;
 
+const CHAIN_ROLE: &str = "eeeeffff-0000-1111-2222-333344445555";
+
 /// The path elements: the local placement of the external occurrence, its
 /// contained placement, the placement below that one, and the root component.
 fn elements(path: [u64; 2]) -> [Vec<u8>; 4] {
@@ -23,7 +25,8 @@ fn elements(path: [u64; 2]) -> [Vec<u8>; 4] {
 }
 
 /// A carrier that stores the `elements` in the given order and closes with the
-/// chain of the three placements, outermost first.
+/// chain of the three placements, outermost first. The chain names the inner
+/// placement by a link name of its own.
 fn carrier(entity_id: u64, path: [u64; 2], order: [usize; 4], transform: [[f64; 4]; 4]) -> Vec<u8> {
     let elements = elements(path);
     let mut bytes = Vec::new();
@@ -43,9 +46,10 @@ fn carrier(entity_id: u64, path: [u64; 2], order: [usize; 4], transform: [[f64; 
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&3_u32.to_le_bytes());
-    for placement in &elements[..3] {
+    for placement in &elements[..2] {
         bytes.extend(placement);
     }
+    bytes.extend(inline_cross_document(path[1], PLACEMENT, CHAIN_ROLE));
     bytes.extend(inline_cross_document(152, ROOT_COMPONENT, NESTED_ROLE));
     bytes.extend(local_reference(3));
     bytes
@@ -104,15 +108,27 @@ fn a_path_of_several_placements_must_fill_its_record() {
 #[test]
 fn a_path_of_several_placements_requires_a_chain_of_its_own_elements() {
     let world = translation(1.0, 2.0, 3.0);
-    let element = inline_cross_document(497, PLACEMENT, NESTED_ROLE);
-    let other = inline_cross_document(498, PLACEMENT, NESTED_ROLE);
-    let mut bytes = carrier(12, [496, 497], [0, 1, 2, 3], world);
-    let in_chain = bytes
-        .windows(element.len())
-        .rposition(|window| window == element)
+    let inner = inline_cross_document(497, PLACEMENT, CHAIN_ROLE);
+    let outer = inline_cross_document(496, PLACEMENT, ROLE);
+    let mut other_document = inner.clone();
+    let document = inner
+        .windows(4)
+        .position(|window| window == *b"1\x001\0")
         .unwrap();
-    bytes[in_chain..in_chain + element.len()].copy_from_slice(&other);
-    assert!(nested_contained_component_path_pose(&bytes, None).is_none());
+    other_document[document] = b'9';
+    for (element, other) in [
+        (&inner, inline_cross_document(498, PLACEMENT, CHAIN_ROLE)),
+        (&inner, other_document),
+        (&outer, inline_cross_document(496, PLACEMENT, CHAIN_ROLE)),
+    ] {
+        let mut bytes = carrier(12, [496, 497], [0, 1, 2, 3], world);
+        let in_chain = bytes
+            .windows(element.len())
+            .rposition(|window| window == element.as_slice())
+            .unwrap();
+        bytes[in_chain..in_chain + element.len()].copy_from_slice(&other);
+        assert!(nested_contained_component_path_pose(&bytes, None).is_none());
+    }
 }
 
 #[test]

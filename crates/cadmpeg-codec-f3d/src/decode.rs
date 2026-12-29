@@ -4090,6 +4090,16 @@ fn report_xref_placement_failures(report: &mut DecodeBody, table: &crate::xref::
             ),
         );
     }
+    if !table.unbound_nested_poses.is_empty() {
+        push_loss_vec(
+            &mut report.losses,
+            F3dLossCode::XrefContainedPoseNative,
+            format_args!(
+                "{} component-path carrier(s) state the pose of an occurrence several placements inside an external occurrence that no placement of this document names; those poses remain native",
+                table.unbound_nested_poses.len()
+            ),
+        );
+    }
     for source in table
         .references
         .iter()
