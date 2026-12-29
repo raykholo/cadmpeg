@@ -252,7 +252,7 @@ fn an_unadmitted_component_path_marks_the_occurrence_it_names() {
     let wire = cadmpeg_core::serde_erase::json::to_value(&occurrences[0]).unwrap();
     assert_eq!(
         wire["unread_pose_records"],
-        cadmpeg_core::serde_erase::json::to_value(&[11]).unwrap()
+        cadmpeg_core::serde_erase::json::to_value([11]).unwrap()
     );
     assert_eq!(
         cadmpeg_core::serde_erase::json::from_value::<DesignComponentOccurrence>(wire).unwrap(),
