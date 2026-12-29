@@ -349,14 +349,14 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     };
     let resolved = linear_direction(source, context, direction)?;
     source.usage.account(&[direction]);
-    // `picks::selected` does not read a plain `qCreatedBy` query as its default plane.
-    let created = created_plane(source, direction)?;
-    // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
-    let against = created == Some("Front");
-    let inputs = match created {
+    // `picks::selected` does not read these queries as their default plane.
+    let named = default_plane(source, direction)?;
+    let inputs = match named {
         Some(name) => vec![picks::principal_plane_input(name)?],
         None => inputs(source, direction)?,
     };
+    // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
+    let against = named == Some("Front");
     let resolved = if against {
         resolved.reversed()
     } else {
@@ -391,12 +391,21 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     })
 }
 
-/// The default plane that the one plain `qCreatedBy` query under `key` names.
-fn created_plane(source: &Source<'_>, key: &str) -> Reading<Option<&'static str>> {
+/// The default plane that the one query under `key` names by a plain `qCreatedBy`
+/// or by a `dummyQuery` of its `planeOp`.
+fn default_plane(source: &Source<'_>, key: &str) -> Reading<Option<&'static str>> {
     let [query] = features::queries(source.record, key)? else {
         return Ok(None);
     };
-    Ok(crate::reader::sketch::created_plane(query))
+    let operation = query
+        .get("queryString")
+        .and_then(Value::as_str)
+        .and_then(crate::reader::sketch::dummy_plane_operation);
+    Ok(crate::reader::sketch::created_plane(query).or_else(|| {
+        ["Top", "Front", "Right"]
+            .into_iter()
+            .find(|name| operation.as_deref() == Some(*name))
+    }))
 }
 
 fn linear_direction(

@@ -1122,10 +1122,10 @@ fn linear_patterns_read_a_created_default_plane_that_stores_a_deterministic_id()
 #[test]
 fn linear_patterns_use_default_plane_normals_for_each_seed_form() {
     for kind in ["PART", "FEATURE", "FACE"] {
-        for (plane, expected) in [
-            ("Top", [0.0, 0.0, 1.0]),
-            ("Front", [0.0, -1.0, 0.0]),
-            ("Right", [1.0, 0.0, 0.0]),
+        for (plane, expected, entity) in [
+            ("Top", [0.0, 0.0, 1.0], "xy_plane"),
+            ("Front", [0.0, -1.0, 0.0], "xz_plane"),
+            ("Right", [1.0, 0.0, 0.0], "yz_plane"),
         ] {
             let mut parameters = pattern();
             set(&mut parameters, "patternType", &json!(kind));
@@ -1157,7 +1157,20 @@ fn linear_patterns_use_default_plane_normals_for_each_seed_form() {
                 .any(|loss| loss.message.contains("fullFeaturePattern")));
             for run in ["first", "second"] {
                 let direction = &op["value"]["layout"]["value"][run]["direction"];
-                assert_turned(direction, &direction["resolved"], expected, run == "second");
+                let sign = if run == "second" { -1.0 } else { 1.0 };
+                let [x, y, z] = expected.map(|component| sign * component);
+                assert_eq!(direction["resolved"], json!({"x": x, "y": y, "z": z}));
+                assert_eq!(
+                    direction["inputs"][0]["reference"]["value"]["picks"]["value"][0]["target"]
+                        ["value"]["entity"],
+                    json!(entity)
+                );
+                // The normal of `XzPlane` is +Y, opposite to that of `Front`.
+                assert_eq!(
+                    !direction["after"].as_array().unwrap().is_empty(),
+                    (run == "second") != (plane == "Front"),
+                    "{kind} {plane} {run}: {direction}"
+                );
             }
             review::validate(result);
         }
