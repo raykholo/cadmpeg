@@ -250,7 +250,10 @@ fn an_unadmitted_component_path_marks_the_occurrence_it_names() {
     assert!(occurrences[1].unread_pose_records.is_empty());
 
     let wire = cadmpeg_core::serde_erase::json::to_value(&occurrences[0]).unwrap();
-    assert_eq!(wire["unread_pose_records"], serde_json::json!([11]));
+    assert_eq!(
+        wire["unread_pose_records"],
+        cadmpeg_core::serde_erase::json::to_value(&[11]).unwrap()
+    );
     assert_eq!(
         cadmpeg_core::serde_erase::json::from_value::<DesignComponentOccurrence>(wire).unwrap(),
         occurrences[0]
