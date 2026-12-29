@@ -654,7 +654,7 @@ fn horizontal_and_vertical_between_points_state_two_points_and_never_invalidate_
             .as_array_mut()
             .unwrap()
             .extend([
-                json!({"btType":"BTMSketchPoint-158","entityId":"mid","x":0.010,"y":0.004}),
+                json!({"btType":"BTMSketchPoint-158","entityId":"mid","x":0.010,"y":0.0}),
                 json!({"btType":"BTMSketchPoint-158","entityId":"peer","x":0.010,"y":0.020}),
             ]);
         let origin =

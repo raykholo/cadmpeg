@@ -1271,7 +1271,8 @@ fn constraint_row(
             if !names_origin(query) {
                 return Err("the external point of a horizontal or vertical constraint does not identify the sketch origin".into());
             }
-            return Ok((first, Some(Aligned::Outside(outside.origin()))));
+            let origin = outside.aligned_origin(&first, entities, kind)?;
+            return Ok((first, Some(Aligned::Outside(origin))));
         }
         if first.kind != LocusKind::Entity {
             return Err("an endpoint constraint needs explicit loci".into());

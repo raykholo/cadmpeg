@@ -670,15 +670,36 @@ fn a_model_origin_away_from_the_sketch_origin_is_a_pick_of_the_principal_origin(
                         outside("externalSecond", "IB")
                     ]
                 ),
+                row(
+                    "HORIZONTAL",
+                    "level",
+                    &[
+                        local("localFirst", "line0.start"),
+                        outside("externalSecond", "IB")
+                    ]
+                ),
+                row(
+                    "VERTICAL",
+                    "aside",
+                    &[
+                        local("localFirst", "line0.start"),
+                        outside("externalSecond", "IB")
+                    ]
+                ),
             ]);
         }
     });
     let result = decode(&bytes);
-    for (name, kind) in [("held", "coincident"), ("above", "vertical")] {
+    for (name, kind) in [
+        ("held", "coincident"),
+        ("above", "vertical"),
+        ("level", "horizontal"),
+    ] {
         let relation = relation(&result, name);
         assert_eq!(relation["kind"], kind);
         assert_eq!(*target(&relation["value"]["b"]), principal("origin"));
     }
     refused(&result, "away", "not at the origin");
+    refused(&result, "aside", "not in line with it");
     validate(result);
 }

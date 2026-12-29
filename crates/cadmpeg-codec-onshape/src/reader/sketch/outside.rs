@@ -13,8 +13,8 @@ use super::super::topology::Carrier;
 use super::super::{optional_rows, rows, topology, Mapping};
 use super::{
     created_plane, dummy_plane_operation, locus_position, names_origin, stored_id, Against,
-    DimensionScope, External, Located, Locus, LocusKind, Reference, SketchFrame, SolvedEntity,
-    SolvedGeometry,
+    ConstraintKind, DimensionScope, External, Located, Locus, LocusKind, Reference, SketchFrame,
+    SolvedEntity, SolvedGeometry,
 };
 
 /// How far the solved sketch can lie from a stored operand, in millimetres.
@@ -78,6 +78,31 @@ impl<'s, 'a, 'b> Outside<'s, 'a, 'b> {
     /// The model origin.
     pub(super) fn origin(&self) -> External {
         External::Origin(self.at([0.0; 3]))
+    }
+
+    /// The model origin as the point that a `HORIZONTAL` or `VERTICAL` row
+    /// aligns `first` with. The solved positions must agree on that axis.
+    pub(super) fn aligned_origin(
+        &self,
+        first: &Locus,
+        entities: &[SolvedEntity],
+        kind: ConstraintKind,
+    ) -> Mapping<External> {
+        if let Trace::Point(at) = Trace::of(first, entities)? {
+            let [u, v] = sub(at, self.at([0.0; 3]));
+            let apart = if kind == ConstraintKind::Horizontal {
+                v
+            } else {
+                u
+            };
+            if apart.abs() > OPERAND_TOLERANCE_MM {
+                return Err(
+                    "the operand aligned with the origin is not in line with it in the solved sketch"
+                        .into(),
+                );
+            }
+        }
+        Ok(self.origin())
     }
 
     /// The one operand that the query list `key` of `constraint` names.
