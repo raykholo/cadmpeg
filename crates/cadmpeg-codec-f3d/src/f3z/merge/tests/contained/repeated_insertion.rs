@@ -165,7 +165,11 @@ fn placed(
         &members,
         &mut losses,
         &mut protected,
-        &scopes,
+        PoseScope {
+            pass: ContainedPass::Ordered,
+            boundary: None,
+            instance_scopes: &scopes,
+        },
         &mut cached,
     )
     .unwrap();

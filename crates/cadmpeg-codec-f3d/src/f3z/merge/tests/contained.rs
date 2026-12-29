@@ -12,6 +12,7 @@ use crate::records::feature::assembly_features::{
 use crate::records::xref::{XrefContainedPose, XrefOwnedPose, XrefPlacementSource, XrefReference};
 use crate::test_support::{local_reference, typed_cross_document_reference};
 
+mod member_nested;
 mod owner_chain;
 mod repeated_insertion;
 

@@ -1372,7 +1372,11 @@ fn place_member_boundary_poses(
         tables,
         losses,
         protected,
-        instance_scopes,
+        PoseScope {
+            pass: ContainedPass::Ordered,
+            boundary: None,
+            instance_scopes,
+        },
         &mut cached,
     )
 }
@@ -1380,16 +1384,16 @@ fn place_member_boundary_poses(
 /// Places the occurrences inside each archive member placement by the
 /// component-path carriers of the member's own design (`tables`, each with
 /// the occurrence that places the member). A carrier states its pose in the
-/// frame of that placement. The occurrences of a nested member that several
-/// occurrences place sit in the placement whose instance scope
-/// (`instance_scopes`) they are in.
+/// frame of that placement, so each table takes its own boundary in `scope`.
+/// The occurrences of a nested member that several occurrences place sit in
+/// the placement whose instance scope they are in.
 fn place_member_boundary_poses_cached(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
     tables: &[(cadmpeg_ir::ids::OccurrenceId, XrefTable)],
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     protected: &mut std::collections::BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
-    instance_scopes: &InstanceScopes,
+    scope: PoseScope<'_>,
     cached: &mut Option<MemberPoseIndex>,
 ) -> Result<usize, CodecError> {
     let mut left_identity = 0usize;
@@ -1401,9 +1405,8 @@ fn place_member_boundary_poses_cached(
             losses,
             protected,
             PoseScope {
-                pass: ContainedPass::Ordered,
                 boundary: Some(boundary),
-                instance_scopes,
+                ..scope
             },
             cached,
         )?;
