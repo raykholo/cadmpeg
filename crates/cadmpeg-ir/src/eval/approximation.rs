@@ -1512,7 +1512,9 @@ fn sample_curve_with_limit(
         return certified::fit(index, payload, range, tolerance, evaluation, budget, owner);
     }
     if let Some(exact) = spline_through_plane(index, procedural.definition(), range)
-        .or_else(|| isocurve_of_spline_surface(index, procedural.definition(), evaluation))
+        .or_else(|| {
+            isocurve_of_spline_surface(index, edges.get(owner), procedural.definition(), evaluation)
+        })
         .or_else(|| isocurve_of_linear_sweep(index, procedural.definition()))
     {
         return Some(SolvedCurveGeometry::Nurbs(exact));
@@ -1710,6 +1712,7 @@ fn curve_corner_parameters(definition: &ProceduralCurveDefinition, range: [f64; 
 
 fn isocurve_of_spline_surface(
     index: &ModelIndex<'_>,
+    edges: &[&Edge],
     definition: &ProceduralCurveDefinition,
     evaluation: &FitEvaluation<'_>,
 ) -> Option<NurbsCurve> {
@@ -1739,15 +1742,66 @@ fn isocurve_of_spline_surface(
                 .filter(|_| first.u == last.u)?,
         )
     };
-    match crate::eval::nurbs_surface_isocurve(evaluation.admission(), surface, axis, at) {
-        Ok(curve) => crossing.orient(curve?, line_domain),
+    let section = |at: f64| match crate::eval::nurbs_surface_isocurve(
+        evaluation.admission(),
+        surface,
+        axis,
+        at,
+    ) {
+        Ok(curve) => curve,
         Err(limit) => {
             if evaluation.refusal.get().is_none() {
                 evaluation.refusal.set(Some(limit));
             }
             None
         }
+    };
+    let mut curve = section(at)?;
+    // The polynomial of a short end span leaves the surface at once beyond the end. A line that
+    // runs past the end takes the end section where the edge's vertices lie nearer to it.
+    let (domain, periodic) = match axis {
+        crate::geometry::nurbs::SurfaceParameterAxis::U => (u_domain, surface.u_periodic()),
+        crate::geometry::nurbs::SurfaceParameterAxis::V => (v_domain, surface.v_periodic()),
+    };
+    let end = at.clamp(domain.0.min(domain.1), domain.1.max(domain.0));
+    if !periodic && end != at {
+        if let Some(gap) = vertex_gap(index, edges, &curve) {
+            if let Some(end_curve) = section(end) {
+                if vertex_gap(index, edges, &end_curve).is_some_and(|end_gap| end_gap < gap) {
+                    curve = end_curve;
+                }
+            }
+        }
     }
+    crossing.orient(curve, line_domain)
+}
+
+/// The greatest distance from a vertex of `edges` to the nearer end pole of `curve`. None without
+/// a vertex.
+fn vertex_gap(index: &ModelIndex<'_>, edges: &[&Edge], curve: &NurbsCurve) -> Option<f64> {
+    let poles = curve.pole_rows().raw_points();
+    let (first, last) = (*poles.first()?, *poles.last()?);
+    edge_vertex_points(index, edges)
+        .into_iter()
+        .map(|vertex| vertex.distance(first).min(vertex.distance(last)))
+        .max_by(f64::total_cmp)
+}
+
+/// The points of the vertices of `edges`.
+fn edge_vertex_points(index: &ModelIndex<'_>, edges: &[&Edge]) -> Vec<Point3> {
+    edges
+        .iter()
+        .flat_map(|edge| edge.vertices())
+        .filter_map(|vertex| {
+            let vertex = index.vertices(vertex.as_str(), StandardIndex)?;
+            Some(
+                index
+                    .points(vertex.point.as_str(), StandardIndex)?
+                    .position()
+                    .get(),
+            )
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -2112,19 +2166,7 @@ fn chart_ending_on_edge_vertices(
     let Some(tolerance) = cache.map(|cache| cache.fit_tolerance().get()) else {
         return Some(chart.clone());
     };
-    let vertices = edges
-        .iter()
-        .flat_map(|edge| edge.vertices())
-        .filter_map(|vertex| {
-            let vertex = index.vertices(vertex.as_str(), StandardIndex)?;
-            Some(
-                index
-                    .points(vertex.point.as_str(), StandardIndex)?
-                    .position()
-                    .get(),
-            )
-        })
-        .collect::<Vec<_>>();
+    let vertices = edge_vertex_points(index, edges);
     let last = chart.pole_rows().raw_points().len().checked_sub(1)?;
     let mut pole = 0;
     chart.map_control_points(|point| {

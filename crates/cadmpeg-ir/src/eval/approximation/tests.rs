@@ -1327,3 +1327,65 @@ fn certified_projection_sets_samples_ran_out_when_budget_refuses() {
         "certified::fit returned None on exhausted sample budget without setting samples_ran_out"
     );
 }
+
+/// A curve along v at `u` on a spline surface whose last span in u is a sliver that ends at 1.
+/// With `on_edge`, the end section runs between the vertices of an edge that the curve carries.
+fn curve_across_a_sliver_span(u: f64, on_edge: bool) -> (crate::CadIr, CurveId, [Point3; 2]) {
+    use crate::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+    use crate::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+
+    let mut ir = crate::examples::unit_cube().unwrap();
+    let vertices = ir.geometry.edges[0].vertices().cloned().collect::<Vec<_>>();
+    let ends = [0, 1].map(|end| {
+        let vertex = ir
+            .geometry
+            .vertices
+            .iter()
+            .find(|vertex| vertex.id == vertices[end]);
+        let point = vertex.unwrap().point.clone();
+        let point = ir
+            .geometry
+            .points
+            .iter()
+            .find(|carrier| carrier.id == point);
+        point.unwrap().position().get()
+    });
+    let rows = [3.0, 2.0, 1.0, 0.0].map(|away| {
+        ends.map(|end| Point3::new(end.x, end.y + away, end.z - away * away))
+            .to_vec()
+    });
+    let spline = NurbsSurface::from_lanes(
+        NurbsSurfaceAxis::new(2, vec![0.0, 0.0, 0.0, 1.0 - 1e-12, 1.0, 1.0, 1.0], false),
+        NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+        NurbsSurfaceLanes::new(rows.to_vec(), None),
+        false,
+    )
+    .unwrap();
+    let surface = SurfaceId::mint("test:approximation:surface#sliver").unwrap();
+    ir.geometry.surfaces.push(Surface {
+        id: surface.clone(),
+        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(spline)),
+        source_object: None,
+    });
+    let pcurve = nurbs_pcurve(1, vec![0.0, 0.0, 1.0, 1.0], &[(u, 0.0), (u, 1.0)]);
+    let curve = push_surface_curve(&mut ir, "sliver", surface, pcurve);
+    if on_edge {
+        ir.geometry.edges[0].carrier =
+            crate::topology::EdgeCarrier::new(Some(curve.clone()), None).unwrap();
+    }
+    (ir, curve, ends)
+}
+
+#[test]
+fn a_section_past_a_sliver_span_is_the_end_section_that_meets_the_edge() {
+    for (u, on_edge, meets) in [(1.01, true, true), (1.0, true, true), (1.01, false, false)] {
+        let (ir, curve, ends) = curve_across_a_sliver_span(u, on_edge);
+        let Some(SolvedCurveGeometry::Nurbs(section)) = approximate(&ir, &curve) else {
+            panic!("a constant-parameter curve on a spline surface has an exact spline form");
+        };
+        let poles = section.pole_rows().raw_points();
+        assert_eq!(poles.len(), 2);
+        let gap = poles[0].distance(ends[0]).max(poles[1].distance(ends[1]));
+        assert_eq!(gap < 1e-9, meets, "u {u}, on an edge {on_edge}: {gap}");
+    }
+}
