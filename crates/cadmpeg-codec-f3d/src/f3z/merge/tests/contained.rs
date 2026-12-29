@@ -13,6 +13,7 @@ use crate::records::xref::{XrefContainedPose, XrefOwnedPose, XrefPlacementSource
 use crate::test_support::{local_reference, typed_cross_document_reference};
 
 mod owner_chain;
+mod repeated_insertion;
 
 const ROLE: &str = "aaaabbbb-cccc-dddd-eeee-ffff00001111";
 const ROOT_COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
