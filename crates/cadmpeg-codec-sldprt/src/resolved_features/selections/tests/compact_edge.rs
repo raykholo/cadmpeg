@@ -228,6 +228,25 @@ fn component_source_after_ff_run_does_not_pin_the_version_word() {
     assert_eq!(component_profile_source_at(&short_only, prefix), None);
 }
 
+#[test]
+fn a_component_source_can_follow_its_own_version_word() {
+    let prefix = 24;
+    let (short, _) = short_component_source(0x802d);
+    let mut payload = short[..prefix + 45].to_vec();
+    payload[prefix + 17..prefix + 19].copy_from_slice(&0x271au16.to_le_bytes());
+    payload.extend_from_slice(&[0xff; 16]);
+    payload.extend_from_slice(&[0; 20]);
+    payload.extend_from_slice(&4400u32.to_le_bytes());
+    payload.extend_from_slice(&short[prefix + 45..]);
+    assert_eq!(component_profile_source_at(&payload, prefix), Some(166));
+
+    // Another word there does not place the record.
+    for word in [0u32, 4401] {
+        payload[prefix + 81..prefix + 85].copy_from_slice(&word.to_le_bytes());
+        assert_eq!(component_profile_source_at(&payload, prefix), None);
+    }
+}
+
 /// A sweep cross-section prefix of the feature-identifier form: seven zero
 /// bytes at prefix +10, a nonzero word at prefix +17, zero bytes at prefix +21
 /// through prefix +44, and a complete source record at prefix +45 whose

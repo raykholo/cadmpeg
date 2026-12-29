@@ -3677,12 +3677,23 @@ pub(super) fn component_profile_placed_record_at(
         .get(sentinel..sentinel + sweep_profile::REFERENCE_SENTINEL_VALUE.len())
         == Some(sweep_profile::REFERENCE_SENTINEL_VALUE.as_slice())
     {
-        &[placement::EXTENDED_SOURCE, placement::LATE_EXTENDED_SOURCE]
+        &[
+            placement::EXTENDED_SOURCE,
+            placement::LATE_EXTENDED_SOURCE,
+            placement::VERSIONED_SOURCE,
+        ]
     } else {
         &[placement::SHORT_SOURCE, placement::SOURCE]
     };
     let mut sources = placements.iter().filter_map(|&at| {
-        component_source_record_at(payload, prefix + at).map(|(source, end)| (source, end, at))
+        let (source, end) = component_source_record_at(payload, prefix + at)?;
+        // The word before a versioned record repeats the version at its end.
+        let versioned = || {
+            let word = View::u32_le_at(payload, prefix + placement::LATE_EXTENDED_SOURCE)?;
+            Some(word != 0 && word == View::u32_le_at(payload, end.checked_sub(4)?)?)
+        };
+        (at != placement::VERSIONED_SOURCE || versioned() == Some(true))
+            .then_some((source, end, at))
     });
     let source = sources.next()?;
     sources.next().is_none().then_some(source)

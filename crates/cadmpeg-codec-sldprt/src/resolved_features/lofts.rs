@@ -52,7 +52,12 @@ enum SectionTail {
 /// source follows the header word at prefix +81.
 fn profile_source(payload: &[u8], prefix: usize) -> Option<(u32, usize, bool, bool)> {
     if let Some((source, end, at)) = component_profile_placed_record_at(payload, prefix) {
-        return Some((source, end, at == placement::SHORT_SOURCE, false));
+        return Some((
+            source,
+            end,
+            at == placement::SHORT_SOURCE,
+            at == placement::VERSIONED_SOURCE,
+        ));
     }
     let (source, end, header_word) = component_profile_path_record_at(payload, prefix)?;
     Some((source, end, header_word, header_word))
