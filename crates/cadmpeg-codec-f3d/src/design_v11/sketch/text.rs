@@ -21,6 +21,7 @@ use crate::design::sketches::{
     SketchConstraint, SketchConstraintDefinition as Kind, SketchEntity as Stored,
 };
 use crate::design::unique;
+use crate::ids::native_stream;
 use crate::loss::F3dLossCode;
 use crate::records::sketch_geometry::{SketchText as Record, SketchTextLayout};
 
@@ -143,6 +144,9 @@ impl<'a> Layouts<'a> {
                 );
             }
         }
+        if content_owner(stored).is_some() {
+            native_fields.push("the parameter that drives its content");
+        }
         if stored.font_weight != 400 {
             native_fields.push("font weight");
             options.insert(
@@ -166,26 +170,48 @@ impl<'a> Layouts<'a> {
     }
 }
 
-fn content(stored: &Record, scope: &Scope<'_>) -> Result<TextContent, String> {
-    let height = match stored.layout {
+/// The owner record of the parameter that drives the content.
+fn content_owner(stored: &Record) -> Option<u32> {
+    match stored.layout {
         SketchTextLayout::TextexTag {
-            second_reference: Some(index),
-            ..
-        } => return Err(format!("has content driven by parameter record {index}")),
+            second_reference, ..
+        } => second_reference,
+        _ => None,
+    }
+}
+
+fn content(stored: &Record, scope: &Scope<'_>) -> Result<TextContent, String> {
+    // The IR states text as it stands, so a driven content is stated where the
+    // parameter still evaluates to it.
+    if let Some(index) = content_owner(stored) {
+        let driven = native_stream(&stored.id)
+            .and_then(|stream| scope.records.owned_by(stream, index))
+            .and_then(|parameter| scope.records.stored_text(parameter));
+        if driven != Some(stored.text.as_str()) {
+            return Err(format!(
+                "has content driven by the parameter of owner record {index}, which states no such text"
+            ));
+        }
+    }
+    let height = match stored.layout {
         SketchTextLayout::TextexTag {
             first_reference: Some(index),
             ..
         } => {
-            let parameter = crate::ids::neutral_parameter_id_of(&stored.id, index);
-            let value = scope.records.stored_value(&parameter, Quantity::LENGTH);
+            let parameter = native_stream(&stored.id)
+                .and_then(|stream| scope.records.owned_by(stream, index))
+                .ok_or_else(|| {
+                    format!("names the height owner {index}, which owns no single parameter")
+                })?;
+            let value = scope.records.stored_value(parameter, Quantity::LENGTH);
             if !value.is_some_and(|v| scalar_close(v.get(), stored.height.get()))
                 || !scope.parameters.iter().any(|p| {
-                    p.id == parameter && p.kind == Some(ValueKind::Quantity(Quantity::LENGTH))
+                    p.id == *parameter && p.kind == Some(ValueKind::Quantity(Quantity::LENGTH))
                 })
             {
                 return Err(format!("cannot bind its height to {parameter}"));
             }
-            Dimension::Parameter(parameter)
+            Dimension::Parameter(parameter.clone())
         }
         _ => Dimension::Literal(Length::new(stored.height.get()).ok_or("has invalid height")?),
     };

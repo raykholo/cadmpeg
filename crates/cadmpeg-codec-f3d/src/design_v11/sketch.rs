@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use cadmpeg_core::decode::{DecodeContext, ResourceLimit};
+use cadmpeg_core::decode::{unique_index, DecodeContext, ResourceLimit};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
@@ -53,6 +53,7 @@ use cadmpeg_ir::units::UnitVector3;
 
 use self::points::Points;
 use self::relations::{Measure, Value};
+use super::parameters::OwnerPlace;
 use super::timeline;
 use crate::design::constraints::scalar_close;
 use crate::design::features::Feature as Stored;
@@ -377,10 +378,15 @@ pub(super) struct Records<'a> {
     planar: HashMap<&'a SketchId, PlanarRecords<'a>>,
     spatial: HashMap<&'a SpatialSketchId, SpatialRecords<'a>>,
     parameters: HashMap<&'a ParameterId, &'a Parameter>,
+    owned: HashMap<(&'a str, u32), Option<&'a ParameterId>>,
 }
 
 impl<'a> Records<'a> {
-    pub(super) fn new(sketches: &'a sketches::Sketches, parameters: &'a [Parameter]) -> Self {
+    pub(super) fn new(
+        sketches: &'a sketches::Sketches,
+        parameters: &'a [Parameter],
+        places: &'a HashMap<String, OwnerPlace>,
+    ) -> Self {
         let mut planar = sketches
             .planar
             .iter()
@@ -418,6 +424,23 @@ impl<'a> Records<'a> {
                 .iter()
                 .map(|parameter| (&parameter.id, parameter))
                 .collect(),
+            owned: unique_index(parameters.iter().filter_map(|parameter| {
+                let place = places.get(&parameter.record)?;
+                Some(((place.list.0.as_str(), place.owner_index), &parameter.id))
+            })),
+        }
+    }
+
+    /// The one parameter whose owner is the record `owner` of `stream`.
+    fn owned_by(&self, stream: &str, owner: u32) -> Option<&'a ParameterId> {
+        *self.owned.get(&(stream, owner))?
+    }
+
+    /// The text that the record of `parameter` stores.
+    fn stored_text(&self, parameter: &ParameterId) -> Option<&'a str> {
+        match &self.parameters.get(parameter)?.value {
+            crate::design::parameters::Value::Text(text) => Some(text),
+            crate::design::parameters::Value::Number { .. } => None,
         }
     }
 
