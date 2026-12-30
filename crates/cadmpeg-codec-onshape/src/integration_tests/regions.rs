@@ -590,6 +590,55 @@ fn a_region_query_that_lists_one_whole_loop_edge_selects_the_face_inside_the_loo
 }
 
 /// The region ends at the hole, so a loop inside the hole does not bound it.
+/// Two plates share the edge `middle`, so the sketch curves form no separate loops.
+#[test]
+fn one_listed_edge_selects_the_face_on_its_side_where_the_source_loops_do_not_give_it() {
+    let line = |name: &str, [x, y]: [f64; 2], [u, v]: [f64; 2]| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,"startParam":0.0,"endParam":0.01,
+        "geometry":{"btType":"BTCurveGeometryLine-117","pntX":x,"pntY":y,"dirX":u,"dirY":v}})
+    };
+    let plates = json!([
+        line("bottom", [0.0, 0.0], [1.0, 0.0]),
+        line("middle", [0.01, 0.0], [0.0, 1.0]),
+        line("top", [0.01, 0.01], [-1.0, 0.0]),
+        line("left", [0.0, 0.01], [0.0, -1.0]),
+        line("bottom2", [0.01, 0.0], [1.0, 0.0]),
+        line("right2", [0.02, 0.0], [0.0, 1.0]),
+        line("top2", [0.02, 0.01], [-1.0, 0.0]),
+    ]);
+    for (listed, side, face_edge, other) in [
+        ("middle", 1, "left", "right2"),
+        ("middle", -1, "right2", "left"),
+        ("top2", 1, "right2", "left"),
+    ] {
+        let bytes = changed(|response| {
+            let face = plate_face(response, &json!(listed), side);
+            response["features"][0]["entities"] = plates.clone();
+            replace_query(selected(response), &face);
+        });
+        let result = review::decode(&bytes);
+        assert_region_picks(&result, &[4]);
+        let pad = review::design_operation(result.ir(), "raised-plate");
+        let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+        let bounds = |name: &str| {
+            region["outer"].as_array().unwrap().iter().any(|edge| {
+                let entity = edge["entity"].as_str().unwrap();
+                entity.ends_with(&format!("/{name}"))
+            })
+        };
+        assert!(
+            bounds(face_edge) && !bounds(other),
+            "{listed} {side}: {pad}"
+        );
+        assert!(
+            has_loss(&result, OnshapeLossCode::RegionArrangementAssumed),
+            "{:?}",
+            result.report().losses
+        );
+        review::validate(result);
+    }
+}
+
 #[test]
 fn a_loop_inside_a_hole_does_not_change_the_face_of_a_whole_loop_edge_query() {
     let bytes = changed(|response| {
@@ -767,11 +816,6 @@ fn a_circle_listed_with_one_intersection_vertex_names_the_face_inside_its_loop()
                     &result,
                     "the sketch-region intersection trimming is not supported yet"
                 ),
-                "{:?}",
-                result.report().losses
-            ),
-            "inside" => assert!(
-                region_refused(&result, "the sketch region has an unresolved open divider"),
                 "{:?}",
                 result.report().losses
             ),

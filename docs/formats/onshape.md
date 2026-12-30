@@ -2219,15 +2219,16 @@ A region query can list one whole, untrimmed edge of a closed source loop. When
 the directed side of the edge lies inside the loop, the region is that loop
 with the loops directly inside it as holes, and the reader records
 `sketch.region-boundary-inferred`. An open curve that touches no other sketch
-curve does not partition the face. A directed side outside the loop,
-another loop that crosses it or meets it from inside, and an open curve that touches another curve refuse, except as the
-conic rule below states. A loop that only touches it from outside does not
+curve does not partition the face. The arrangement below gives the region where
+the directed side lies outside the loop, another loop crosses it or meets it
+from inside, or an open curve touches another curve. A loop that only touches it from outside does not
 change the region. A loop deeper inside lies in a hole of the region and does
 not change it.
 
-A region query can list one edge that lies on no closed source loop, or one
-trimmed part of a conic whose source loop does not give the face. The reader
-then arranges the non-construction lines, circles and arcs of the sketch: each
+A region query can list one edge whose source loops do not give the face: the
+edge lies on no closed loop or on several, its loop has ties, or its side lies
+outside its loop. The edge can be one trimmed part of a conic. The reader then
+arranges the non-construction lines, circles and arcs of the sketch: each
 curve splits where another curve crosses it, ends on it or touches it. A line
 and a conic that touch within arithmetic roundoff touch at one point. A piece
 with an end that no other piece meets bounds no region. The region is the one

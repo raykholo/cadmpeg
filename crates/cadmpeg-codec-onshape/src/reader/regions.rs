@@ -341,17 +341,11 @@ fn face_region(
                         walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?;
                     arrangement_assumed |= boundary_inferred;
                 }
-                if let ([listed], true, false) =
-                    (edges.as_slice(), trimmed_conic, boundary_inferred)
-                {
-                    looped = Some(closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{OPEN_BOUNDARY}; {open}")
-                        }
-                    })?);
-                    arrangement_assumed = true;
+                if let ([listed], false) = (edges.as_slice(), boundary_inferred) {
+                    if trimmed_conic || !listed.closed {
+                        looped = Some(bordered_region(solved, listed, OPEN_BOUNDARY, recovery)?);
+                        arrangement_assumed = true;
+                    }
                 }
             }
             Err(reason) => {
@@ -363,18 +357,10 @@ fn face_region(
                     && loops_refused
                     && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
                 {
-                    let ([listed], true) = (edges.as_slice(), trimmed_conic || reason == NO_LOOP)
-                    else {
+                    let [listed] = edges.as_slice() else {
                         return Err(reason);
                     };
-                    let closed = closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{reason}; {open}")
-                        }
-                    })?;
-                    looped = Some(closed);
+                    looped = Some(bordered_region(solved, listed, &reason, recovery)?);
                 }
                 boundary_inferred = true;
                 arrangement_assumed = true;
@@ -383,7 +369,17 @@ fn face_region(
     }
     attach_tangencies(&sketch_id, &mut edges, sketches, &mut recovery.budget)?;
     let region = if outside {
-        exterior_region(&sketch_id, &edges, sketches, recovery)?
+        match (
+            exterior_region(&sketch_id, &edges, sketches, recovery),
+            edges.as_slice(),
+        ) {
+            (Err(reason), [listed]) => {
+                boundary_inferred = true;
+                arrangement_assumed = true;
+                bordered_region(solved, listed, &reason, recovery)?
+            }
+            (found, _) => found?,
+        }
     } else if let Some(face) = looped {
         boundary_inferred = true;
         face
@@ -403,6 +399,26 @@ fn face_region(
         arc_sense,
         boundary_inferred,
         arrangement_assumed,
+    })
+}
+
+/// The region that the one `listed` edge borders in the arrangement of the sketch curves, after
+/// the source loops did not give it for `reason`.
+fn bordered_region(
+    solved: &SolvedSketch,
+    listed: &Edge,
+    reason: &str,
+    recovery: &mut Recovery,
+) -> Mapping<TrimmedRegion> {
+    if reason == BUDGET_LOSS {
+        return Err(reason.into());
+    }
+    closing::region(solved, listed, recovery).map_err(|open| {
+        if open == BUDGET_LOSS {
+            open
+        } else {
+            format!("{reason}; {open}")
+        }
     })
 }
 

@@ -1116,8 +1116,31 @@ fn elliptical_curves_with_unresolved_axes_or_bounds_leave_a_named_loss() {
 
 use crate::test_support::regions as region_fixture;
 
+/// Whether the extrude takes the half of the frame that holds its hole, bounded by `divider`.
+fn takes_the_half_with_the_hole(ir: &cadmpeg_ir::CadIr, divider: &str) -> bool {
+    let operation = review::design_operation(ir, "raised-plate");
+    let region = &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    let bounds = |name: &str| {
+        region["outer"].as_array().is_some_and(|edges| {
+            edges.iter().any(|edge| {
+                edge["entity"]
+                    .as_str()
+                    .is_some_and(|entity| entity.ends_with(&format!("/{name}")))
+            })
+        })
+    };
+    operation["kind"] == "extrude"
+        && ["frame0", "frame2", "frame3", divider]
+            .iter()
+            .all(|name| bounds(name))
+        && !bounds("frame1")
+        && region["holes"]
+            .as_array()
+            .is_some_and(|holes| holes.len() == 1)
+}
+
 #[test]
-fn an_open_divider_cannot_expand_the_selected_frame_face() {
+fn a_divider_leaves_the_half_of_the_frame_that_holds_the_listed_hole() {
     for divider in [false, true] {
         let bytes = changed(&fixture("default-plane-regions"), |path, value| {
             if path.ends_with("features.json") {
@@ -1125,13 +1148,9 @@ fn an_open_divider_cannot_expand_the_selected_frame_face() {
             }
         });
         let (model, report) = read(&bytes).unwrap();
-        if !divider {
-            assert_eq!(design_kinds(&model), ["sketch", "extrude"]);
-        }
+        assert_eq!(design_kinds(&model), ["sketch", "extrude"]);
         assert_eq!(
-            report.losses().iter().any(|l| l.code.as_deref()
-                == Some("onshape/history.not-supported")
-                && l.detail.contains("open divider")),
+            takes_the_half_with_the_hole(&model.ir, "divider"),
             divider,
             "{:?}",
             report.losses()
@@ -1235,10 +1254,11 @@ fn isolated_arcs_do_not_partition_a_face_but_an_attached_arc_does() {
         });
         let (model, report) = read(&bytes).unwrap();
         if attached {
-            assert!(report
-                .losses()
-                .iter()
-                .any(|l| l.detail.contains("open divider")));
+            assert!(
+                takes_the_half_with_the_hole(&model.ir, "curved-divider"),
+                "{:?}",
+                report.losses()
+            );
         } else {
             let operation = review::design_operation(&model.ir, "raised-plate");
             assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
@@ -1496,7 +1516,7 @@ fn the_stored_ids_decide_whether_a_filtered_query_takes_the_island_in_a_hole() {
         }
         let operation = review::design_operation(&model.ir, "raised-plate");
         assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
-        let holes: Vec<usize> = operation["value"]["profile"]["picks"]["value"]
+        let mut holes: Vec<usize> = operation["value"]["profile"]["picks"]["value"]
             .as_array()
             .unwrap()
             .iter()
@@ -1505,7 +1525,8 @@ fn the_stored_ids_decide_whether_a_filtered_query_takes_the_island_in_a_hole() {
                 holes.as_array().map_or(0, Vec::len)
             })
             .collect();
-        assert_eq!(holes, if ids == 1 { vec![1] } else { vec![1, 0] });
+        holes.sort_unstable();
+        assert_eq!(holes, if ids == 1 { vec![1] } else { vec![0, 1] });
     }
 }
 
