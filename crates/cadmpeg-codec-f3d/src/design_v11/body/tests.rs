@@ -46,6 +46,7 @@ mod pattern_seed_scopes;
 mod pipe;
 mod shell;
 pub(in crate::design_v11) mod split_compact_selection;
+mod split_direct_face_tool;
 mod split_direction;
 mod split_sketch_tool;
 mod split_tool_resolution;
