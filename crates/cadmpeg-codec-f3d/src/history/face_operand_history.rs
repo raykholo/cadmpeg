@@ -2167,7 +2167,7 @@ let mut groups=matching_groups();
             .collect();
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Split) {
-        operand.resolved_face_slots = resolve_split_tool_face(operand, topology)
+        operand.resolved_face_slots = resolve_split_tool_face(operand, operand_groups, topology)
             .into_iter()
             .collect();
         if operand.resolved_face_slots.is_empty() {

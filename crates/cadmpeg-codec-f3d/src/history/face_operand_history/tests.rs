@@ -26,6 +26,7 @@ mod prior_feature;
 mod profile_copy;
 mod recipe_names;
 mod simple_recipe;
+mod split_tool;
 mod tagged_face;
 
 #[test]

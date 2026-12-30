@@ -520,6 +520,10 @@ pub(super) fn validate_face_operands<'a>(
                             Some(design::DesignFeatureFamily::Split) => split_direct_face_admitted(
                                 operand.scope_reference_ordinal,
                                 operand.recipe_kind,
+                                design::face_resolve::in_split_tool_group(
+                                    operand,
+                                    &native.design_construction_operand_groups,
+                                ),
                             ),
                             Some(design::DesignFeatureFamily::CircularPattern) => {
                                 scope.circular_pattern_construction().and_then(
@@ -639,8 +643,10 @@ pub(super) fn face_operand_next_header_matches(
 pub(super) fn split_direct_face_admitted(
     scope_reference_ordinal: u32,
     recipe_kind: records::recipes::ConstructionRecipeKind,
+    in_tool_group: bool,
 ) -> bool {
-    scope_reference_ordinal == 1
+    in_tool_group
+        || scope_reference_ordinal == 1
         || (matches!(scope_reference_ordinal, 0 | 2)
             && recipe_kind == records::recipes::ConstructionRecipeKind::Face)
 }
