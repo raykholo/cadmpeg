@@ -1243,7 +1243,20 @@ fn parse_model_states<'a>(
             });
         }
         let suffix_start = cursor.position();
-        cursor.take(suffix_len, "model-state suffix")?;
+        if assembly && header_section_version == 17 {
+            cursor.take(10, "model-state suffix prefix")?;
+            let group_count = cursor.count32("model-state suffix group count", 65_536)?;
+            for _ in 0..group_count {
+                cursor.u32("model-state suffix group key")?;
+                let entry_count = cursor.count32("model-state suffix entry count", 1_000_000)?;
+                for _ in 0..entry_count {
+                    cursor.take(16, "model-state suffix entry")?;
+                }
+            }
+            cursor.take(67, "model-state suffix trailer")?;
+        } else {
+            cursor.take(suffix_len, "model-state suffix")?;
+        }
         let suffix = source
             .child(
                 source.start() + suffix_start,
@@ -1870,7 +1883,11 @@ mod tests {
             push_u16(&mut bytes, 0);
             push_u16(&mut bytes, 0);
             push_u16(&mut bytes, 1);
-            bytes.extend(std::iter::repeat_n(0x5a, suffix_len));
+            let mut suffix = vec![0x5a; suffix_len];
+            if header_version == 17 {
+                suffix[10..14].fill(0);
+            }
+            bytes.extend_from_slice(&suffix);
             push_u32(&mut bytes, 0);
             push_utf16(&mut bytes, "References");
             push_u32(&mut bytes, 0);
@@ -1890,10 +1907,7 @@ mod tests {
             assert_eq!(document.model_states[0].parameters[0].name, "4");
             assert_eq!(document.model_states[0].parameters[0].tag, 1);
             assert_eq!(document.model_states[0].parameters[0].trailer, 1);
-            assert_eq!(
-                document.model_states[0].suffix.window(),
-                vec![0x5a; suffix_len]
-            );
+            assert_eq!(document.model_states[0].suffix.window(), suffix);
             assert_eq!(
                 document.extended_lod_table_entries,
                 if header_version == 16 { 2 } else { 0 }
@@ -3006,7 +3020,11 @@ mod tests {
         push_u16(&mut bytes, 0);
         push_u32(&mut bytes, 0);
         push_u32(&mut bytes, 0);
+        let start = bytes.len();
         bytes.extend(std::iter::repeat_n(0x5a, suffix_len));
+        if suffix_len == 81 {
+            bytes[start + 10..start + 14].fill(0);
+        }
         bytes.extend_from_slice(b"tail");
         bytes
     }
@@ -3050,6 +3068,55 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(cursor.position(), 0);
+    }
+
+    #[test]
+    fn model_state_suffix_groups_are_counted_before_the_trailer() {
+        for groups in [vec![], vec![3], vec![4], vec![2, 1]] {
+            let mut bytes = model_state_record(81);
+            let suffix = bytes.len() - 4 - 81;
+            let mut table = Vec::new();
+            push_u32(
+                &mut table,
+                u32::try_from(groups.len()).expect("small group count"),
+            );
+            for count in groups {
+                push_u32(&mut table, 7);
+                push_u32(&mut table, count);
+                for _ in 0..count {
+                    for value in [1, 2, 3, 4] {
+                        push_u32(&mut table, value);
+                    }
+                }
+            }
+            bytes.splice(suffix + 10..suffix + 14, table);
+            let arena = DecodeArena::new();
+            let (ctx, root) =
+                DecodeContext::from_root_bytes(&bytes, &arena, &DecodePolicy::default())
+                    .expect("synthetic model state fits policy");
+            let mut cursor = Cursor::new(root);
+            let states = super::parse_model_states(&ctx, root, &mut cursor, 1, 17, true)
+                .expect("counted suffix parses");
+            assert_eq!(states[0].suffix.window().len(), bytes.len() - 4 - suffix);
+            assert_eq!(cursor.position(), bytes.len() - 4);
+            assert_eq!(&bytes[cursor.position()..], b"tail");
+        }
+    }
+
+    #[test]
+    fn truncated_model_state_suffix_entry_is_rejected() {
+        let mut bytes = model_state_record(81);
+        let suffix = bytes.len() - 4 - 81;
+        bytes.truncate(suffix + 10);
+        push_u32(&mut bytes, 1);
+        push_u32(&mut bytes, 7);
+        push_u32(&mut bytes, 1);
+        bytes.extend_from_slice(&[0; 15]);
+        let arena = DecodeArena::new();
+        let (ctx, root) = DecodeContext::from_root_bytes(&bytes, &arena, &DecodePolicy::default())
+            .expect("synthetic model state fits policy");
+        let mut cursor = Cursor::new(root);
+        assert!(super::parse_model_states(&ctx, root, &mut cursor, 1, 17, true).is_err());
     }
 
     #[test]

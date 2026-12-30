@@ -6905,3 +6905,24 @@ name = "automatic_blending_slot_16"
 type = "bool8"
 source = "spec"
 anchor = "Slot 16 selects automatic blending"
+
+[[record]]
+name = "ufrx_model_state_suffix_v17_assembly"
+kind = "byte"
+section = "8"
+anchor = "At entry 2 value 17, an assembly suffix"
+note = "Groups follow the count. Each group has a u32 key, a u32 entry count, and 16-byte entries. A 67-byte trailer follows all groups."
+
+[[record.field]]
+name = "prefix"
+offset = 0
+type = "bytes[10]"
+source = "spec"
+anchor = "a 10-byte prefix"
+
+[[record.field]]
+name = "group_count"
+offset = 10
+type = "u32"
+source = "spec"
+anchor = "a u32 group count"
