@@ -1412,7 +1412,9 @@ struct StatedInside {
 /// it are equally recent when one Position step wrote all of them: a part that stands elsewhere
 /// than the insertion holds it was moved, also when it stands where the insertion's first
 /// placement held it: it stayed when the insertion moved. An operation that moved the insertion
-/// later and two records that differ for one part leave the question open.
+/// later and two records that differ for one part leave the question open. So do records of the
+/// first placement when no other record agrees with the current pose: all of them can be from
+/// before the insertion moved.
 fn moved_inside(
     reference: &XrefReference,
     world: cadmpeg_ir::transform::Transform,
@@ -1456,6 +1458,18 @@ fn moved_inside(
     }
     if unmoved.keys().any(|target| moved.contains_key(target)) {
         return None;
+    }
+    if unmoved.is_empty() {
+        let first = crate::design::components::neutral_affine(reference.transform.map_or(
+            crate::xref::IDENTITY_ROWS,
+            crate::records::xref::XrefPlacementTransform::rows,
+        ))?;
+        if stated
+            .iter()
+            .any(|part| contained_frames_agree(part.implied, first))
+        {
+            return None;
+        }
     }
     // A part that stays where it was keeps its place when what holds it moved.
     for (target, stored) in unmoved {

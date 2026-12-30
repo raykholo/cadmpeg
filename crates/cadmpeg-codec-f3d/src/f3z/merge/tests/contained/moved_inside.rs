@@ -189,6 +189,10 @@ fn parts_that_differ_without_proof_of_a_move_stay() {
             standing(vec![part(12, 496, 13.0), part(7, 497, 7.2)]),
         ),
         (
+            "only places under the first placement",
+            standing(vec![part(12, 496, 3.0), part(13, 497, -3.0)]),
+        ),
+        (
             "two places of one part",
             standing(vec![
                 part(12, 496, 13.0),
