@@ -145,6 +145,48 @@ fn read(manager: Vec<u8>, directory: Vec<u8>, section: Vec<u8>) -> Vec<FlexibleP
         .flexible_parts
 }
 
+/// The component tree gives the first instance of a part the id of its model,
+/// also when that instance is flexible.
+#[test]
+fn the_first_instance_of_a_part_is_flexible_when_its_record_names_a_shape() {
+    let edge = |x| reference(DECLARED, "Rim", "Edge", &circle([x, 0.0, 0.0], 0.0625));
+    let first = component("Pin-1", "Default-_flexible1", 1, &[edge(0.25)]);
+    let second = component("Pin-2", "Default-_flexible2", 1, &[edge(0.5)]);
+    let named = |manager: Vec<u8>, second: &str| {
+        let tree = two_instances_of_one_part(second, "");
+        let scan = synthetic_scan(
+            vec![
+                named_block(crate::assembly::TREE_SECTION, tree.into_bytes()),
+                named_block("Contents/CMgr", manager),
+            ],
+            Vec::new(),
+        );
+        crate::assembly::read(&ctx(), &scan)
+            .expect("read")
+            .expect("an assembly document")
+            .flexible_parts
+            .iter()
+            .map(|part| (part.occurrence.to_string(), part.shape.clone()))
+            .collect::<Vec<_>>()
+    };
+    let part = |id: u32, shape: &str| {
+        (
+            format!("sldprt:assembly:occurrence#{id}"),
+            Some(shape.to_owned()),
+        )
+    };
+    let one = part(4, "Default-_flexible1");
+    let two = part(7, "Default-_flexible2");
+    assert_eq!(
+        named([first.clone(), second].concat(), "1"),
+        [one.clone(), two]
+    );
+    // Only the first is flexible: no instance has another id than its model.
+    assert_eq!(named(first.clone(), "0"), [one]);
+    // Two records of one name do not tell which one is the instance's.
+    assert!(named([first.clone(), first].concat(), "0").is_empty());
+}
+
 const FLAT: [f32; 9] = [0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.25, 0.0];
 const RAISED: [f32; 9] = [0.0, 0.0, 0.125, 0.5, 0.0, 0.125, 0.0, 0.25, 0.125];
 

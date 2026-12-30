@@ -171,6 +171,29 @@ impl<'a> Sections<'a> {
             .any(|payload| memmem::find(payload, REFERENCE_CLASS).is_some())
     }
 
+    /// The instance names of the components whose record in the configuration
+    /// manager names a shape of the assembly, each once.
+    pub(super) fn shaped_instances(
+        &self,
+        ctx: &DecodeContext<'_>,
+    ) -> Result<BTreeSet<String>, CodecError> {
+        let Some(payload) = self.manager().filter(|_| self.hold_references()) else {
+            return Ok(BTreeSet::new());
+        };
+        let strings = framed_strings(ctx, payload)?;
+        let mut shaped = BTreeMap::new();
+        for (index, _) in strings.iter().enumerate() {
+            if let Some(name) = shaped_instance(&strings, index) {
+                *shaped.entry(name).or_insert(0_usize) += 1;
+            }
+        }
+        Ok(shaped
+            .into_iter()
+            .filter(|(_, records)| *records == 1)
+            .map(|(name, _)| name.to_owned())
+            .collect())
+    }
+
     /// Read what the document states about the flexible instances `instances`
     /// of its root model: the occurrence and instance name of each.
     pub(super) fn read(
@@ -417,12 +440,7 @@ fn component_references<'a>(
     let named = strings
         .iter()
         .enumerate()
-        .filter(|(_, text)| is_shape(text))
-        .filter(|(index, shape)| {
-            let mut before = strings[..*index].iter().rev();
-            before.next().map(|text| text.value.as_str()) == shape_configuration(&shape.value)
-                && before.next().is_some_and(|text| text.value == name)
-        });
+        .filter(|(index, _)| shaped_instance(strings, *index) == Some(name));
     let (index, shape) = sole(named)?;
     let after = strings.get(index + 1..)?;
     let next = after
@@ -433,6 +451,16 @@ fn component_references<'a>(
         None => (after, payload.len()),
     };
     Some((shape.value.clone(), references(payload, own, end)))
+}
+
+/// The instance name of the component whose record names a shape at `index`:
+/// the instance name and the name of the part's configuration come directly
+/// before it.
+fn shaped_instance(strings: &[Text], index: usize) -> Option<&str> {
+    let configuration = shape_configuration(&strings.get(index)?.value)?;
+    let mut before = strings.get(..index)?.iter().rev();
+    (before.next()?.value == configuration).then_some(())?;
+    before.next().map(|text| text.value.as_str())
 }
 
 /// The configuration of the part whose shape `<configuration>-_flexible<n>`

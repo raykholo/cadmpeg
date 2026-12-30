@@ -539,6 +539,7 @@ pub(crate) fn read(
         }
         None => NativeAssembly::structure_lost(unreadable),
     };
+    native.retain_flexible_parts(&flexible_sections.shaped_instances(ctx)?);
     let flexible_parts = flexible_sections.read(ctx, &native.root_flexible_parts())?;
     native.report_flexible_parts(flexible_sections.hold_references());
     if !embedded.is_empty() {
@@ -1701,12 +1702,15 @@ impl<'a> Walk<'_, 'a> {
             let visible = flag(reference, "swHidden").map(|hidden| !hidden);
             let suppressed = flag(reference, "swSuppressed");
             self.occurrences.insert(instance.1.clone());
-            if !expands
-                && suppressed != Some(true)
-                && has_own_shape(reference, child_model.configuration_id)
-            {
-                self.native
-                    .push_flexible_part(instance.1.clone(), name.clone(), path.len() == 1);
+            let root = path.len() == 1;
+            let own_shape = has_own_shape(reference, child_model.configuration_id);
+            if !expands && suppressed != Some(true) && (root || own_shape) {
+                self.native.push_part_instance(native::FlexibleInstance {
+                    occurrence: instance.1.clone(),
+                    name: name.clone(),
+                    root,
+                    own_shape,
+                });
             }
             let child_definition = match &prototype {
                 NativePrototype::Local(definition) => Some(definition.clone()),
@@ -1757,7 +1761,10 @@ fn flag(reference: roxmltree::Node<'_, '_>, attribute: &str) -> Option<bool> {
 ///
 /// The assembly keeps the shape of a flexible part as a configuration that the
 /// part document does not have, and the instance names it by its id. An
-/// instance of the shape in the part document has the id of its model.
+/// instance of the shape in the part document has the id of its model. So has
+/// the first instance of a model when that one is flexible: the model then
+/// takes the id of the shape. The configuration manager names that shape
+/// ([`flexible_shape::Sections::shaped_instances`]).
 fn has_own_shape(reference: roxmltree::Node<'_, '_>, model: Option<&str>) -> bool {
     match (reference.attribute("swConfigurationId"), model) {
         (Some(instance), Some(model)) => instance != model,

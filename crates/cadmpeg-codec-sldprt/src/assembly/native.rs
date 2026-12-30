@@ -43,20 +43,23 @@ pub(super) struct NativeAssembly {
     losses: Vec<LossNote>,
     given_up: Vec<GivenUpPart>,
     root_instances: Vec<super::mirror::RootInstance>,
-    /// The part instances that have a shape of their own.
+    /// The part instances that can have a shape of their own. Only those that
+    /// have one are left after [`Self::retain_flexible_parts`].
     flexible_parts: Vec<FlexibleInstance>,
     /// Whether a part instance of any model has a shape of its own. Such an
     /// instance can be suppressed, or belong to another configuration.
     states_own_shape: bool,
 }
 
-/// A part instance that has a shape of its own in the assembly.
+/// A part instance that can have a shape of its own in the assembly.
 #[derive(Debug)]
-struct FlexibleInstance {
-    occurrence: OccurrenceId,
-    name: String,
+pub(super) struct FlexibleInstance {
+    pub(super) occurrence: OccurrenceId,
+    pub(super) name: String,
     /// Whether the root model places the instance.
-    root: bool,
+    pub(super) root: bool,
+    /// Whether the component tree states the shape.
+    pub(super) own_shape: bool,
 }
 
 /// The document and configuration of a sub-assembly definition, which
@@ -128,17 +131,16 @@ impl NativeAssembly {
         self.losses.push(loss);
     }
 
-    pub(super) fn push_flexible_part(
-        &mut self,
-        occurrence: OccurrenceId,
-        name: String,
-        root: bool,
-    ) {
-        self.flexible_parts.push(FlexibleInstance {
-            occurrence,
-            name,
-            root,
-        });
+    pub(super) fn push_part_instance(&mut self, instance: FlexibleInstance) {
+        self.flexible_parts.push(instance);
+    }
+
+    /// Keeps the part instances that have a shape of their own: those whose
+    /// shape the component tree states, and those of the root model that
+    /// `shaped` names.
+    pub(super) fn retain_flexible_parts(&mut self, shaped: &std::collections::BTreeSet<String>) {
+        self.flexible_parts
+            .retain(|part| part.own_shape || part.root && shaped.contains(&part.name));
     }
 
     /// States that an instance in the component tree has a shape of its own,
