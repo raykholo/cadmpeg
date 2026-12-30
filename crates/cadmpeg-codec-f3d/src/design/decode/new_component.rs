@@ -41,7 +41,7 @@ fn zeros(bytes: &[u8], range: std::ops::Range<usize>) -> bool {
 
 /// The step of a plain group, or of a flagged group whose empty property block
 /// moves the reference four bytes on.
-fn step_reference(group: &[u8]) -> Option<u64> {
+pub(super) fn step_reference(group: &[u8]) -> Option<u64> {
     let header = indexed_design_record_header::LEN;
     let (at, len) = if zeros(group, header..new_component_group_prefix::STEP_REFERENCE) {
         (

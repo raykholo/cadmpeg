@@ -180,6 +180,10 @@ pub(crate) fn project_local_components_with_types(
                 }
             }
         }
+        // A step after the rollback marker creates no occurrence.
+        if scope.tail_flags.is_some_and(|flags| flags.rolled_back) {
+            continue;
+        }
         if let Some(operation) = scope.copy_paste_component_operation() {
             projector.place(
                 stream,

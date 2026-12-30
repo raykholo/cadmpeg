@@ -401,10 +401,10 @@ fn read(
         trailer_flags: design_parameter_owner_trailer_flags,
     } = owners;
     let crate::design::decode::components::DecodedComponentOccurrences {
-        occurrences: design_component_occurrences,
+        occurrences: mut design_component_occurrences,
         superseded: design_superseded_component_occurrences,
         ambiguous_current_poses: design_ambiguous_current_poses,
-        losses: design_component_occurrence_losses,
+        losses: mut design_component_occurrence_losses,
         given_up: design_component_occurrence_given_up,
         paths: design_component_paths,
     } = match occurrences {
@@ -537,6 +537,21 @@ fn read(
     for failure in &xref_unread {
         given_up.extend(failure.give_up(ctx, scan)?);
     }
+    design_component_occurrence_losses.extend(
+        crate::design::decode::rolled_back_occurrences::omit(
+            scan,
+            &crate::design::decode::rolled_back_occurrences::Sources {
+                types: &design_types,
+                scopes: &design_parameter_scopes,
+                references: xref
+                    .as_ref()
+                    .ok()
+                    .and_then(Option::as_ref)
+                    .map_or(&[], |table| table.references.as_slice()),
+            },
+            &mut design_component_occurrences,
+        )?,
+    );
     let design_hidden_occurrences =
         crate::design::decode::hidden_occurrences::decode_hidden_occurrences(
             scan,
