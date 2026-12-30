@@ -339,7 +339,7 @@ fn a_stated_last_operation_marks_the_paths_it_supersedes() {
     ] {
         let mut reference = with_nested_path([496, 497], translation(9.0, 0.0, 0.0));
         reference.nested_contained_poses[0].carrier_record_index = 30;
-        reference.placement_source.as_mut().unwrap().stream = STREAM.to_owned();
+        reference.placement_source.as_mut().unwrap().stream = crate::ids::native_scope(STREAM);
         reference.current_pose = Some(XrefCurrentPose {
             carrier_record_index: 11,
             frame_bytes: Vec::new().into(),

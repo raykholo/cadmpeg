@@ -1216,7 +1216,7 @@ pub(crate) mod operation_pose {
         let Some(source) = &reference.placement_source else {
             return Ok(());
         };
-        let stream = crate::ids::native_scope(&source.stream);
+        let stream = &source.stream;
         let step_between = |operation: u64, carrier: u64| {
             use std::ops::Bound::Excluded;
             steps
