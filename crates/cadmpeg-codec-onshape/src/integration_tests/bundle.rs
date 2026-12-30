@@ -1482,8 +1482,37 @@ fn filtered_refusal(report: &Report, detail: &str) -> bool {
 }
 
 #[test]
-fn an_island_inside_a_filtered_hole_keeps_the_extrude_native() {
-    let bytes = filtered_region_bytes(|value| {
+fn the_stored_ids_decide_whether_a_filtered_query_takes_the_island_in_a_hole() {
+    for ids in 1..=3_usize {
+        let bytes = island_bytes(ids);
+        let (model, report) = read(&bytes).unwrap();
+        if ids == 3 {
+            assert!(
+                filtered_refusal(&report, "do not match the count of the outer regions"),
+                "{:?}",
+                report.losses()
+            );
+            continue;
+        }
+        let operation = review::design_operation(&model.ir, "raised-plate");
+        assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
+        let holes: Vec<usize> = operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pick| {
+                let holes = &pick["target"]["value"]["region"]["holes"];
+                holes.as_array().map_or(0, Vec::len)
+            })
+            .collect();
+        assert_eq!(holes, if ids == 1 { vec![1] } else { vec![1, 0] });
+    }
+}
+
+fn island_bytes(ids: usize) -> Vec<u8> {
+    filtered_region_bytes(|value| {
+        let ids: Vec<_> = (0..ids).map(|id| json!(format!("region{id}"))).collect();
+        value["features"][1]["parameters"][2]["queries"][0]["deterministicIds"] = json!(ids);
         value["features"][0]["entities"]
             .as_array_mut()
             .unwrap()
@@ -1491,13 +1520,7 @@ fn an_island_inside_a_filtered_hole_keeps_the_extrude_native() {
             "btType":"BTMSketchCurve-4","entityId":"island","geometry":{
             "btType":"BTCurveGeometryCircle-115","radius":0.001,"xCenter":0.005,
             "yCenter":0.01,"xDir":1.0}}));
-    });
-    let (_, report) = read(&bytes).unwrap();
-    assert!(
-        filtered_refusal(&report, "nested more than one level"),
-        "{:?}",
-        report.losses()
-    );
+    })
 }
 
 #[test]

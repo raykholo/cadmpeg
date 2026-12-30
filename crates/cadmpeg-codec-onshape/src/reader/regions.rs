@@ -783,14 +783,10 @@ pub(super) fn filtered_profile(
         }
     }
     let nesting = ring_nesting(&topology.rings.iter().collect::<Vec<_>>(), budget)?;
-    if nesting.deepest() > 1 {
-        return Err(
-            "filtered sketch regions nested more than one level are not supported yet".into(),
-        );
-    }
     if nesting.deepest() == 0 {
         return Ok(Profile::Sketch(sketch.clone()));
     }
+    let islands = islands_selected(&nesting, stored)?;
     for edge in &topology.open {
         if !isolated(edge, topology, budget)? {
             return Err("the filtered sketch regions have an unresolved open divider".into());
@@ -798,13 +794,42 @@ pub(super) fn filtered_profile(
     }
     let mut regions = Vec::new();
     for (outer, holes) in nesting.alternating() {
-        regions.push(ring_region(topology, outer, holes, budget)?);
+        if islands || nesting.around(outer).is_empty() {
+            regions.push(ring_region(topology, outer, holes, budget)?);
+        }
+    }
+    if nesting.deepest() > 1 {
+        inputs.sampling_report.borrow_mut().push_coded(
+            sketch.as_str(),
+            crate::loss::OnshapeLossCode::RegionBoundaryInferred,
+            "the filtered sketch-region query selects the regions whose count equals the count of its stored ids; no id is matched to a region",
+        );
     }
     Ok(Profile::Regions {
         sketch: sketch.clone(),
         regions,
         every_curve: false,
     })
+}
+
+/// Whether a filtered selection takes the regions inside the holes of other regions. The count of
+/// the `stored` ids decides, because the two selections differ in their count.
+fn islands_selected(nesting: &Nesting, stored: usize) -> Mapping<bool> {
+    if nesting.deepest() < 2 {
+        return Ok(false);
+    }
+    let (mut outermost, mut all) = (0_usize, 0_usize);
+    for (outer, _) in nesting.alternating() {
+        all += 1;
+        outermost += usize::from(nesting.around(outer).is_empty());
+    }
+    if stored == all {
+        Ok(true)
+    } else if stored == outermost {
+        Ok(false)
+    } else {
+        Err("the stored ids of the filtered sketch regions do not match the count of the outer regions, with or without the regions inside their holes".into())
+    }
 }
 
 fn loop_face(
@@ -845,24 +870,15 @@ fn loop_face(
     if same_direction != outer.counterclockwise()? {
         return Err("the directed sketch-region side lies outside its source loop".into());
     }
-    let inside = loops_inside(topology, outer_index, budget)?;
-    if inside.nested {
-        return Err(
-            "the sketch region has source loops nested more than one level inside its loop".into(),
-        );
-    }
-    if !dividers_clear(topology, outer_index, &inside.direct, budget)? {
+    let holes = loops_inside(topology, outer_index, budget)?;
+    if !dividers_clear(topology, outer_index, &holes, budget)? {
         return Err("the sketch region has an unresolved open divider".into());
     }
-    ring_region(topology, outer_index, &inside.direct, budget).map(Some)
+    ring_region(topology, outer_index, &holes, budget).map(Some)
 }
 
-struct LoopsInside {
-    direct: Vec<usize>,
-    nested: bool,
-}
-
-fn loops_inside(topology: &Loops, outer: usize, budget: &mut Budget) -> Mapping<LoopsInside> {
+/// The loops directly inside the loop `outer`. A loop deeper inside lies in the hole of one of them.
+fn loops_inside(topology: &Loops, outer: usize, budget: &mut Budget) -> Mapping<Vec<usize>> {
     let mut members = vec![outer];
     for index in (0..topology.rings.len()).filter(|index| *index != outer) {
         if ring_enters(&topology.rings[index], &topology.rings[outer], budget)? {
@@ -874,10 +890,7 @@ fn loops_inside(topology: &Loops, outer: usize, budget: &mut Budget) -> Mapping<
         .map(|index| &topology.rings[*index])
         .collect();
     let nesting = ring_nesting(&rings, budget)?;
-    Ok(LoopsInside {
-        direct: nesting.inside(0).iter().map(|at| members[*at]).collect(),
-        nested: nesting.deepest() > 1,
-    })
+    Ok(nesting.inside(0).iter().map(|at| members[*at]).collect())
 }
 
 fn ring_enters(ring: &Ring, outer: &Ring, budget: &mut Budget) -> Mapping<bool> {
@@ -3534,7 +3547,7 @@ fn exterior_region(
     let [index] = candidates.as_slice() else {
         return Err(refused.into());
     };
-    let holes = loops_inside(topology, *index, budget)?.direct;
+    let holes = loops_inside(topology, *index, budget)?;
     if !dividers_clear(topology, *index, &holes, budget)? {
         return Err("the outside sketch region has an open divider whose effect on the selected face is not supported yet".into());
     }

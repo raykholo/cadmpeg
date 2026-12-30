@@ -589,6 +589,32 @@ fn a_region_query_that_lists_one_whole_loop_edge_selects_the_face_inside_the_loo
     }
 }
 
+/// The region ends at the hole, so a loop inside the hole does not bound it.
+#[test]
+fn a_loop_inside_a_hole_does_not_change_the_face_of_a_whole_loop_edge_query() {
+    let bytes = changed(|response| {
+        let face = plate_face(response, &json!("bottom"), 1);
+        let entities = response["features"][0]["entities"].as_array_mut().unwrap();
+        entities.push(
+            json!({"btType":"BTMSketchCurve-4","entityId":"island","geometry":{
+            "btType":"BTCurveGeometryCircle-115","xCenter":0.005,"yCenter":0.005,
+            "radius":0.001,"xDir":1.0,"yDir":0.0}}),
+        );
+        replace_query(selected(response), &face);
+    });
+    let result = review::decode(&bytes);
+    assert_region_picks(&result, &[4]);
+    let pad = review::design_operation(result.ir(), "raised-plate");
+    let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    let holes = region["holes"].as_array().unwrap();
+    assert_eq!(holes.len(), 1, "{pad}");
+    assert!(
+        holes[0][0]["entity"].as_str().unwrap().ends_with("/hole"),
+        "{pad}"
+    );
+    review::validate(result);
+}
+
 #[test]
 fn isolated_curves_inside_the_face_of_a_whole_loop_edge_query_do_not_refuse_it() {
     let bytes = changed(|response| {

@@ -745,6 +745,11 @@ that takes the faces of the sketch refuses it where a character of a solid text
 can have a counter. A feature that takes the curves or points of the sketch
 does not. With `true` it excludes each region fully contained in another region.
 A selected region retains the loops directly inside it as hole boundaries.
+Where a loop lies two or more levels inside another, a region inside a hole is
+or is not part of the filtered selection. The two selections differ in their
+count of regions, and the count of `deterministicIds` decides between them. The
+reader records `sketch.region-boundary-inferred`. A count that agrees with
+neither refuses.
 
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
@@ -2214,11 +2219,11 @@ A region query can list one whole, untrimmed edge of a closed source loop. When
 the directed side of the edge lies inside the loop, the region is that loop
 with the loops directly inside it as holes, and the reader records
 `sketch.region-boundary-inferred`. An open curve that touches no other sketch
-curve does not partition the face. A directed side outside the loop, loops
-nested more than one level inside it, another loop that crosses it or meets it
-from inside, and an open curve that touches another curve refuse, except as the
+curve does not partition the face. A directed side outside the loop,
+another loop that crosses it or meets it from inside, and an open curve that touches another curve refuse, except as the
 conic rule below states. A loop that only touches it from outside does not
-change the region.
+change the region. A loop deeper inside lies in a hole of the region and does
+not change it.
 
 A region query can list one edge that lies on no closed source loop, or one
 trimmed part of a conic whose source loop does not give the face. The reader
