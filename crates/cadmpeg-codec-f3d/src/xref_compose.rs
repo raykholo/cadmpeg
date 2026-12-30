@@ -945,6 +945,7 @@ pub(crate) mod operation_pose {
             };
             let mut chain = vec![target];
             let mut world = Some(o.transform.unwrap_or_default());
+            let mut suppressed = o.suppressed == Some(true);
             let mut at = parents.get(&o.id);
             let mut steps = 0;
             while let Some(parent_id) = at {
@@ -956,6 +957,7 @@ pub(crate) mod operation_pose {
                     break;
                 };
                 let parent = &model.occurrences[parent_idx];
+                suppressed |= parent.suppressed == Some(true);
                 let record = parent
                     .native_ref
                     .as_ref()
@@ -993,7 +995,7 @@ pub(crate) mod operation_pose {
                 }
             }
             chain.reverse();
-            if table.removed.contains(&(stream.to_owned(), chain.clone())) {
+            if !suppressed && table.removed.contains(&(stream.to_owned(), chain.clone())) {
                 removed.push(o);
             }
             if let Some(world) = world {

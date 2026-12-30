@@ -696,3 +696,52 @@ fn a_superseded_table_of_a_container_at_a_longer_record_confirms_no_captured_pos
         assert_eq!(superseded.len(), 1);
     }
 }
+
+#[test]
+fn a_table_entry_of_a_remove_names_only_occurrences_that_stay_in_the_product() {
+    let (carriers, components) = fixture(1);
+    let leaf = instance(&carriers, &[100, 500, 600]);
+    let kept = |suppressed: Option<&OccurrenceId>| {
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let mut ir = cadmpeg_ir::CadIr::empty();
+        crate::tree::assemble(
+            &mut ir.model,
+            project(&carriers, &components, &[]).into(),
+            None,
+        );
+        for occurrence in &mut ir.model.occurrences {
+            if Some(&occurrence.id) == suppressed {
+                occurrence.suppressed = Some(true);
+            }
+        }
+        ir.native
+            .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+            .set_arena(&ctx, "design_component_occurrences", &carriers)
+            .unwrap();
+        let tables = OperationTables {
+            removed: [(STREAM.to_owned(), LEAF_CHAIN.to_vec())].into(),
+            ..Default::default()
+        };
+        let mut losses = Vec::new();
+        select_tables(&ctx, tables, &components, &ir, &[], &mut losses).unwrap();
+        losses
+            .iter()
+            .filter(|loss| loss.code == F3dLossCode::RemovedOccurrenceKept.kind())
+            .count()
+    };
+    let parents = {
+        let mut ir = cadmpeg_ir::CadIr::empty();
+        crate::tree::assemble(
+            &mut ir.model,
+            project(&carriers, &components, &[]).into(),
+            None,
+        );
+        crate::tree::parent_ids(&ir.model.product_definitions, &ir.model.occurrences)
+            .get(&leaf)
+            .cloned()
+    };
+    assert_eq!(kept(None), 1);
+    assert_eq!(kept(Some(&leaf)), 0);
+    assert!(parents.is_some());
+    assert_eq!(kept(parents.as_ref()), 0);
+}
