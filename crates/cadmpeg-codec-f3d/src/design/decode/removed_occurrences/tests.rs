@@ -46,7 +46,7 @@ fn plain_removal(state: State) -> Vec<u8> {
 fn applied_relation(record: &[u8], form: ItemForm) -> Option<u64> {
     match read_removal(record, Some(form))? {
         Removal::Applied { relation, .. } => Some(relation),
-        Removal::Moved | Removal::Inactive(_) => None,
+        Removal::Moved(_) | Removal::Inactive(_) => None,
     }
 }
 
@@ -250,6 +250,7 @@ fn remove(target: u32) -> AppliedRemove {
         timeline_unread: false,
         form_assumed: false,
         prefix_assumed: false,
+        cut: false,
     }
 }
 
@@ -594,9 +595,58 @@ fn the_removal_half_of_a_cut_paste_removes_nothing() {
     assert_eq!(other_version.read_beside(named()), Removals::default());
 }
 
+/// [`moved`] with an item tail of no specified form.
+fn unread_half() -> Design<'static> {
+    Design {
+        remove: removal(
+            &[0; 22],
+            &local_reference(u64::from(RELATION)),
+            MOVED_KEY,
+            KIND,
+            &[0; 5],
+        ),
+        ..Design::default()
+    }
+}
+
+#[test]
+fn a_removal_half_takes_an_occurrence_without_another_relation_out() {
+    let found = moved().read();
+    assert_eq!(outcome(&found), applied(&[CARRIER]));
+    assert!(found.applied[0].cut);
+    for remove in [
+        Design {
+            items: &[RELATION],
+            ..moved()
+        },
+        Design {
+            relation_owner: local_reference(OWNER + 1),
+            ..moved()
+        },
+    ] {
+        let (applied, native, _) = outcome(&remove.read());
+        assert!(applied.is_empty());
+        assert_eq!(native.len(), 1);
+        assert_eq!(native[0].code, F3dLossCode::RemovedOccurrenceNative.kind());
+    }
+    for state in [([1, 1, 0], 1, 0), ([0, 0, 0], 1, 1)] {
+        let inactive = Design {
+            remove: removal(
+                &[0; 22],
+                &local_reference(u64::from(RELATION)),
+                MOVED_KEY,
+                KIND,
+                &item_tail(Tail::Plain78, state),
+            ),
+            ..Design::default()
+        };
+        assert_eq!(inactive.read(), Removals::default(), "{state:?}");
+    }
+}
+
 #[test]
 fn a_nonnull_key_that_no_cut_paste_states_is_unread() {
-    let [note] = &moved().read().native.named[..] else {
+    let [note] = &unread_half().read().native.named[..] else {
         panic!("one note")
     };
     assert_eq!(note.code, F3dLossCode::RemovedOccurrenceNative.kind());
@@ -605,7 +655,7 @@ fn a_nonnull_key_that_no_cut_paste_states_is_unread() {
         "{}",
         note.message
     );
-    assert_ne!(*note, record(&moved()).unread());
+    assert_ne!(*note, record(&unread_half()).unread());
     let partial = |count| StreamScopes {
         partial: (0..count).collect(),
         ..StreamScopes::default()
@@ -620,12 +670,12 @@ fn a_nonnull_key_that_no_cut_paste_states_is_unread() {
             assert!(note.message.contains("DR-4344"), "{note:?}");
         }
     };
-    paired(&moved().read_beside(partial(1)), 1);
+    paired(&unread_half().read_beside(partial(1)), 1);
     // A registered paste record that is no decoded scope can state the Remove.
     let undecoded = Design {
         also_registered_type: PASTE_TYPE,
         also_registered: &[77],
-        ..moved()
+        ..unread_half()
     };
     paired(&undecoded.read(), 1);
     let decoded = StreamScopes {
@@ -635,7 +685,7 @@ fn a_nonnull_key_that_no_cut_paste_states_is_unread() {
     assert_eq!(undecoded.read_beside(decoded).native.named.len(), 1);
     let two = Design {
         second_remove: Some(REMOVE + 20),
-        ..moved()
+        ..unread_half()
     };
     assert_eq!(two.read_beside(partial(1)).native.named.len(), 2);
     paired(&two.read_beside(partial(2)), 2);
@@ -682,7 +732,8 @@ fn the_cut_paste_scopes_of_a_stream_name_their_removals() {
         scope.id = scope.id.replacen(STREAM, &stream, 1);
         let archive = archive(&moved(), MODERN_SERIALIZER_MAGIC);
         let found = decoded(&archive, std::slice::from_ref(&scope));
-        assert_eq!(found.native.named.is_empty(), stated, "{stream}");
+        assert_eq!(found.applied.is_empty(), stated, "{stream}");
+        assert!(found.native.named.is_empty(), "{stream}");
         scope.id = scope.id.replacen(&stream, STREAM, 1);
     }
 }
@@ -945,7 +996,7 @@ fn base_rows_without_a_specified_form_leave_a_remove_unread() {
                 }
                 .read()
             ),
-            outcome(&moved().read()),
+            outcome(&unread_half().read()),
             "{base_rows:?}"
         );
     }
@@ -1199,6 +1250,7 @@ fn the_design_streams_of_an_archive_give_the_removes() {
             timeline_unread: false,
             form_assumed: magic != MODERN_SERIALIZER_MAGIC,
             prefix_assumed: false,
+            cut: false,
         };
         assert_eq!(
             decoded(&archive(&design, magic), &[]),

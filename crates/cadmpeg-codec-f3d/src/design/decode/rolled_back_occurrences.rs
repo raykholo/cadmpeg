@@ -22,10 +22,12 @@ use crate::records::xref::XrefReference;
 /// One creation relation: the carrier it names, the step it names, and the
 /// two state bytes of the 58-byte form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Relation {
-    carrier: u32,
-    state: [bool; 2],
-    step: u32,
+pub(super) struct Relation {
+    pub(super) carrier: u32,
+    pub(super) state: [bool; 2],
+    /// Whether the relation has the 58-byte form.
+    pub(super) stores_state: bool,
+    pub(super) step: u32,
 }
 
 /// What a creation relation states about its carrier.
@@ -216,13 +218,14 @@ fn relation(bytes: &[u8], records: &IndexedRecordOffsets, index: u32) -> Option<
 
 /// Read a relation of the 57-byte form, or of the 58-byte form, which stores
 /// byte `1` and two state bytes after the carrier reference.
-fn relation_at(bytes: &[u8], at: usize) -> Option<Relation> {
+pub(super) fn relation_at(bytes: &[u8], at: usize) -> Option<Relation> {
     let header = crate::layout::indexed_design_record_header::LEN;
     let mut view = View::over_retained(bytes);
     view.seek(at.checked_add(header)?)?;
     zeros(&mut view, 10)?;
     let carrier = reference(&mut view)?;
-    let state = if bytes.get(view.position()) == Some(&1) {
+    let stores_state = bytes.get(view.position()) == Some(&1);
+    let state = if stores_state {
         view.take(1)?;
         match view.take(2)? {
             [no_result @ 0..=1, rolled_back @ 0..=1] => [*no_result == 1, *rolled_back == 1],
@@ -239,6 +242,7 @@ fn relation_at(bytes: &[u8], at: usize) -> Option<Relation> {
         Relation {
             carrier,
             state,
+            stores_state,
             step,
         },
     )

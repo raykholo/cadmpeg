@@ -101,6 +101,7 @@ fn a_relation_stores_its_carrier_its_state_and_its_step() {
         Some(Relation {
             carrier: 10,
             state: [true; 2],
+            stores_state: true,
             step: STEP
         })
     );

@@ -120,6 +120,9 @@ struct AppliedRemove {
     /// Other bytes than those of the known form stand before the
     /// source-relation reference.
     prefix_assumed: bool,
+    /// The record is the removal half of a `CutPaste` after which no occurrence
+    /// relation gives the carrier a place.
+    cut: bool,
 }
 
 /// What a note says beyond its loss code.
@@ -134,6 +137,7 @@ enum Reason {
         form_assumed: bool,
         prefix_assumed: bool,
         stated_before: bool,
+        cut: bool,
     },
     Unread,
     Moved,
@@ -271,6 +275,9 @@ struct StreamScopes {
     partial: BTreeSet<u64>,
     /// The other decoded scopes of the paste type.
     pasted: BTreeSet<u64>,
+    /// Whether each item that stores its state is suppressed or rolled back,
+    /// `None` where its scopes disagree.
+    inactive: HashMap<u64, Option<bool>>,
     /// The rolled-back flag of each item that stores one.
     rolled_back: HashMap<u64, bool>,
     /// What follows each item of the decoded timelines.
@@ -292,6 +299,12 @@ impl StreamScopes {
             };
             let stated = out.entry(stream).or_default();
             if let Some(flags) = scope.tail_flags {
+                let inactive = flags.suppressed() || flags.rolled_back;
+                stated
+                    .inactive
+                    .entry(u64::from(scope.record_index))
+                    .and_modify(|state| *state = state.filter(|state| *state == inactive))
+                    .or_insert(Some(inactive));
                 stated
                     .rolled_back
                     .insert(u64::from(scope.record_index), flags.rolled_back);
@@ -447,7 +460,8 @@ impl<'a> StreamRemovals<'a> {
             .sum::<usize>();
         let timeline_unread = self.stated.timelines < timelines;
         let mut moved = Vec::new();
-        for &entity in removals.difference(&self.stated.cut) {
+        let mut cuts = cuts::Cuts::default();
+        for &entity in removals {
             let record = RemoveRecord {
                 entry: self.entry.to_owned(),
                 entity,
@@ -456,7 +470,12 @@ impl<'a> StreamRemovals<'a> {
             let removal = records
                 .get(&(RecordKind::Remove, entity))
                 .and_then(|record| Some((read_removal(record.members, form)?, record)));
+            if self.stated.cut.contains(&entity) {
+                cuts.take(removal.map(|(removal, _)| removal));
+                continue;
+            }
             let Some((removal, stored)) = removal else {
+                cuts.take(None);
                 out.native.push(record.unread(), Reason::Unread);
                 continue;
             };
@@ -464,8 +483,15 @@ impl<'a> StreamRemovals<'a> {
                 || (stored.version, form) != (3, Some(ItemForm::Marked));
             let mut prefix_assumed = false;
             let (state, target) = match removal {
-                Removal::Moved => {
-                    moved.push(record);
+                Removal::Moved(half) => {
+                    let source = match half.as_deref() {
+                        Some(&Removal::Applied { relation, form, .. }) => {
+                            carrier(ctx, &records, relation, form, stored.owner)?
+                        }
+                        _ => None,
+                    };
+                    let listed = self.stated.refuse(entity, false, timeline_unread).is_none();
+                    cuts.push(record, half, source.filter(|_| listed), form_assumed);
                     continue;
                 }
                 Removal::Inactive(state) => (state, None),
@@ -480,6 +506,7 @@ impl<'a> StreamRemovals<'a> {
                         out.native.push(record.unread(), Reason::Unread);
                         continue;
                     };
+                    cuts.taken.insert(relation);
                     (state, Some(target))
                 }
             };
@@ -513,7 +540,31 @@ impl<'a> StreamRemovals<'a> {
                 timeline_unread: timeline_unread && !self.stated.items.contains_key(&entity),
                 form_assumed,
                 prefix_assumed,
+                cut: false,
             });
+        }
+        let relations = self.relations(&frames);
+        for (cut, place) in cuts.places(&relations, &self.stated.inactive) {
+            match place {
+                cuts::Place::Stated | cuts::Place::Before => {}
+                cuts::Place::Unread => moved.push(cut.record),
+                cuts::Place::None { carrier, state } => {
+                    for note in state.assumption_notes(&cut.record.to_string()) {
+                        out.assumed
+                            .push(cut.record.placed(note), Reason::TailAssumed);
+                    }
+                    out.applied.push(AppliedRemove {
+                        timeline_unread: timeline_unread
+                            && !self.stated.items.contains_key(&cut.record.entity),
+                        record: cut.record,
+                        stream: self.scope.to_owned(),
+                        target: carrier,
+                        form_assumed: cut.form_assumed,
+                        prefix_assumed: cut.prefix_assumed,
+                        cut: true,
+                    });
+                }
+            }
         }
         // Each CutPaste scope without a decoded removal can be the scope of one
         // record, and a scope that is not decoded can be one.
@@ -537,6 +588,20 @@ impl<'a> StreamRemovals<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Each occurrence relation that the stream registers, `None` where its
+    /// record is not read.
+    fn relations(&self, frames: &[PrimaryRecordFrame]) -> cuts::Relations {
+        let mut out = registered(self.meta, DERIVED_INSTANCE_RELATION_TYPE_GUID)
+            .map(|entity| (entity, None))
+            .collect::<cuts::Relations>();
+        for frame in frames {
+            if let Some(relation) = out.get_mut(&frame.entity_id) {
+                *relation = super::rolled_back_occurrences::relation_at(self.bytes, frame.start);
+            }
+        }
+        out
     }
 
     /// The Remove and relation records of the stream by kind and entity id. A record
@@ -642,8 +707,9 @@ fn carrier(
 /// The effect of a `RemoveInstance` record on the current design state.
 #[derive(Debug, PartialEq)]
 enum Removal {
-    /// The removal half of a `CutPaste`: its occurrence key is not null.
-    Moved,
+    /// The removal half of a `CutPaste`: its occurrence key is not null. It
+    /// holds what the record states, when the decoder reads its form.
+    Moved(Option<Box<Removal>>),
     /// A Remove that is suppressed or stands after the rollback marker.
     Inactive(DesignScopeTailFlags),
     /// A Remove of the occurrence that the relation names.
@@ -678,10 +744,28 @@ fn read_removal(record: &[u8], form: Option<ItemForm>) -> Option<Removal> {
     if keys.next().is_some() {
         return None;
     }
-    if !key.chars().eq(NULL_KEY.chars()) {
-        return Some(Removal::Moved);
+    let ends = RemovalEnds { key_at, kind_end };
+    if key.chars().eq(NULL_KEY.chars()) {
+        read_removal_state(record, form?, ends)
+    } else {
+        Some(Removal::Moved(
+            form.and_then(|form| read_removal_state(record, form, ends))
+                .map(Box::new),
+        ))
     }
-    let form = form?;
+}
+
+/// Where the occurrence key of a `RemoveInstance` record starts and its item
+/// kind ends.
+#[derive(Clone, Copy)]
+struct RemovalEnds {
+    key_at: usize,
+    kind_end: usize,
+}
+
+/// The state of the item, and the relation that it names when it is applied.
+fn read_removal_state(record: &[u8], form: ItemForm, ends: RemovalEnds) -> Option<Removal> {
+    let RemovalEnds { key_at, kind_end } = ends;
     let state = item_tail_flags(record, kind_end, record.len(), form)?;
     if state.suppressed() || state.rolled_back {
         return Some(Removal::Inactive(state));
@@ -841,10 +925,15 @@ pub(crate) fn apply_removals(
         } else {
             F3dLossCode::RemovedOccurrenceAssumed
         };
+        let item = if remove.cut {
+            "removal half of a CutPaste, after which no occurrence relation gives the occurrence a place,"
+        } else {
+            "Remove"
+        };
         suppressed.push(remove.record.note(
             code,
             format_args!(
-                "the Remove takes the occurrence of the placement carrier {target} out of the design; {effect}, and no neutral operation states the Remove.{assumption}"
+                "the {item} takes the occurrence of the placement carrier {target} out of the design; {effect}, and no neutral operation states the Remove.{assumption}"
             ),
         ), Reason::Suppressed {
             path_assumed: path_assumed != 0,
@@ -852,6 +941,7 @@ pub(crate) fn apply_removals(
             form_assumed: remove.form_assumed,
             prefix_assumed: remove.prefix_assumed,
             stated_before: own != count,
+            cut: remove.cut,
         });
     }
     for position in placed.values().flat_map(|removed| &removed.positions) {
@@ -863,5 +953,6 @@ pub(crate) fn apply_removals(
         .collect()
 }
 
+mod cuts;
 #[cfg(test)]
 mod tests;
