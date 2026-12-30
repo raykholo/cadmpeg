@@ -471,11 +471,11 @@ impl<'a> StreamRemovals<'a> {
                 .get(&(RecordKind::Remove, entity))
                 .and_then(|record| Some((read_removal(record.members, form)?, record)));
             if self.stated.cut.contains(&entity) {
-                cuts.take(removal.map(|(removal, _)| removal));
+                cuts.take(removal.map(|(removal, _)| removal), true);
                 continue;
             }
             let Some((removal, stored)) = removal else {
-                cuts.take(None);
+                cuts.take(None, false);
                 out.native.push(record.unread(), Reason::Unread);
                 continue;
             };
@@ -491,7 +491,15 @@ impl<'a> StreamRemovals<'a> {
                         _ => None,
                     };
                     let listed = self.stated.refuse(entity, false, timeline_unread).is_none();
-                    cuts.push(record, half, source.filter(|_| listed), form_assumed);
+                    cuts.push(
+                        record,
+                        half,
+                        cuts::Source {
+                            carrier: source,
+                            listed,
+                        },
+                        form_assumed,
+                    );
                     continue;
                 }
                 Removal::Inactive(state) => (state, None),
@@ -502,11 +510,13 @@ impl<'a> StreamRemovals<'a> {
                     other_prefix,
                 } => {
                     prefix_assumed = other_prefix;
-                    let Some(target) = carrier(ctx, &records, relation, form, stored.owner)? else {
+                    let target = carrier(ctx, &records, relation, form, stored.owner)?;
+                    let listed = self.stated.refuse(entity, false, timeline_unread).is_none();
+                    cuts.take(Some(removal), listed && target.is_some());
+                    let Some(target) = target else {
                         out.native.push(record.unread(), Reason::Unread);
                         continue;
                     };
-                    cuts.taken.insert(relation);
                     (state, Some(target))
                 }
             };

@@ -63,7 +63,11 @@ fn places(
             entity,
             offset: None,
         };
-        cuts.push(record, half.map(Box::new), carrier, false);
+        let source = Source {
+            carrier,
+            listed: true,
+        };
+        cuts.push(record, half.map(Box::new), source, false);
     }
     cuts.places(
         &relations.iter().copied().collect(),
@@ -121,27 +125,60 @@ fn an_occurrence_cut_twice_stands_where_the_second_paste_puts_it() {
     );
 }
 
-#[test]
-fn a_remove_of_the_pasted_occurrence_takes_its_place_away() {
+/// The place of an occurrence that a removal half cuts from `INSERTED` and an
+/// active Remove takes from `PASTED`.
+fn cut_and_removed(half_listed: bool, remove_certain: bool, relations: &[u64]) -> Place {
     let mut cuts = Cuts::default();
-    cuts.take(Some(applied(PASTED)));
+    cuts.take(Some(applied(PASTED)), remove_certain);
     let record = RemoveRecord {
         entry: "Design/BulkStream.dat".to_owned(),
         entity: 100,
         offset: None,
     };
-    cuts.push(
-        record,
-        Some(Box::new(applied(INSERTED))),
-        Some(CARRIER),
-        false,
+    let source = Source {
+        carrier: Some(CARRIER),
+        listed: half_listed,
+    };
+    cuts.push(record, Some(Box::new(applied(INSERTED))), source, false);
+    let relations = relations
+        .iter()
+        .map(|index| (*index, relation(CARRIER, LIVE)))
+        .collect();
+    let mut found = cuts.places(&relations, &HashMap::new());
+    assert_eq!(found.len(), 1);
+    found.remove(0).1
+}
+
+#[test]
+fn a_remove_of_the_pasted_occurrence_takes_its_place_away() {
+    assert_eq!(cut_and_removed(true, true, &[INSERTED, PASTED]), gone());
+}
+
+#[test]
+fn a_removal_that_no_timeline_lists_takes_no_other_place_away() {
+    assert_eq!(
+        cut_and_removed(true, false, &[INSERTED, PASTED]),
+        Place::Unread
     );
-    let relations = [
-        (INSERTED, relation(CARRIER, LIVE)),
-        (PASTED, relation(CARRIER, LIVE)),
-    ];
-    let found = cuts.places(&relations.into_iter().collect(), &HashMap::new());
-    assert_eq!(found[0].1, gone());
+    let half_unlisted = |relations: &[u64]| cut_and_removed(false, true, relations);
+    assert_eq!(half_unlisted(&[INSERTED]), Place::Unread);
+    assert_eq!(half_unlisted(&[INSERTED, PASTED_AGAIN]), Place::Stated);
+}
+
+#[test]
+fn a_relation_whose_state_contradicts_its_item_leaves_the_occurrence() {
+    let source = (INSERTED, relation(CARRIER, LIVE));
+    for (state, inactive) in [([true, true], false), ([true, false], false), (LIVE, true)] {
+        assert_eq!(
+            places(
+                vec![cut(INSERTED)],
+                &[source, (PASTED, relation(CARRIER, state))],
+                &[(7, Some(inactive))]
+            ),
+            [Place::Unread],
+            "{state:?} {inactive}"
+        );
+    }
 }
 
 #[test]
