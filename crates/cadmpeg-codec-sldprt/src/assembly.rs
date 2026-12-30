@@ -1146,6 +1146,7 @@ fn native_project(
         })
     });
     tally.report(&mut native);
+    native.set_instance_names(root_model_names(&models, root_model, &configurations));
     if own_shape {
         native.state_own_shape();
     }
@@ -1755,6 +1756,40 @@ fn flag(reference: roxmltree::Node<'_, '_>, attribute: &str) -> Option<bool> {
         Some("NO") => Some(false),
         _ => None,
     }
+}
+
+/// The names of the instances that the document's own models place: those of
+/// the active configuration, and those of the other configurations that no
+/// sub-assembly has too.
+fn root_model_names(
+    models: &BTreeMap<&str, Model<'_>>,
+    active: &str,
+    configurations: &[roxmltree::Node<'_, '_>],
+) -> BTreeSet<String> {
+    let names = |model: &Model<'_>| -> BTreeSet<String> {
+        model
+            .references
+            .iter()
+            .copied()
+            .map(instance_name)
+            .collect()
+    };
+    let roots = configurations
+        .iter()
+        .filter_map(|node| node.attribute("swModelRef"))
+        .collect::<BTreeSet<_>>();
+    let mut other = BTreeSet::new();
+    let mut nested = BTreeSet::new();
+    for (id, model) in models {
+        if roots.contains(id) {
+            other.extend(names(model));
+        } else {
+            nested.extend(names(model));
+        }
+    }
+    let mut found = models.get(active).map(names).unwrap_or_default();
+    found.extend(other.difference(&nested).cloned());
+    found
 }
 
 /// Whether a part instance has a shape of its own in the assembly.

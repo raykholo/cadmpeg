@@ -194,8 +194,93 @@ fn the_first_instance_of_a_part_is_flexible_when_its_record_names_a_shape() {
     let (head, rest) = first.split_at(name.len());
     let declaring = [head, &document, rest].concat();
     assert_eq!(named(declaring, "0"), [part(4, "Default-_flexible1")]);
-    // Two records of one name do not tell which one is the instance's.
-    assert!(named([first.clone(), first].concat(), "0").is_empty());
+    // Two records of one name: the instance is flexible, and which shape it has
+    // is not known.
+    let unknown = ("sldprt:assembly:occurrence#4".to_owned(), None::<String>);
+    assert_eq!(named([first.clone(), first].concat(), "0"), [unknown]);
+}
+
+/// A shape in the configuration manager that no instance is found for leaves a
+/// flexible part unknown, also when another one is recognized.
+#[test]
+fn a_shape_without_its_instance_is_reported_beside_a_recognized_one() {
+    let edge = reference(DECLARED, "Rim", "Edge", &circle([0.25, 0.0, 0.0], 0.0625));
+    let first = component(
+        "Pin-1",
+        "Default-_flexible1",
+        1,
+        std::slice::from_ref(&edge),
+    );
+    let tags_in = |tree: String, managers: &[Vec<u8>]| {
+        let mut blocks = vec![named_block(
+            crate::assembly::TREE_SECTION,
+            tree.into_bytes(),
+        )];
+        blocks.extend(
+            managers
+                .iter()
+                .map(|manager| named_block("Contents/CMgr", manager.clone())),
+        );
+        let scan = synthetic_scan(blocks, Vec::new());
+        let code = crate::loss::SldprtLossCode::AssemblyFlexiblePartShapeNotTransferred.kind();
+        crate::assembly::read(&ctx(), &scan)
+            .expect("read")
+            .expect("an assembly document")
+            .losses()
+            .iter()
+            .filter(|loss| loss.code == code)
+            .map(|loss| loss.provenance.as_ref().and_then(|at| at.tag.clone()))
+            .collect::<Vec<_>>()
+    };
+    let tags = |managers: &[Vec<u8>]| tags_in(two_instances_of_one_part("0", ""), managers);
+    let named = Some("sldprt:assembly:occurrence#4".to_owned());
+    assert_eq!(tags(std::slice::from_ref(&first)), [named.clone()]);
+    // No instance has the name.
+    let other = component(
+        "Pin-9",
+        "Default-_flexible2",
+        1,
+        std::slice::from_ref(&edge),
+    );
+    assert_eq!(
+        tags(&[[first.clone(), other].concat()]),
+        [None, named.clone()]
+    );
+    // The name of the configuration does not come before the shape.
+    let unread = [text("Pin-2"), text("Long"), text("Default-_flexible2")].concat();
+    assert_eq!(
+        tags(&[[first.clone(), unread].concat()]),
+        [None, named.clone()]
+    );
+    // The instance is in a sub-assembly.
+    let nested = two_instances_of_one_part("0", "")
+        .replace(r#"id="14" swName="Pin""#, r#"id="14" swName="Bolt""#);
+    let bolt = component(
+        "Bolt-1",
+        "Default-_flexible2",
+        1,
+        std::slice::from_ref(&edge),
+    );
+    assert_eq!(
+        tags_in(nested, &[[first.clone(), bolt].concat()]),
+        [None, named.clone()]
+    );
+    // A suppressed instance places nothing.
+    let second = component(
+        "Pin-2",
+        "Default-_flexible2",
+        1,
+        std::slice::from_ref(&edge),
+    );
+    assert_eq!(
+        tags_in(
+            two_instances_of_one_part("0", r#" swSuppressed="YES""#),
+            &[[first.clone(), second].concat()]
+        ),
+        [named.clone()]
+    );
+    // Two sections that differ.
+    assert_eq!(tags(&[first, b"moMate".to_vec()]), [named]);
 }
 
 const FLAT: [f32; 9] = [0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.25, 0.0];

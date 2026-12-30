@@ -128,6 +128,15 @@ pub(super) struct FlexiblePart {
     pub(super) mesh: Option<Vec<FaceMesh>>,
 }
 
+/// The components that have a shape of the assembly, as the configuration
+/// manager names them.
+#[derive(Debug, Default)]
+pub(super) struct ShapedInstances {
+    pub(super) names: BTreeSet<String>,
+    /// Whether a shape stands in a record whose instance name is not read.
+    pub(super) unnamed: bool,
+}
+
 /// The sections of an assembly document that describe its flexible parts.
 #[derive(Debug, Default)]
 pub(super) struct Sections<'a> {
@@ -174,27 +183,31 @@ impl<'a> Sections<'a> {
             .any(|payload| memmem::find(payload, REFERENCE_CLASS).is_some())
     }
 
-    /// The instance names of the components whose record in the configuration
-    /// manager names a shape of the assembly, each once.
+    /// The components whose record in a configuration manager names a shape of
+    /// the assembly.
     pub(super) fn shaped_instances(
         &self,
         ctx: &DecodeContext<'_>,
-    ) -> Result<BTreeSet<String>, CodecError> {
-        let Some(payload) = self.manager().filter(|_| self.hold_references()) else {
-            return Ok(BTreeSet::new());
-        };
-        let strings = framed_strings(ctx, payload)?;
-        let mut shaped = BTreeMap::new();
-        for (index, _) in strings.iter().enumerate() {
-            if let Some(name) = shaped_instance(payload, &strings, index) {
-                *shaped.entry(name).or_insert(0_usize) += 1;
+    ) -> Result<ShapedInstances, CodecError> {
+        let mut shaped = ShapedInstances::default();
+        if !self.hold_references() {
+            return Ok(shaped);
+        }
+        for payload in &self.managers {
+            let strings = framed_strings(ctx, payload)?;
+            for (index, text) in strings.iter().enumerate() {
+                if shape_configuration(&text.value).is_none() {
+                    continue;
+                }
+                match shaped_instance(payload, &strings, index) {
+                    Some(name) => {
+                        shaped.names.insert(name.to_owned());
+                    }
+                    None => shaped.unnamed = true,
+                }
             }
         }
-        Ok(shaped
-            .into_iter()
-            .filter(|(_, records)| *records == 1)
-            .map(|(name, _)| name.to_owned())
-            .collect())
+        Ok(shaped)
     }
 
     /// Read what the document states about the flexible instances `instances`
