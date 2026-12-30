@@ -314,19 +314,19 @@ impl OutwardPlane {
 /// direction, or a row repeats.
 fn outward_planes(topology: &AsmHistoricalTopology) -> Option<HashMap<i64, OutwardPlane>> {
     let mut planes = HashMap::new();
-    for plane in topology.surface_planes.iter() {
+    for plane in &topology.surface_planes {
         if planes.insert(plane.surface, plane).is_some() {
             return None;
         }
     }
     let mut senses = HashMap::new();
-    for sense in topology.face_senses.iter() {
+    for sense in &topology.face_senses {
         if senses.insert(sense.face, sense.forward).is_some() {
             return None;
         }
     }
     let mut outward = HashMap::new();
-    for binding in topology.face_surfaces.iter() {
+    for binding in &topology.face_surfaces {
         let Some(plane) = planes.get(&binding.carrier) else {
             continue;
         };

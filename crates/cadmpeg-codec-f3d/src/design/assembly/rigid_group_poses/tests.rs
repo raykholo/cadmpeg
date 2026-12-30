@@ -558,7 +558,7 @@ fn a_superseded_component_path_leaves_the_member_to_its_group() {
                 std::slice::from_ref(&carrier),
             )
             .unwrap();
-        let mut joints = [joint_pair(
+        let joints = [joint_pair(
             "g-0",
             &scope_id,
             connector(Operand::root(ZERO_GUID.into(), Vec::new()), group_frame),
@@ -570,7 +570,7 @@ fn a_superseded_component_path_leaves_the_member_to_its_group() {
         let changed = state_member_poses(
             &ctx,
             &mut ir,
-            &mut joints,
+            &joints,
             (&BTreeSet::new(), &superseded),
             &BTreeMap::new(),
             &mut Vec::new(),
@@ -929,9 +929,9 @@ fn a_later_move_of_an_owner_carries_an_external_occurrence_that_no_own_path_plac
             assert_eq!(tables.contains_key(&reference.id), !own);
             if merged {
                 let references = references_beside(&reference);
-                place_merged(&mut ir, references, &[], &tables, &mut []);
+                place_merged(&mut ir, references, &[], &tables, &[]);
             } else {
-                place_standalone(&mut ir, &tables, &mut []);
+                place_standalone(&mut ir, &tables, &[]);
             }
             let local = |at: usize| ir.model.occurrences[at].transform.unwrap();
             assert_transform_close(local(0), recorded(10.0));

@@ -131,7 +131,7 @@ impl DirectPose {
 
 #[derive(Debug, Clone, PartialEq)]
 enum ParsedTable {
-    Pose(DirectPose),
+    Pose(Box<DirectPose>),
     Removed,
     /// A table with no path and no entries, such as that of the root instance: it
     /// states no pose.
@@ -176,7 +176,7 @@ const PATH_ORDINAL_FIELD: u8 = 2;
 
 pub(super) fn parse(body: &[u8]) -> Option<DirectPose> {
     match parse_table(body)? {
-        ParsedTable::Pose(pose) => Some(pose),
+        ParsedTable::Pose(pose) => Some(*pose),
         ParsedTable::Removed | ParsedTable::Empty => None,
     }
 }
@@ -205,7 +205,7 @@ pub(crate) fn direct_table_targets<'a>(
     tables
         .into_iter()
         .filter_map(|(version, body)| match parse_version(body, version)? {
-            ParsedTable::Pose(pose) => Some(pose),
+            ParsedTable::Pose(pose) => Some(*pose),
             ParsedTable::Removed | ParsedTable::Empty => None,
         })
         .map(|pose| pose.target_record_index)
@@ -355,7 +355,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
     Some(if final_flags == [1, 1] {
         ParsedTable::Removed
     } else {
-        ParsedTable::Pose(DirectPose {
+        ParsedTable::Pose(Box::new(DirectPose {
             target_record_index,
             matrix,
             source_root_record_index,
@@ -366,7 +366,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
             entry_count: count,
             final_flags,
             final_item,
-        })
+        }))
     })
 }
 
@@ -614,7 +614,7 @@ fn register(
 ) -> Result<(), CodecError> {
     let parsed = version.and_then(|version| parse_version(body, version));
     let pose = match parsed {
-        Some(ParsedTable::Pose(pose)) => pose,
+        Some(ParsedTable::Pose(pose)) => *pose,
         Some(ParsedTable::Removed | ParsedTable::Empty) => return Ok(()),
         None => {
             table.native += 1;

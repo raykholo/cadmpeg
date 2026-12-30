@@ -1166,7 +1166,7 @@ pub(crate) mod operation_pose {
                 pose.insert("last_operation_record_index".into(), operation.item.into());
                 pose.insert(
                     "last_operation_transform".into(),
-                    serde_json::json!(operation.pose),
+                    cadmpeg_core::json!(operation.pose),
                 );
                 mark_superseded_paths(r.id(), &mut fields, &steps)?;
                 *r = cadmpeg_ir::NativeRecord::new(

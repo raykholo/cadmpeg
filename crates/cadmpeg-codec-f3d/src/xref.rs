@@ -900,7 +900,7 @@ fn bind_occurrences(
 
             for placement in selected {
                 let pose = match current_pose(poses, &placement, &reference.neutron_role) {
-                    CurrentPose::One(pose) => Some(pose),
+                    CurrentPose::One(pose) => Some(*pose),
                     CurrentPose::None => None,
                     CurrentPose::Ambiguous(carriers) => {
                         ambiguous_current_poses.push((placement.carrier_record_index, carriers));
@@ -1148,7 +1148,7 @@ fn retain_unnamed(failures: &mut Vec<OccurrencePlacementFailure>, posed_placemen
 /// The component-path carriers that name one placement.
 enum CurrentPose {
     None,
-    One(crate::records::xref::XrefCurrentPose),
+    One(Box<crate::records::xref::XrefCurrentPose>),
     /// The carrier records of two or more matching carriers.
     Ambiguous(Vec<u64>),
 }
@@ -1186,14 +1186,14 @@ fn current_pose(
     else {
         return CurrentPose::None;
     };
-    CurrentPose::One(crate::records::xref::XrefCurrentPose {
+    CurrentPose::One(Box::new(crate::records::xref::XrefCurrentPose {
         carrier_record_index: pose.carrier_record_index,
         frame_bytes: pose.frame_bytes.clone().into(),
         transform,
         last_operation_record_index: None,
         last_operation_transform: None,
         superseded: false,
-    })
+    }))
 }
 
 /// Select the exact `Component Insert` constructions for one Design stream

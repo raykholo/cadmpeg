@@ -1827,7 +1827,7 @@ fn a_current_pose_names_the_timeline_item_of_the_final_table_entry() {
             let transform = pose.last_operation_transform;
             (
                 pose.last_operation_record_index,
-                transform.map(|t| t.rows()),
+                transform.map(crate::records::xref::XrefPlacementTransform::rows),
             )
         })
     };
