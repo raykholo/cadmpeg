@@ -2457,3 +2457,14 @@ Parsed by:
 | 0 | `negative_direction_slot_2` | `bool8` | little | spec | Slot 2 selects the negative direction |
 | 1 | `symmetric_total_thickness_slot_3` | `bool8` | little | spec | Slot 3 selects symmetric thickness |
 | 2 | `automatic_blending_slot_16` | `bool8` | little | spec | Slot 16 selects automatic blending |
+
+## `ufrx_model_state_suffix_v17_assembly`
+
+Spec §8 · layout: byte offsets · size: not stated
+
+Groups follow the count. Each group has a u32 key, a u32 entry count, and 16-byte entries. A 67-byte trailer follows all groups.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 10 | `prefix` | `bytes[10]` | little | spec | a 10-byte prefix |
+| 10 | 4 | `group_count` | `u32` | little | spec | a u32 group count |
