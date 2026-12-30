@@ -445,3 +445,54 @@ fn rollback_open_arcs_without_a_range_charge_their_body_once() {
         assert_eq!(losses, charged, "{:?}", result.report().losses);
     }
 }
+
+/// The middle point selects one of the two arcs between the vertices. The parameter increases from
+/// the first vertex to the second one, about the reversed normal for a clockwise edge.
+#[test]
+fn rollback_arcs_take_their_range_from_the_stored_points() {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let point = |angle: f64, major: f64, minor: f64| {
+        json!([major * angle.cos(), minor * angle.sin(), 0.002])
+    };
+    for (kind, minor) in [("CIRCLE", 0.01), ("ELLIPSE", 0.004)] {
+        for (sweep, moved, stated) in [
+            (quarter, 0.0, true),
+            (-3.0 * quarter, 0.0, true),
+            (3.0 * quarter, 0.0, true),
+            (-quarter, 0.0, true),
+            (quarter, 1e-5, false),
+        ] {
+            let at = |angle: f64| point(angle, 0.01, minor);
+            let (first, last) = (0.3, 0.3 + sweep);
+            let mut state = body(0.002);
+            state[0]["vertices"] = json!([
+                {"id":"a","point":at(first)},{"id":"b","point":at(last)}]);
+            state[0]["edges"] = json!([{"id":"arc","vertices":["a","b"],
+                "curve":{"type":kind,"origin":[0.0,0.0,0.002],"normal":[0.0,0.0,1.0],
+                    "radius":0.01,"majorAxis":[1.0,0.0,0.0],"majorRadius":0.01,"minorRadius":minor},
+                "geometry":{"startPoint":at(first),"endPoint":at(last),
+                    "midPoint":point(first + sweep / 2.0, 0.01 + moved, minor + moved)}}]);
+            let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+            let evaluations = &result.ir().design.evaluations;
+            let records = evaluations
+                .iter()
+                .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+                .find(|records| !records.edges.is_empty())
+                .unwrap();
+            let range = records.edges[0].param_range();
+            assert_eq!(range.is_some(), stated, "{kind} {sweep} {moved}");
+            let charged = result.report().losses.iter().any(|loss| {
+                loss.code.to_string() == "onshape/history.evaluation-arc-range-unstated"
+            });
+            assert_eq!(charged, !stated, "{kind} {sweep} {moved}");
+            if let Some(range) = range {
+                let [from, to] = range.get();
+                assert!((to - from - sweep.abs()).abs() < 1e-9, "{kind} {sweep}");
+                let curve = json::to_value(&records.curves[0]).unwrap();
+                let axis = curve["geometry"]["value"]["axis"]["z"].as_f64().unwrap();
+                assert_eq!(axis, sweep.signum(), "{kind} {sweep}");
+            }
+            crate::test_support::review::validate(result);
+        }
+    }
+}

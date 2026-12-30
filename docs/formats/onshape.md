@@ -2482,9 +2482,13 @@ decode, with the subject `Part Studio rollback states`, when a state uses it:
 - A torus takes its stored `axis` as the axis of revolution and `origin` as the
   center (ONSHAPE-032). Loss: `onshape/history.evaluation-torus-axis-assumed`.
 
-A circle or ellipse edge with two end vertices keeps no parameter range, so the
-decoded state does not name which of the two arcs between the vertices is the
-edge. Each body with such edges charges
+A circle or ellipse edge with two end vertices takes its parameter range from
+`geometry.startPoint`, `geometry.midPoint` and `geometry.endPoint`. The start and
+end points are the first and the second vertex; `midPoint` selects one of the two
+arcs between them. An edge that runs clockwise about its stored `normal` takes
+the reversed axis, so its parameter increases from the first vertex to the
+second. Where a point is absent, lies off the curve, or differs from its vertex by
+more than 1e-4 mm, the edge keeps no parameter range, and its body charges
 `onshape/history.evaluation-arc-range-unstated`.
 
 An unreadable state reports

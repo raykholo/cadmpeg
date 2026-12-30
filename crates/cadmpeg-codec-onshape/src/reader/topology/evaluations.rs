@@ -21,6 +21,7 @@ use super::{optional_rows, point as xyz, rows, text, vector, Inputs};
 use crate::loss::OnshapeLossCode;
 use crate::reader::id;
 
+mod arcs;
 mod boundaries;
 mod input_picks;
 
@@ -215,10 +216,10 @@ fn records(
         )?;
         report.push_coded(native, OnshapeLossCode::EvaluationBoundaryPartial,
             "rollback body uses one general region and shell; exporter must store region and shell membership to prove that grouping; this loss does not mark retained face loops or edge endpoints incomplete");
-        let mut vertices = std::collections::BTreeSet::new();
+        let mut vertices = BTreeMap::new();
         for vertex in optional_rows(body, "vertices")? {
-            let native = text(vertex, "id")?;
-            vertices.insert(native);
+            let place = vertex.get("point").map(|at| vector(at, 1000.0));
+            vertices.insert(text(vertex, "id")?, place.and_then(Result::ok));
         }
         let mut members = Vec::new();
         let first_edge = topology.edges.len();
@@ -228,17 +229,21 @@ fn records(
             let edge_id = id("edge", edge_native);
             let curve_id = id("curve", text(edge, "id")?);
             let curve = edge.get("curve").unwrap_or(&Value::Null);
-            let geometry = retained_carrier(curve, edge_native, false, report, assumed);
+            let mut geometry = retained_carrier(curve, edge_native, false, report, assumed);
+            let mut places = None;
             let ends = match optional_rows(edge, "vertices")?
                 .iter()
                 .map(Value::as_str)
                 .collect::<Option<Vec<_>>>()
                 .as_deref()
             {
-                Some([start, end]) if vertices.contains(start) && vertices.contains(end) => {
+                Some([start, end])
+                    if vertices.contains_key(start) && vertices.contains_key(end) =>
+                {
+                    places = vertices[start].zip(vertices[end]);
                     json!({"start":id("vertex", start),"end":id("vertex", end)})
                 }
-                Some([closed]) if vertices.contains(closed) => {
+                Some([closed]) if vertices.contains_key(closed) => {
                     json!({"start":id("vertex", closed),"end":id("vertex", closed)})
                 }
                 _ => Value::Null,
@@ -247,6 +252,7 @@ fn records(
             let ends = if ends.is_null() {
                 match stated_ends(edge)? {
                     Some((start, end)) if !(circle && start == end) => {
+                        places = Some((start, end));
                         let mut minted = Vec::new();
                         for (role, position) in [("start", start), ("end", end)] {
                             let native = format!("{edge_native}/{role}");
@@ -272,17 +278,27 @@ fn records(
                     "rollback open edge has no end vertices or end points and is omitted; exporter must store its end vertex ids and points or geometry.startPoint and geometry.endPoint");
                 continue;
             }
-            add(
-                &mut topology.curves,
-                json!({"id":curve_id,"geometry":&geometry}),
-            )?;
             let mut record = json!({"id":edge_id,"carrier":{"curve":curve_id}});
+            let conic = matches!(
+                geometry.pointer("/value/kind").and_then(Value::as_str),
+                Some("circle" | "ellipse")
+            );
+            if conic && !ends.is_null() && ends["start"] != ends["end"] {
+                let interval = places
+                    .zip(geometry.get_mut("value"))
+                    .and_then(|((start, end), curve)| arcs::interval(edge, curve, [start, end]));
+                match interval {
+                    Some(interval) => record["carrier"]["param_range"] = json!(interval),
+                    None => open_arcs += 1,
+                }
+            }
             if !ends.is_null() {
-                let ellipse =
-                    geometry.pointer("/value/kind").and_then(Value::as_str) == Some("ellipse");
-                open_arcs += usize::from((circle || ellipse) && ends["start"] != ends["end"]);
                 record["ends"] = ends;
             }
+            add(
+                &mut topology.curves,
+                json!({"id":curve_id,"geometry":geometry}),
+            )?;
             name(
                 EntityRef::Edge(EdgeId::mint(edge_id.as_str()).map_err(|e| e.to_string())?),
                 edge_native,
@@ -295,7 +311,7 @@ fn records(
             report.push_coded(
                 native,
                 OnshapeLossCode::EvaluationArcRangeUnstated,
-                format!("{open_arcs} circle or ellipse edges of the rollback body state two end vertices and no parameter range; which of the two arcs between the vertices is the edge is not stated"),
+                format!("{open_arcs} circle or ellipse edges of the rollback body state two end vertices and no start, middle and end points on their carrier; which of the two arcs between the vertices is the edge is not stated"),
             );
         }
         let used: BTreeSet<_> = topology.edges[first_edge..]
