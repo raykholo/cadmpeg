@@ -133,6 +133,15 @@ fn an_insertion_stays_when_only_its_moved_parts_have_a_record() {
 }
 
 #[test]
+fn a_part_that_stayed_when_its_insertion_moved_keeps_its_first_place() {
+    // The insertion moved by 100 mm; the second part stands where the first placement held it.
+    let poses = vec![part(12, 496, 13.0), part(13, 497, -3.0)];
+    let (found, losses) = places(standing(poses), false);
+    assert!(near(found, [100.0, 30.0, -130.0]), "{found:?}");
+    assert_eq!(losses, [F3dLossCode::XrefContainedPose.kind()]);
+}
+
+#[test]
 fn records_that_no_position_step_wrote_together_prove_no_move() {
     let poses = || vec![part(12, 496, 13.0), part(13, 497, 7.2)];
     for (case, steps, positions) in [
@@ -178,10 +187,6 @@ fn parts_that_differ_without_proof_of_a_move_stay() {
         (
             "a carrier from before the insertion",
             standing(vec![part(12, 496, 13.0), part(7, 497, 7.2)]),
-        ),
-        (
-            "the place under the first placement",
-            standing(vec![part(12, 496, 13.0), part(13, 497, -3.0)]),
         ),
         (
             "two places of one part",

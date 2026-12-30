@@ -1410,9 +1410,9 @@ struct StatedInside {
 /// `world` is where the insertion stands. A Position step captures the poses that the parts of a
 /// design have at that time. The insertion's own current pose and the poses of the parts inside
 /// it are equally recent when one Position step wrote all of them: a part that stands elsewhere
-/// than the insertion holds it was moved. An operation that moved the insertion later, a record
-/// that gives the insertion its first placement, and two records that differ for one part leave
-/// the question open.
+/// than the insertion holds it was moved, also when it stands where the insertion's first
+/// placement held it: it stayed when the insertion moved. An operation that moved the insertion
+/// later and two records that differ for one part leave the question open.
 fn moved_inside(
     reference: &XrefReference,
     world: cadmpeg_ir::transform::Transform,
@@ -1432,13 +1432,6 @@ fn moved_inside(
         .filter(|pose| !pose.superseded)?;
     let stream = reference.placement_source.as_ref()?.stream.as_str();
     let capture = captures.writing(stream, current.carrier_record_index)?;
-    let neutral = |rows: Option<crate::records::xref::XrefPlacementTransform>| {
-        crate::design::components::neutral_affine(rows.map_or(
-            crate::xref::IDENTITY_ROWS,
-            crate::records::xref::XrefPlacementTransform::rows,
-        ))
-    };
-    let first = neutral(reference.transform)?;
     let mut moved = std::collections::BTreeMap::new();
     let mut unmoved = std::collections::BTreeMap::new();
     for part in stated {
@@ -1449,7 +1442,6 @@ fn moved_inside(
             && current
                 .last_operation_record_index
                 .is_none_or(|operation| operation < part.carrier)
-            && !contained_frames_agree(part.implied, first)
         {
             &mut moved
         } else {
