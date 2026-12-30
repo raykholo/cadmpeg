@@ -496,3 +496,44 @@ fn rollback_arcs_take_their_range_from_the_stored_points() {
         }
     }
 }
+
+#[test]
+fn a_whole_circle_of_a_rollback_state_starts_at_its_stored_start_point() {
+    let at = |angle: f64| json!([0.01 * angle.cos(), 0.01 * angle.sin(), 0.002]);
+    let (start, half) = (2.1_f64, std::f64::consts::PI);
+    for (vertices, middle, turned) in [
+        (json!([]), start + half, true),
+        (json!(["a"]), start + half, true),
+        (json!([]), start + 1.0, false),
+        (json!(["b"]), start + half, false),
+    ] {
+        let mut state = body(0.002);
+        state[0]["vertices"] = json!([
+            {"id":"a","point":at(start)},{"id":"b","point":at(start + 1.0)}]);
+        state[0]["edges"] = json!([{"id":"rim","vertices":vertices,
+            "curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],"normal":[0.0,0.0,1.0],"radius":0.01},
+            "geometry":{"startPoint":at(start),"endPoint":at(start),"midPoint":at(middle)}}]);
+        let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+        let evaluations = &result.ir().design.evaluations;
+        let records = evaluations
+            .iter()
+            .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+            .find(|records| !records.edges.is_empty())
+            .unwrap();
+        let curve = json::to_value(&records.curves[0]).unwrap();
+        let zero = &curve["geometry"]["value"]["ref_direction"];
+        let gap = (zero["x"].as_f64().unwrap() - start.cos())
+            .hypot(zero["y"].as_f64().unwrap() - start.sin());
+        assert_eq!(gap < 1e-12, turned, "{vertices} {middle}");
+        let range = records.edges[0]
+            .param_range()
+            .map(cadmpeg_ir::scalar::FiniteVector::get);
+        let whole = turned && vertices != json!([]);
+        assert_eq!(
+            range,
+            whole.then_some([0.0, 2.0 * half]),
+            "{vertices} {middle}"
+        );
+        crate::test_support::review::validate(result);
+    }
+}

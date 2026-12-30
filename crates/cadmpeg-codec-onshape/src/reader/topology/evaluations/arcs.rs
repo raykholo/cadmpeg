@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The parameter interval of a circle or ellipse edge of a stored state.
+//! The parameter interval of a circle or ellipse edge of a stored state, and the start of a whole circle.
 
 use serde_json::Value;
 
@@ -72,4 +72,43 @@ pub(super) fn interval(
         (turn(0.0, start), turn(start, end))
     };
     Some([first, first + sweep])
+}
+
+/// Turns the zero angle of the whole circle `curve` to the stored start point of `edge`, which is
+/// also its end point and, where the edge has one, its `vertex`. The stored middle point must be
+/// the opposite point. Otherwise the carrier stays as it is.
+pub(super) fn turn_to_start(
+    edge: &Value,
+    curve: &mut Value,
+    vertex: Option<[f64; 3]>,
+) -> Option<()> {
+    let geometry = edge.get("geometry")?;
+    let stored = |key| vector(geometry.get(key)?, 1000.0).ok();
+    let near = |a: [f64; 3], b: [f64; 3]| {
+        let gap = sub(a, b);
+        dot(gap, gap).sqrt() <= STORED_POINT_MM
+    };
+    let start = stored("startPoint")?;
+    let field = |key| vector(curve.get(key)?, 1.0).ok();
+    let (center, axis) = (field("center")?, field("axis")?);
+    let radius = curve.get("radius")?.as_f64()?;
+    let offset = sub(start, center);
+    let height = dot(offset, axis);
+    let radial: [f64; 3] = std::array::from_fn(|i| offset[i] - height * axis[i]);
+    let length = dot(radial, radial).sqrt();
+    if length <= STORED_POINT_MM {
+        return None;
+    }
+    let along = radial.map(|value| value / length);
+    let carried = along.map(|value| value * radius);
+    let opposite = std::array::from_fn(|i| center[i] - carried[i]);
+    if !near(offset, carried)
+        || !near(stored("endPoint")?, start)
+        || !near(stored("midPoint")?, opposite)
+        || vertex.is_some_and(|vertex| !near(vertex, start))
+    {
+        return None;
+    }
+    curve["ref_direction"] = point(along);
+    Some(())
 }

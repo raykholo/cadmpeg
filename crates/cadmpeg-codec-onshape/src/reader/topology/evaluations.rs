@@ -244,6 +244,7 @@ fn records(
                     json!({"start":id("vertex", start),"end":id("vertex", end)})
                 }
                 Some([closed]) if vertices.contains_key(closed) => {
+                    places = vertices[closed].map(|at| (at, at));
                     json!({"start":id("vertex", closed),"end":id("vertex", closed)})
                 }
                 _ => Value::Null,
@@ -290,6 +291,15 @@ fn records(
                 match interval {
                     Some(interval) => record["carrier"]["param_range"] = json!(interval),
                     None => open_arcs += 1,
+                }
+            }
+            if circle && (ends.is_null() || ends["start"] == ends["end"]) {
+                let vertex = places.map(|(at, _)| at);
+                let turned = geometry
+                    .get_mut("value")
+                    .and_then(|curve| arcs::turn_to_start(edge, curve, vertex));
+                if turned.is_some() && !ends.is_null() {
+                    record["carrier"]["param_range"] = json!([0.0, std::f64::consts::TAU]);
                 }
             }
             if !ends.is_null() {

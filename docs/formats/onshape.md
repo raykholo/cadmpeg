@@ -2497,6 +2497,11 @@ second. Where a point is absent, lies off the curve, or differs from its vertex 
 more than 1e-4 mm, the edge keeps no parameter range, and its body charges
 `onshape/history.evaluation-arc-range-unstated`.
 
+A circle edge with one end vertex or none is a whole circle. Its reference direction points from the
+center to `geometry.startPoint`, where `geometry.endPoint` and the vertex are the same point and
+`geometry.midPoint` is the opposite point, each within 1e-4 mm. With a vertex, its parameter range
+is then one whole turn. In every other case it keeps the assumed reference direction.
+
 An unreadable state reports
 `onshape/history.evaluation-unresolved`. The existing response row limits apply.
 
