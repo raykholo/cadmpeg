@@ -54,6 +54,7 @@ fn only_a_blend_proven_group_assumes_member_order_and_charges_a_loss() {
                 operands: &[],
                 identities: &[],
                 equal_radius_blend_groups: &allowed,
+                closed_members: &std::collections::HashMap::new(),
             },
             &mut losses,
         );

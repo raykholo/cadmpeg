@@ -31,6 +31,7 @@ fn a_reloaded_extension_keeps_the_edge_of_the_tail() {
             operands: std::slice::from_ref(&operand),
             identities: &[],
             equal_radius_blend_groups: &std::collections::HashSet::new(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );
@@ -156,6 +157,7 @@ fn a_tail_edge_leaves_the_assumption_of_a_side_neighbor_to_its_member() {
             operands: &operands,
             identities: &[],
             equal_radius_blend_groups: &std::collections::HashSet::new(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );

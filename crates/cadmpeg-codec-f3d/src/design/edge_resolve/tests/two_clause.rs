@@ -73,6 +73,7 @@ fn selection_of(members: &[(Option<i64>, Option<i64>, i64)]) -> Option<DesignGro
             operands: &operands,
             identities: &[],
             equal_radius_blend_groups: &std::collections::HashSet::new(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );

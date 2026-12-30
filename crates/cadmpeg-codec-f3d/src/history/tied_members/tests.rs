@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{complete, replaced_edges, ReplacedEdges};
+use super::{closed_member_slots, complete, replaced_edges, ReplacedEdges};
 use crate::design::edge_resolve::group_edges::{
-    GroupEdges, Treatment, TreatmentSet, TreatmentSize,
+    bind, BindInputs, GroupEdges, Treatment, TreatmentSet, TreatmentSize,
 };
-use crate::design::edge_resolve::{first_side_pair_note, treated_pieces_note};
+use crate::design::edge_resolve::{
+    distinct_members_note, first_side_pair_note, treated_pieces_note,
+};
 use crate::test_support::history::{
     edge_sample, face_edge_transition, history_scope, operand_group_wire, recipe_operand_reference,
     single_loop_faces,
@@ -16,18 +18,21 @@ use cadmpeg_f3d_native::history_records::{
     AsmHistoricalSurfaceRadius, AsmHistoricalTopology, AsmHistoricalTransition,
 };
 use cadmpeg_f3d_native::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
-use cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandGroup;
+use cadmpeg_f3d_native::records::topology::construction::{
+    DesignConstructionOperandGroup, DesignMemberEvidence, DesignUnresolvedMember,
+    DesignUnresolvedMemberReason,
+};
 use cadmpeg_f3d_native::records::topology::edge_identity::{
     DesignEdgeIdentityLayout, DesignEdgeIdentityOperand, DesignEdgeIdentityOperandDraft,
     DesignEdgeOperand,
 };
 use cadmpeg_f3d_native::records::topology::edge_recipe::{
-    DesignEdgeRecipeStructure, DesignTopologyRecipeSide,
+    DesignEdgeRecipeSelectorContext, DesignEdgeRecipeStructure, DesignTopologyRecipeSide,
 };
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const SCOPE_ID: &str = "f3d:Design/BulkStream.dat:scope#42";
 
@@ -278,18 +283,54 @@ fn completed_of(
     operands: &[DesignEdgeOperand],
     identities: &[DesignEdgeIdentityOperand],
 ) -> (Vec<GroupEdges>, Vec<LossNote>) {
-    let scope = scope();
-    let groups = (43..)
+    let (edges, _, losses) = completed_with_members(sets, shown, operands, identities);
+    (edges, losses)
+}
+
+/// The sets of a treatment after completion, the edges that their members take
+/// from their candidates by group id, and the losses.
+type Completed = (
+    Vec<GroupEdges>,
+    HashMap<String, Vec<Option<i64>>>,
+    Vec<LossNote>,
+);
+
+/// The sets of a fillet after completion.
+fn completed_with_members(
+    sets: &[Set<'_>],
+    shown: Option<ReplacedEdges>,
+    operands: &[DesignEdgeOperand],
+    identities: &[DesignEdgeIdentityOperand],
+) -> Completed {
+    completed_groups(&groups_of(sets), sets, true, shown, operands, identities)
+}
+
+/// The groups of `sets`, from record 43 on.
+fn groups_of(sets: &[Set<'_>]) -> Vec<DesignConstructionOperandGroup> {
+    (43..)
         .zip(sets)
         .map(|(record, (members, ..))| {
             let members = members.iter().map(|member| member.0).collect::<Vec<_>>();
             group(record, &members)
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// As [`completed_with_members`], for the sets of `groups` in a fillet or in a
+/// chamfer.
+fn completed_groups(
+    groups: &[DesignConstructionOperandGroup],
+    sets: &[Set<'_>],
+    fillet: bool,
+    shown: Option<ReplacedEdges>,
+    operands: &[DesignEdgeOperand],
+    identities: &[DesignEdgeIdentityOperand],
+) -> Completed {
+    let scope = scope();
     let mut treatment = Treatment {
         scope: &scope,
         feature: FeatureId::mint("f3d:test:feature#42").expect("identity grammar"),
-        fillet: true,
+        fillet,
         sets: groups
             .iter()
             .zip(sets)
@@ -305,7 +346,7 @@ fn completed_of(
         .into_iter()
         .collect::<HashMap<_, _>>();
     let mut losses = Vec::new();
-    complete(
+    let members = complete(
         std::slice::from_mut(&mut treatment),
         operands,
         identities,
@@ -313,7 +354,7 @@ fn completed_of(
         &mut losses,
     );
     let edges = treatment.sets.into_iter().map(|set| set.edges).collect();
-    (edges, losses)
+    (edges, members, losses)
 }
 
 #[test]
@@ -878,4 +919,379 @@ fn a_divided_edge_and_an_edge_that_two_members_name_complete_one_set() {
     let (edges, losses) = completed_of(&[(&members, stated, 3.0)], Some(seen), &operands, &[]);
     assert_eq!(edges, [GroupEdges::state(1, [19, 17, 18]).assumed()]);
     assert_eq!(losses, [treated_pieces_note(&group(43, &[54, 50, 58]))]);
+}
+
+/// A member whose recipe names `edges` with its selectors alone, in a feature
+/// that deletes the edges `deleted`.
+fn selector_member(record_index: u32, edges: &[i64], deleted: &[i64]) -> DesignEdgeOperand {
+    let mut operand = member(record_index, &[]);
+    operand.recipe_program.clear();
+    operand.recipe_structure = None;
+    operand.recipe_reference_contexts.clear();
+    operand.recipe_selectors = vec![DesignEdgeRecipeSelectorContext {
+        selector: 0,
+        clauses: Vec::new(),
+        incidence_matching_edge_slots: edges.to_vec(),
+        boundary_count_matching_edge_slots: Vec::new(),
+    }];
+    operand.transition_deleted_edge_slots = deleted.to_vec();
+    operand
+}
+
+/// The one set of a fillet whose members have the edges `candidates` by their
+/// selectors alone, where the feature deletes `deleted` and a blend replaces
+/// each edge of `blended`.
+fn selected_by_selectors(
+    candidates: &[&[i64]],
+    deleted: &[i64],
+    blended: &[i64],
+) -> (Vec<GroupEdges>, Vec<LossNote>) {
+    let members = (50..).zip(candidates.iter().copied()).collect::<Vec<_>>();
+    let operands = members
+        .iter()
+        .map(|(record, edges)| selector_member(*record, edges, deleted))
+        .collect::<Vec<_>>();
+    let blends = blended
+        .iter()
+        .map(|edge| (*edge, Some(3.0)))
+        .collect::<Vec<_>>();
+    let set = (&members[..], GroupEdges::Unread, 3.0);
+    completed_of(&[set], Some(found(&blends, &[])), &operands, &[])
+}
+
+#[test]
+fn members_whose_candidates_close_take_the_edge_set() {
+    let candidates: [&[i64]; 4] = [&[11, 12], &[11, 12], &[13, 14], &[13, 14]];
+    let deleted = [11, 12, 13, 14, 15];
+    let (edges, losses) = selected_by_selectors(&candidates, &deleted, &deleted);
+    assert_eq!(edges, [GroupEdges::state(1, [11, 12, 13, 14]).assumed()]);
+    assert_eq!(
+        losses,
+        [distinct_members_note(&group(43, &[50, 51, 52, 53]))]
+    );
+
+    // No blend replaces edge 14.
+    let (edges, losses) = selected_by_selectors(&candidates, &deleted, &[11, 12, 13]);
+    assert_eq!(edges, [GroupEdges::Unread]);
+    assert!(losses.is_empty());
+}
+
+#[test]
+fn edges_that_only_selectors_name_leave_another_set_its_own() {
+    let seen = found(&[17, 18, 19].map(|edge| (edge, Some(3.0))), &[]);
+    let selected: [(u32, &[i64]); 2] = [(58, &[]), (62, &[])];
+    let operands = [
+        member(50, &TIED),
+        member(54, &TIED),
+        selector_member(58, &[18, 19], &[17, 18, 19]),
+        selector_member(62, &[18, 19], &[17, 18, 19]),
+    ];
+    let (edges, losses) = completed_of(
+        &[tied_set(), (&selected, GroupEdges::Unread, 3.0)],
+        Some(seen),
+        &operands,
+        &[],
+    );
+    assert_eq!(
+        edges,
+        [GroupEdges::state(1, TIED).assumed(), GroupEdges::Unread]
+    );
+    assert_eq!(losses, [first_side_pair_note(&group(43, &[50, 54]))]);
+}
+
+#[test]
+fn members_whose_candidates_leave_a_choice_of_set_take_none() {
+    let open: [(&[&[i64]], &[i64]); 3] = [
+        // Two members, three edges.
+        (&[&[11, 12], &[12, 13]], &[11, 12, 13]),
+        // Two members that only one edge can take.
+        (&[&[11], &[11], &[12, 13]], &[11, 12, 13, 14]),
+        // A candidate that the transition keeps.
+        (
+            &[&[11, 12, 13], &[11, 12, 13], &[11, 12, 13]],
+            &[11, 12, 14, 15],
+        ),
+    ];
+    for (candidates, deleted) in open {
+        let blended = [11, 12, 13, 14, 15];
+        let (edges, losses) = selected_by_selectors(candidates, deleted, &blended);
+        assert_eq!(edges, [GroupEdges::Unread], "{candidates:?}");
+        assert!(losses.is_empty(), "{candidates:?}");
+    }
+}
+
+#[test]
+fn a_partial_fillet_group_closes_the_members_left_with_as_many_edges() {
+    let deleted = [21, 22, 23, 24, 25];
+    let mut settled = selector_member(50, &[], &deleted);
+    settled.recipe_selectors.clear();
+    settled.resolved_edge_slot = Some(21);
+    let operands = [
+        settled,
+        selector_member(51, &[21, 22, 23], &deleted),
+        selector_member(52, &[21, 22, 23], &deleted),
+        selector_member(53, &[24, 25], &deleted),
+    ];
+    let members: [(u32, &[i64]); 4] = [(50, &[]), (51, &[]), (52, &[]), (53, &[])];
+    let stated = GroupEdges::State {
+        state_id: 1,
+        slots: vec![21],
+        unresolved: operands[1..].iter().map(|op| op.id.clone()).collect(),
+        inferred: false,
+    };
+    let blends = deleted.map(|edge| (edge, Some(3.0)));
+    let (edges, closed_members, losses) = completed_with_members(
+        &[(&members, stated.clone(), 3.0)],
+        Some(found(&blends, &[])),
+        &operands,
+        &[],
+    );
+    assert_eq!(edges, [stated.assumed()]);
+    let mut bound = [group(43, &[50, 51, 52, 53])];
+    assert_eq!(losses, [distinct_members_note(&bound[0])]);
+    assert_eq!(
+        losses[0].code.local_code(),
+        "history.edge-selection-distinct-members-assumed"
+    );
+
+    let [edges] = <[GroupEdges; 1]>::try_from(edges).unwrap();
+    let selected = HashMap::from([(bound[0].id.clone(), edges)]);
+    let mut bind_losses = Vec::new();
+    bind(
+        &mut bound,
+        &BindInputs {
+            scopes: &[scope()],
+            histories: &[],
+            scope_histories: &HashMap::new(),
+            selected: &selected,
+            operands: &operands,
+            identities: &[],
+            equal_radius_blend_groups: &HashSet::new(),
+            closed_members: &closed_members,
+        },
+        &mut bind_losses,
+    );
+    assert!(bind_losses.is_empty());
+    let selection = bound[0].selected.as_ref().expect("partial selection");
+    assert_eq!(selection.member_slots, [Some(21), Some(22), Some(23), None]);
+    assert!(selection.slots.is_empty());
+    assert!(selection.inferred);
+    assert_eq!(
+        selection.member_evidence[3],
+        Some(DesignMemberEvidence::Unresolved(DesignUnresolvedMember {
+            reason: DesignUnresolvedMemberReason::MultipleCandidates,
+            candidate_slots: vec![24, 25],
+        }))
+    );
+}
+
+/// The members of a set that states edge 21 for its first member, with two members
+/// that share edges 17 and 18 and one that can take several edges.
+fn partial_set() -> (Vec<DesignEdgeOperand>, GroupEdges) {
+    let mut operands = vec![
+        member(50, &[21]),
+        member(54, &TIED),
+        member(58, &TIED),
+        member(62, &[22, 23]),
+    ];
+    for operand in &mut operands {
+        operand.transition_deleted_edge_slots = vec![17, 18, 21, 22, 23];
+    }
+    let stated = GroupEdges::State {
+        state_id: 1,
+        slots: vec![21],
+        unresolved: operands[1..].iter().map(|op| op.id.clone()).collect(),
+        inferred: false,
+    };
+    (operands, stated)
+}
+
+const PARTIAL_MEMBERS: [(u32, &[i64]); 4] = [(50, &[]), (54, &[]), (58, &[]), (62, &[])];
+
+#[test]
+fn a_partial_group_stays_open_where_its_transition_or_another_set_excludes_the_edges() {
+    let (operands, stated) = partial_set();
+    let set = || (&PARTIAL_MEMBERS[..], stated.clone(), 3.0);
+    let (edges, members, _) =
+        completed_with_members(&[set()], Some(ReplacedEdges::default()), &operands, &[]);
+    assert_eq!(edges, [stated.clone().assumed()]);
+    assert_eq!(
+        members["f3d:Design/BulkStream.dat:group#43"],
+        [Some(21), Some(17), Some(18), None]
+    );
+
+    // Edge 18 runs along a new face that replaces no edge there.
+    let (edges, members, losses) =
+        completed_with_members(&[set()], Some(found(&[], &[18])), &operands, &[]);
+    assert_eq!(edges, [stated.clone()]);
+    assert!(members.is_empty() && losses.is_empty());
+
+    // Another set has edge 18.
+    let own: [(u32, &[i64]); 1] = [(66, &[18])];
+    let other = GroupEdges::state(1, [18]);
+    let mut with_other = operands.clone();
+    with_other.push(member(66, &[18]));
+    let (edges, members, losses) = completed_with_members(
+        &[set(), (&own, other.clone(), 3.0)],
+        Some(ReplacedEdges::default()),
+        &with_other,
+        &[],
+    );
+    assert_eq!(edges, [stated.clone(), other]);
+    assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn a_group_with_a_lost_edge_reference_takes_no_candidates() {
+    let deleted = [11, 12];
+    let operands = [50, 51].map(|record| selector_member(record, &deleted, &deleted));
+    let members: [(u32, &[i64]); 2] = [(50, &[]), (51, &[])];
+    let sets: [Set<'_>; 1] = [(&members, GroupEdges::Unread, 3.0)];
+    let shown = found(&deleted.map(|edge| (edge, Some(3.0))), &[]);
+    let mut groups = groups_of(&sets);
+    for (lost, expected) in [
+        (false, GroupEdges::state(1, deleted).assumed()),
+        (true, GroupEdges::Unread),
+    ] {
+        if lost {
+            groups[0].lost_edge_references = vec!["f3d:Design/BulkStream.dat:lost-edge#1".into()];
+        }
+        let (edges, _, losses) =
+            completed_groups(&groups, &sets, true, Some(shown.clone()), &operands, &[]);
+        assert_eq!(edges, [expected]);
+        assert_eq!(losses.is_empty(), lost);
+    }
+
+    let (operands, stated) = partial_set();
+    let sets: [Set<'_>; 1] = [(&PARTIAL_MEMBERS, stated.clone(), 3.0)];
+    let mut groups = groups_of(&sets);
+    groups[0].lost_edge_references = vec!["f3d:Design/BulkStream.dat:lost-edge#1".into()];
+    let shown = Some(ReplacedEdges::default());
+    let (edges, members, losses) = completed_groups(&groups, &sets, true, shown, &operands, &[]);
+    assert_eq!(edges, [stated]);
+    assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn a_partial_chamfer_group_keeps_its_unresolved_members() {
+    let (operands, stated) = partial_set();
+    let sets: [Set<'_>; 1] = [(&PARTIAL_MEMBERS, stated.clone(), 3.0)];
+    let shown = Some(ReplacedEdges::default());
+    let (edges, members, losses) =
+        completed_groups(&groups_of(&sets), &sets, false, shown, &operands, &[]);
+    assert_eq!(edges, [stated]);
+    assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn the_last_open_member_completes_its_group() {
+    // The identity of the first member names edge 21, its recipe no edge that
+    // the feature treats.
+    let deleted = [21, 22, 24, 25];
+    let operands = [
+        selector_member(50, &[24, 25], &deleted),
+        selector_member(51, &[21, 22], &deleted),
+    ];
+    let stated = GroupEdges::State {
+        state_id: 1,
+        slots: vec![21],
+        unresolved: vec![operands[1].id.clone()],
+        inferred: false,
+    };
+    let members: [(u32, &[i64]); 2] = [(50, &[]), (51, &[])];
+    let (edges, members, losses) = completed_with_members(
+        &[(&members, stated, 3.0)],
+        Some(found(&[(21, Some(3.0)), (22, Some(3.0))], &[])),
+        &operands,
+        &[identity(50, 21)],
+    );
+    assert_eq!(edges, [GroupEdges::state(1, [21, 22]).assumed()]);
+    let group = group(43, &[50, 51]);
+    assert_eq!(members[&group.id], [None, Some(22)]);
+    assert_eq!(losses, [distinct_members_note(&group)]);
+}
+
+#[test]
+fn a_resolved_member_joins_the_candidates_only_in_the_state_of_the_feature() {
+    let deleted = [11, 12, 13];
+    let blends = deleted.map(|edge| (edge, Some(3.0)));
+    let members: [(u32, &[i64]); 3] = [(50, &[]), (51, &[]), (52, &[])];
+    for (state, completes) in [(None, true), (Some(1), true), (Some(2), false)] {
+        let mut resolved = selector_member(50, &[13], &deleted);
+        resolved.resolved_edge_slot = Some(13);
+        resolved.recipe_state_id = state;
+        let operands = [
+            resolved,
+            selector_member(51, &[11, 12], &deleted),
+            selector_member(52, &[11, 12], &deleted),
+        ];
+        let set = (&members[..], GroupEdges::Unread, 3.0);
+        let (edges, losses) = completed_of(&[set], Some(found(&blends, &[])), &operands, &[]);
+        let expected = if completes {
+            GroupEdges::state(1, deleted).assumed()
+        } else {
+            GroupEdges::Unread
+        };
+        assert_eq!(edges, [expected], "{state:?}");
+        assert_eq!(losses.is_empty(), !completes);
+
+        // A set without an unresolved member has no candidates to share.
+        let set = (&members[..1], GroupEdges::Unread, 3.0);
+        let (edges, losses) = completed_of(&[set], Some(found(&blends, &[])), &operands, &[]);
+        assert_eq!(edges, [GroupEdges::Unread], "{state:?}");
+        assert!(losses.is_empty());
+    }
+}
+
+fn open(edges: &[i64]) -> Option<BTreeSet<i64>> {
+    Some(edges.iter().copied().collect())
+}
+
+#[test]
+fn members_close_on_the_edges_that_other_members_leave() {
+    let shared = open(&[30, 31, 32, 33]);
+    let member_slots = [None, Some(33), None, None];
+    let candidates = [shared.clone(), None, shared.clone(), shared];
+    assert_eq!(
+        closed_member_slots(&member_slots, &candidates, true),
+        [Some(30), Some(33), Some(31), Some(32)]
+    );
+    // The members of a set without one radius are not interchangeable.
+    assert_eq!(
+        closed_member_slots(&member_slots, &candidates, false),
+        member_slots
+    );
+}
+
+#[test]
+fn a_closed_member_narrows_the_members_that_share_its_edge() {
+    for interchangeable in [true, false] {
+        assert_eq!(
+            closed_member_slots(
+                &[None, None, Some(2)],
+                &[open(&[1, 3]), open(&[1, 2]), None],
+                interchangeable,
+            ),
+            [Some(3), Some(1), Some(2)]
+        );
+    }
+}
+
+#[test]
+fn members_that_leave_a_choice_of_edges_take_none() {
+    // Fewer members than edges, more members than edges, a member with a
+    // candidate outside the others' set, and two members with one sole edge.
+    for candidates in [
+        vec![open(&[1, 2, 3]), open(&[1, 2, 3])],
+        vec![open(&[1, 2]), open(&[1, 2]), open(&[1, 2])],
+        vec![open(&[1, 2]), open(&[2, 3])],
+        vec![open(&[1]), open(&[1]), open(&[2])],
+    ] {
+        let members = vec![None; candidates.len()];
+        assert_eq!(
+            closed_member_slots(&members, &candidates, true),
+            members,
+            "{candidates:?}"
+        );
+    }
 }
