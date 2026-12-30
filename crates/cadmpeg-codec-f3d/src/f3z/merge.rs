@@ -1500,21 +1500,35 @@ fn place_contained_poses_in_members_cached(
                     if let Some(source) = crate::design::components::neutral_affine(
                         crate::xref::pose_rows(reference.transform),
                     ) {
-                        let source_pose = source_world
-                            .compose(source)
-                            .and_then(|source| source.compose(*below))
-                            .map_err(|_| {
-                                CodecError::malformed("F3Z contained source frame overflow")
-                            })?;
-                        if agree(source_pose, stored) {
-                            stored = source_world
-                                .compose(
-                                    ir.model.occurrences[instance].transform.unwrap_or_default(),
-                                )
-                                .and_then(|world| world.compose(*below))
+                        let repeated = pose_index
+                            .implied
+                            .get(target)
+                            .map(|placement| {
+                                placement.stored_below(&ir.model.occurrences, *target, *below)
+                            })
+                            .transpose()?;
+                        for direct in std::iter::once(*below).chain(repeated) {
+                            let source_pose = source_world
+                                .compose(source)
+                                .and_then(|source| source.compose(direct))
                                 .map_err(|_| {
-                                    CodecError::malformed("F3Z contained current frame overflow")
+                                    CodecError::malformed("F3Z contained source frame overflow")
                                 })?;
+                            if agree(source_pose, stored) {
+                                stored = source_world
+                                    .compose(
+                                        ir.model.occurrences[instance]
+                                            .transform
+                                            .unwrap_or_default(),
+                                    )
+                                    .and_then(|world| world.compose(direct))
+                                    .map_err(|_| {
+                                        CodecError::malformed(
+                                            "F3Z contained current frame overflow",
+                                        )
+                                    })?;
+                                break;
+                            }
                         }
                     }
                 }

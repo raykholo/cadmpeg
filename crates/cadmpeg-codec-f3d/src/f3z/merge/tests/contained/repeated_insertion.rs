@@ -18,7 +18,7 @@ use crate::loss::F3dLossCode;
 use crate::test_support::path_carrier::element;
 use crate::test_support::{local_reference, lp_utf16};
 use crate::xref::XrefTable;
-use cadmpeg_f3d_native::records::xref::XrefContainedPose;
+use cadmpeg_f3d_native::records::xref::{XrefContainedPose, XrefCurrentPose};
 
 const NESTED_ROLE: &str = "ccccdddd-eeee-ffff-0000-111122223333";
 const INSERTION: &str = "f3d:holder-0@xref:reference#0-occurrence-0";
@@ -130,6 +130,16 @@ fn assert_same(left: Transform, right: Transform) {
 fn placed(
     insertion: [[f64; 4]; 4],
 ) -> (Vec<[Transform; 2]>, Vec<cadmpeg_ir::report::loss::LossKind>) {
+    placed_below(insertion, None)
+}
+
+/// As [`placed`]. With `moved`, each holder's own current pose is that many
+/// centimetres along y from its source placement, which the paths of the
+/// placing design still state.
+fn placed_below(
+    insertion: [[f64; 4]; 4],
+    moved: Option<f64>,
+) -> (Vec<[Transform; 2]>, Vec<cadmpeg_ir::report::loss::LossKind>) {
     let definition = |id: &str| {
         ProductDefinition::new(ProductDefinitionId::mint(id).unwrap(), Storage::Embedded)
     };
@@ -164,7 +174,7 @@ fn placed(
         let boundary = add(
             format!("f3d:model:occurrence#xref-0-{instance}"),
             &native,
-            millimetres(translation(x / 10.0, 0.0, 0.0)),
+            millimetres(translation(x / 10.0, moved.unwrap_or(0.0), 0.0)),
             &holder,
         );
         scopes.insert(boundary.clone(), scope.clone());
@@ -203,6 +213,15 @@ fn placed(
             nested_retained(15752, 4224, world),
         ]);
         placing.id = native;
+        if let Some(y) = moved {
+            placing.transform = Some(translation(x / 10.0, 0.0, 0.0).try_into().unwrap());
+            placing.current_pose = Some(XrefCurrentPose {
+                carrier_record_index: 15700,
+                frame_bytes: Vec::new().into(),
+                transform: Some(translation(x / 10.0, y, 0.0).try_into().unwrap()),
+                superseded: false,
+            });
+        }
         outer.push(placing);
     }
     ir.model.product_definitions = vec![root, holder, body, nested, part];
@@ -295,4 +314,20 @@ fn a_path_that_moves_the_insertion_carries_the_contained_part_along() {
         assert_same(insertion, millimetres(turned(2.0, 0.0, 0.0)));
         assert_same(part, millimetres(translation(0.7, 0.0, 0.0)));
     }
+}
+
+/// The placing design's path can state the stored insertion in the holder's
+/// source frame while the holder stands at its own current pose. The insertion
+/// follows the holder, and the part stands where the holder's path puts it.
+#[test]
+fn a_path_in_the_source_frame_of_a_moved_holder_repeats_the_stored_insertion() {
+    let (holders, losses) = placed_below(turned(1.0, 0.0, 0.0), Some(6.0));
+    for [insertion, part] in holders {
+        assert_same(insertion, millimetres(turned(1.0, 0.0, 0.0)));
+        assert_same(
+            insertion.compose(part).unwrap(),
+            millimetres(turned(3.0, 4.0, 5.0)),
+        );
+    }
+    assert!(!losses.contains(&F3dLossCode::XrefContainedPoseNative.kind()));
 }

@@ -24,6 +24,23 @@ pub(super) struct ImpliedPlacement {
 }
 
 impl ImpliedPlacement {
+    /// `below`, the pose of `external` in an outer frame, with `external` at
+    /// its stored placement.
+    pub(super) fn stored_below(
+        &self,
+        occurrences: &[Occurrence],
+        external: usize,
+        below: Transform,
+    ) -> Result<Transform, CodecError> {
+        let local = occurrences
+            .get(external)
+            .and_then(|occurrence| occurrence.transform)
+            .unwrap_or_default();
+        below
+            .compose(pose_below(local, self.stored)?)
+            .map_err(|_| CodecError::malformed("F3Z contained source frame overflow"))
+    }
+
     /// The local placements that keep the targets at their stated poses when a
     /// component path puts `external` back at its stored placement. Empty when
     /// `after` is another placement.
