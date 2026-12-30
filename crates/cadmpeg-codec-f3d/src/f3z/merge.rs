@@ -1610,14 +1610,14 @@ impl PositionCaptures {
             item_record_indices: Vec<u64>,
         }
         #[derive(serde::Deserialize)]
-        struct Type {
+        struct Registration {
             id: String,
             type_guid: String,
             entity_ids: Vec<u64>,
         }
 
         let mut captures = Self::default();
-        for row in namespace.arena_iter_as_for_decode::<Type>(ctx, "design_types") {
+        for row in namespace.arena_iter_as_for_decode::<Registration>(ctx, "design_types") {
             let row = row?;
             if !row
                 .type_guid
