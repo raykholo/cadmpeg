@@ -1497,6 +1497,8 @@ struct MemberPoseIndex {
     /// The occurrence whose design states the pose of each posed occurrence,
     /// or `None` for the root design.
     stated: std::collections::BTreeMap<usize, Option<usize>>,
+    /// The superseded nested contained poses: reference and carrier record.
+    superseded_paths: std::collections::BTreeSet<(String, u64)>,
 }
 
 impl MemberPoseIndex {
@@ -1642,9 +1644,17 @@ impl MemberPoseIndex {
             )
             .map(|carrier| carrier.map(|carrier| (carrier.id, u64::from(carrier.record_index))))
             .collect::<Result<HashMap<_, _, cadmpeg_ir::index::FastBuildHasher>, _>>()?;
+        let mut superseded_paths = std::collections::BTreeSet::new();
         for reference in namespace.arena_iter_as_for_decode::<XrefReference>(ctx, "xref_references")
         {
             let reference = reference?;
+            superseded_paths.extend(
+                reference
+                    .nested_contained_poses
+                    .iter()
+                    .filter(|pose| pose.superseded)
+                    .map(|pose| (reference.id.clone(), pose.carrier_record_index)),
+            );
             if let Some(source) = &reference.placement_source {
                 records.insert(reference.id, source.carrier_record_index);
             }
@@ -1693,6 +1703,7 @@ impl MemberPoseIndex {
             children,
             by_native_ref,
             stated: std::collections::BTreeMap::new(),
+            superseded_paths,
             own_placed: Vec::new(),
             posed: std::collections::BTreeSet::new(),
             implied: std::collections::BTreeMap::new(),
@@ -2169,7 +2180,12 @@ fn place_contained_poses_in_members_cached(
                 .filter(|_| pass == ContainedPass::Nested)
             {
                 // A carrier that lists local owners states a saved state.
-                if !pose.owner_record_indices.is_empty() || !unique_owners(&[]) {
+                if !pose.owner_record_indices.is_empty()
+                    || !unique_owners(&[])
+                    || pose_index
+                        .superseded_paths
+                        .contains(&(reference.id.clone(), pose.carrier_record_index))
+                {
                     continue;
                 }
                 let Some(target) =

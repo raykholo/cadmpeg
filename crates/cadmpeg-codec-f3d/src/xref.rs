@@ -974,6 +974,7 @@ fn bind_occurrences(
                                 .map(crate::records::xref::XrefPlacementTransform::try_from)
                                 .transpose()
                                 .ok()?,
+                            superseded: false,
                         })
                     })
                     .collect::<Vec<_>>();
@@ -3902,7 +3903,8 @@ pub(crate) fn owned_poses_match(reference: &XrefReference) -> bool {
 }
 
 /// Re-read a reference's retained contained poses through the carrier parser
-/// and require each to name this reference's role and placement record.
+/// and require each to name this reference's role and placement record, with a
+/// `superseded` mark that fits the reference.
 pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
     if reference.contained_poses.is_empty() && reference.nested_contained_poses.is_empty() {
         return true;
@@ -3931,25 +3933,28 @@ pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
                             .map(crate::records::xref::XrefPlacementTransform::rows)
             })
     }) && reference.nested_contained_poses.iter().all(|retained| {
-        [None, Some(crate::metastream::MODERN_SERIALIZER_MAGIC)]
-            .into_iter()
-            .filter_map(|magic| nested_contained_component_path_pose(&retained.frame_bytes, magic))
-            .any(|pose| {
-                pose.carrier_record_index == retained.carrier_record_index
-                    && pose.placement_record_index == source.carrier_record_index
-                    && cross_document_carrier_matches(
-                        &pose.role,
-                        None,
-                        reference.neutron_role.as_str(),
-                        &source.frame_bytes,
-                    )
-                    && pose.path_record_indices == retained.path_record_indices
-                    && pose.owner_record_indices == retained.owner_record_indices
-                    && pose.transform
-                        == retained
-                            .transform
-                            .map(crate::records::xref::XrefPlacementTransform::rows)
-            })
+        retained.superseded == reference.supersedes(retained)
+            && [None, Some(crate::metastream::MODERN_SERIALIZER_MAGIC)]
+                .into_iter()
+                .filter_map(|magic| {
+                    nested_contained_component_path_pose(&retained.frame_bytes, magic)
+                })
+                .any(|pose| {
+                    pose.carrier_record_index == retained.carrier_record_index
+                        && pose.placement_record_index == source.carrier_record_index
+                        && cross_document_carrier_matches(
+                            &pose.role,
+                            None,
+                            reference.neutron_role.as_str(),
+                            &source.frame_bytes,
+                        )
+                        && pose.path_record_indices == retained.path_record_indices
+                        && pose.owner_record_indices == retained.owner_record_indices
+                        && pose.transform
+                            == retained
+                                .transform
+                                .map(crate::records::xref::XrefPlacementTransform::rows)
+                })
     })
 }
 

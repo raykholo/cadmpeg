@@ -289,6 +289,11 @@ pub(crate) struct XrefNestedContainedPose {
         deserialize_with = "deserialize_transform"
     )]
     pub(crate) transform: Option<XrefPlacementTransform>,
+    /// Whether the occurrence that the path names first moved after the carrier
+    /// was written. The decoder does not apply a superseded pose
+    /// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) superseded: bool,
 }
 
 /// The world pose that a component-path carrier stores for an external
@@ -384,6 +389,31 @@ pub(crate) struct XrefReference {
     /// hidden-occurrence record hides inside this external occurrence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) hidden_contained: Vec<u64>,
+}
+
+impl XrefReference {
+    /// Whether a nested contained pose of this reference is superseded.
+    ///
+    /// The last operation that moved the external occurrence writes the poses
+    /// of the occurrences inside it again. A carrier written after that
+    /// operation, without one for the first placement of its path, states where
+    /// the occurrence stood before that placement moved in its own design.
+    pub(crate) fn supersedes(&self, pose: &XrefNestedContainedPose) -> bool {
+        let Some(operation) = self
+            .current_pose
+            .as_ref()
+            .and_then(|current| current.last_operation_record_index)
+        else {
+            return false;
+        };
+        let [first, _, ..] = pose.path_record_indices.as_slice() else {
+            return false;
+        };
+        pose.carrier_record_index > operation
+            && !self.contained_poses.iter().any(|stated| {
+                stated.carrier_record_index > operation && stated.contained_record_index == *first
+            })
+    }
 }
 
 #[cfg(test)]

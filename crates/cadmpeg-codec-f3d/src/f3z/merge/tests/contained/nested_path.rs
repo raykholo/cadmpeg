@@ -2,7 +2,7 @@
 //! Component paths that name an occurrence two or more placements inside an
 //! external occurrence.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::super::{
     place_contained_poses_in_members_cached, ContainedPass, InstanceScopes, MemberPoseIndex,
@@ -13,8 +13,11 @@ use super::{
     reference, translation, NESTED_ROLE, PLACEMENT, ROLE, ROOT_COMPONENT,
 };
 use crate::loss::F3dLossCode;
-use crate::records::xref::{XrefCurrentPose, XrefNestedContainedPose, XrefReference};
+use crate::records::xref::{
+    XrefContainedPose, XrefCurrentPose, XrefNestedContainedPose, XrefReference,
+};
 use crate::test_support::local_reference;
+use crate::xref::operation_pose::LastOperation;
 use crate::xref::{nested_contained_component_path_pose, XrefTable};
 
 const CHAIN_ROLE: &str = "eeeeffff-0000-1111-2222-333344445555";
@@ -71,6 +74,7 @@ fn with_nested_path(path: [u64; 2], world: [[f64; 4]; 4]) -> XrefReference {
         path_record_indices: pose.path_record_indices,
         owner_record_indices: pose.owner_record_indices,
         transform: pose.transform.map(|rows| rows.try_into().unwrap()),
+        superseded: false,
     }];
     reference
 }
@@ -271,5 +275,109 @@ fn a_path_of_several_placements_keeps_the_occurrences_that_an_outer_design_poses
             );
         }
         assert_eq!(cached.unwrap().stated.get(&MOVED), Some(&None));
+    }
+}
+
+/// The insertion moved last in operation 20. The path (carrier 21) goes through
+/// 496, which only carrier 22 states after that operation.
+#[test]
+fn a_path_written_with_the_last_move_yields_when_its_first_placement_has_no_carrier() {
+    let base = || {
+        let mut reference = with_nested_path([496, 497], translation(9.0, 0.0, 0.0));
+        reference.nested_contained_poses[0].carrier_record_index = 21;
+        reference.current_pose = Some(XrefCurrentPose {
+            carrier_record_index: 11,
+            frame_bytes: Vec::new().into(),
+            transform: None,
+            last_operation_record_index: Some(20),
+            last_operation_transform: None,
+            superseded: false,
+        });
+        reference
+    };
+    let first = |contained_record_index: u64, carrier_record_index: u64| XrefContainedPose {
+        carrier_record_index,
+        frame_bytes: Vec::new().into(),
+        contained_record_index,
+        owner_record_indices: Vec::new(),
+        transform: None,
+    };
+    let superseded =
+        |reference: &XrefReference| reference.supersedes(&reference.nested_contained_poses[0]);
+    assert!(superseded(&base()));
+    for (contained, carrier, expected) in [(496, 22, false), (496, 19, true), (497, 22, true)] {
+        let mut reference = base();
+        reference.contained_poses = vec![first(contained, carrier)];
+        assert_eq!(superseded(&reference), expected, "{contained}, {carrier}");
+    }
+    let mut older = base();
+    older.nested_contained_poses[0].carrier_record_index = 19;
+    assert!(!superseded(&older));
+    let mut unmoved = base();
+    unmoved.current_pose = None;
+    assert!(!superseded(&unmoved));
+}
+
+/// The last operation of an insertion marks the paths that it supersedes.
+#[test]
+fn a_stated_last_operation_marks_the_paths_it_supersedes() {
+    for (item, expected) in [(11, true), (12, false)] {
+        let mut reference = with_nested_path([496, 497], translation(9.0, 0.0, 0.0));
+        reference.current_pose = Some(XrefCurrentPose {
+            carrier_record_index: 11,
+            frame_bytes: Vec::new().into(),
+            transform: None,
+            last_operation_record_index: None,
+            last_operation_transform: None,
+            superseded: false,
+        });
+        let id = reference.id.clone();
+        let (mut ir, _, _) = placed_reference_edit(reference, 10.0, |_, _| {});
+        let last = LastOperation {
+            item,
+            pose: translation(0.0, 0.0, 0.0).try_into().unwrap(),
+        };
+        crate::xref_compose::operation_pose::state_last_operations(
+            &cadmpeg_core::decode::test_support::service_decode_context(),
+            &mut ir,
+            &BTreeMap::from([(id, last)]),
+        )
+        .unwrap();
+        let references: Vec<XrefReference> = ir
+            .native
+            .namespace("f3d")
+            .unwrap()
+            .arena_as("xref_references")
+            .unwrap();
+        let [reference] = references.as_slice() else {
+            panic!("{references:?}");
+        };
+        assert_eq!(
+            reference.nested_contained_poses[0].superseded, expected,
+            "{item}"
+        );
+    }
+}
+
+/// The path states occurrence 497 at x = 90 mm; it stands at 15 mm.
+#[test]
+fn a_superseded_path_stays_native() {
+    for (superseded, x) in [(false, 90.0), (true, 15.0)] {
+        let mut reference = with_nested_path([496, 497], translation(9.0, 0.0, 0.0));
+        reference.nested_contained_poses[0].superseded = superseded;
+        let (ir, losses, _) = placed_reference_edit(reference, 10.0, |_, parents| {
+            parents[6].1 = Some(parents[5].0.clone());
+        });
+        let world: f64 = [2, 3, 5, 6]
+            .iter()
+            .map(|&position| x_of(&ir, position))
+            .sum();
+        assert!((world - x).abs() < 1e-9, "{superseded}: {world}");
+        let code = if superseded {
+            F3dLossCode::XrefContainedPoseNative
+        } else {
+            F3dLossCode::XrefContainedPose
+        };
+        assert_eq!(losses, [code.kind()], "{superseded}");
     }
 }
