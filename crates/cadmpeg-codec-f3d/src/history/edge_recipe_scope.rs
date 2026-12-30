@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::brep_source::{sole_history_for_faces, FaceMatch};
+use super::brep_source::{faces_match_source, historical_brep_source, sole_history, FaceMatch};
 use cadmpeg_f3d_native::history_records::fast_map::FastMap;
 use cadmpeg_f3d_native::history_records::AsmHistory;
 use cadmpeg_f3d_native::records::{
@@ -97,21 +97,28 @@ impl<'a> Index<'a> {
             && tags.all(|(tag, _)| self.discriminated.contains(tag.attribute_id()))
     }
 
-    fn qualified_faces(&self, scope: &DesignParameterScope) -> Vec<&'a FaceId> {
-        let mut faces = Vec::new();
-        let mut discriminated = Vec::new();
-        let mut add = |member, reference, face: &'a FaceId| {
-            if !face.as_str().starts_with("f3d:brep/")
-                && (self.primary_brep.is_none() || !face.as_str().starts_with("f3d:brep:entity#"))
-            {
-                return;
-            }
-            if self.is_discriminated(member, reference, face) {
-                discriminated.push(face);
-            } else {
-                faces.push(face);
-            }
-        };
+    /// The faces that carry one name: of `faces`, those that state their BREP
+    /// blob, each with whether only discriminated attributes tag it.
+    fn located(
+        &self,
+        member: Option<&'a str>,
+        reference: Option<i64>,
+        faces: impl Iterator<Item = &'a FaceId>,
+    ) -> Vec<(&'a FaceId, bool)> {
+        faces
+            .filter(|face| {
+                face.as_str().starts_with("f3d:brep/")
+                    || (self.primary_brep.is_some()
+                        && face.as_str().starts_with("f3d:brep:entity#"))
+            })
+            .map(|face| (face, self.is_discriminated(member, reference, face)))
+            .collect()
+    }
+
+    /// The faces of each edge-recipe name of the scope. Copied components
+    /// repeat Design references, so one name can be on faces of several blobs.
+    fn qualified_names(&self, scope: &DesignParameterScope) -> Vec<Vec<&'a FaceId>> {
+        let mut names = Vec::new();
         let key = (
             cadmpeg_f3d_native::ids::native_stream(&scope.id),
             scope.record_index,
@@ -123,50 +130,68 @@ impl<'a> Index<'a> {
                 .get(operand.recipe_id.as_str())
                 .copied()
                 .flatten();
-            for face in &operand.candidate_faces {
-                add(member, recipe, face);
-            }
+            let tagged = self.joined(member, recipe).iter().map(|&(_, face)| face);
+            names.push(self.located(member, recipe, operand.candidate_faces.iter().chain(tagged)));
             for reference in &operand.recipe_references {
                 let id = Some(reference.design_reference);
-                for face in &reference.candidate_faces {
-                    add(member, id, face);
-                }
-                for &(tag, face) in self.joined(member, id) {
-                    if tag.token.as_str() == reference.token
-                        && tag.discriminator == reference.discriminator
-                        && tag.selector == reference.selector
-                    {
-                        add(member, id, face);
-                    }
-                }
-            }
-            for &(_, face) in self.joined(member, recipe) {
-                add(member, recipe, face);
+                let tagged = self
+                    .joined(member, id)
+                    .iter()
+                    .filter(|(tag, _)| {
+                        tag.token.as_str() == reference.token
+                            && tag.discriminator == reference.discriminator
+                            && tag.selector == reference.selector
+                    })
+                    .map(|&(_, face)| face);
+                names.push(self.located(
+                    member,
+                    id,
+                    reference.candidate_faces.iter().chain(tagged),
+                ));
             }
         }
-        if faces.is_empty() {
-            discriminated
-        } else {
-            faces
-        }
+        let all_discriminated = names
+            .iter()
+            .flatten()
+            .all(|&(_, discriminated)| discriminated);
+        names
+            .into_iter()
+            .map(|faces| {
+                faces
+                    .into_iter()
+                    .filter(|&(_, discriminated)| all_discriminated || !discriminated)
+                    .map(|(face, _)| face)
+                    .collect()
+            })
+            .collect()
     }
 
+    /// The one candidate history whose blob holds a face of the scope's names,
+    /// where it holds a face of every name.
     pub(super) fn select<'h>(
         &self,
         scope: &DesignParameterScope,
         histories: &[&'h AsmHistory],
     ) -> Option<&'h AsmHistory> {
         scope.previous_history_state_id()?;
-        let mut faces = self.qualified_faces(scope);
-        if faces.iter().any(|face| !self.past.contains(face.as_str())) {
-            faces.retain(|face| !self.past.contains(face.as_str()));
+        let mut names = self.qualified_names(scope);
+        let is_past = |face: &FaceId| self.past.contains(face.as_str());
+        if names.iter().flatten().any(|face| !is_past(face)) {
+            for faces in &mut names {
+                faces.retain(|face| !is_past(face));
+            }
         }
-        faces.first()?;
-        sole_history_for_faces(
-            histories.iter().copied(),
-            &faces,
-            FaceMatch::All,
-            self.primary_brep,
-        )
+        names.retain(|faces| !faces.is_empty());
+        let holds = |faces: &[&FaceId], source: &str| {
+            faces_match_source(faces, source, FaceMatch::Any, self.primary_brep)
+        };
+        let history = sole_history(histories.iter().copied(), |source| {
+            names.iter().any(|faces| holds(faces, source))
+        })?;
+        let source = historical_brep_source(&history.id)?;
+        names
+            .iter()
+            .all(|faces| holds(faces, source))
+            .then_some(history)
     }
 }

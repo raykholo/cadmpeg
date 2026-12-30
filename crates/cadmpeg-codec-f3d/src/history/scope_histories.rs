@@ -132,7 +132,7 @@ pub(crate) fn read_scope_histories(
             insert_scope_history_binding(&mut resolved, &scope.id, &history.id);
             inferred_scopes.insert(scope.id.clone());
             losses.push(crate::loss::F3dLossCode::HistoricalEdgeRecipeHistoryInferred.note(format!(
-                "scope {}: its state pair occurs in several histories; it reads {}, whose BREP blob agrees with every qualified edge-recipe face candidate.",
+                "scope {}: its state pair occurs in several histories; it reads {}, whose BREP blob holds a face of every edge-recipe name of the scope, while no other candidate blob holds one.",
                 scope.id, history.id
             )));
         }
@@ -240,7 +240,7 @@ impl<'a> ScopeBodies<'a> {
             .map_or(&[][..], Vec::as_slice)
     }
 
-    /// The candidate history whose BREP blob holds the one body with an entity
+    /// The candidate history whose BREP blob holds every body with an entity
     /// suffix between `scope` and the next scope.
     fn suffix_history<'h>(
         &self,
@@ -253,18 +253,18 @@ impl<'a> ScopeBodies<'a> {
         let group = self.group(scope);
         let start =
             group.partition_point(|binding| binding.entity_suffix <= u64::from(scope.record_index));
-        let body = sole(
-            group[start..]
-                .iter()
-                .take_while(|binding| {
-                    next.is_none_or(|&next| binding.entity_suffix < u64::from(next))
-                })
-                .filter(|binding| {
-                    self.stored_results
-                        .get(&(occurrence, binding.entity_suffix))
-                        .is_none_or(|&owner| owner == scope.id)
-                }),
-        )?;
+        let mut bodies = group[start..]
+            .iter()
+            .take_while(|binding| next.is_none_or(|&next| binding.entity_suffix < u64::from(next)))
+            .filter(|binding| {
+                self.stored_results
+                    .get(&(occurrence, binding.entity_suffix))
+                    .is_none_or(|&owner| owner == scope.id)
+            });
+        let body = bodies.next()?;
+        if !bodies.all(|other| other.blob_name() == body.blob_name()) {
+            return None;
+        }
         let history = sole(
             candidates
                 .iter()
