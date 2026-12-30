@@ -1415,14 +1415,12 @@ fn member_component(
     feature: &cadmpeg_ir::design::feature::Feature,
     owner: &ProductDefinitionId,
 ) -> Option<ProductDefinitionId> {
-    let stream = feature
+    feature
         .native_ref
         .as_ref()
         .map(cadmpeg_ir::ids::Identity::as_str)
-        .and_then(cadmpeg_f3d_native::ids::native_stream)?;
-    cadmpeg_f3d_native::ids::document_prefix(stream)
-        .is_empty()
-        .then(|| owner.clone())
+        .and_then(cadmpeg_f3d_native::ids::native_stream)
+        .map(|_| owner.clone())
 }
 
 /// The scopes whose features leave the component unstated: Component Insert

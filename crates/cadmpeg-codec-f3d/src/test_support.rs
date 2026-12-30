@@ -39,6 +39,7 @@ pub(crate) mod flange_height_fixture;
 pub(crate) mod fold_fixture;
 pub(crate) mod hem_fixture;
 pub(crate) mod inline_mesh_fixture;
+pub(crate) mod member_components;
 pub(crate) mod mesh_design_fixture;
 pub(crate) mod mesh_feature;
 pub(crate) mod occurrence_tree;

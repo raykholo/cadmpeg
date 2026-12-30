@@ -125,6 +125,7 @@ mod inconsistent_records;
 mod inline_mesh;
 mod measured_geometry;
 mod merged_history_rows;
+mod member_components;
 mod mesh_current_bodies;
 mod modeling_history_slice;
 mod occurrence_appearances;
