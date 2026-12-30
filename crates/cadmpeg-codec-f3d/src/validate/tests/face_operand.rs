@@ -60,3 +60,27 @@ fn face_operand_rejects_overflowed_node_offset() {
         if message == "F3D face recipe node offset overflows")
     );
 }
+
+/// A split takes its tool faces at reference zero to two, and each member of its
+/// tool group.
+#[test]
+fn split_direct_face_admits_its_tool_faces_and_the_members_of_its_tool_group() {
+    use super::super::face_operands::split_direct_face_admitted;
+    use cadmpeg_f3d_native::records::recipes::ConstructionRecipeKind::{BoundedFace, Face};
+    for (ordinal, kind, in_tool_group, admitted) in [
+        (1, BoundedFace, false, true),
+        (0, Face, false, true),
+        (0, BoundedFace, false, false),
+        (2, Face, false, true),
+        (2, BoundedFace, false, false),
+        (3, Face, false, false),
+        (3, Face, true, true),
+        (3, BoundedFace, true, true),
+    ] {
+        assert_eq!(
+            split_direct_face_admitted(ordinal, kind, in_tool_group),
+            admitted,
+            "reference {ordinal} of kind {kind:?}, in the tool group: {in_tool_group}"
+        );
+    }
+}

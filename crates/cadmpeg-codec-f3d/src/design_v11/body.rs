@@ -1653,15 +1653,16 @@ fn split(
     }))
 }
 
+/// The tool that `picks` of the record `held` select.
 fn split_tool(
-    group: &DesignConstructionOperandGroup,
+    picks: Vec<Picked>,
+    held: ToolRecord,
     extend: Option<bool>,
     projected: bool,
     source_settings: &mut NativeOptions,
     source: &mut Source<'_>,
 ) -> SplitTool {
     const OPERAND: &str = "the splitting tool";
-    let picks = source.read.members(source.scope, group);
     if let Some(plane) = plane_tool(&picks, source, OPERAND) {
         if let Some(extend) = extend {
             source_settings.insert(
@@ -1673,10 +1674,7 @@ fn split_tool(
     }
     if let Some(reason) = unresolved_split_tool(&picks).filter(|_| !projected) {
         let note = F3dLossCode::FeatureSplitToolFaceUnresolved
-            .note(format!(
-                "feature {}: tool group {}: {reason}.",
-                source.feature, group.record_index
-            ))
+            .note(format!("feature {}: {held}: {reason}.", source.feature))
             .about(source.feature);
         source.assumed.push(note);
     }
@@ -1690,6 +1688,32 @@ fn split_tool(
             }
         }),
     }
+}
+
+/// The record at reference zero of a split, which holds its tool.
+#[derive(Clone, Copy)]
+enum ToolRecord {
+    Group(u32),
+    Face(u32),
+}
+
+impl std::fmt::Display for ToolRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Group(record) => write!(f, "tool group {record}"),
+            Self::Face(record) => write!(f, "tool face {record}"),
+        }
+    }
+}
+
+/// The face operand at reference zero of a split that stores no tool group.
+fn direct_tool_face<'a>(source: &Source<'a>) -> Option<&'a DesignFaceOperand> {
+    source
+        .read
+        .direct_faces(source.scope)
+        .first()
+        .copied()
+        .filter(|face| face.scope_reference_ordinal == 0)
 }
 
 pub(super) fn plane_tool(
@@ -1815,9 +1839,13 @@ fn spatial_split_method(picks: &[Picked], read: &Read<'_>) -> Option<SplitMethod
     })
 }
 
+/// A split of bodies stores its tool group, or its tool face alone, before its
+/// target group.
 fn split_body(extend: Option<bool>, source: &mut Source<'_>) -> Option<FeatureOperation> {
-    let [tool, targets] = source.read.groups(source.scope) else {
-        return None;
+    let (tool, targets) = match source.read.groups(source.scope) {
+        [tool, targets] => (tool, targets),
+        [targets] => return split_body_by_face(targets, extend, source),
+        _ => return None,
     };
     if targets.role() != DesignOperandRole::BODIES_A
         || source
@@ -1853,7 +1881,14 @@ fn split_body(extend: Option<bool>, source: &mut Source<'_>) -> Option<FeatureOp
         );
     }
     let targets = source.members(Some(targets), "the target bodies");
-    let tools = split_tool(tool, extend, method.is_some(), &mut source_settings, source);
+    let tools = split_tool(
+        picks,
+        ToolRecord::Group(tool.record_index),
+        extend,
+        method.is_some(),
+        &mut source_settings,
+        source,
+    );
     Some(split(
         targets,
         tools,
@@ -1863,8 +1898,46 @@ fn split_body(extend: Option<bool>, source: &mut Source<'_>) -> Option<FeatureOp
     ))
 }
 
-/// A split of faces stores its tool group at ordinal 0 of its reference table
-/// and the faces to split in a group of role 0x10.
+/// A split of the bodies of `targets` by the face recipe at reference zero.
+fn split_body_by_face(
+    targets: &DesignConstructionOperandGroup,
+    extend: Option<bool>,
+    source: &mut Source<'_>,
+) -> Option<FeatureOperation> {
+    use cadmpeg_f3d_native::records::recipes::ConstructionRecipeKind;
+    if targets.role() != DesignOperandRole::BODIES_A || targets.scope_reference_ordinal != 1 {
+        return None;
+    }
+    let tool =
+        direct_tool_face(source).filter(|face| face.recipe_kind == ConstructionRecipeKind::Face)?;
+    let record = tool.record_index();
+    source.assume(
+        F3dLossCode::FeatureSplitBodyDirectFaceToolAssumed,
+        format_args!(
+            "the face recipe of record {record}, which no tool group lists, is read as the splitting surface (DR-118)"
+        ),
+    );
+    let targets = source.members(Some(targets), "the target bodies");
+    let mut source_settings = NativeOptions::new();
+    let tools = split_tool(
+        vec![source.read.pick(source.scope, record)],
+        ToolRecord::Face(record),
+        extend,
+        false,
+        &mut source_settings,
+        source,
+    );
+    Some(split(
+        targets,
+        tools,
+        None,
+        PieceForm::Bodies,
+        source_settings,
+    ))
+}
+
+/// A split of faces stores its tool group, or its tool face alone, at ordinal 0
+/// of its reference table and the faces to split in a group of role 0x10.
 fn split_face(source: &mut Source<'_>) -> Option<FeatureOperation> {
     use cadmpeg_f3d_native::records::feature::split_face::{
         DesignSplitFaceDirectionReference, DesignSplitFaceMethod, DesignSplitFaceOperation,
@@ -1958,7 +2031,20 @@ fn split_face(source: &mut Source<'_>) -> Option<FeatureOperation> {
             Construction::<kinds::Direction>::new(inputs, resolved),
         ))))
     };
-    let picks = tool.map_or_else(Vec::new, |tool| source.read.members(source.scope, tool));
+    let (picks, held) = match (tool, direct_tool_face(source)) {
+        (Some(tool), _) => (
+            source.read.members(source.scope, tool),
+            Some(ToolRecord::Group(tool.record_index)),
+        ),
+        (None, Some(face)) => {
+            let record = face.record_index();
+            (
+                vec![source.read.pick(source.scope, record)],
+                Some(ToolRecord::Face(record)),
+            )
+        }
+        (None, None) => (Vec::new(), None),
+    };
     let curves = picks.iter().all(|pick| {
         matches!(
             pick.target,
@@ -1999,10 +2085,10 @@ fn split_face(source: &mut Source<'_>) -> Option<FeatureOperation> {
         }
     }
     let mut source_settings = NativeOptions::new();
-    let tools = match tool {
-        Some(tool) => {
+    let tools = match held {
+        Some(held) => {
             let projected = curves && matches!(method, Some(SplitMethod::Project(_)));
-            split_tool(tool, extend, projected, &mut source_settings, source)
+            split_tool(picks, held, extend, projected, &mut source_settings, source)
         }
         None => SplitTool::Geometry {
             tools: source.unread("the splitting tool"),

@@ -918,6 +918,8 @@ pub(crate) enum F3dLossCode {
     FeatureSurfaceExtendMethodUnresolved,
     FeatureSplitToolExtensionUnresolved,
     FeatureSplitBodyFaceToolGroupAssumed,
+    /// A `Split` scope with no tool group is cut by the face operand at reference zero.
+    FeatureSplitBodyDirectFaceToolAssumed,
     FeatureSplitToolFaceUnresolved,
     FeatureSplitSketchNormalAssumed,
     FeatureSelectionSketchOrBodyAssumed,
@@ -2144,6 +2146,9 @@ impl F3dLossCode {
             Self::FeatureSplitBodyFaceToolGroupAssumed => {
                 "feature.split-body-face-tool-group-assumed"
             }
+            Self::FeatureSplitBodyDirectFaceToolAssumed => {
+                "feature.split-body-direct-face-tool-assumed"
+            }
             Self::FeatureSplitSketchNormalAssumed => "feature.split-sketch-normal-assumed",
             Self::FeatureSelectionSketchOrBodyAssumed => "feature.selection-sketch-or-body-assumed",
             Self::FeatureDerivedSourceAssumed => "feature.derived-source-assumed",
@@ -3163,6 +3168,7 @@ impl F3dLossCode {
             | Self::FeatureSurfaceExtendMethodUnresolved
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
+            | Self::FeatureSplitBodyDirectFaceToolAssumed
             | Self::FeatureSplitToolFaceUnresolved
             | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
@@ -3978,6 +3984,7 @@ impl F3dLossCode {
             | Self::FeatureSurfaceExtendMethodUnresolved
             | Self::FeatureSplitToolExtensionUnresolved
             | Self::FeatureSplitBodyFaceToolGroupAssumed
+            | Self::FeatureSplitBodyDirectFaceToolAssumed
             | Self::FeatureSplitToolFaceUnresolved
             | Self::HoleTerminationUnresolved
             | Self::FeatureSplitSketchNormalAssumed
@@ -5057,6 +5064,7 @@ mod tests {
                 "feature.surface-extend-method-unresolved",
                 "feature.split-tool-extension-unresolved",
                 "feature.split-body-face-tool-group-assumed",
+                "feature.split-body-direct-face-tool-assumed",
                 "feature.split-tool-face-unresolved",
                 "feature.split-sketch-normal-assumed",
                 "feature.selection-sketch-or-body-assumed",
