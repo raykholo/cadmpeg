@@ -2316,7 +2316,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         &design.design_face_operands,
     ));
     losses.extend(target_losses);
-    crate::history::extrude_faces::bind(
+    let common_faces = crate::history::extrude_faces::bind(
         &extrusions,
         &sketches.planar,
         &mut crate::history::extrude_faces::Inputs {
@@ -2330,6 +2330,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
                 angular_tolerance: geometry.tolerances.angular.get(),
             },
             targets: &targets,
+            limits: &limit_places,
             histories: &design.asm_histories,
             scope_histories: &scope_histories,
         },
@@ -2348,6 +2349,10 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         },
         &mut targets,
     )?);
+    losses.extend(crate::history::extrude_faces::CommonOperandFace::charge(
+        &common_faces,
+        &design.design_face_operands,
+    ));
     let limit_faces = crate::history::extrude_target::other_component::bind(
         &extrusions,
         &mut design.design_face_operands,

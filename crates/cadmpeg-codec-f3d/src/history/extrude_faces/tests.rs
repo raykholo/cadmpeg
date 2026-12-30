@@ -8,7 +8,6 @@ use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
 use cadmpeg_f3d_native::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandRole;
 use cadmpeg_f3d_native::records::topology::extrude_selection::DesignExtrudeFaceEncoding;
-use cadmpeg_f3d_native::records::topology::face::DesignFaceOperand;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::geometry::analytic::PlaneSurface;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
@@ -151,6 +150,7 @@ impl Fixture {
                     angular_tolerance: ANGULAR_TOLERANCE,
                 },
                 targets: &self.targets,
+                limits: &HashMap::new(),
                 histories: &[],
                 scope_histories: &HashMap::new(),
             },
