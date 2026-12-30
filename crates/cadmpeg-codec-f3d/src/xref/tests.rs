@@ -203,6 +203,7 @@ fn external_reference_placements_project_as_root_occurrences_in_millimetres() {
             operation_pose: None,
             contained_poses: Vec::new(),
             owned_poses: Vec::new(),
+            nested_contained_poses: Vec::new(),
             hidden_contained: Vec::new(),
             id: "f3d:xref:reference#0-occurrence-0".into(),
             ordinal: 0,
@@ -1906,6 +1907,7 @@ mod reference_rows;
 mod compact_generation;
 mod compact_legacy_placement;
 mod local_path_closure;
+mod nested_path_pose;
 mod partial_tables;
 mod prefixed_generation;
 

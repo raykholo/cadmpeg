@@ -1634,6 +1634,7 @@ impl FinalizePath {
         &self,
         bodies: &[cadmpeg_ir::topology::Body],
         has_pending_body_source: bool,
+        scan: &ContainerScan<'_>,
     ) -> Option<std::collections::BTreeSet<cadmpeg_ir::ids::BodyId>> {
         match self {
             Self::Geometry(_) => Some(
@@ -1643,7 +1644,11 @@ impl FinalizePath {
                     .map(|body| body.id.clone())
                     .collect(),
             ),
-            Self::Bodyless(inputs) if inputs.model_body_maps_empty && !has_pending_body_source => {
+            Self::Bodyless(inputs)
+                if !has_pending_body_source
+                    && (inputs.model_body_maps_empty
+                        || bodies.is_empty() && container::brep_entries(scan).next().is_none()) =>
+            {
                 Some(std::collections::BTreeSet::new())
             }
             Self::Bodyless(_) => None,
@@ -2453,6 +2458,7 @@ impl<'a> F3dDecodeSession<'a> {
             !prereqs.design_body_members.is_empty()
                 || !prereqs.design_body_bindings.is_empty()
                 || container::text_brep_names(scan).next().is_some(),
+            scan,
         );
         let hidden_bodies = self
             .native
@@ -4081,6 +4087,16 @@ fn report_xref_placement_failures(report: &mut DecodeBody, table: &crate::xref::
             format_args!(
                 "legacy external occurrence carrier {:?} has no container reference for roles {:?}",
                 placement.carrier_record_index, placement.link_names
+            ),
+        );
+    }
+    if !table.unbound_nested_poses.is_empty() {
+        push_loss_vec(
+            &mut report.losses,
+            F3dLossCode::XrefContainedPoseNative,
+            format_args!(
+                "{} component-path carrier(s) state the pose of an occurrence several placements inside an external occurrence that no placement of this document names; those poses remain native",
+                table.unbound_nested_poses.len()
             ),
         );
     }

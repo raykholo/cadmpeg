@@ -1250,20 +1250,20 @@ impl ContainedPass {
         match self {
             Self::Ordered => !xref::contained_pose_is_nested(pose),
             Self::Nested => {
-                pose.owner_record_indices.is_empty()
+                reference.owned_poses.is_empty()
+                    && pose.owner_record_indices.is_empty()
                     && xref::contained_pose_is_nested(pose)
                     && (nested_contained_only(reference)
-                        || (reference.owned_poses.is_empty()
-                            && reference
-                                .placement_source
-                                .as_ref()
-                                .is_some_and(|placement| {
-                                    xref::component_path_names_contained(
-                                        &pose.frame_bytes,
-                                        placement.carrier_record_index,
-                                        pose.contained_record_index,
-                                    )
-                                })))
+                        || reference
+                            .placement_source
+                            .as_ref()
+                            .is_some_and(|placement| {
+                                xref::component_path_names_contained(
+                                    &pose.frame_bytes,
+                                    placement.carrier_record_index,
+                                    pose.contained_record_index,
+                                )
+                            }))
             }
         }
     }
@@ -1294,14 +1294,76 @@ impl ContainedPass {
                         .any(|pose| self.reads(reference, pose))
             }
             Self::Nested => {
-                reference.owned_poses.is_empty()
-                    && reference
+                !reference.nested_contained_poses.is_empty()
+                    || reference
                         .contained_poses
                         .iter()
                         .any(|pose| self.reads(reference, pose))
             }
         }
     }
+}
+
+/// The occurrences that each occurrence holds, by position.
+type OccurrenceChildren =
+    std::collections::HashMap<usize, Vec<usize>, cadmpeg_ir::index::FastBuildHasher>;
+
+/// The scope of an occurrence id, which every occurrence of one placed design shares.
+fn occurrence_scope(ir: &cadmpeg_ir::CadIr, position: usize) -> Option<&str> {
+    ir.model
+        .occurrences
+        .get(position)?
+        .id
+        .as_str()
+        .split_once("@model:")
+        .map(|(scope, _)| scope)
+}
+
+/// The id scope of the design that the direct children of an occurrence belong to.
+fn child_scope<'a>(
+    ir: &'a cadmpeg_ir::CadIr,
+    children: &OccurrenceChildren,
+    position: usize,
+) -> Option<&'a str> {
+    let mut scopes = children
+        .get(&position)?
+        .iter()
+        .map(|&child| occurrence_scope(ir, child));
+    let first = scopes.next()??;
+    scopes.all(|scope| scope == Some(first)).then_some(first)
+}
+
+/// The one occurrence below `position` that a placement record of the design
+/// placed there places.
+fn contained_by_record(
+    ir: &cadmpeg_ir::CadIr,
+    children: &OccurrenceChildren,
+    records: &std::collections::HashMap<String, u64, cadmpeg_ir::index::FastBuildHasher>,
+    position: usize,
+    record: u64,
+) -> Option<usize> {
+    let scope = child_scope(ir, children, position)?;
+    let mut found = None;
+    let mut stack = vec![position];
+    while let Some(parent) = stack.pop() {
+        for &child in children.get(&parent).map_or(&[][..], Vec::as_slice) {
+            // Another design placed below has its own record numbers.
+            if occurrence_scope(ir, child) != Some(scope) {
+                continue;
+            }
+            stack.push(child);
+            let placed_by = ir
+                .model
+                .occurrences
+                .get(child)
+                .and_then(|occurrence| occurrence.native_ref.as_ref())
+                .and_then(|id| records.get(id.as_str()));
+            if placed_by == Some(&record) && found.replace(child).is_some() {
+                return None;
+            }
+        }
+    }
+    found
 }
 
 /// Whether every contained carrier of the reference is of a nested design.
@@ -1372,7 +1434,11 @@ fn place_member_boundary_poses(
         tables,
         losses,
         protected,
-        instance_scopes,
+        PoseScope {
+            pass: ContainedPass::Ordered,
+            boundary: None,
+            instance_scopes,
+        },
         &mut cached,
     )
 }
@@ -1380,16 +1446,16 @@ fn place_member_boundary_poses(
 /// Places the occurrences inside each archive member placement by the
 /// component-path carriers of the member's own design (`tables`, each with
 /// the occurrence that places the member). A carrier states its pose in the
-/// frame of that placement. The occurrences of a nested member that several
-/// occurrences place sit in the placement whose instance scope
-/// (`instance_scopes`) they are in.
+/// frame of that placement, so each table takes its own boundary in `scope`.
+/// The occurrences of a nested member that several occurrences place sit in
+/// the placement whose instance scope they are in.
 fn place_member_boundary_poses_cached(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
     tables: &[(cadmpeg_ir::ids::OccurrenceId, XrefTable)],
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     protected: &mut std::collections::BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
-    instance_scopes: &InstanceScopes,
+    scope: PoseScope<'_>,
     cached: &mut Option<MemberPoseIndex>,
 ) -> Result<usize, CodecError> {
     let mut left_identity = 0usize;
@@ -1401,9 +1467,8 @@ fn place_member_boundary_poses_cached(
             losses,
             protected,
             PoseScope {
-                pass: ContainedPass::Ordered,
                 boundary: Some(boundary),
-                instance_scopes,
+                ..scope
             },
             cached,
         )?;
@@ -1427,6 +1492,142 @@ struct MemberPoseIndex {
     own_placed: Vec<OwnPlaced>,
     /// The occurrences that a component path places.
     posed: std::collections::BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
+    /// The external occurrences that the paths of contained occurrences moved.
+    implied: std::collections::BTreeMap<usize, ImpliedPlacement>,
+    /// The occurrence whose design states the pose of each posed occurrence,
+    /// or `None` for the root design.
+    stated: std::collections::BTreeMap<usize, Option<usize>>,
+    /// The superseded nested contained poses: reference and carrier record.
+    superseded_paths: std::collections::BTreeSet<(String, u64)>,
+}
+
+impl MemberPoseIndex {
+    /// The placements that keep the posed occurrences below `position` where
+    /// their component paths put them when `position` moves from the world
+    /// placement `before` to `after`. A design states a pose in its own frame,
+    /// so only the occurrences that a design outside `position` poses stay.
+    /// That design can be nested in the one whose path moves `position`: the
+    /// path states the pose of `position`, not of the occurrences below it.
+    fn kept_below(
+        &self,
+        ir: &cadmpeg_ir::CadIr,
+        position: usize,
+        before: cadmpeg_ir::transform::Transform,
+        after: cadmpeg_ir::transform::Transform,
+    ) -> Result<Vec<(usize, cadmpeg_ir::transform::Transform)>, CodecError> {
+        let overflow = |_| CodecError::malformed("F3Z kept occurrence world transform overflow");
+        let inside = |frame: usize| {
+            std::iter::successors(Some(frame), |&at| {
+                self.parent_positions.get(at).copied().flatten()
+            })
+            .take(self.parent_positions.len())
+            .any(|at| at == position)
+        };
+        let mut kept = Vec::new();
+        let mut pending = vec![(position, before, after)];
+        while let Some((parent, before, after)) = pending.pop() {
+            for &child in self.children.get(&parent).into_iter().flatten() {
+                let Some(occurrence) = ir.model.occurrences.get(child) else {
+                    continue;
+                };
+                let local = occurrence.transform.unwrap_or_default();
+                let stood = before.compose(local).map_err(overflow)?;
+                if self
+                    .stated
+                    .get(&child)
+                    .is_some_and(|frame| !frame.is_some_and(inside))
+                {
+                    let local = after
+                        .try_inverse_affine()
+                        .and_then(|inverse| inverse.compose(stood))
+                        .map_err(overflow)?;
+                    kept.push((child, local));
+                } else {
+                    pending.push((child, stood, after.compose(local).map_err(overflow)?));
+                }
+            }
+        }
+        Ok(kept)
+    }
+}
+
+/// The placement of an external occurrence that follows from the component
+/// paths of occurrences inside it.
+struct ImpliedPlacement {
+    /// The implied placement in the owner's frame.
+    local: cadmpeg_ir::transform::Transform,
+    /// The placement that the external occurrence's own record stores.
+    stored: cadmpeg_ir::transform::Transform,
+    /// The contained occurrences whose component paths give the placement.
+    targets: Vec<usize>,
+}
+
+impl ImpliedPlacement {
+    /// The placements that keep the targets where their component paths put
+    /// them when a path of the external occurrence itself puts it back at its
+    /// stored placement. The two paths then state one position each: the
+    /// external occurrence stands at its stored placement, and the contained
+    /// occurrence moved inside it. Empty when `after` is another placement.
+    fn moved_targets(
+        &self,
+        ir: &cadmpeg_ir::CadIr,
+        parent_of: impl Fn(usize) -> Option<usize>,
+        external: usize,
+        after: cadmpeg_ir::transform::Transform,
+    ) -> Result<Vec<(usize, cadmpeg_ir::transform::Transform)>, CodecError> {
+        use cadmpeg_ir::transform::Transform;
+
+        let local = |position: usize| {
+            ir.model
+                .occurrences
+                .get(position)
+                .and_then(|occurrence| occurrence.transform)
+                .unwrap_or_default()
+        };
+        if !contained_frames_agree(local(external), self.local)
+            || !contained_frames_agree(after, self.stored)
+            || contained_frames_agree(after, self.local)
+        {
+            return Ok(Vec::new());
+        }
+        let not_finite =
+            |_| CodecError::malformed("F3Z contained occurrence transform is not finite");
+        let shift = after
+            .try_inverse_affine()
+            .and_then(|inverse| inverse.compose(self.local))
+            .map_err(not_finite)?;
+        let mut moved = Vec::new();
+        for &target in &self.targets {
+            let mut between = Vec::new();
+            let mut at = parent_of(target);
+            while let Some(owner) = at.filter(|owner| *owner != external) {
+                between.push(owner);
+                if between.len() > ir.model.occurrences.len() {
+                    return Err(CodecError::malformed("F3Z occurrence owner cycle"));
+                }
+                at = parent_of(owner);
+            }
+            // A target inside another target moves with it.
+            if between.iter().any(|owner| self.targets.contains(owner)) {
+                continue;
+            }
+            let frame = between
+                .into_iter()
+                .rev()
+                .try_fold(Transform::identity(), |frame, owner| {
+                    frame.compose(local(owner))
+                })
+                .map_err(not_finite)?;
+            let placed = frame
+                .try_inverse_affine()
+                .and_then(|inverse| inverse.compose(shift))
+                .and_then(|moved| moved.compose(frame))
+                .and_then(|moved| moved.compose(local(target)))
+                .map_err(not_finite)?;
+            moved.push((target, placed));
+        }
+        Ok(moved)
+    }
 }
 
 impl MemberPoseIndex {
@@ -1445,9 +1646,17 @@ impl MemberPoseIndex {
             )
             .map(|carrier| carrier.map(|carrier| (carrier.id, u64::from(carrier.record_index))))
             .collect::<Result<HashMap<_, _, cadmpeg_ir::index::FastBuildHasher>, _>>()?;
+        let mut superseded_paths = std::collections::BTreeSet::new();
         for reference in namespace.arena_iter_as_for_decode::<XrefReference>(ctx, "xref_references")
         {
             let reference = reference?;
+            superseded_paths.extend(
+                reference
+                    .nested_contained_poses
+                    .iter()
+                    .filter(|pose| pose.superseded)
+                    .map(|pose| (reference.id.clone(), pose.carrier_record_index)),
+            );
             if let Some(source) = &reference.placement_source {
                 records.insert(reference.id, source.carrier_record_index);
             }
@@ -1495,8 +1704,11 @@ impl MemberPoseIndex {
             parent_positions,
             children,
             by_native_ref,
+            stated: std::collections::BTreeMap::new(),
+            superseded_paths,
             own_placed: Vec::new(),
             posed: std::collections::BTreeSet::new(),
+            implied: std::collections::BTreeMap::new(),
         })
     }
 }
@@ -1769,9 +1981,12 @@ fn place_contained_poses_in_members_cached(
     let mut disagreeing = 0usize;
     let mut owned_disagreeing = 0usize;
     let mut bound = BTreeSet::new();
+    let mut bound_nested = BTreeSet::new();
     let mut bound_owned = BTreeSet::new();
     let mut owned_placed = 0usize;
     let mut own_placed = Vec::new();
+    let mut inner_targets = BTreeSet::new();
+    let mut implied_targets = BTreeMap::<usize, (Transform, Vec<usize>)>::new();
     let mut qualified_constraints = false;
     let saved_state_native = references
         .iter()
@@ -1798,6 +2013,13 @@ fn place_contained_poses_in_members_cached(
                 .count()
                 == 1
         };
+        // An insertion whose own present pose is stored stands there: a carrier of
+        // a nested design places the occurrence that it names, not the insertion.
+        let keeps_own_place = pass == ContainedPass::Nested
+            && reference
+                .current_pose
+                .as_ref()
+                .is_some_and(|pose| !pose.superseded);
         for (instance, (owners, complete)) in instances.into_iter().zip(&instance_owners) {
             let independent = reference.contained_poses.iter().any(|pose| {
                 !xref::contained_pose_is_nested(pose)
@@ -1811,27 +2033,10 @@ fn place_contained_poses_in_members_cached(
                 && reference
                     .contained_poses
                     .iter()
-                    .any(|pose| pass.reads(reference, pose)));
+                    .any(|pose| pass.reads(reference, pose)))
+                || keeps_own_place;
             qualified_constraints |= independent;
-            let member_scopes = children
-                .get(&instance)
-                .into_iter()
-                .flatten()
-                .filter_map(|&child| {
-                    ir.model
-                        .occurrences
-                        .get(child)?
-                        .id
-                        .as_str()
-                        .split_once("@model:")
-                        .map(|(scope, _)| scope)
-                })
-                .collect::<BTreeSet<_>>();
-            let member_scope = if member_scopes.len() == 1 {
-                member_scopes.first().copied()
-            } else {
-                None
-            };
+            let member_scope = child_scope(ir, children, instance);
             // The merged occurrences inside this instance, by their record.
             let mut inside = BTreeMap::<u64, Vec<(usize, Transform)>>::new();
             let mut stack = vec![(instance, Transform::identity())];
@@ -1881,6 +2086,7 @@ fn place_contained_poses_in_members_cached(
                 .max()
                 .unwrap_or(0);
             let mut target_poses = BTreeMap::<usize, Vec<(usize, Transform, bool)>>::new();
+            let mut contained_targets = Vec::new();
             for (ordinal, pose) in reference.contained_poses.iter().enumerate() {
                 // A carrier lists the instance's owners from the innermost out, as
                 // far as it goes.
@@ -1909,6 +2115,7 @@ fn place_contained_poses_in_members_cached(
                     .compose(stored)
                     .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
                 if independent
+                    && !keeps_own_place
                     && owners.is_empty()
                     && reference.current_pose.is_some()
                     && reference.owned_poses.is_empty()
@@ -1957,13 +2164,62 @@ fn place_contained_poses_in_members_cached(
                 bound.insert((reference.id.as_str(), ordinal));
                 let selected = if independent { *target } else { instance };
                 let world_pose = if independent { stored } else { implied };
+                if independent {
+                    inner_targets.insert(*target);
+                } else {
+                    contained_targets.push((pose.owner_record_indices.len(), *target));
+                }
                 target_poses.entry(selected).or_default().push((
                     pose.owner_record_indices.len(),
                     world_pose,
                     false,
                 ));
             }
-            let own_pose = target_poses.is_empty() || independent;
+            let own_pose =
+                pass == ContainedPass::Ordered && (target_poses.is_empty() || independent);
+            for (ordinal, pose) in reference
+                .nested_contained_poses
+                .iter()
+                .enumerate()
+                .filter(|_| pass == ContainedPass::Nested)
+            {
+                // A carrier that lists local owners states a saved state.
+                if !pose.owner_record_indices.is_empty()
+                    || !unique_owners(&[])
+                    || pose_index
+                        .superseded_paths
+                        .contains(&(reference.id.clone(), pose.carrier_record_index))
+                {
+                    continue;
+                }
+                let Some(target) =
+                    pose.path_record_indices
+                        .iter()
+                        .try_fold(instance, |position, record| {
+                            contained_by_record(ir, children, records, position, *record)
+                        })
+                else {
+                    continue;
+                };
+                let Some(stored) =
+                    crate::design::components::neutral_affine(pose.transform.map_or(
+                        crate::xref::IDENTITY_ROWS,
+                        crate::records::xref::XrefPlacementTransform::rows,
+                    ))
+                else {
+                    continue;
+                };
+                let stored = source_world
+                    .compose(stored)
+                    .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
+                bound_nested.insert((reference.id.as_str(), ordinal));
+                qualified_constraints = true;
+                inner_targets.insert(target);
+                target_poses
+                    .entry(target)
+                    .or_default()
+                    .push((0, stored, false));
+            }
             if own_pose {
                 for (ordinal, pose) in reference.owned_poses.iter().enumerate() {
                     let reaches = |(owners, complete): &(Vec<u64>, bool)| {
@@ -2029,6 +2285,21 @@ fn place_contained_poses_in_members_cached(
                     protected.insert(occurrence.id.clone());
                 }
                 placed.push((target, first));
+                if !own_pose && target == instance && !contained_targets.is_empty() {
+                    if let Some(stored) =
+                        crate::design::components::neutral_affine(reference.transform.map_or(
+                            crate::xref::IDENTITY_ROWS,
+                            crate::records::xref::XrefPlacementTransform::rows,
+                        ))
+                    {
+                        let targets = contained_targets
+                            .iter()
+                            .filter(|(owners, _)| *owners == reach)
+                            .map(|(_, target)| *target)
+                            .collect();
+                        implied_targets.insert(instance, (stored, targets));
+                    }
+                }
                 if own_pose {
                     owned_placed += 1;
                     if *complete && reach == owners.len() {
@@ -2062,7 +2333,17 @@ fn place_contained_poses_in_members_cached(
                 .map(move |(ordinal, _)| (reference.id.as_str(), ordinal))
         })
         .filter(|key| !bound.contains(key))
-        .count();
+        .count()
+        + references
+            .iter()
+            .map(std::ops::Deref::deref)
+            .filter(|_| pass == ContainedPass::Nested)
+            .flat_map(|reference| {
+                (0..reference.nested_contained_poses.len())
+                    .map(move |ordinal| (reference.id.as_str(), ordinal))
+            })
+            .filter(|key| !bound_nested.contains(key))
+            .count();
     let owned_unbound = references
         .iter()
         .map(std::ops::Deref::deref)
@@ -2080,6 +2361,12 @@ fn place_contained_poses_in_members_cached(
     let count = placed.len() - owned_placed;
     let mut left_identity = 0usize;
     let mut posed = Vec::with_capacity(placed.len());
+    let mut implied = Vec::new();
+    let mut moved_inside = 0usize;
+    let stated = placed
+        .iter()
+        .map(|(position, _)| (*position, boundary_index))
+        .collect::<Vec<_>>();
     placed.sort_by_key(|(position, _)| {
         let mut depth = 0;
         let mut at = parent_of(*position);
@@ -2113,6 +2400,36 @@ fn place_contained_poses_in_members_cached(
             .try_inverse_affine()
             .and_then(|inverse| inverse.compose(pose))
             .map_err(|_| CodecError::malformed("F3Z contained pose is not invertible"))?;
+        if let Some((stored, targets)) = implied_targets.remove(&position) {
+            implied.push((
+                position,
+                ImpliedPlacement {
+                    local,
+                    stored,
+                    targets,
+                },
+            ));
+        } else if let Some(placement) = pose_index.implied.get(&position) {
+            for (target, transform) in placement.moved_targets(ir, parent_of, position, local)? {
+                if let Some(occurrence) = ir.model.occurrences.get_mut(target) {
+                    occurrence.transform = Some(transform);
+                    posed.push(occurrence.id.clone());
+                    moved_inside += 1;
+                }
+            }
+        }
+        if inner_targets.contains(&position) {
+            let before = parent_world
+                .compose(ir.model.occurrences[position].transform.unwrap_or_default())
+                .map_err(|_| {
+                    CodecError::malformed("F3Z occurrence world transform is not finite")
+                })?;
+            for (below, transform) in pose_index.kept_below(ir, position, before, pose)? {
+                if let Some(occurrence) = ir.model.occurrences.get_mut(below) {
+                    occurrence.transform = Some(transform);
+                }
+            }
+        }
         if let Some(occurrence) = ir.model.occurrences.get_mut(position) {
             if occurrence.transform.unwrap_or_default().rows() == Transform::identity().rows()
                 && local.rows() != Transform::identity().rows()
@@ -2124,7 +2441,14 @@ fn place_contained_poses_in_members_cached(
         }
     }
     pose_index.own_placed.extend(own_placed);
+    pose_index.stated.extend(stated);
     pose_index.posed.extend(posed);
+    pose_index.implied.extend(implied);
+    if moved_inside != 0 {
+        losses.push(F3dLossCode::XrefContainedPose.note(format!(
+            "{moved_inside} occurrence(s) inside external occurrences take the pose that their component-path carriers store; the external occurrences stand at their stored placement, which a component-path carrier of the placing design repeats"
+        )));
+    }
     if count != 0 {
         let message = if qualified_constraints {
             format!(

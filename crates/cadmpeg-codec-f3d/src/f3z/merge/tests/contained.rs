@@ -12,7 +12,10 @@ use crate::records::feature::assembly_features::{
 use crate::records::xref::{XrefContainedPose, XrefOwnedPose, XrefPlacementSource, XrefReference};
 use crate::test_support::{local_reference, typed_cross_document_reference};
 
+mod member_nested;
+mod nested_path;
 mod owner_chain;
+mod repeated_insertion;
 
 const ROLE: &str = "aaaabbbb-cccc-dddd-eeee-ffff00001111";
 const ROOT_COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
@@ -163,6 +166,7 @@ fn with_owned(
         operation_pose: None,
         contained_poses,
         owned_poses,
+        nested_contained_poses: Vec::new(),
         hidden_contained: Vec::new(),
         id: "f3d:xref:reference#0-occurrence-0".to_owned(),
         ordinal: 0,
@@ -942,6 +946,51 @@ fn independent_contained_world_poses_use_the_corrected_insertion_frame() {
             F3dLossCode::XrefOwnedPose.kind()
         ]
     );
+}
+
+#[test]
+fn a_nested_design_carrier_can_name_the_nested_occurrence_first() {
+    let world = translation(20.0, 0.3, 5.0);
+    let bytes = nested_carrier(11, false, 166, world);
+    let mut bounds = vec![24];
+    let mut end = 24;
+    for _ in 0..3 {
+        crate::bytes::take_reference(&bytes, &mut end).unwrap();
+        end += 4;
+        bounds.push(end);
+    }
+    let reordered = |order: [usize; 3]| {
+        let mut path = bytes[..24].to_vec();
+        for element in order {
+            path.extend_from_slice(&bytes[bounds[element]..bounds[element + 1]]);
+        }
+        path.extend_from_slice(&bytes[end..]);
+        path
+    };
+    // Component, document placement, nested occurrence in the source bytes.
+    for order in [[2, 0, 1], [1, 2, 0]] {
+        let bytes = reordered(order);
+        let pose = crate::xref::contained_component_path_pose(&bytes, None).unwrap();
+        assert_eq!(
+            (
+                pose.component_record_index,
+                pose.contained_record_index,
+                pose.placement_record_index,
+                pose.owner_record_indices.as_slice(),
+                pose.role.as_str(),
+                pose.transform,
+            ),
+            (152, 166, 8506, &[][..], ROLE, Some(world)),
+            "{order:?}"
+        );
+        assert!(
+            crate::xref::component_path_names_contained(&bytes, 8506, 166),
+            "{order:?}"
+        );
+    }
+    // The specification gives no form with the component before the nested
+    // occurrence and the document placement last.
+    assert!(crate::xref::contained_component_path_pose(&reordered([0, 2, 1]), None).is_none());
 }
 
 #[test]

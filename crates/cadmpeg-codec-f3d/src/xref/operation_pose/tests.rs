@@ -555,6 +555,7 @@ fn reference() -> XrefReference {
         operation_pose: None,
         contained_poses: Vec::new(),
         owned_poses: Vec::new(),
+        nested_contained_poses: Vec::new(),
         hidden_contained: Vec::new(),
     }
 }

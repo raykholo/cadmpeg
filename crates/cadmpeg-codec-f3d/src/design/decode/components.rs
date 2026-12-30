@@ -103,7 +103,7 @@ pub(crate) fn decode_component_occurrences(
                     Vec::new(),
                     Vec::new(),
                     std::collections::BTreeSet::new(),
-                    0,
+                    Vec::new(),
                 )
             };
         let typed_primary: std::collections::BTreeSet<(u64, u64)> = typed_frames
@@ -160,15 +160,17 @@ pub(crate) fn decode_component_occurrences(
                 "{unread} registered local occurrence envelope(s) retain their native records because their complete field grammar is unresolved."
             )));
         }
-        if unadmitted_paths != 0 {
+        if !unadmitted_paths.is_empty() {
             losses.push(crate::loss::F3dLossCode::LocalComponentPathNative.note(format!(
-                "{unadmitted_paths} local component-path record(s) in {scope} match no admitted local path form; their poses stay native."
+                "{} local component-path record(s) in {scope} match no admitted local path form; their poses stay native.",
+                unadmitted_paths.len()
             )));
         }
         losses.extend(admitted.losses);
         given_up.extend(admitted.given_up);
         superseded += admitted.superseded;
         ambiguous_current_poses += bind_current_poses(&mut stream_occurrences, &poses);
+        bind_unread_poses(&mut stream_occurrences, &unadmitted_paths);
         paths.extend(component_paths(&scope, &stream_occurrences, path_carriers));
         occurrences.extend(stream_occurrences);
     }
@@ -441,6 +443,27 @@ pub(crate) fn bind_current_poses(
         });
     }
     ambiguous
+}
+
+/// Give each occurrence the unadmitted component-path records that name both
+/// its component and its carrier.
+pub(crate) fn bind_unread_poses(
+    occurrences: &mut [DesignComponentOccurrence],
+    paths: &[crate::xref::UnadmittedLocalPath],
+) {
+    if paths.is_empty() {
+        return;
+    }
+    for occurrence in occurrences {
+        occurrence.unread_pose_records = paths
+            .iter()
+            .filter(|path| {
+                path.elements.contains(&occurrence.component_record_index)
+                    && path.elements.contains(&u64::from(occurrence.record_index))
+            })
+            .map(|path| path.carrier_record_index)
+            .collect();
+    }
 }
 
 /// The local occurrences that two or more component-path carriers name.

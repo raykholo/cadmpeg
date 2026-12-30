@@ -86,7 +86,7 @@ impl PosePasses<'_> {
                     self.member_tables,
                     losses,
                     protected,
-                    self.instance_scopes,
+                    ordered,
                     &mut pose_index,
                 )?;
                 placed += place_contained_poses_in_members_cached(
@@ -102,16 +102,26 @@ impl PosePasses<'_> {
             },
         )?;
         left_identity += placed;
+        let nested = PoseScope {
+            pass: ContainedPass::Nested,
+            ..ordered
+        };
+        left_identity += place_member_boundary_poses_cached(
+            ctx,
+            ir,
+            self.member_tables,
+            losses,
+            &mut BTreeSet::new(),
+            nested,
+            &mut pose_index,
+        )?;
         left_identity += place_contained_poses_in_members_cached(
             ctx,
             ir,
             self.table,
             losses,
             &mut BTreeSet::new(),
-            PoseScope {
-                pass: ContainedPass::Nested,
-                ..ordered
-            },
+            nested,
             &mut pose_index,
         )?;
         let (mut own_placed, mut posed) = pose_index.map_or_else(

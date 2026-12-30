@@ -267,6 +267,35 @@ pub(crate) struct XrefContainedPose {
     pub(crate) transform: Option<XrefPlacementTransform>,
 }
 
+/// The world pose that a component-path carrier stores for one occurrence
+/// two or more placements inside an external occurrence
+/// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct XrefNestedContainedPose {
+    pub(crate) carrier_record_index: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) frame_bytes: cadmpeg_ir::native::bytes::NativeBytes,
+    /// The placement records from the referenced design's occurrence to the
+    /// placed occurrence, outermost first, each in the design that stores it.
+    pub(crate) path_record_indices: Vec<u64>,
+    /// The local occurrence carriers that hold the external occurrence,
+    /// innermost first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) owner_record_indices: Vec<u64>,
+    /// World pose in centimetres. `None` is the stored identity form.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_transform"
+    )]
+    pub(crate) transform: Option<XrefPlacementTransform>,
+    /// Whether the occurrence that the path names first moved after the carrier
+    /// was written. The decoder does not apply a superseded pose
+    /// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) superseded: bool,
+}
+
 /// The world pose that a component-path carrier stores for an external
 /// occurrence below local owners
 /// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
@@ -348,6 +377,10 @@ pub(crate) struct XrefReference {
     /// this external occurrence, each through this placement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) contained_poses: Vec<XrefContainedPose>,
+    /// World poses that component-path carriers store for occurrences two or
+    /// more placements inside this external occurrence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) nested_contained_poses: Vec<XrefNestedContainedPose>,
     /// World poses that component-path carriers store for this external
     /// occurrence below its local owners.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -356,6 +389,34 @@ pub(crate) struct XrefReference {
     /// hidden-occurrence record hides inside this external occurrence.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) hidden_contained: Vec<u64>,
+}
+
+impl XrefReference {
+    /// Whether a nested contained pose of this reference can be superseded.
+    ///
+    /// The last operation that moved the external occurrence writes the poses
+    /// of the occurrences inside it again. A carrier written with that
+    /// operation, without one for the first placement of its path, states where
+    /// the occurrence stood before that placement moved in its own design. A
+    /// timeline step between the operation and the carrier shows that the
+    /// carrier was written later: see [`Self::superseding_operation`].
+    pub(crate) fn supersedes(&self, pose: &XrefNestedContainedPose) -> bool {
+        self.superseding_operation(pose).is_some()
+    }
+
+    /// The last operation of the external occurrence, when it supersedes `pose`
+    /// unless a timeline step follows it before the carrier of `pose`.
+    pub(crate) fn superseding_operation(&self, pose: &XrefNestedContainedPose) -> Option<u64> {
+        let operation = self.current_pose.as_ref()?.last_operation_record_index?;
+        let [first, _, ..] = pose.path_record_indices.as_slice() else {
+            return None;
+        };
+        (pose.carrier_record_index > operation
+            && !self.contained_poses.iter().any(|stated| {
+                stated.carrier_record_index > operation && stated.contained_record_index == *first
+            }))
+        .then_some(operation)
+    }
 }
 
 #[cfg(test)]

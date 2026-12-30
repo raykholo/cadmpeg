@@ -1139,7 +1139,8 @@ pub(crate) mod operation_pose {
     }
 
     /// States on each current pose of `last` which timeline item wrote the final entry of the
-    /// occurrence's operation table, and the pose of that entry.
+    /// occurrence's operation table, and the pose of that entry. Marks the nested contained poses
+    /// that this operation supersedes.
     pub(crate) fn state_last_operations(
         ctx: &DecodeContext<'_>,
         ir: &mut cadmpeg_ir::CadIr,
@@ -1149,6 +1150,7 @@ pub(crate) mod operation_pose {
             return Ok(());
         }
         let ns = ir.native.namespace_mut(cadmpeg_ir::codec_id!("f3d"));
+        let steps = timeline_steps(ctx, ns)?;
         for name in ["xref_references", "design_component_occurrences"] {
             for r in ns.arenas_mut().get_mut(name).into_iter().flatten() {
                 let Some(operation) = last.get(r.id()) else {
@@ -1166,11 +1168,79 @@ pub(crate) mod operation_pose {
                     "last_operation_transform".into(),
                     serde_json::json!(operation.pose),
                 );
+                mark_superseded_paths(r.id(), &mut fields, &steps)?;
                 *r = cadmpeg_ir::NativeRecord::new(
                     cadmpeg_ir::ids::Identity::new(r.id().to_owned())
                         .map_err(CodecError::malformed)?,
                     fields,
                 )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The records of the timeline steps, by stream.
+    fn timeline_steps(
+        ctx: &DecodeContext<'_>,
+        namespace: &cadmpeg_ir::NativeNamespace,
+    ) -> Result<BTreeSet<(String, u64)>, CodecError> {
+        #[derive(serde::Deserialize)]
+        struct Step {
+            id: String,
+            record_index: u64,
+        }
+
+        let mut steps = BTreeSet::new();
+        for step in namespace.arena_iter_as_for_decode::<Step>(ctx, "design_parameter_scopes") {
+            let step = step?;
+            if let Some(stream) = crate::ids::native_stream(&step.id) {
+                steps.insert((stream.to_owned(), step.record_index));
+            }
+        }
+        Ok(steps)
+    }
+
+    fn mark_superseded_paths(
+        id: &str,
+        fields: &mut serde_json::Map<String, serde_json::Value>,
+        steps: &BTreeSet<(String, u64)>,
+    ) -> Result<(), CodecError> {
+        if !fields.contains_key("nested_contained_poses") {
+            return Ok(());
+        }
+        let mut row = fields.clone();
+        row.insert("id".into(), id.into());
+        let reference: XrefReference =
+            cadmpeg_core::serde_erase::json::from_value(serde_json::Value::Object(row))
+                .map_err(CodecError::malformed)?;
+        let Some(source) = &reference.placement_source else {
+            return Ok(());
+        };
+        let stream = &source.stream;
+        let step_between = |operation: u64, carrier: u64| {
+            use std::ops::Bound::Excluded;
+            steps
+                .range((
+                    Excluded((stream.clone(), operation)),
+                    Excluded((stream.clone(), carrier)),
+                ))
+                .next()
+                .is_some()
+        };
+        let rows = fields
+            .get_mut("nested_contained_poses")
+            .and_then(serde_json::Value::as_array_mut);
+        for (row, pose) in rows
+            .into_iter()
+            .flatten()
+            .zip(&reference.nested_contained_poses)
+        {
+            if let Some(row) = row.as_object_mut().filter(|_| {
+                reference
+                    .superseding_operation(pose)
+                    .is_some_and(|operation| !step_between(operation, pose.carrier_record_index))
+            }) {
+                row.insert("superseded".into(), true.into());
             }
         }
         Ok(())
