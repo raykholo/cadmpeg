@@ -102,6 +102,69 @@ fn the_configuration_selects_the_suppression_of_a_feature() {
     }
 }
 
+/// The document's own Part Studio states its configuration in a response of its
+/// own, by option of a list parameter.
+#[test]
+fn the_configuration_response_selects_the_suppression_of_a_feature() {
+    use cadmpeg_ir::design::dimension::Dimension;
+    for (current, default, edited, expected, assumed) in [
+        ("Capped", "Capped", true, false, false),
+        ("Plain", "Plain", false, true, false),
+        ("Plain", "Capped", false, true, true),
+        ("Capped", "Plain", true, false, true),
+        ("Other", "Other", true, true, true),
+    ] {
+        let row = |option: &str, suppressed: bool| {
+            json!({"btType":"BTMConfiguredValueByEnum-1923","namespace":"",
+                "enumName":"Kind_conf","enumValue":option,
+                "value":{"btType":"BTMParameterBoolean-144","value":suppressed}})
+        };
+        let mut history = capped(edited);
+        history["features"][1]["suppressionState"] = json!({
+            "btType":"BTMSuppressionStateConfigured-2598","configurationParameterId":"Kind",
+            "values":[row("Capped", false), row("Plain", true)]});
+        let mut table = json!({"btType":"BTConfigurationResponse-2019",
+            "configurationParameters":[{"btType":"BTMConfigurationParameterEnum-105",
+                "parameterId":"Kind","enumName":"Kind_conf","defaultValue":default}],
+            "currentConfiguration":[{"btType":"BTMParameterEnum-145",
+                "parameterId":"Kind","enumName":"Kind_conf","value":current}]});
+        let bytes = review::members(&fixture("plate-fillet"), |members| {
+            let folder = members
+                .keys()
+                .find_map(|path| path.strip_suffix("/features.json"))
+                .unwrap()
+                .to_owned();
+            let manifest: Value = json::from_slice(&members["manifest.json"]).unwrap();
+            table["sourceMicroversion"] = manifest["document"]["microversion"].clone();
+            for (name, value) in [("features", &history), ("configuration", &table)] {
+                members.insert(
+                    format!("{folder}/{name}.json"),
+                    json::to_vec(value).unwrap(),
+                );
+            }
+        });
+        let result = review::decode(&bytes);
+        let read = result
+            .ir()
+            .design
+            .features
+            .iter()
+            .find(|feature| feature.id.as_str().ends_with(":feature#Plate"))
+            .unwrap();
+        assert_eq!(
+            read.suppressed,
+            Some(Dimension::Literal(expected)),
+            "{current} {default}"
+        );
+        assert_eq!(
+            charged(&result, OnshapeLossCode::SuppressionConfigurationAssumed),
+            assumed,
+            "{current} {default}"
+        );
+        review::validate(result);
+    }
+}
+
 #[test]
 fn a_configured_studio_without_solved_sketches_charges_each_sketch() {
     for (option, stated, suppressed, charge) in [

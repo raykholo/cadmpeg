@@ -542,15 +542,15 @@ Note: The decoder reads the angle in the direction of the turn and charges `hist
 
 ## ONSHAPE-066 — Configured suppression without a stored option
 
-Question: Which stored data select the suppression of a feature that depends on a list parameter, and of a feature in a Part Studio whose configuration the bundle does not state?
+Question: Which option selects the suppression of a feature where the current and the default option of the configuration response have different suppressions, and in a Part Studio whose configuration the bundle does not state?
 
-Known: `suppressionState` lists one suppression for each value of a Boolean parameter, and the configuration string of an `external` entry selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
+Known: `suppressionState` lists one suppression for each option of a Boolean or list parameter. The configuration string of an `external` entry, or the configuration response of the Part Studio, selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
 
-Need: The feature list of a linked Part Studio with a suppression that depends on a list parameter, with its final bodies. The configuration for which the feature list of the document's own Part Studio is stored.
+Need: The feature list and the final bodies of a Part Studio whose current and default options have different suppressions.
 
 Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
 
-Note: The decoder takes `suppressed` and charges `history.suppression-configuration-assumed`.
+Note: The decoder takes the row of the current option, or `suppressed` where the bundle states no option, and charges `history.suppression-configuration-assumed`.
 
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 

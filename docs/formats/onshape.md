@@ -222,13 +222,18 @@ does not state its suppression.
 A feature whose suppression depends on the configuration stores a
 `suppressionState` with `btType` `BTMSuppressionStateConfigured-2598`. Its
 `configurationParameterId` names a configuration parameter. Each row of `values`
-gives an option of that parameter in `booleanValue` and the suppression for the
-option in `value.value`. `suppressed` states the last edit and can be the
-suppression of another configuration. For a Part Studio under a fetched prefix
-the decoder takes the row of the Boolean value that the configuration of the
-`external` entry states. Where no configuration states the value, the value is
-not Boolean, or the rows do not list it once, the decoder takes `suppressed` and
-charges `history.suppression-configuration-assumed` (ONSHAPE-066).
+gives an option of that parameter and the suppression for the option in
+`value.value`. The option is `booleanValue` for a Boolean parameter and
+`enumValue` for a list parameter. `suppressed` states the last edit and can be
+the suppression of another configuration. For a Part Studio under a fetched
+prefix the configuration of the `external` entry states the option. For another
+parameter or Part Studio, `configuration.json` beside the feature response
+states the current option in `currentConfiguration` and the default option in
+`configurationParameters`. The decoder takes the row of the stated option. Where the
+rows of the current and the default option differ, it takes the row of the
+current option and charges `history.suppression-configuration-assumed`
+(ONSHAPE-066). Where the bundle states no option, or the rows do not list it
+once, it takes `suppressed` and charges the same loss.
 
 `rollbackIndex` is the number of features before the
 rollback bar, from zero to the length of `features`. The bar stands before
