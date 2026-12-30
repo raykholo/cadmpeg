@@ -1099,6 +1099,13 @@ pub(in crate::design) fn parse_scope_sketch_placement(
     }
 }
 
+/// Whether the record at `start` opens with an entity header.
+fn is_entity_record(bytes: &[u8], start: usize) -> bool {
+    parse_settled_entity_header(bytes, start)
+        .or_else(|| parse_genesis_entity_header(bytes, start))
+        .is_some()
+}
+
 fn parse_sketch_placement_candidates(
     bytes: &[u8],
     scope_record_index: u32,
@@ -1113,7 +1120,9 @@ fn parse_sketch_placement_candidates(
         let Some(frame_length) = paired_at.checked_sub(start) else {
             continue;
         };
-        if !matches!(frame_length, 201 | 213 | 305 | 325 | 329 | 341) {
+        if !matches!(frame_length, 201 | 213 | 305 | 325 | 329 | 341)
+            || is_entity_record(&bytes[..paired_at], start)
+        {
             continue;
         }
         let Some((class_tag, after_tag)) =
