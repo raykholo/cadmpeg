@@ -1405,47 +1405,64 @@ struct StatedInside {
 }
 
 /// The occurrences inside an insertion that the placing design moved on their own, with their
-/// world poses, where the carriers give the insertion different poses.
+/// world poses, or `None` when it moved none or nothing proves it.
 ///
-/// `world` is where the insertion stands. Its own current pose has to be stored, and at least
-/// one carrier has to repeat it: the others then name parts that moved. A carrier from before
-/// the last operation that moved the insertion, one that gives the insertion its first placement,
-/// and two carriers that differ for one occurrence leave the question open.
-fn moved_inside_current(
+/// `world` is where the insertion stands. A Position step captures the poses that the parts of a
+/// design have at that time. The insertion's own current pose and the poses of the parts inside
+/// it are equally recent when one Position step wrote all of them: a part that stands elsewhere
+/// than the insertion holds it was moved. An operation that moved the insertion later, a record
+/// that gives the insertion its first placement, and two records that differ for one part leave
+/// the question open.
+fn moved_inside(
     reference: &XrefReference,
     world: cadmpeg_ir::transform::Transform,
     stated: &[StatedInside],
+    captures: &PositionCaptures,
     parent_of: &impl Fn(usize) -> Option<usize>,
 ) -> Option<Vec<(usize, cadmpeg_ir::transform::Transform)>> {
+    if stated
+        .iter()
+        .all(|part| contained_frames_agree(part.implied, world))
+    {
+        return None;
+    }
     let current = reference
         .current_pose
         .as_ref()
         .filter(|pose| !pose.superseded)?;
-    let written = current
-        .last_operation_record_index
-        .map_or(current.carrier_record_index, |operation| {
-            operation.max(current.carrier_record_index)
-        });
-    let first = crate::design::components::neutral_affine(reference.transform.map_or(
-        crate::xref::IDENTITY_ROWS,
-        crate::records::xref::XrefPlacementTransform::rows,
-    ))?;
+    let stream = reference.placement_source.as_ref()?.stream.as_str();
+    let capture = captures.writing(stream, current.carrier_record_index)?;
+    let neutral = |rows: Option<crate::records::xref::XrefPlacementTransform>| {
+        crate::design::components::neutral_affine(rows.map_or(
+            crate::xref::IDENTITY_ROWS,
+            crate::records::xref::XrefPlacementTransform::rows,
+        ))
+    };
+    let first = neutral(reference.transform)?;
     let mut moved = std::collections::BTreeMap::new();
     let mut unmoved = std::collections::BTreeMap::new();
     for part in stated {
-        if contained_frames_agree(part.implied, world) {
-            unmoved.insert(part.target, part.stored);
-        } else if part.carrier < written
-            || !part.stored.is_proper_rigid()
-            || contained_frames_agree(part.implied, first)
-            || moved
-                .insert(part.target, part.stored)
-                .is_some_and(|other| !contained_frames_agree(other, part.stored))
+        let list = if contained_frames_agree(part.implied, world) {
+            &mut unmoved
+        } else if part.stored.is_proper_rigid()
+            && captures.writing(stream, part.carrier) == Some(capture)
+            && current
+                .last_operation_record_index
+                .is_none_or(|operation| operation < part.carrier)
+            && !contained_frames_agree(part.implied, first)
+        {
+            &mut moved
+        } else {
+            return None;
+        };
+        if list
+            .insert(part.target, part.stored)
+            .is_some_and(|other| !contained_frames_agree(other, part.stored))
         {
             return None;
         }
     }
-    if unmoved.is_empty() || unmoved.keys().any(|target| moved.contains_key(target)) {
+    if unmoved.keys().any(|target| moved.contains_key(target)) {
         return None;
     }
     // A part that stays where it was keeps its place when what holds it moved.
@@ -1567,6 +1584,89 @@ struct MemberPoseIndex {
     stated: std::collections::BTreeMap<usize, Option<usize>>,
     /// The superseded nested contained poses: reference and carrier record.
     superseded_paths: std::collections::BTreeSet<(String, u64)>,
+    captures: PositionCaptures,
+}
+
+/// The timeline steps of each Design stream, and the Position steps among them.
+#[derive(Default)]
+struct PositionCaptures {
+    steps: std::collections::HashMap<
+        String,
+        std::collections::BTreeSet<u64>,
+        cadmpeg_ir::index::FastBuildHasher,
+    >,
+    /// By the folder of the stream.
+    positions: std::collections::BTreeSet<(String, u64)>,
+}
+
+impl PositionCaptures {
+    fn read(
+        ctx: &DecodeContext<'_>,
+        namespace: &cadmpeg_ir::NativeNamespace,
+    ) -> Result<Self, CodecError> {
+        #[derive(serde::Deserialize)]
+        struct Timeline {
+            id: String,
+            item_record_indices: Vec<u64>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Type {
+            id: String,
+            type_guid: String,
+            entity_ids: Vec<u64>,
+        }
+
+        let mut captures = Self::default();
+        for row in namespace.arena_iter_as_for_decode::<Type>(ctx, "design_types") {
+            let row = row?;
+            if !row
+                .type_guid
+                .eq_ignore_ascii_case(crate::design::decode::scopes::position::TYPE_GUID)
+            {
+                continue;
+            }
+            if let Some(folder) = crate::ids::native_stream(&row.id).and_then(stream_folder) {
+                captures.positions.extend(
+                    row.entity_ids
+                        .iter()
+                        .map(|record| (folder.to_owned(), *record)),
+                );
+            }
+        }
+        if captures.positions.is_empty() {
+            return Ok(captures);
+        }
+        for row in namespace.arena_iter_as_for_decode::<Timeline>(ctx, "design_feature_timelines") {
+            let row = row?;
+            if let Some(stream) = crate::ids::native_stream(&row.id) {
+                captures
+                    .steps
+                    .entry(stream.to_owned())
+                    .or_default()
+                    .extend(row.item_record_indices);
+            }
+        }
+        Ok(captures)
+    }
+
+    /// The Position step that wrote the record `record` of `stream`: the timeline step that
+    /// follows the record, when it is one.
+    fn writing(&self, stream: &str, record: u64) -> Option<u64> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let next = *self
+            .steps
+            .get(stream)?
+            .range((Excluded(record), Unbounded))
+            .next()?;
+        self.positions
+            .contains(&(stream_folder(stream)?.to_owned(), next))
+            .then_some(next)
+    }
+}
+
+/// The folder of a stream, which its segment's type table shares.
+fn stream_folder(stream: &str) -> Option<&str> {
+    stream.rsplit_once('/').map(|(folder, _)| folder)
 }
 
 impl MemberPoseIndex {
@@ -1774,6 +1874,7 @@ impl MemberPoseIndex {
             by_native_ref,
             stated: std::collections::BTreeMap::new(),
             superseded_paths,
+            captures: PositionCaptures::read(ctx, namespace)?,
             own_placed: Vec::new(),
             posed: std::collections::BTreeSet::new(),
             implied: std::collections::BTreeMap::new(),
@@ -2348,27 +2449,31 @@ fn place_contained_poses_in_members_cached(
                 let agree = poses
                     .iter()
                     .all(|pose| contained_frames_agree(*pose, first));
-                if !agree || !first.is_proper_rigid() {
-                    // The insertion can stand where its own record states it, while a
-                    // part inside it was moved.
-                    if !own_pose && target == instance && owners.is_empty() && *complete {
-                        let world = source_world
-                            .compose(ir.model.occurrences[instance].transform.unwrap_or_default())
-                            .map_err(|_| {
-                                CodecError::malformed("F3Z contained current frame overflow")
-                            })?;
-                        if let Some(moved) =
-                            moved_inside_current(reference, world, &stated_inside, &parent_of)
-                        {
-                            if let Some(occurrence) = ir.model.occurrences.get(instance) {
-                                protected.insert(occurrence.id.clone());
-                            }
-                            qualified_constraints = true;
-                            inner_targets.extend(moved.iter().map(|(target, _)| *target));
-                            placed.extend(moved);
-                            continue;
+                // The insertion can stand where its own record states it, while parts
+                // inside it were moved.
+                if !own_pose && target == instance && owners.is_empty() && *complete {
+                    let world = source_world
+                        .compose(ir.model.occurrences[instance].transform.unwrap_or_default())
+                        .map_err(|_| {
+                            CodecError::malformed("F3Z contained current frame overflow")
+                        })?;
+                    if let Some(moved) = moved_inside(
+                        reference,
+                        world,
+                        &stated_inside,
+                        &pose_index.captures,
+                        &parent_of,
+                    ) {
+                        if let Some(occurrence) = ir.model.occurrences.get(instance) {
+                            protected.insert(occurrence.id.clone());
                         }
+                        qualified_constraints = true;
+                        inner_targets.extend(moved.iter().map(|(target, _)| *target));
+                        placed.extend(moved);
+                        continue;
                     }
+                }
+                if !agree || !first.is_proper_rigid() {
                     if own_pose {
                         owned_disagreeing += 1;
                     } else {
