@@ -2331,6 +2331,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
             },
             targets: &targets,
             limits: &limit_places,
+            normals: &profile_normals,
             histories: &design.asm_histories,
             scope_histories: &scope_histories,
         },

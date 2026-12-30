@@ -15,6 +15,8 @@ use cadmpeg_ir::ids::FaceId;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::topology::Face;
 
+mod common_operand;
+
 const LINEAR_TOLERANCE: f64 = 1.0e-9;
 const ANGULAR_TOLERANCE: f64 = 1.0e-9;
 
@@ -151,6 +153,7 @@ impl Fixture {
                 },
                 targets: &self.targets,
                 limits: &HashMap::new(),
+                normals: &HashMap::new(),
                 histories: &[],
                 scope_histories: &HashMap::new(),
             },

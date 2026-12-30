@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::design::face_resolve::FaceSelection;
 use cadmpeg_core::CodecError;
 
+use super::extrude_target::across_travel::{can_end, ProfileNormals};
 use super::extrude_target::{in_group, other_component, Targets};
 use super::face_recipe::common_operand::{common_operand_face, common_operand_loss};
 use super::face_recipe::FaceRecipeIndex;
@@ -30,6 +31,7 @@ pub(crate) struct Inputs<'a> {
     pub(crate) resolution: ExtrudeFaceResolution<'a>,
     pub(crate) targets: &'a Targets,
     pub(crate) limits: &'a HashMap<String, LimitPlaces>,
+    pub(crate) normals: &'a ProfileNormals,
     pub(crate) histories: &'a [AsmHistory],
     pub(crate) scope_histories: &'a HashMap<String, String>,
 }
@@ -119,7 +121,8 @@ pub(crate) fn bind(
 
 /// Give each operand of a start or end group that no other rule selects a face
 /// for the face that every node of its recipe names. A one-sided end with an
-/// entry in the targets has its answer there.
+/// entry in the targets has its answer there. A face whose plane runs along the
+/// travel ends no side.
 fn bind_common_operands(
     extrusions: &[Extrusion<'_>],
     inputs: &mut Inputs<'_>,
@@ -157,10 +160,20 @@ fn bind_common_operands(
             let Some(topology) = history.topology(&history.states()[state.previous]) else {
                 continue;
             };
+            let normal = inputs
+                .normals
+                .get(&scope.id)
+                .filter(|_| group.extrude_face_role() == Some(DesignExtrudeFaceRole::Termination));
+            let angular_tolerance = inputs.resolution.angular_tolerance;
             selected.extend(select_common_operand_faces(
                 group,
                 inputs.resolution.operands,
                 &topology,
+                |face| {
+                    normal.is_none_or(|normal| {
+                        can_end(scope, *normal, &topology, face, angular_tolerance)
+                    })
+                },
             ));
         }
     }
@@ -180,18 +193,22 @@ fn common_face(operand: &DesignFaceOperand, group: &DesignConstructionOperandGro
     open.then(|| common_operand_face(operand)).flatten()
 }
 
+/// Give each operand of `group` that shows no face the common operand face that
+/// `admits` allows and that has a complete boundary in `topology`.
 pub(super) fn select_common_operand_faces(
     group: &DesignConstructionOperandGroup,
     operands: &mut [DesignFaceOperand],
     topology: &AsmHistoricalTopology,
+    admits: impl Fn(i64) -> bool,
 ) -> Vec<CommonOperandFace> {
     let mut index = None;
     let mut selected = Vec::new();
     for operand in operands {
         let Some(face) = common_face(operand, group).filter(|face| {
-            index
-                .get_or_insert_with(|| FaceRecipeIndex::new(topology))
-                .holds_boundary(*face)
+            admits(*face)
+                && index
+                    .get_or_insert_with(|| FaceRecipeIndex::new(topology))
+                    .holds_boundary(*face)
         }) else {
             continue;
         };

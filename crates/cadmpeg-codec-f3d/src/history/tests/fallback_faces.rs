@@ -356,7 +356,7 @@ fn bind_common_operand(lanes: &[&[i64]; 3]) -> (DesignFaceOperand, Vec<LossNote>
     })
     .unwrap();
     let topology = history.topology(&history.states()[0]).unwrap();
-    let common = select_common_operand_faces(&group, &mut bound, &topology);
+    let common = select_common_operand_faces(&group, &mut bound, &topology, |_| true);
     losses.extend(CommonOperandFace::charge(&common, &bound));
     let [bound] = bound;
     (bound, losses)
@@ -388,7 +388,7 @@ fn a_face_that_another_rule_gave_is_not_replaced_by_the_common_operand_face() {
     bound.resolved_face_slots = vec![10];
     let group = selected_start_group();
     let mut operands = [bound];
-    let common = select_common_operand_faces(&group, &mut operands, &box_topology());
+    let common = select_common_operand_faces(&group, &mut operands, &box_topology(), |_| true);
     assert_eq!(operands[0].resolved_face_slots, [10]);
     assert!(common.is_empty());
 }
