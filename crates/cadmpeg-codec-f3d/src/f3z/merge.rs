@@ -1394,6 +1394,74 @@ fn contained_frames_agree(
         })
 }
 
+/// What a component-path carrier states of an occurrence inside an insertion.
+struct StatedInside {
+    carrier: u64,
+    target: usize,
+    /// The world pose of the occurrence.
+    stored: cadmpeg_ir::transform::Transform,
+    /// The world pose this gives the insertion if the occurrence never moved inside it.
+    implied: cadmpeg_ir::transform::Transform,
+}
+
+/// The occurrences inside an insertion that the placing design moved on their own, with their
+/// world poses, where the carriers give the insertion different poses.
+///
+/// `world` is where the insertion stands. Its own current pose has to be stored, and at least
+/// one carrier has to repeat it: the others then name parts that moved. A carrier from before
+/// the last operation that moved the insertion, one that gives the insertion its first placement,
+/// and two carriers that differ for one occurrence leave the question open.
+fn moved_inside_current(
+    reference: &XrefReference,
+    world: cadmpeg_ir::transform::Transform,
+    stated: &[StatedInside],
+    parent_of: &impl Fn(usize) -> Option<usize>,
+) -> Option<Vec<(usize, cadmpeg_ir::transform::Transform)>> {
+    let current = reference
+        .current_pose
+        .as_ref()
+        .filter(|pose| !pose.superseded)?;
+    let written = current
+        .last_operation_record_index
+        .map_or(current.carrier_record_index, |operation| {
+            operation.max(current.carrier_record_index)
+        });
+    let first = crate::design::components::neutral_affine(reference.transform.map_or(
+        crate::xref::IDENTITY_ROWS,
+        crate::records::xref::XrefPlacementTransform::rows,
+    ))?;
+    let mut moved = std::collections::BTreeMap::new();
+    let mut unmoved = std::collections::BTreeMap::new();
+    for part in stated {
+        if contained_frames_agree(part.implied, world) {
+            unmoved.insert(part.target, part.stored);
+        } else if part.carrier < written
+            || !part.stored.is_proper_rigid()
+            || contained_frames_agree(part.implied, first)
+            || moved
+                .insert(part.target, part.stored)
+                .is_some_and(|other| !contained_frames_agree(other, part.stored))
+        {
+            return None;
+        }
+    }
+    if unmoved.is_empty() || unmoved.keys().any(|target| moved.contains_key(target)) {
+        return None;
+    }
+    // A part that stays where it was keeps its place when what holds it moved.
+    for (target, stored) in unmoved {
+        let mut at = parent_of(target);
+        while let Some(holder) = at {
+            if moved.contains_key(&holder) {
+                moved.insert(target, stored);
+                break;
+            }
+            at = parent_of(holder);
+        }
+    }
+    Some(moved.into_iter().collect())
+}
+
 #[cfg(test)]
 fn place_contained_poses_with_protected(
     ctx: &DecodeContext<'_>,
@@ -2087,6 +2155,7 @@ fn place_contained_poses_in_members_cached(
                 .unwrap_or(0);
             let mut target_poses = BTreeMap::<usize, Vec<(usize, Transform, bool)>>::new();
             let mut contained_targets = Vec::new();
+            let mut stated_inside = Vec::new();
             for (ordinal, pose) in reference.contained_poses.iter().enumerate() {
                 // A carrier lists the instance's owners from the innermost out, as
                 // far as it goes.
@@ -2168,6 +2237,12 @@ fn place_contained_poses_in_members_cached(
                     inner_targets.insert(*target);
                 } else {
                     contained_targets.push((pose.owner_record_indices.len(), *target));
+                    stated_inside.push(StatedInside {
+                        carrier: pose.carrier_record_index,
+                        target: *target,
+                        stored,
+                        implied,
+                    });
                 }
                 target_poses.entry(selected).or_default().push((
                     pose.owner_record_indices.len(),
@@ -2274,6 +2349,26 @@ fn place_contained_poses_in_members_cached(
                     .iter()
                     .all(|pose| contained_frames_agree(*pose, first));
                 if !agree || !first.is_proper_rigid() {
+                    // The insertion can stand where its own record states it, while a
+                    // part inside it was moved.
+                    if !own_pose && target == instance && owners.is_empty() && *complete {
+                        let world = source_world
+                            .compose(ir.model.occurrences[instance].transform.unwrap_or_default())
+                            .map_err(|_| {
+                                CodecError::malformed("F3Z contained current frame overflow")
+                            })?;
+                        if let Some(moved) =
+                            moved_inside_current(reference, world, &stated_inside, &parent_of)
+                        {
+                            if let Some(occurrence) = ir.model.occurrences.get(instance) {
+                                protected.insert(occurrence.id.clone());
+                            }
+                            qualified_constraints = true;
+                            inner_targets.extend(moved.iter().map(|(target, _)| *target));
+                            placed.extend(moved);
+                            continue;
+                        }
+                    }
                     if own_pose {
                         owned_disagreeing += 1;
                     } else {

@@ -13,6 +13,7 @@ use crate::records::xref::{XrefContainedPose, XrefOwnedPose, XrefPlacementSource
 use crate::test_support::{local_reference, typed_cross_document_reference};
 
 mod member_nested;
+mod moved_inside;
 mod nested_path;
 mod owner_chain;
 mod repeated_insertion;
