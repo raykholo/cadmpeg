@@ -18,6 +18,7 @@ use crate::history::body_closures::stable_ref;
 use crate::history::face_operand_history::OwnNameFace;
 use crate::history::face_selections::scope_selection_state;
 use crate::loss::F3dLossCode;
+use cadmpeg_f3d_native::history_records::AsmHistoricalTopology;
 use cadmpeg_f3d_native::ids::native_stream;
 use cadmpeg_f3d_native::records::entity_header::SegmentType;
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudePrologue;
@@ -177,11 +178,7 @@ pub(super) fn refuse(
             [] => active.and_then(|face| stable_ref(face.as_str())),
             _ => None,
         };
-        let along = slot.filter(|slot| {
-            exact_plane(&before, *slot)
-                .and_then(|plane| plane.normal.unit())
-                .is_some_and(|facing| facing.dot(normal).abs() <= input.angular_tolerance)
-        });
+        let along = slot.filter(|slot| runs_along(&before, *slot, normal, input.angular_tolerance));
         let Some(slot) = along else {
             continue;
         };
@@ -199,6 +196,29 @@ pub(super) fn refuse(
         }
     }
     refused
+}
+
+/// Whether `face` can end the travel of `scope` along `normal`: its plane does
+/// not run along the travel, or the faces that adjoin it can end the travel.
+pub(in crate::history) fn can_end(
+    scope: &DesignParameterScope,
+    normal: Vector3,
+    before: &AsmHistoricalTopology,
+    face: i64,
+    angular_tolerance: f64,
+) -> bool {
+    ends_at_adjoining_faces(scope) || !runs_along(before, face, normal, angular_tolerance)
+}
+
+fn runs_along(
+    before: &AsmHistoricalTopology,
+    face: i64,
+    normal: Vector3,
+    angular_tolerance: f64,
+) -> bool {
+    exact_plane(before, face)
+        .and_then(|plane| plane.normal.unit())
+        .is_some_and(|facing| facing.dot(normal).abs() <= angular_tolerance)
 }
 
 fn ends_at_adjoining_faces(scope: &DesignParameterScope) -> bool {

@@ -463,6 +463,38 @@ pub(crate) fn four_face_bounded_operand(
     operand
 }
 
+/// Give `operand` one node with two side clauses for each ordinal of `others`,
+/// whose incident pair names the prefix operand zero and that ordinal.
+pub(crate) fn set_nodes_of_first_operand(
+    operand: &mut cadmpeg_f3d_native::records::topology::face::DesignFaceOperand,
+    others: &[i32],
+) {
+    operand.recipe_program = vec![0, -1, i32::try_from(others.len()).unwrap()];
+    operand.recipe_nodes.clear();
+    for &other in others {
+        let mut fields = vec![0, -1, other, -1, 2, -1];
+        for _ in 0..2 {
+            fields.extend([3, 0, -1, 1, -1, 2, -1, 0, 0, -1]);
+        }
+        let structure = crate::test_support::with_decode_context(|ctx| {
+            crate::design::decode::operands::recipe_structure::face_recipe_structure(ctx, &fields)
+                .unwrap()
+                .unwrap()
+        });
+        let mut program = vec![-1, -1, 2];
+        program.extend(fields);
+        operand.recipe_program.extend_from_slice(&program);
+        operand.recipe_nodes.push(
+            cadmpeg_f3d_native::records::topology::face::DesignFaceRecipeNode {
+                byte_offset: 0,
+                end_byte_offset: 12,
+                program,
+                recipe_structure: Some(structure),
+            },
+        );
+    }
+}
+
 pub(crate) fn standard_prefix_operand(
 ) -> cadmpeg_f3d_native::records::topology::face::DesignFaceOperand {
     let mut operand = four_face_bounded_operand();

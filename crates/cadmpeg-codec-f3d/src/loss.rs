@@ -313,6 +313,7 @@ pub(crate) enum F3dLossCode {
     FeatureFaceRecipeFeatureSideAssumed,
     FeatureExtrudeTerminationChangedSupportAssumed,
     FeatureExtrudeFaceRecipeEveryNameAssumed,
+    FeatureExtrudeFaceRecipeCommonOperandAssumed,
     FeatureExtrudeFaceRecipeBoundFaceAssumed,
     FeatureFaceRecipeOwnNameAssumed,
     FeatureExtrudeTargetCandidateAssumed,
@@ -1403,6 +1404,9 @@ impl F3dLossCode {
             Self::FeatureExtrudeFaceRecipeEveryNameAssumed => {
                 "feature.extrude-face-recipe-every-name-assumed"
             }
+            Self::FeatureExtrudeFaceRecipeCommonOperandAssumed => {
+                "feature.extrude-face-recipe-common-operand-assumed"
+            }
             Self::FeatureExtrudeFaceRecipeBoundFaceAssumed => {
                 "feature.extrude-face-recipe-bound-face-assumed"
             }
@@ -2433,6 +2437,7 @@ impl F3dLossCode {
             | Self::HemFormAssumed
             | Self::FeatureExtrudeTerminationChangedSupportAssumed
             | Self::FeatureExtrudeFaceRecipeEveryNameAssumed
+            | Self::FeatureExtrudeFaceRecipeCommonOperandAssumed
             | Self::FeatureExtrudeFaceRecipeBoundFaceAssumed
             | Self::FeatureFaceRecipeOwnNameAssumed
             | Self::FeatureExtrudeTargetCandidateAssumed
@@ -3504,6 +3509,7 @@ impl F3dLossCode {
             | Self::FaceRecipeMatchWorkExceeded
             | Self::FeatureExtrudeTerminationChangedSupportAssumed
             | Self::FeatureExtrudeFaceRecipeEveryNameAssumed
+            | Self::FeatureExtrudeFaceRecipeCommonOperandAssumed
             | Self::FeatureExtrudeFaceRecipeBoundFaceAssumed
             | Self::FeatureFaceRecipeOwnNameAssumed
             | Self::FeatureExtrudeTargetCandidateAssumed
@@ -4545,6 +4551,7 @@ mod tests {
                 "feature.face-recipe-feature-side-assumed",
                 "feature.extrude-termination-changed-support-assumed",
                 "feature.extrude-face-recipe-every-name-assumed",
+                "feature.extrude-face-recipe-common-operand-assumed",
                 "feature.extrude-face-recipe-bound-face-assumed",
                 "feature.face-recipe-own-name-assumed",
                 "feature.extrude-target-candidate-assumed",

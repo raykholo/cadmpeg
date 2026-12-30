@@ -8,9 +8,12 @@ use std::collections::HashMap;
 use cadmpeg_ir::ids::FaceId;
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::history::extrude_faces::{select_common_operand_faces, CommonOperandFace};
 use crate::history::face_operand_history::bind_face_operand_history_candidates;
 use crate::loss::F3dLossCode;
-use crate::test_support::history::{bounded_face_operand, box_topology, recipe_operand_reference};
+use crate::test_support::history::{
+    bounded_face_operand, box_topology, recipe_operand_reference, set_nodes_of_first_operand,
+};
 use cadmpeg_f3d_native::history_records::{
     AsmDeltaState, AsmEntityVersion, AsmHistoricalPersistentSubentityTag, AsmHistory,
 };
@@ -311,4 +314,78 @@ fn standard_face_group_start_stays_native() {
     assert!(losses.is_empty());
     assert!(start.alternate_selector_candidate_faces.is_empty());
     assert!(start.resolved_face_slots.is_empty());
+}
+
+/// Bind a termination operand with two nodes that both name the first of
+/// `lanes`. The state after the feature does not hold face 20.
+fn bind_common_operand(lanes: &[&[i64]; 3]) -> (DesignFaceOperand, Vec<LossNote>) {
+    use cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandRole;
+    use cadmpeg_f3d_native::records::topology::extrude_selection::{
+        DesignExtrudeFaceEncoding, DesignExtrudeFaceRole,
+    };
+    let mut group = selected_start_group();
+    group.operand_role = DesignConstructionOperandRole::ExtrudeFaces {
+        encoding: DesignExtrudeFaceEncoding::Faces,
+        usage: DesignExtrudeFaceRole::Termination,
+    };
+    let mut operand = operand(lanes);
+    set_nodes_of_first_operand(&mut operand, &[1, 2]);
+    let mut history = history(lanes, &[]);
+    crate::test_support::history::edit(&mut history, 1, |topology, versions| {
+        topology.faces.retain(|face| *face != 20);
+        topology.face_loops.retain(|row| row.owner_ref != 20);
+        topology
+            .persistent_subentity_tags
+            .retain(|tag| tag.entity_ref != 20);
+        versions.retain(|version| version.entity_ref != 20);
+    });
+    let mut bound = [operand];
+    let mut losses = crate::test_support::with_decode_context(|ctx| {
+        bind_face_operand_history_candidates(
+            ctx,
+            &mut bound,
+            &[scope(DesignFeatureKind::Extrude)],
+            std::slice::from_ref(&group),
+            &[],
+            std::slice::from_ref(&history),
+            &HashMap::new(),
+        )
+    })
+    .unwrap();
+    let topology = history.topology(&history.states()[0]).unwrap();
+    let common = select_common_operand_faces(&group, &mut bound, &topology, |_| true);
+    losses.extend(CommonOperandFace::charge(&common, &bound));
+    let [bound] = bound;
+    (bound, losses)
+}
+
+#[test]
+fn a_termination_selects_the_common_operand_face_of_the_state_before_the_feature() {
+    let (bound, losses) = bind_common_operand(&[&[20], &[10], &[30]]);
+    assert_eq!(bound.resolved_face_slots, [20]);
+    assert!(losses.iter().any(|loss| {
+        loss.code == F3dLossCode::FeatureExtrudeFaceRecipeCommonOperandAssumed.kind()
+            && loss.message.contains(OPERAND)
+    }));
+}
+
+#[test]
+fn a_termination_with_two_common_operand_faces_stays_native() {
+    let (bound, losses) = bind_common_operand(&[&[20, 30], &[10], &[60]]);
+    assert!(bound.resolved_face_slots.is_empty());
+    assert!(bound.resolved_active_face.is_none());
+    assert!(losses
+        .iter()
+        .all(|loss| loss.code != F3dLossCode::FeatureExtrudeFaceRecipeCommonOperandAssumed.kind()));
+}
+
+#[test]
+fn a_face_that_another_rule_gave_is_not_replaced_by_the_common_operand_face() {
+    let (mut bound, _) = bind_common_operand(&[&[20], &[10], &[30]]);
+    bound.resolved_face_slots = vec![10];
+    let group = selected_start_group();
+    let mut operands = [bound];
+    let common = select_common_operand_faces(&group, &mut operands, &box_topology(), |_| true);
+    assert_eq!(operands[0].resolved_face_slots, [10]);
+    assert!(common.is_empty());
 }

@@ -14,6 +14,7 @@ use cadmpeg_ir::topology::parallel;
 
 use super::extrude_face_offset::along_face;
 use super::face_operand_history::{FaceNames, OwnNameFace};
+use super::face_recipe::common_operand::{common_operand_face, common_operand_loss};
 use super::face_recipe::{own_name::named_faces, FaceRecipeIndex, MAX_FACE_RECIPE_MATCH_WORK};
 use super::topology_rows::FacePlanes;
 use crate::design::decode::operands::limit_places::LimitPlaces;
@@ -357,6 +358,16 @@ fn reconciled(
         losses.push(undecided(&format!(
             "preceding face {slot}, with which a stored cap agrees,"
         )));
+        Some(slot)
+    });
+    let selected = selected.or_else(|| {
+        let slot = common_operand_face(operand).filter(|slot| {
+            recipe_cache
+                .entry(recipe_key)
+                .or_insert_with(|| FaceRecipeIndex::new(&before))
+                .holds_boundary(*slot)
+        })?;
+        losses.push(common_operand_loss(&operand.id, slot));
         Some(slot)
     });
     if let Some(slot) = selected {

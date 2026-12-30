@@ -7,11 +7,12 @@ use crate::history::face_operand_history::{
 };
 use crate::history::fallback_face::Withdrawals;
 use crate::test_support::extrusion::{extrusion, travel};
+use crate::test_support::history::{recipe_operand_reference, set_nodes_of_first_operand};
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_f3d_native::history_records::fast_map::FastMap;
 use cadmpeg_f3d_native::history_records::{
-    AsmDeltaState, AsmEntityVersion, AsmHistoricalCarrierBinding, AsmHistoricalFaceSense,
-    HeldTopologies,
+    AsmDeltaState, AsmEntityVersion, AsmHistoricalCarrierBinding, AsmHistoricalCoedge,
+    AsmHistoricalEdge, AsmHistoricalFaceSense, AsmHistoricalRelation, HeldTopologies,
 };
 use cadmpeg_f3d_native::records::dimensions::DesignRecipeReference;
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
@@ -299,6 +300,69 @@ fn conflicting_candidates_without_unique_cap_agreement_stay_native() {
             "feature.extrude-target-disputed"
         );
     }
+}
+
+/// Run a termination whose two recipe nodes both name the first prefix operand,
+/// which names `faces`. The two other operands name no face, and no stored cap
+/// agrees with a face.
+fn run_common_operand(faces: &[i64]) -> (Target, Vec<i64>, Vec<LossNote>) {
+    run_configured(false, 17.0, None, |_, operand, before| {
+        operand.recipe_references = [faces, &[], &[]]
+            .into_iter()
+            .zip(0..)
+            .map(|(faces, ordinal)| {
+                recipe_operand_reference(ordinal, &ordinal.to_string(), 305, faces)
+            })
+            .collect();
+        set_nodes_of_first_operand(operand, &[1, 2]);
+        before.face_loops.push(AsmHistoricalRelation {
+            owner_ref: 3484,
+            member_refs: vec![1],
+        });
+        before.loop_coedges.push(AsmHistoricalRelation {
+            owner_ref: 1,
+            member_refs: vec![11, 12, 13],
+        });
+        for (coedge, edge, [start_vertex, end_vertex]) in
+            [(11, 21, [31, 32]), (12, 22, [32, 33]), (13, 23, [33, 31])]
+        {
+            before.coedge_topology.push(AsmHistoricalCoedge {
+                coedge,
+                owner_loop: 1,
+                edge,
+                next: 0,
+                previous: 0,
+                radial_next: 0,
+            });
+            before.edge_vertices.push(AsmHistoricalEdge {
+                edge,
+                start_vertex,
+                end_vertex,
+            });
+        }
+    })
+}
+
+#[test]
+fn a_target_without_a_cap_is_the_face_that_every_node_names() {
+    let (face, slots, losses) = run_common_operand(&[3484]);
+    assert_eq!(face.face, Some((6, 3484)));
+    assert_eq!(slots, [3484]);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code.local_code(),
+        "feature.extrude-face-recipe-common-operand-assumed"
+    );
+}
+
+#[test]
+fn a_target_whose_nodes_name_an_operand_with_two_faces_stays_native() {
+    let (face, slots, losses) = run_common_operand(&[3484, 3486]);
+    assert_unresolved_target(&face, &slots, &losses);
+    assert_eq!(
+        losses[0].code.local_code(),
+        "feature.extrude-target-disputed"
+    );
 }
 
 #[test]
