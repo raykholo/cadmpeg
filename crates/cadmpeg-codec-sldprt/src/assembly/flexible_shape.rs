@@ -38,6 +38,9 @@ const SHAPE_NAME_INFIX: &str = "-_flexible";
 const STRING_MARKER: [u8; 3] = [0xff, 0xfe, 0xff];
 /// Marker that opens a class declaration.
 const NEW_CLASS: [u8; 2] = [0xff, 0xff];
+/// The class of the object that names the document a component is placed in.
+/// The object comes after the instance name in the record that declares it.
+const DOCUMENT_CLASS: &[u8] = b"moExtObject_c";
 /// The bit of an object tag that marks a reference to a declared class.
 const CLASS_REFERENCE_BIT: u16 = 0x8000;
 /// The first character of the display state name that ends a component record.
@@ -183,7 +186,7 @@ impl<'a> Sections<'a> {
         let strings = framed_strings(ctx, payload)?;
         let mut shaped = BTreeMap::new();
         for (index, _) in strings.iter().enumerate() {
-            if let Some(name) = shaped_instance(&strings, index) {
+            if let Some(name) = shaped_instance(payload, &strings, index) {
                 *shaped.entry(name).or_insert(0_usize) += 1;
             }
         }
@@ -440,7 +443,7 @@ fn component_references<'a>(
     let named = strings
         .iter()
         .enumerate()
-        .filter(|(index, _)| shaped_instance(strings, *index) == Some(name));
+        .filter(|(index, _)| shaped_instance(payload, strings, *index) == Some(name));
     let (index, shape) = sole(named)?;
     let after = strings.get(index + 1..)?;
     let next = after
@@ -455,12 +458,20 @@ fn component_references<'a>(
 
 /// The instance name of the component whose record names a shape at `index`:
 /// the instance name and the name of the part's configuration come directly
-/// before it.
-fn shaped_instance(strings: &[Text], index: usize) -> Option<&str> {
+/// before it. The record that declares the class [`DOCUMENT_CLASS`] has the
+/// name of the document between the two.
+fn shaped_instance<'a>(payload: &[u8], strings: &'a [Text], index: usize) -> Option<&'a str> {
     let configuration = shape_configuration(&strings.get(index)?.value)?;
     let mut before = strings.get(..index)?.iter().rev();
     (before.next()?.value == configuration).then_some(())?;
-    before.next().map(|text| text.value.as_str())
+    let nearest = before.next()?;
+    let declares = |text: &&Text| {
+        payload
+            .get(text.end..nearest.start)
+            .is_some_and(|between| memmem::find(between, DOCUMENT_CLASS).is_some())
+    };
+    let name = before.next().filter(declares).unwrap_or(nearest);
+    Some(name.value.as_str())
 }
 
 /// The configuration of the part whose shape `<configuration>-_flexible<n>`

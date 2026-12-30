@@ -183,6 +183,17 @@ fn the_first_instance_of_a_part_is_flexible_when_its_record_names_a_shape() {
     );
     // Only the first is flexible: no instance has another id than its model.
     assert_eq!(named(first.clone(), "0"), [one]);
+    // The record that declares the class of the document object names the
+    // document after the instance.
+    let name = text("Pin-1");
+    let document = [
+        &b"\xff\xff\x01\x00\x0d\x00moExtObject_c\x17\x80"[..],
+        &text("Assem1"),
+    ]
+    .concat();
+    let (head, rest) = first.split_at(name.len());
+    let declaring = [head, &document, rest].concat();
+    assert_eq!(named(declaring, "0"), [part(4, "Default-_flexible1")]);
     // Two records of one name do not tell which one is the instance's.
     assert!(named([first.clone(), first].concat(), "0").is_empty());
 }
