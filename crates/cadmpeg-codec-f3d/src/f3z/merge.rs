@@ -1404,8 +1404,16 @@ struct StatedInside {
     implied: cadmpeg_ir::transform::Transform,
 }
 
-/// The occurrences inside an insertion that the placing design moved on their own, with their
-/// world poses, or `None` when it moved none or nothing proves it.
+/// What the carriers of the occurrences inside an insertion prove of moves there.
+enum MovedInside {
+    /// The occurrences that the placing design moved on their own, with their world poses.
+    Parts(Vec<(usize, cadmpeg_ir::transform::Transform)>),
+    /// The carriers can all be from before the insertion moved to its current pose.
+    BeforeInsertionMoved,
+}
+
+/// The occurrences inside an insertion that the placing design moved on their own, or `None` when
+/// it moved none or nothing proves it.
 ///
 /// `world` is where the insertion stands. A Position step captures the poses that the parts of a
 /// design have at that time. The insertion's own current pose and the poses of the parts inside
@@ -1421,7 +1429,7 @@ fn moved_inside(
     stated: &[StatedInside],
     captures: &PositionCaptures,
     parent_of: &impl Fn(usize) -> Option<usize>,
-) -> Option<Vec<(usize, cadmpeg_ir::transform::Transform)>> {
+) -> Option<MovedInside> {
     if stated
         .iter()
         .all(|part| contained_frames_agree(part.implied, world))
@@ -1468,7 +1476,7 @@ fn moved_inside(
             .iter()
             .any(|part| contained_frames_agree(part.implied, first))
         {
-            return None;
+            return Some(MovedInside::BeforeInsertionMoved);
         }
     }
     // A part that stays where it was keeps its place when what holds it moved.
@@ -1482,7 +1490,7 @@ fn moved_inside(
             at = parent_of(holder);
         }
     }
-    Some(moved.into_iter().collect())
+    Some(MovedInside::Parts(moved.into_iter().collect()))
 }
 
 #[cfg(test)]
@@ -2463,13 +2471,18 @@ fn place_contained_poses_in_members_cached(
                         .map_err(|_| {
                             CodecError::malformed("F3Z contained current frame overflow")
                         })?;
-                    if let Some(moved) = moved_inside(
+                    let inside = moved_inside(
                         reference,
                         world,
                         &stated_inside,
                         &pose_index.captures,
                         &parent_of,
-                    ) {
+                    );
+                    if matches!(inside, Some(MovedInside::BeforeInsertionMoved)) {
+                        disagreeing += 1;
+                        continue;
+                    }
+                    if let Some(MovedInside::Parts(moved)) = inside {
                         if let Some(occurrence) = ir.model.occurrences.get(instance) {
                             protected.insert(occurrence.id.clone());
                         }
