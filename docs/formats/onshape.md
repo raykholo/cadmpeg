@@ -235,6 +235,16 @@ current option and charges `history.suppression-configuration-assumed`
 (ONSHAPE-066). Where the bundle states no option, or the rows do not list it
 once, it takes `suppressed` and charges the same loss.
 
+A parameter whose value depends on the configuration has the `btType`
+`BTMParameterConfigured-2222`. It states `configurationParameterId` and `values`
+as `suppressionState` does; `value` in a row is a parameter with an empty
+`parameterId`. The decoder replaces the configured parameter with the parameter
+in the row of the stated option and keeps its `parameterId`. Where the rows of
+the current and the default option differ, it takes the current option and charges
+`history.parameter-configuration-assumed` (ONSHAPE-066). Where no option selects
+one row, the parameter stays configured, and the operation of a feature that needs
+it stays unresolved.
+
 `rollbackIndex` is the number of features before the
 rollback bar, from zero to the length of `features`. The bar stands before
 the feature at that position, or after the last feature at the length.

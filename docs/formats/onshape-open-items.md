@@ -550,7 +550,7 @@ Need: The feature list and the final bodies of a Part Studio whose current and d
 
 Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
 
-Note: The decoder takes the row of the current option, or `suppressed` where the bundle states no option, and charges `history.suppression-configuration-assumed`.
+Note: The decoder takes the row of the current option, or `suppressed` where the bundle states no option, and charges `history.suppression-configuration-assumed`. For a configured parameter it takes the row of the current option and charges `history.parameter-configuration-assumed`.
 
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 

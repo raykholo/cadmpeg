@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The suppression of a feature that depends on the configuration.
+//! The suppression and the parameters of a feature that depend on the
+//! configuration.
 //!
 //! The `suppressed` field of such a feature states the last edit, whatever
 //! configuration the response is for. Its `suppressionState` states a value
-//! for each value of one configuration parameter.
+//! for each value of one configuration parameter. A configured parameter
+//! states its value in the same way.
 
 use std::collections::BTreeMap;
 
@@ -67,9 +69,10 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) -> R
     Ok(())
 }
 
-/// Writes the suppression that `configuration` selects over the `suppressed`
-/// field of each feature in `history` that depends on the configuration. The
-/// field stands, with a loss, where the stored rows do not select a value.
+/// Writes the suppression and the parameters that `configuration` selects into
+/// each feature of `history` that depends on the configuration. Where the
+/// stored rows do not select a value, `suppressed` stands, with a loss, and the
+/// parameter stays configured.
 fn apply(history: &mut Value, configuration: &Saved, report: &mut Report) {
     for feature in history
         .get_mut("features")
@@ -77,15 +80,41 @@ fn apply(history: &mut Value, configuration: &Saved, report: &mut Report) {
         .into_iter()
         .flatten()
     {
-        let Some(state) = feature.get("suppressionState").filter(|state| {
-            state
-                .get("btType")
-                .and_then(Value::as_str)
-                .is_some_and(|kind| kind.starts_with("BTMSuppressionStateConfigured-"))
-        }) else {
+        let subject = text(feature, "name")
+            .or_else(|_| text(feature, "featureId"))
+            .unwrap_or("feature")
+            .to_owned();
+        for parameter in parameters(feature) {
+            let Ok((value, assumption)) = selected(parameter, configuration) else {
+                continue;
+            };
+            let mut value = value.clone();
+            if let (Some(value), Some(id)) = (value.as_object_mut(), parameter.get("parameterId")) {
+                value.insert("parameterId".to_owned(), id.clone());
+            }
+            if let Some(assumption) = assumption {
+                report.push_coded(
+                    &subject,
+                    OnshapeLossCode::ParameterConfigurationAssumed,
+                    format!(
+                        "a parameter depends on the configuration, and {assumption} (ONSHAPE-066)"
+                    ),
+                );
+            }
+            *parameter = value;
+        }
+        let Some(state) = feature
+            .get("suppressionState")
+            .filter(|state| is(state, "BTMSuppressionStateConfigured-"))
+        else {
             continue;
         };
-        let assumption = match selected(state, configuration) {
+        let stated = selected(state, configuration).and_then(|(value, assumption)| {
+            let suppressed = value.get("value").and_then(Value::as_bool);
+            let suppressed = suppressed.ok_or("its row for the value is not Boolean")?;
+            Ok((suppressed, assumption))
+        });
+        let assumption = match stated {
             Ok((suppressed, assumption)) => {
                 if let Some(feature) = feature.as_object_mut() {
                     feature.insert("suppressed".to_owned(), Value::Bool(suppressed));
@@ -97,12 +126,8 @@ fn apply(history: &mut Value, configuration: &Saved, report: &mut Report) {
             )),
         };
         if let Some(assumption) = assumption {
-            let feature: &Value = feature;
-            let subject = text(feature, "name")
-                .or_else(|_| text(feature, "featureId"))
-                .unwrap_or("feature");
             report.push_coded(
-                subject,
+                &subject,
                 OnshapeLossCode::SuppressionConfigurationAssumed,
                 format!(
                     "the suppression depends on the configuration, and {assumption} (ONSHAPE-066)"
@@ -112,27 +137,45 @@ fn apply(history: &mut Value, configuration: &Saved, report: &mut Report) {
     }
 }
 
-/// The suppression that `state` lists for the first option of its parameter in
+fn is(node: &Value, class: &str) -> bool {
+    node.get("btType")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind.starts_with(class))
+}
+
+/// The configured parameters of `feature`.
+fn parameters(feature: &mut Value) -> impl Iterator<Item = &mut Value> {
+    feature
+        .get_mut("parameters")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter(|parameter| is(parameter, "BTMParameterConfigured-"))
+}
+
+/// The node that `state` lists for the first option of its parameter in
 /// `configuration`, and the assumption it rests on where another option of the
 /// parameter does not list the same one.
-fn selected(state: &Value, configuration: &Saved) -> Mapping<(bool, Option<String>)> {
+fn selected<'a>(state: &'a Value, configuration: &Saved) -> Mapping<(&'a Value, Option<String>)> {
     let parameter = text(state, "configurationParameterId")?;
     let mut options = configuration.get(parameter).into_iter().flatten();
     let first = options
         .next()
         .ok_or_else(|| format!("the bundle states no value of {parameter}"))?;
-    let suppressed = listed(state, parameter, first)?;
-    let differs = options.any(|option| listed(state, parameter, option) != Ok(suppressed));
+    let value = listed(state, parameter, first)?;
+    let differs = options.any(|option| {
+        !listed(state, parameter, option).is_ok_and(|other| content(other) == content(value))
+    });
     Ok((
-        suppressed,
+        value,
         differs.then(|| {
             format!("its rows differ for the current and the default value of {parameter}; assumed the current value")
         }),
     ))
 }
 
-/// The suppression in the one row of `state` for `option`.
-fn listed(state: &Value, parameter: &str, option: &str) -> Mapping<bool> {
+/// The node in the one row of `state` for `option`.
+fn listed<'a>(state: &'a Value, parameter: &str, option: &str) -> Mapping<&'a Value> {
     let mut matching = rows(state, "values")?.iter().filter(|row| {
         match (row.get("enumValue"), row.get("booleanValue")) {
             (Some(Value::String(value)), None) => value == option,
@@ -145,9 +188,23 @@ fn listed(state: &Value, parameter: &str, option: &str) -> Mapping<bool> {
             "its rows do not list the value of {parameter} once"
         ));
     };
-    row.pointer("/value/value")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| format!("its row for the value of {parameter} is not Boolean"))
+    row.get("value")
+        .filter(|value| value.is_object())
+        .ok_or_else(|| format!("its row for the value of {parameter} states none"))
+}
+
+/// `node` without the identities of its nodes, which differ between rows that
+/// state the same value.
+fn content(node: &Value) -> Value {
+    match node {
+        Value::Object(fields) => fields
+            .iter()
+            .filter(|(key, _)| *key != "nodeId")
+            .map(|(key, value)| (key.clone(), content(value)))
+            .collect(),
+        Value::Array(items) => items.iter().map(content).collect(),
+        other => other.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -189,11 +246,8 @@ mod tests {
             (&list, &["M", "XL"], false, true),
         ] {
             let (read, assumption) = selected(state, &configuration(options)).unwrap();
-            assert_eq!(
-                (read, assumption.is_some()),
-                (suppressed, assumed),
-                "{options:?}"
-            );
+            assert_eq!(read["value"], json!(suppressed), "{options:?}");
+            assert_eq!(assumption.is_some(), assumed, "{options:?}");
         }
         for (state, configuration, reason) in [
             (&switch, configuration(&["Large"]), "do not list the value"),
