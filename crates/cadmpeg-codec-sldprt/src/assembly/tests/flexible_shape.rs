@@ -234,7 +234,8 @@ fn a_shape_without_its_instance_is_reported_beside_a_recognized_one() {
     };
     let tags = |managers: &[Vec<u8>]| tags_in(two_instances_of_one_part("0", ""), managers);
     let named = Some("sldprt:assembly:occurrence#4".to_owned());
-    assert_eq!(tags(std::slice::from_ref(&first)), [named.clone()]);
+    let only = std::slice::from_ref(&named);
+    assert_eq!(tags(std::slice::from_ref(&first)), only);
     // No instance has the name.
     let other = component(
         "Pin-9",
@@ -277,10 +278,10 @@ fn a_shape_without_its_instance_is_reported_beside_a_recognized_one() {
             two_instances_of_one_part("0", r#" swSuppressed="YES""#),
             &[[first.clone(), second].concat()]
         ),
-        [named.clone()]
+        only
     );
     // Two sections that differ.
-    assert_eq!(tags(&[first, b"moMate".to_vec()]), [named]);
+    assert_eq!(tags(&[first, b"moMate".to_vec()]), only);
 }
 
 const FLAT: [f32; 9] = [0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.25, 0.0];
