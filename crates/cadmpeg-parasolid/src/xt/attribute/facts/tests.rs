@@ -256,7 +256,7 @@ fn every_value_family_resolves_through_its_declared_field_code() {
     bytes.extend(scan_value(0x56, 2, 105, &vector_payload()));
     bytes.extend(scan_value(0x59, 2, 106, &vector_payload()));
     bytes.extend(scan_value(0x57, 2, 107, &vector_payload()));
-    bytes.extend(scan_value(0x58, 1, 108, &17_u32.to_be_bytes()));
+    bytes.extend(scan_value(0x58, 1, 108, &17_u16.to_be_bytes()));
     bytes.extend(scan_value(0x62, 1, 109, &0x03bc_u16.to_be_bytes()));
 
     let facts = attribute_facts(&bytes).unwrap();
