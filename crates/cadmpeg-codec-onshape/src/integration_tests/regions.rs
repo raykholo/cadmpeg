@@ -626,7 +626,7 @@ fn isolated_curves_inside_the_face_of_a_whole_loop_edge_query_do_not_refuse_it()
 }
 
 #[test]
-fn a_region_query_without_deterministic_ids_selects_no_region() {
+fn a_region_query_without_ids_selects_no_region_beside_one_with_ids() {
     for named in [true, false] {
         let bytes = changed(|response| {
             let face = plate_face(response, &json!("bottom"), 1);
@@ -645,21 +645,20 @@ fn a_region_query_without_deterministic_ids_selects_no_region() {
             }
         });
         let result = review::decode(&bytes);
-        if named {
-            assert_region_picks(&result, &[4]);
-            assert!(
-                has_loss(&result, OnshapeLossCode::RegionQueryEmpty),
-                "{:?}",
-                result.report().losses
-            );
-            review::validate(result);
-        } else {
-            assert!(
-                region_refused(&result, "the sketch-region selection is empty"),
+        // Where no query stores an id, the response states no resolution at all.
+        assert_region_picks(&result, &[4]);
+        for (code, expected) in [
+            (OnshapeLossCode::RegionQueryEmpty, named),
+            (OnshapeLossCode::RegionIdsAbsentAssumed, !named),
+        ] {
+            assert_eq!(
+                has_loss(&result, code),
+                expected,
                 "{:?}",
                 result.report().losses
             );
         }
+        review::validate(result);
     }
 }
 

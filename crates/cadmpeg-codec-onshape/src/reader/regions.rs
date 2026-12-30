@@ -427,12 +427,26 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut undecoded = Vec::new();
     let mut empty_queries = Vec::new();
     let mut faces = Vec::new();
+    let mut unnamed = Vec::new();
+    let mut ids_absent = !queries.is_empty();
+    for source in queries {
+        ids_absent &= rows(source, "deterministicIds")?.is_empty();
+    }
     let mut construction_read = false;
     let mut missing_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
         let leaves = query::resolved_leaves(source)?;
+        if ids_absent {
+            for leaf in leaves {
+                unnamed.push((
+                    Value::String(format!("description {}", unnamed.len() + 1)),
+                    leaf,
+                ));
+            }
+            continue;
+        }
         if let ([], [leaf]) = (ids, leaves.as_slice()) {
             empty_queries.push(operation(leaf, ".imprint")?.to_owned());
             continue;
@@ -445,6 +459,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         faces.extend(ids.iter().zip(leaves));
     }
+    faces.extend(unnamed.iter().map(|(name, leaf)| (name, leaf.clone())));
     for (pick, resolved) in faces {
         recovery.budget.work(1)?;
         let pick = pick
@@ -510,6 +525,9 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             .iter()
             .any(|&index| same_region(&regions[index], &region, conic))
         {
+            if ids_absent {
+                continue;
+            }
             return Err("different sketch-region ids describe the same boundary".into());
         }
         if crossing_order_assumed {
@@ -532,6 +550,15 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             return Err(reason);
         }
         unread_alternates.push(pick.to_owned());
+    }
+    if ids_absent {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionIdsAbsentAssumed,
+                "no sketch-region query of the feature stores a deterministic id; each description is read as one selected region",
+            );
+        }
     }
     if construction_read {
         if let Some(sketch) = &sketch {

@@ -2252,9 +2252,13 @@ would gain the face edges. The sections of a loft are read after the sketches ar
 stated. A section refuses when its region needs a face edge that no earlier
 feature added to the sketch.
 
-A region query that stores no deterministic id, and resolves to one face
-description, selected no face when the bundle was captured. It adds no region,
-and the reader records `sketch.region-query-empty`. When several queries store
+A region query that stores no deterministic id beside queries that store one,
+and resolves to one face description, selected no face when the bundle was
+captured. It adds no region, and the reader records `sketch.region-query-empty`.
+Where no query of the feature stores an id, the response does not state the
+resolution: such a feature can build its body. The reader reads each description
+as one selected region, takes equal regions once, and records
+`sketch.region-ids-absent-assumed`. When several queries store
 the same id, the id names one face. A description that the reader cannot state
 does not refuse the selection when another description of the same id decodes;
 the reader records `sketch.region-alternate-unread` and does not check the
