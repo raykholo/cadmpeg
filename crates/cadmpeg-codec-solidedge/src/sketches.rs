@@ -35,13 +35,15 @@ use crate::construction_features::EXTRUDE_FUNCTION;
 use crate::extents::profile_selection;
 use crate::features::{construction_span, feature_id, function_span, Kind, Listed};
 use crate::layout::{
-    arc_2d, bsp_curve_2d, circle_2d, construction_extrude_slots, elliptical_arc_2d, extent_slots,
+    bsp_curve_2d, circle_2d, construction_extrude_slots, elliptical_arc_2d, extent_slots,
     helix_options, hole_2d, hole_slots, line_2d, loft_slots, profile, profile_2d, profile_extended,
     sweep_list_entry, sweep_list_header, sweep_profile_lists,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
+mod arc_record;
+use arc_record::ArcLayout;
 pub(crate) mod current_members;
 pub(crate) mod loft_guides;
 mod pattern_profile;
@@ -402,23 +404,19 @@ fn increasing([start, end]: [Angle; 2]) -> Option<[Angle; 2]> {
 /// An arc (§5.2). The model arc runs counterclockwise, so a clockwise arc
 /// states its two ends in exchanged order.
 fn arc(bytes: &[u8]) -> Option<PlanarCurve> {
-    let first = Angle::new(View::f64_le_at(bytes, arc_2d::START_ANGLE)?)?;
-    let last = Angle::new(View::f64_le_at(bytes, arc_2d::END_ANGLE)?)?;
-    let [start, end] = increasing(match arc_direction(bytes)? {
+    let layout = ArcLayout::of(bytes)?;
+    let first = Angle::new(View::f64_le_at(bytes, layout.start_angle)?)?;
+    let last = Angle::new(View::f64_le_at(bytes, layout.end_angle)?)?;
+    let [start, end] = increasing(match layout.direction(bytes)? {
         CLOCKWISE => [last, first],
         _ => [first, last],
     })?;
     Some(PlanarCurve::Arc {
-        center: point(bytes, arc_2d::CENTER_X)?,
-        radius: PositiveLength::new(View::f64_le_at(bytes, arc_2d::RADIUS)? * MM_PER_M)?,
+        center: point(bytes, layout.center_x)?,
+        radius: PositiveLength::new(View::f64_le_at(bytes, layout.radius)? * MM_PER_M)?,
         start,
         end,
     })
-}
-
-/// The direction byte of an arc (§5.2).
-fn arc_direction(bytes: &[u8]) -> Option<u8> {
-    bytes.get(arc_2d::DIRECTION).copied()
 }
 
 /// An elliptical arc (§5.2). The model ellipse has its major axis first, so a
@@ -455,10 +453,19 @@ fn elliptical_arc(bytes: &[u8]) -> Option<PlanarCurve> {
 fn curve_direction(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Option<u8> {
     let object = cluster.object(id)?;
     match types.class_name(object.form, object.flags)? {
-        ARC_CLASS => arc_direction(object.bytes),
+        ARC_CLASS => ArcLayout::of(object.bytes)?.direction(object.bytes),
         ELLIPTICAL_ARC_CLASS => object.bytes.get(elliptical_arc_2d::DIRECTION).copied(),
         _ => None,
     }
+}
+
+/// Whether an arc stores a value in the field of unknown meaning (§5.2).
+fn arc_field_assumed(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> bool {
+    cluster.object(id).is_some_and(|object| {
+        types.class_name(object.form, object.flags) == Some(ARC_CLASS)
+            && ArcLayout::of(object.bytes)
+                .is_some_and(|layout| layout.unidentified_value(object.bytes))
+    })
 }
 
 /// Whether an arc stores a direction that is neither clockwise nor
@@ -568,6 +575,8 @@ struct Profile {
     elliptical_assumed: usize,
     /// Arcs whose direction byte holds neither known value.
     direction_assumed: usize,
+    /// Arcs that store a value in the field of unknown meaning.
+    arc_field_assumed: usize,
     extended_members: bool,
     plane_reference: Option<u32>,
     /// For a pattern profile, the profiles that list a member of it.
@@ -637,6 +646,7 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         polynomial_assumed: 0,
         elliptical_assumed: 0,
         direction_assumed: 0,
+        arc_field_assumed: 0,
         extended_members,
         plane_reference: extended_members
             .then(|| View::u32_le_at(object.bytes, profile_extended::PLANE))
@@ -675,6 +685,9 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
                 }
                 if direction_assumed(cluster, types, member_id) {
                     profile.direction_assumed += 1;
+                }
+                if arc_field_assumed(cluster, types, member_id) {
+                    profile.arc_field_assumed += 1;
                 }
                 if replacement.is_some() {
                     profile.current.insert(member_id);
@@ -1067,6 +1080,14 @@ pub(crate) fn project(
                     "profile object {profile_id:#x} has {} arcs with an unknown direction value; \
                      they are read counterclockwise",
                     profile.direction_assumed
+                )));
+            }
+            if profile.arc_field_assumed > 0 {
+                losses.push(SolidEdgeLossCode::SketchArcFieldAssumed.note(format!(
+                    "profile object {profile_id:#x} has {} arc(s) with a value other than zero \
+                     between the radius and the direction; the value is assumed not to change the \
+                     arc",
+                    profile.arc_field_assumed
                 )));
             }
             if profile.assumed_empty > 0 {

@@ -332,23 +332,46 @@ Unstated regions:
 
 ## `arc_2d`
 
-Spec §5.2 · layout: byte offsets · size: 51 B
+Spec §5.2 · layout: byte offsets · size: 55 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/arc_record.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 10 | 8 | `center_x` | `f64` | little | spec | object offsets 10, 18 and 26 are the centre x, y and the radius. |
-| 18 | 8 | `center_y` | `f64` | little | spec | object offsets 10, 18 and 26 are the centre x, y and the radius. |
-| 26 | 8 | `radius` | `f64` | little | spec | object offsets 10, 18 and 26 are the centre x, y and the radius. |
-| 34 | 1 | `direction` | `u8` | little | spec | The byte at offset 34 is the direction in |
-| 35 | 8 | `start_angle` | `f64` | little | spec | offsets 35 and 43 are the start and end angles, measured from the local x |
-| 43 | 8 | `end_angle` | `f64` | little | spec | offsets 35 and 43 are the start and end angles, measured from the local x |
+| 10 | 8 | `center_x` | `f64` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
+| 18 | 8 | `center_y` | `f64` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
+| 26 | 8 | `radius` | `f64` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
+| 34 | 1 | `direction` | `u8` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
+| 35 | 8 | `start_angle` | `f64` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
+| 43 | 8 | `end_angle` | `f64` | little | spec | \| 55 \| 10, 18, 26 \| 34 \| 35 \| 43 \| |
 
 Unstated regions:
 
 - `0..10` (10 B): §5.2 states no field before the centre x.
+- `51..55` (4 B): §5.2 states that the last four bytes are not read.
+
+## `arc_2d_long`
+
+Spec §5.2 · layout: byte offsets · size: 63 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/arc_record.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 10 | 8 | `center_x` | `f64` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+| 18 | 8 | `center_y` | `f64` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+| 26 | 8 | `radius` | `f64` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+| 34 | 8 | `unidentified` | `f64` | little | spec | In the 63-byte object, the `f64` at offset 34 lies between the radius and the direction. |
+| 42 | 1 | `direction` | `u8` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+| 43 | 8 | `start_angle` | `f64` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+| 51 | 8 | `end_angle` | `f64` | little | spec | \| 63 \| 10, 18, 26 \| 42 \| 43 \| 51 \| |
+
+Unstated regions:
+
+- `0..10` (10 B): §5.2 states no field before the centre x.
+- `59..63` (4 B): §5.2 states that the last four bytes are not read.
 
 ## `elliptical_arc_2d`
 

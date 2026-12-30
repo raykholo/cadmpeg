@@ -82,6 +82,7 @@ pub(crate) enum SolidEdgeLossCode {
     SketchEmptyMemberAssumed,
     SketchPolynomialAssumed,
     SketchArcDirectionAssumed,
+    SketchArcFieldAssumed,
     SketchEllipticalArcAssumed,
     SketchDeletedMemberAssumed,
     SketchPatternProfileAssumed,
@@ -708,6 +709,9 @@ impl SolidEdgeLossCode {
                 "sketch.arc-direction-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::SketchArcFieldAssumed => {
+                ("sketch.arc-field-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::SketchEllipticalArcAssumed => (
                 "sketch.elliptical-arc-assumed",
                 LossTaxonomy::DecodeDiagnostic,

@@ -18,6 +18,7 @@ use crate::test_support::{
 };
 use crate::SolidEdgeCodec;
 
+mod arc_records;
 mod elliptical_arc;
 
 /// Agreement of a computed millimetre coordinate with the hand-computed one.

@@ -623,6 +623,7 @@ pub(crate) enum Member2d {
     Arc([f64; 5]),
     /// An arc with its direction byte.
     DirectedArc([f64; 5], u8),
+    ArcRecord(arcs::ArcRecord),
     /// An elliptical arc by centre x, y, axis vector x, y, ratio, start angle
     /// and end angle, with its direction byte.
     EllipticalArc([f64; 7], u8),
@@ -704,6 +705,7 @@ pub(crate) fn profile_group(
             Member2d::Circle(values) => (9, curve_body(&values[..3], 34)),
             Member2d::Arc(values) => (10, arc_body(values, 1)),
             Member2d::DirectedArc(values, direction) => (10, arc_body(values, *direction)),
+            Member2d::ArcRecord(record) => (10, record.body()),
             Member2d::EllipticalArc(values, direction) => {
                 (18, elliptical_arc_body(values, *direction))
             }
@@ -762,11 +764,7 @@ fn spline_body(poles: &[[f64; 2]], knots: &[(u32, f64)]) -> Vec<u8> {
 }
 
 fn arc_body(values: &[f64; 5], direction: u8) -> Vec<u8> {
-    let mut body = vec![0_u8; 51 - 8];
-    put_reals(&mut body, 10, &values[..3]);
-    body[34 - 8] = direction;
-    put_reals(&mut body, 35, &values[3..]);
-    body
+    arcs::ArcRecord::short(*values, direction).body()
 }
 
 fn elliptical_arc_body(values: &[f64; 7], direction: u8) -> Vec<u8> {
@@ -1658,6 +1656,7 @@ fn slotted_document(
     feature_with_groups(body, extra, classes)
 }
 
+pub(crate) mod arcs;
 pub(crate) mod pattern_profile;
 
 pub(crate) mod sweep;
