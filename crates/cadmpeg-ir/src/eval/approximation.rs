@@ -1801,48 +1801,52 @@ fn isocurve_of_spline_surface(
     };
     let mut curve = section(at)?;
     // The polynomial of a short end span leaves the surface at once beyond the end. A line that
-    // runs past the end takes the end section where the edge's vertices lie nearer to it.
+    // runs past the end takes the end section where that one ends at the edge's vertices and the
+    // section on the line does not.
     let (domain, periodic) = match axis {
         crate::geometry::nurbs::SurfaceParameterAxis::U => (u_domain, surface.u_periodic()),
         crate::geometry::nurbs::SurfaceParameterAxis::V => (v_domain, surface.v_periodic()),
     };
     let end = at.clamp(domain.0.min(domain.1), domain.1.max(domain.0));
     if !periodic && end != at {
-        if let Some(gap) = vertex_gap(index, edges, &curve) {
-            if let Some(end_curve) = section(end) {
-                if vertex_gap(index, edges, &end_curve).is_some_and(|end_gap| end_gap < gap) {
-                    curve = end_curve;
-                }
+        let misses = ends_at_vertices(index, edges, &curve) == Some(false);
+        if let Some(end_curve) = misses.then(|| section(end)).flatten() {
+            if ends_at_vertices(index, edges, &end_curve) == Some(true) {
+                curve = end_curve;
             }
         }
     }
     crossing.orient(curve, line_domain)
 }
 
-/// The greatest distance from a vertex of `edges` to the nearer end pole of `curve`. None without
-/// a vertex.
-fn vertex_gap(index: &ModelIndex<'_>, edges: &[&Edge], curve: &NurbsCurve) -> Option<f64> {
+/// Whether each vertex of `edges` lies on an end pole of `curve`, within the tolerance of the
+/// vertex and of the document. None without a vertex.
+fn ends_at_vertices(index: &ModelIndex<'_>, edges: &[&Edge], curve: &NurbsCurve) -> Option<bool> {
     let poles = curve.pole_rows().raw_points();
     let (first, last) = (*poles.first()?, *poles.last()?);
-    edge_vertex_points(index, edges)
-        .into_iter()
-        .map(|vertex| vertex.distance(first).min(vertex.distance(last)))
-        .max_by(f64::total_cmp)
+    let linear = index.ir().tolerances.linear.get();
+    let vertices = edge_vertex_points(index, edges);
+    (!vertices.is_empty()).then(|| {
+        vertices.into_iter().all(|(vertex, tolerance)| {
+            vertex.distance(first).min(vertex.distance(last)) <= tolerance.max(linear)
+        })
+    })
 }
 
-/// The points of the vertices of `edges`.
-fn edge_vertex_points(index: &ModelIndex<'_>, edges: &[&Edge]) -> Vec<Point3> {
+/// The points of the vertices of `edges`, each with its own tolerance or zero.
+fn edge_vertex_points(index: &ModelIndex<'_>, edges: &[&Edge]) -> Vec<(Point3, f64)> {
     edges
         .iter()
         .flat_map(|edge| edge.vertices())
         .filter_map(|vertex| {
             let vertex = index.vertices(vertex.as_str(), StandardIndex)?;
-            Some(
-                index
-                    .points(vertex.point.as_str(), StandardIndex)?
-                    .position()
-                    .get(),
-            )
+            let point = index.points(vertex.point.as_str(), StandardIndex)?;
+            Some((
+                point.position().get(),
+                vertex
+                    .tolerance
+                    .map_or(0.0, crate::scalar::PositiveLength::get),
+            ))
         })
         .collect()
 }
@@ -2209,7 +2213,10 @@ fn chart_ending_on_edge_vertices(
     let Some(tolerance) = cache.map(|cache| cache.fit_tolerance().get()) else {
         return Some(chart.clone());
     };
-    let vertices = edge_vertex_points(index, edges);
+    let vertices = edge_vertex_points(index, edges)
+        .into_iter()
+        .map(|(vertex, _)| vertex)
+        .collect::<Vec<_>>();
     let last = chart.pole_rows().raw_points().len().checked_sub(1)?;
     let mut pole = 0;
     chart.map_control_points(|point| {

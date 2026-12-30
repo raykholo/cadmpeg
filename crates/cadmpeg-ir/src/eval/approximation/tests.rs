@@ -1387,6 +1387,10 @@ fn certified_projection_sets_samples_ran_out_when_budget_refuses() {
     );
 }
 
+/// The length of the sliver span, which is far below every tolerance.
+const SLIVER: f64 = 1.0e-12;
+const EPS_ON_VERTEX: f64 = 1.0e-9;
+
 /// A curve along v at `u` on a spline surface whose last span in u is a sliver that ends at 1.
 /// With `on_edge`, the end section runs between the vertices of an edge that the curve carries.
 fn curve_across_a_sliver_span(u: f64, on_edge: bool) -> (crate::CadIr, CurveId, [Point3; 2]) {
@@ -1414,18 +1418,17 @@ fn curve_across_a_sliver_span(u: f64, on_edge: bool) -> (crate::CadIr, CurveId, 
             .to_vec()
     });
     let spline = NurbsSurface::from_lanes(
-        NurbsSurfaceAxis::new(2, vec![0.0, 0.0, 0.0, 1.0 - 1e-12, 1.0, 1.0, 1.0], false),
+        NurbsSurfaceAxis::new(2, vec![0.0, 0.0, 0.0, 1.0 - SLIVER, 1.0, 1.0, 1.0], false),
         NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
         NurbsSurfaceLanes::new(rows.to_vec(), None),
         false,
     )
     .unwrap();
     let surface = SurfaceId::mint("test:approximation:surface#sliver").unwrap();
-    ir.geometry.surfaces.push(Surface {
-        id: surface.clone(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(spline)),
-        source_object: None,
-    });
+    ir.geometry.surfaces.push(Surface::new(
+        surface.clone(),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(spline)),
+    ));
     let pcurve = nurbs_pcurve(1, vec![0.0, 0.0, 1.0, 1.0], &[(u, 0.0), (u, 1.0)]);
     let curve = push_surface_curve(&mut ir, "sliver", surface, pcurve);
     if on_edge {
@@ -1445,6 +1448,44 @@ fn a_section_past_a_sliver_span_is_the_end_section_that_meets_the_edge() {
         let poles = section.pole_rows().raw_points();
         assert_eq!(poles.len(), 2);
         let gap = poles[0].distance(ends[0]).max(poles[1].distance(ends[1]));
-        assert_eq!(gap < 1e-9, meets, "u {u}, on an edge {on_edge}: {gap}");
+        assert_eq!(
+            gap < EPS_ON_VERTEX,
+            meets,
+            "u {u}, on an edge {on_edge}: {gap}"
+        );
     }
+}
+
+#[test]
+fn an_edge_that_ends_inside_neither_section_keeps_the_section_on_the_line() {
+    let (mut ir, curve, ends) = curve_across_a_sliver_span(1.01, true);
+    // One vertex moves away from the end of the end section, which is still the nearer one.
+    let vertex = ir.geometry.edges[0].vertices().next().unwrap().clone();
+    let point = ir
+        .geometry
+        .vertices
+        .iter()
+        .find(|carrier| carrier.id == vertex)
+        .unwrap()
+        .point
+        .clone();
+    let middle = Point3::new(
+        0.75 * ends[0].x + 0.25 * ends[1].x,
+        0.75 * ends[0].y + 0.25 * ends[1].y,
+        0.75 * ends[0].z + 0.25 * ends[1].z,
+    );
+    ir.geometry
+        .points
+        .iter_mut()
+        .find(|carrier| carrier.id == point)
+        .unwrap()
+        .set_position(crate::scalar::FinitePoint3::new(middle).unwrap());
+    let (free, free_curve, _) = curve_across_a_sliver_span(1.01, false);
+    let poles = |ir: &crate::CadIr, curve: &CurveId| {
+        let Some(SolvedCurveGeometry::Nurbs(section)) = approximate(ir, curve) else {
+            panic!("a constant-parameter curve on a spline surface has an exact spline form");
+        };
+        section.pole_rows().raw_points().to_vec()
+    };
+    assert_eq!(poles(&ir, &curve), poles(&free, &free_curve));
 }
