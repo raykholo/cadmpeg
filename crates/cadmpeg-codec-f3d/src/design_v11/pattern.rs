@@ -263,6 +263,7 @@ pub(super) fn rectangular(
             insert_compute_option(&mut native_options, option);
         } else if !sides_stated {
             source.unstated("the sides of the runs");
+            source.unstated(COMPUTE_OPTION);
         }
         check_suppressed_in_run(run, suppressed, source);
         let index = |position| match (run, active) {
@@ -298,11 +299,15 @@ pub(super) fn rectangular(
     }
     if distribution.is_none() && !sides_stated {
         source.unstated("the sides of the runs");
+        source.unstated(COMPUTE_OPTION);
     }
     Some(super::pattern_layouts::pattern(
         seeds, layout, instances, options,
     ))
 }
+
+/// The operand that a pattern without a read payload does not state.
+pub(super) const COMPUTE_OPTION: &str = "the Compute option";
 
 pub(super) fn seed_kind(seeds: &PatternSeeds) -> u32 {
     match seeds {
