@@ -17,6 +17,7 @@ use cadmpeg_f3d_native::records::xref::{
 };
 
 mod owner_chain;
+mod repeated_insertion;
 
 const ROLE: &str = "aaaabbbb-cccc-dddd-eeee-ffff00001111";
 const ROOT_COMPONENT: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";

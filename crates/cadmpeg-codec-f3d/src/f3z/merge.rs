@@ -16,6 +16,7 @@ use cadmpeg_ir::{Native, NativeRecord};
 
 pub(crate) mod derive_source;
 mod hidden;
+mod implied;
 pub(crate) mod pose_passes;
 
 use super::archive::ClassifiedMember;
@@ -1093,6 +1094,8 @@ struct MemberPoseIndex {
         std::collections::HashMap<String, Vec<usize>, cadmpeg_ir::identity_hash::FastBuildHasher>,
     own_placed: Vec<OwnPlaced>,
     posed: std::collections::BTreeSet<cadmpeg_ir::ids::OccurrenceId>,
+    /// The external occurrences that the paths of contained occurrences moved.
+    implied: std::collections::BTreeMap<usize, implied::ImpliedPlacement>,
 }
 
 impl MemberPoseIndex {
@@ -1150,6 +1153,7 @@ impl MemberPoseIndex {
             by_native_ref,
             own_placed: Vec::new(),
             posed: std::collections::BTreeSet::new(),
+            implied: std::collections::BTreeMap::new(),
         })
     }
 }
@@ -1347,6 +1351,7 @@ fn place_contained_poses_in_members_cached(
     let mut bound_owned = BTreeSet::new();
     let mut own_counts = OwnPoseRecords::default();
     let mut own_placed = Vec::new();
+    let mut implied_targets = BTreeMap::<usize, (Transform, BTreeSet<usize>)>::new();
     let mut qualified_constraints = false;
     let saved_state_native = references
         .iter()
@@ -1454,6 +1459,7 @@ fn place_contained_poses_in_members_cached(
                 .max()
                 .unwrap_or(0);
             let mut target_poses = BTreeMap::<usize, Vec<(usize, Transform)>>::new();
+            let mut contained_targets = Vec::new();
             for (ordinal, pose) in reference.contained_poses.iter().enumerate() {
                 if !pass.reads(reference, pose)
                     || !owners.starts_with(&pose.owner_record_indices)
@@ -1522,6 +1528,9 @@ fn place_contained_poses_in_members_cached(
                 bound.insert((reference.id.as_str(), ordinal));
                 let selected = if independent { *target } else { instance };
                 let world_pose = if independent { stored } else { implied };
+                if !independent {
+                    contained_targets.push((pose.owner_record_indices.len(), *target));
+                }
                 target_poses
                     .entry(selected)
                     .or_default()
@@ -1573,10 +1582,24 @@ fn place_contained_poses_in_members_cached(
             }
             for (target, poses) in target_poses {
                 match path_pose(&poses) {
-                    Some(PathPose::Placed { world, .. }) if world.is_proper_rigid() => {
+                    Some(PathPose::Placed {
+                        world,
+                        owners: listed,
+                    }) if world.is_proper_rigid() => {
                         protected.insert(ir.model.occurrences[target].id.clone());
                         placed.push((target, world));
                         contained_placed.push(ir.model.occurrences[target].id.as_str());
+                        let stored = crate::design::components::neutral_affine(
+                            crate::xref::pose_rows(reference.transform),
+                        );
+                        if let Some(stored) = stored.filter(|_| !independent) {
+                            let targets = contained_targets
+                                .iter()
+                                .filter(|(owners, _)| *owners == listed)
+                                .map(|(_, target)| *target)
+                                .collect();
+                            implied_targets.insert(target, (stored, targets));
+                        }
                     }
                     Some(_) => disagreeing.push(ir.model.occurrences[target].id.as_str()),
                     None => {}
@@ -1626,11 +1649,33 @@ fn place_contained_poses_in_members_cached(
     }
     let mut left_identity = 0usize;
     let mut posed = Vec::with_capacity(placed.len());
+    let mut implied = Vec::new();
+    let mut moved_inside = NamedRecords::default();
     placed.sort_by_key(|(position, _)| tree.owners(*position).count());
     for (position, pose) in placed {
         let parent_world = tree.owner_world(&ir.model.occurrences, position, None)?;
         let local = pose_below(parent_world, pose)?;
-        if let Some(occurrence) = ir.model.occurrences.get_mut(position) {
+        let mut moves = vec![(position, local)];
+        if let Some((stored, targets)) = implied_targets.remove(&position) {
+            implied.push((
+                position,
+                implied::ImpliedPlacement {
+                    local,
+                    stored,
+                    targets,
+                },
+            ));
+        } else if let Some(placement) = pose_index.implied.get(&position) {
+            let moved = placement.moved_targets(&ir.model.occurrences, tree, position, local)?;
+            for (target, _) in &moved {
+                moved_inside.push(ir.model.occurrences[*target].id.as_str());
+            }
+            moves.extend(moved);
+        }
+        for (position, local) in moves {
+            let Some(occurrence) = ir.model.occurrences.get_mut(position) else {
+                continue;
+            };
             if occurrence.transform.unwrap_or_default().rows() == Transform::identity().rows()
                 && local.rows() != Transform::identity().rows()
             {
@@ -1644,6 +1689,13 @@ fn place_contained_poses_in_members_cached(
     }
     pose_index.own_placed.extend(own_placed);
     pose_index.posed.extend(posed);
+    pose_index.implied.extend(implied);
+    if !moved_inside.is_empty() {
+        losses.push(F3dLossCode::XrefContainedPose.note_records(
+            &moved_inside,
+            "occurrence instance(s) inside external occurrences take the pose that their component-path carriers store; a component-path carrier of the placing design puts the external occurrences back at their stored placement.",
+        ));
+    }
     if !contained_placed.is_empty() {
         let message = if qualified_constraints {
             "occurrence instance(s) take component-path pose constraints in their composed owner frames; their stored placement records stay native."
