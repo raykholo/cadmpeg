@@ -570,6 +570,32 @@ fn a_shifted_biquadratic_keeps_its_four_roots() {
     assert_eq!(roots.len(), 4);
 }
 
+/// A line that misses or enters a unit circle by the rounding of its coordinates touches it once.
+/// A gap above the roundoff keeps its own reading.
+#[test]
+fn a_line_that_touches_a_circle_within_roundoff_has_one_contact() {
+    let round = circle("round", [0.0; 2], 1.0);
+    for (height, contacts) in [
+        (1.0 + 4.0 * f64::EPSILON, 1),
+        (1.0 - 4.0 * f64::EPSILON, 1),
+        (1.0 + 1e-9, 0),
+        (1.0 - 1e-9, 2),
+    ] {
+        let line = edge(
+            "line",
+            &json!({"kind":"line","start":{"u":-1.5,"v":height},"end":{"u":2.0,"v":height}}),
+        );
+        let points = intersections(&line, &round).unwrap();
+        assert_eq!(points.len(), contacts, "{height}: {points:?}");
+        if let [point] = points.as_slice() {
+            assert!(
+                distance(*point, [0.0, 1.0]) < EPS_CONIC_RESIDUAL,
+                "{point:?}"
+            );
+        }
+    }
+}
+
 const EPS_CONIC_RESIDUAL: f64 = 1e-12;
 
 #[test]

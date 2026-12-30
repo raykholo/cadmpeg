@@ -33,6 +33,8 @@ pub(super) fn roots(coefficients: &[f64]) -> Mapping<Vec<f64>> {
     let mut result = match normalized.as_slice() {
         [] => Vec::new(),
         [c0] => vec![-c0],
+        // Carriers that touch within roundoff touch: both roots are the contact.
+        [c0, c1] if tangent(*c1, *c0) => vec![-0.5 * c1],
         [c0, c1] => quadratic(*c1, *c0)?,
         [c0, c1, c2] => cubic(*c2, *c1, *c0)?,
         [c0, c1, c2, c3] => {
@@ -110,12 +112,16 @@ pub(super) fn roots(coefficients: &[f64]) -> Mapping<Vec<f64>> {
     }
     Ok(result)
 }
-fn quadratic(b: f64, c: f64) -> Mapping<Vec<f64>> {
+/// Whether the discriminant of a monic quadratic is zero within roundoff, but not zero.
+fn tangent(b: f64, c: f64) -> bool {
     let discriminant = b * b - 4.0 * c;
-    let uncertainty = ROUNDOFF * (b * b + 4.0 * c.abs());
-    if discriminant != 0.0 && discriminant.abs() <= uncertainty {
+    discriminant != 0.0 && discriminant.abs() <= ROUNDOFF * (b * b + 4.0 * c.abs())
+}
+fn quadratic(b: f64, c: f64) -> Mapping<Vec<f64>> {
+    if tangent(b, c) {
         return Err("the analytic intersection is tangent within arithmetic roundoff".into());
     }
+    let discriminant = b * b - 4.0 * c;
     if discriminant < 0.0 {
         return Ok(Vec::new());
     }

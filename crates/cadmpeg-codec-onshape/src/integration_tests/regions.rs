@@ -87,7 +87,7 @@ fn exact_conic_intersections_map_closed_lenses_and_refuse_missing_intervals() {
 }
 
 #[test]
-fn stored_tangency_resolves_adjacent_roundoff_contacts_and_missing_or_conflicting_data_refuses() {
+fn a_roundoff_contact_resolves_without_its_tangency_and_a_conflicting_one_refuses() {
     for datum in ["present", "absent", "contradictory"] {
         let bytes = changed(|response| {
             let top = if datum == "contradictory" {
@@ -120,24 +120,18 @@ fn stored_tangency_resolves_adjacent_roundoff_contacts_and_missing_or_conflictin
         });
         let result = review::decode(&bytes);
         let _ = review::design_operation(result.ir(), "raised-plate");
-        if datum == "present" {
-            assert!(
-                !result
-                    .report()
-                    .losses
-                    .iter()
-                    .any(|loss| loss.code.to_string() == "onshape/history.not-supported"),
-                "{:?}",
-                result.report().losses
-            );
-        }
-        if datum != "present" {
-            assert!(result
+        // A constraint states intent. The carriers touch within the rounding of their stored
+        // coordinates with it and without it.
+        assert_eq!(
+            result
                 .report()
                 .losses
                 .iter()
-                .any(|l| l.code.to_string() == "onshape/history.not-supported"));
-        }
+                .any(|loss| loss.code.to_string() == "onshape/history.not-supported"),
+            datum == "contradictory",
+            "{datum}: {:?}",
+            result.report().losses
+        );
         review::validate(result);
     }
 }

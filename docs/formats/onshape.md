@@ -2223,7 +2223,8 @@ change the region.
 A region query can list one edge that lies on no closed source loop, or one
 trimmed part of a conic whose source loop does not give the face. The reader
 then arranges the non-construction lines, circles and arcs of the sketch: each
-curve splits where another curve crosses it, ends on it or touches it. A piece
+curve splits where another curve crosses it, ends on it or touches it. A line
+and a conic that touch within arithmetic roundoff touch at one point. A piece
 with an end that no other piece meets bounds no region. The region is the one
 face that borders the listed edge on its stated side, with the loops inside it
 as holes. Each boundary use names its source curve and an interval of that
