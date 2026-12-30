@@ -29,13 +29,12 @@ const PARTS: [(&str, u32, f64); 2] = [
 ];
 
 /// A holder member stands at x = 0 and x = 100 mm. Its insertion of a nested
-/// member stands at x = 2 mm, and the insertion's own record of the placement
-/// alone repeats that pose. The ownerless nested carriers put both parts of
+/// member is stored at x = 2 mm, and the insertion's own record of the placement
+/// alone puts it at `present`, in millimetres. The ownerless nested carriers put both parts of
 /// the nested member at x = 30 and 37 mm, y = 40 mm, z = 50 mm in the frame of
 /// each holder placement. The insertion keeps the place that its own record
 /// gives, and the parts move inside it.
-#[test]
-fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
+fn assert_nested_carriers_place_the_parts(present: f64) {
     let definition = |id: &str| {
         ProductDefinition::new(ProductDefinitionId::mint(id).unwrap(), Storage::Embedded)
     };
@@ -49,7 +48,7 @@ fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
     inner.current_pose = Some(XrefCurrentPose {
         carrier_record_index: 11,
         frame_bytes: Vec::new().into(),
-        transform: Some(stored.try_into().unwrap()),
+        transform: Some(translation(present / 10.0, 0.0, 0.0).try_into().unwrap()),
         last_operation_record_index: None,
         last_operation_transform: None,
         superseded: false,
@@ -81,7 +80,7 @@ fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
         let insertion = add(
             format!("{scope}@model:occurrence#insertion"),
             REFERENCE,
-            2.0,
+            present,
             &nested,
         );
         scopes.insert(insertion.clone(), format!("{scope}/xref/part"));
@@ -145,12 +144,12 @@ fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
     for instance in 0..2 {
         assert_at(
             format!("f3d:holder-{instance}@model:occurrence#insertion"),
-            [2.0, 0.0, 0.0],
+            [present, 0.0, 0.0],
         );
         for (_, record, x) in PARTS {
             assert_at(
                 format!("f3d:holder-{instance}/xref/part@model:occurrence#{record}"),
-                [28.0 + x, 40.0, 50.0],
+                [30.0 - present + x, 40.0, 50.0],
             );
         }
     }
@@ -158,4 +157,14 @@ fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
         losses.iter().map(|loss| &loss.code).collect::<Vec<_>>(),
         [&F3dLossCode::XrefContainedPose.kind(); 2]
     );
+}
+
+#[test]
+fn nested_carriers_of_a_member_place_its_parts_in_each_placement() {
+    assert_nested_carriers_place_the_parts(2.0);
+}
+
+#[test]
+fn an_insertion_that_moved_keeps_its_place_and_its_parts_move_inside() {
+    assert_nested_carriers_place_the_parts(5.0);
 }

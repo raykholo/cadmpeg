@@ -1506,6 +1506,8 @@ impl MemberPoseIndex {
     /// their component paths put them when `position` moves from the world
     /// placement `before` to `after`. A design states a pose in its own frame,
     /// so only the occurrences that a design outside `position` poses stay.
+    /// That design can be nested in the one whose path moves `position`: the
+    /// path states the pose of `position`, not of the occurrences below it.
     fn kept_below(
         &self,
         ir: &cadmpeg_ir::CadIr,

@@ -13,6 +13,7 @@ use super::{
     reference, translation, NESTED_ROLE, PLACEMENT, ROLE, ROOT_COMPONENT,
 };
 use crate::loss::F3dLossCode;
+use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use crate::records::xref::{
     XrefContainedPose, XrefCurrentPose, XrefNestedContainedPose, XrefReference,
 };
@@ -318,11 +319,27 @@ fn a_path_written_with_the_last_move_yields_when_its_first_placement_has_no_carr
     assert!(!superseded(&unmoved));
 }
 
-/// The last operation of an insertion marks the paths that it supersedes.
+/// The last operation of an insertion marks the paths that it supersedes. A
+/// timeline step of the same design between the operation and the carrier shows
+/// that the occurrence at the end of the path moved later, on its own.
 #[test]
 fn a_stated_last_operation_marks_the_paths_it_supersedes() {
-    for (item, expected) in [(11, true), (12, false)] {
+    const STREAM: &str = "Fusion[Active]/Design1/BulkStream.dat";
+    for (item, step, expected) in [
+        (20, None, true),
+        (30, None, false),
+        (20, Some((STREAM, 25)), false),
+        (20, Some((STREAM, 20)), true),
+        (20, Some((STREAM, 31)), true),
+        (
+            20,
+            Some(("Fusion[Active]/Design2/BulkStream.dat", 25)),
+            true,
+        ),
+    ] {
         let mut reference = with_nested_path([496, 497], translation(9.0, 0.0, 0.0));
+        reference.nested_contained_poses[0].carrier_record_index = 30;
+        reference.placement_source.as_mut().unwrap().stream = STREAM.to_owned();
         reference.current_pose = Some(XrefCurrentPose {
             carrier_record_index: 11,
             frame_bytes: Vec::new().into(),
@@ -333,6 +350,21 @@ fn a_stated_last_operation_marks_the_paths_it_supersedes() {
         });
         let id = reference.id.clone();
         let (mut ir, _, _) = placed_reference_edit(reference, 10.0, |_, _| {});
+        crate::test_support::native_fixture::update_f3d_native(&mut ir, |native| {
+            native.design_parameter_scopes = step
+                .map(|(stream, index)| {
+                    DesignParameterScope::empty(
+                        &format!(
+                            "{}:design-parameter-scope#{index}",
+                            crate::ids::native_scope(stream)
+                        ),
+                        DesignFeatureKind::Extrude,
+                        index,
+                    )
+                })
+                .into_iter()
+                .collect();
+        });
         let last = LastOperation {
             item,
             pose: translation(0.0, 0.0, 0.0).try_into().unwrap(),
@@ -354,7 +386,7 @@ fn a_stated_last_operation_marks_the_paths_it_supersedes() {
         };
         assert_eq!(
             reference.nested_contained_poses[0].superseded, expected,
-            "{item}"
+            "{item}, {step:?}"
         );
     }
 }

@@ -3904,7 +3904,7 @@ pub(crate) fn owned_poses_match(reference: &XrefReference) -> bool {
 
 /// Re-read a reference's retained contained poses through the carrier parser
 /// and require each to name this reference's role and placement record, with a
-/// `superseded` mark that fits the reference.
+/// `superseded` mark only where the reference allows one.
 pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
     if reference.contained_poses.is_empty() && reference.nested_contained_poses.is_empty() {
         return true;
@@ -3933,7 +3933,7 @@ pub(crate) fn contained_poses_match(reference: &XrefReference) -> bool {
                             .map(crate::records::xref::XrefPlacementTransform::rows)
             })
     }) && reference.nested_contained_poses.iter().all(|retained| {
-        retained.superseded == reference.supersedes(retained)
+        (!retained.superseded || reference.supersedes(retained))
             && [None, Some(crate::metastream::MODERN_SERIALIZER_MAGIC)]
                 .into_iter()
                 .filter_map(|magic| {

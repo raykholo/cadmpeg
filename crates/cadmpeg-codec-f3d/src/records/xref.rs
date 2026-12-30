@@ -392,27 +392,30 @@ pub(crate) struct XrefReference {
 }
 
 impl XrefReference {
-    /// Whether a nested contained pose of this reference is superseded.
+    /// Whether a nested contained pose of this reference can be superseded.
     ///
     /// The last operation that moved the external occurrence writes the poses
-    /// of the occurrences inside it again. A carrier written after that
+    /// of the occurrences inside it again. A carrier written with that
     /// operation, without one for the first placement of its path, states where
-    /// the occurrence stood before that placement moved in its own design.
+    /// the occurrence stood before that placement moved in its own design. A
+    /// timeline step between the operation and the carrier shows that the
+    /// carrier was written later: see [`Self::superseding_operation`].
     pub(crate) fn supersedes(&self, pose: &XrefNestedContainedPose) -> bool {
-        let Some(operation) = self
-            .current_pose
-            .as_ref()
-            .and_then(|current| current.last_operation_record_index)
-        else {
-            return false;
-        };
+        self.superseding_operation(pose).is_some()
+    }
+
+    /// The last operation of the external occurrence, when it supersedes `pose`
+    /// unless a timeline step follows it before the carrier of `pose`.
+    pub(crate) fn superseding_operation(&self, pose: &XrefNestedContainedPose) -> Option<u64> {
+        let operation = self.current_pose.as_ref()?.last_operation_record_index?;
         let [first, _, ..] = pose.path_record_indices.as_slice() else {
-            return false;
+            return None;
         };
-        pose.carrier_record_index > operation
+        (pose.carrier_record_index > operation
             && !self.contained_poses.iter().any(|stated| {
                 stated.carrier_record_index > operation && stated.contained_record_index == *first
-            })
+            }))
+        .then_some(operation)
     }
 }
 
