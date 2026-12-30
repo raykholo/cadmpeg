@@ -152,6 +152,7 @@ fn a_group_takes_the_edges_that_its_records_show() {
             operands: &[],
             identities: &identities,
             equal_radius_blend_groups: &std::collections::HashSet::default(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );

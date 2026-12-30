@@ -84,6 +84,7 @@ fn bound(
             operands,
             identities: &[],
             equal_radius_blend_groups: &HashSet::new(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );

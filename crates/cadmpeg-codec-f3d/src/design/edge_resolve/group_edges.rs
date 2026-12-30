@@ -460,6 +460,9 @@ pub(crate) struct BindInputs<'a> {
     pub(crate) operands: &'a [DesignEdgeOperand],
     pub(crate) identities: &'a [DesignEdgeIdentityOperand],
     pub(crate) equal_radius_blend_groups: &'a HashSet<String>,
+    /// The edges that the members of a group take from their candidates, by
+    /// group id and in member order.
+    pub(crate) closed_members: &'a HashMap<String, Vec<Option<i64>>>,
 }
 
 pub(crate) fn bind(
@@ -475,6 +478,7 @@ pub(crate) fn bind(
         operands,
         identities,
         equal_radius_blend_groups,
+        closed_members,
     } = *inputs;
     if groups.is_empty() {
         return;
@@ -554,28 +558,32 @@ pub(crate) fn bind(
                 } else {
                     None
                 };
-                let (bound, assumed) =
-                    if peeled.is_none() && whole && equal_radius_blend_groups.contains(&group.id) {
-                        let clause_edges = group
-                            .members()
-                            .iter()
-                            .map(|member| {
-                                find_group_operand(group, member.value, operands)
-                                    .map_or(&[][..], |operand| operand.clause_edge_slots.as_slice())
-                            })
-                            .collect::<Vec<_>>();
-                        match clause_member_slots(&members, &clause_edges, slots) {
-                            Some((bound, true)) => (Some(bound), None),
-                            Some((assumed, false)) => (None, Some(assumed)),
-                            None => {
-                                let unbound = vec![&[][..]; members.len()];
-                                let in_order = clause_member_slots(&members, &unbound, slots);
-                                (None, in_order.map(|(assumed, _)| assumed))
-                            }
+                let closed = closed_members.get(&group.id);
+                let (bound, assumed) = if closed.is_none()
+                    && peeled.is_none()
+                    && whole
+                    && equal_radius_blend_groups.contains(&group.id)
+                {
+                    let clause_edges = group
+                        .members()
+                        .iter()
+                        .map(|member| {
+                            find_group_operand(group, member.value, operands)
+                                .map_or(&[][..], |operand| operand.clause_edge_slots.as_slice())
+                        })
+                        .collect::<Vec<_>>();
+                    match clause_member_slots(&members, &clause_edges, slots) {
+                        Some((bound, true)) => (Some(bound), None),
+                        Some((assumed, false)) => (None, Some(assumed)),
+                        None => {
+                            let unbound = vec![&[][..]; members.len()];
+                            let in_order = clause_member_slots(&members, &unbound, slots);
+                            (None, in_order.map(|(assumed, _)| assumed))
                         }
-                    } else {
-                        (None, None)
-                    };
+                    }
+                } else {
+                    (None, None)
+                };
                 if assumed.is_some() {
                     losses.push(crate::loss::F3dLossCode::FeatureFilletMemberEdgeOrderAssumed.note(
                         format!(
@@ -590,11 +598,14 @@ pub(crate) fn bind(
                 } else {
                     assigned_member_slots(group, &members, slots, unresolved, operands)
                 };
-                let member_slots = peeled
+                let mut member_slots = peeled
                     .or(bound)
                     .or(assumed)
                     .or(assigned)
                     .unwrap_or_else(|| member_slots(&members, slots, whole));
+                for (slot, closed) in member_slots.iter_mut().zip(closed.into_iter().flatten()) {
+                    *slot = slot.or(*closed);
+                }
                 let member_evidence =
                     member_evidence(group, *state_id, &member_slots, whole, operands, identities);
                 group.selected = Some(DesignGroupSelection {

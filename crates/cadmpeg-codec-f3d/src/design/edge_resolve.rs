@@ -418,6 +418,16 @@ pub(crate) fn treated_pieces_note(
     ))
 }
 
+/// The loss of members that take the edges which their candidates name together.
+pub(crate) fn distinct_members_note(
+    group: &DesignConstructionOperandGroup,
+) -> cadmpeg_ir::report::loss::LossNote {
+    crate::loss::F3dLossCode::HistoricalEdgeSelectionDistinctMembersAssumed.note(format!(
+        "Group {} is read with the assumption that its members select distinct edges: members whose candidates name as many edges as the members are take these edges. Which of them takes which edge is not stored.",
+        group.id
+    ))
+}
+
 fn mark_side_neighbor_selection(
     group: &DesignConstructionOperandGroup,
     operands: &Operands<'_, DesignEdgeOperand>,
@@ -1297,7 +1307,7 @@ fn clause_edge_group_assignment(operands: &[&DesignEdgeOperand]) -> Option<Vec<i
 
 /// The edges that the members name together, ascending, when they are as many
 /// as the members and each member can take one of its own candidates.
-fn covering_edges(candidate_sets: &[Vec<i64>]) -> Option<Vec<i64>> {
+pub(crate) fn covering_edges(candidate_sets: &[Vec<i64>]) -> Option<Vec<i64>> {
     let edges = candidate_sets
         .iter()
         .flatten()
@@ -2135,6 +2145,13 @@ pub(crate) fn is_edge_of_sole_faces(operand: &DesignEdgeOperand, edge: i64) -> b
             shared.retain(|edge| operand.transition_deleted_edge_slots.contains(edge));
             shared == [edge]
         })
+}
+
+/// Whether the endpoint clauses or the first side of the recipe of an unresolved
+/// member give it candidate edges.
+pub(crate) fn has_first_side_candidates(operand: &DesignEdgeOperand) -> bool {
+    primary_side_changed_group_candidate_sets(&[operand])
+        .is_some_and(|sets| sets.iter().any(|edges| !edges.is_empty()))
 }
 
 /// The candidate edges of an unresolved member by each reading of its recipe

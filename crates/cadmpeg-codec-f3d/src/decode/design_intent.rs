@@ -1809,7 +1809,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
                 boundaries_ref,
                 &mut pre_group_losses,
             );
-            crate::history::tied_members::complete(
+            let closed_members = crate::history::tied_members::complete(
                 &mut edge_groups.treatments,
                 edge_operands_ref,
                 edge_identities_ref,
@@ -1883,6 +1883,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
                 scope_histories,
                 edge_groups,
                 fillet_bindings.equal_radius_blend_groups,
+                closed_members,
                 bound_outputs,
                 pre_group_losses,
                 tails,
@@ -1927,6 +1928,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         scope_histories,
         edge_groups,
         equal_radius_blend_groups,
+        closed_members,
         mut bound_outputs,
         pre_group_losses,
         body_tails,
@@ -1942,6 +1944,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
             operands: &design.design_edge_operands,
             identities: &design.design_edge_identity_operands,
             equal_radius_blend_groups: &equal_radius_blend_groups,
+            closed_members: &closed_members,
         },
         &mut losses,
     );

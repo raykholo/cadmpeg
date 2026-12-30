@@ -632,6 +632,9 @@ pub(crate) enum F3dLossCode {
     HistoricalEdgeSelectionFirstSidePairAssumed,
     /// A member whose recipe names several edges takes each one that the step treats.
     HistoricalEdgeSelectionTreatedPiecesAssumed,
+    /// The candidates of members name as many edges as the members are, and each
+    /// member is taken to select an edge of its own.
+    HistoricalEdgeSelectionDistinctMembersAssumed,
     HistoricalEdgeSelectionSideNeighborAssumed,
     HistoricalEdgeSelectionTwoClauseTailAssumed,
     HistoricalEdgeSelectionUpdatedEdgeAssumed,
@@ -1780,6 +1783,9 @@ impl F3dLossCode {
             Self::HistoricalEdgeSelectionTreatedPiecesAssumed => {
                 "history.edge-selection-treated-pieces-assumed"
             }
+            Self::HistoricalEdgeSelectionDistinctMembersAssumed => {
+                "history.edge-selection-distinct-members-assumed"
+            }
             Self::HistoricalEdgeContinuityAssumedSharp => "history.edge-continuity-assumed-sharp",
             Self::HistoricalEdgeFaceMemberChangedFaceAssumed => {
                 "history.edge-face-member-changed-face-assumed"
@@ -2919,6 +2925,7 @@ impl F3dLossCode {
             | Self::HistoricalEdgeSelectionUpdatedEdgeAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
             | Self::HistoricalEdgeSelectionTreatedPiecesAssumed
+            | Self::HistoricalEdgeSelectionDistinctMembersAssumed
             | Self::HistoricalEdgeContinuityAssumedSharp
             | Self::HistoricalEdgeFaceMemberChangedFaceAssumed
             | Self::HistoricalEdgeHistoryInferred
@@ -3737,6 +3744,7 @@ impl F3dLossCode {
             | Self::HistoricalEdgeSelectionUpdatedEdgeAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
             | Self::HistoricalEdgeSelectionTreatedPiecesAssumed
+            | Self::HistoricalEdgeSelectionDistinctMembersAssumed
             | Self::HistoricalEdgeContinuityAssumedSharp
             | Self::HistoricalEdgeFaceMemberChangedFaceAssumed
             | Self::HistoricalEdgeHistoryInferred
@@ -4804,6 +4812,7 @@ mod tests {
                 "history.edge-selection-leftover-assumed",
                 "history.edge-selection-first-side-pair-assumed",
                 "history.edge-selection-treated-pieces-assumed",
+                "history.edge-selection-distinct-members-assumed",
                 "history.edge-selection-side-neighbor-assumed",
                 "history.edge-selection-two-clause-tail-assumed",
                 "history.edge-selection-updated-edge-assumed",

@@ -110,6 +110,7 @@ fn bind_state_group(
             operands,
             identities,
             equal_radius_blend_groups: &std::collections::HashSet::new(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut losses,
     );

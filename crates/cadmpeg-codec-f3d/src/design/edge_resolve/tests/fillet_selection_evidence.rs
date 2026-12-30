@@ -91,6 +91,7 @@ fn historical_fillet_selection_evidence_covers_alias_partial_conflict_ambiguity_
             operands: &[],
             identities: &ids_alias,
             equal_radius_blend_groups: &std::collections::HashSet::default(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );
@@ -137,6 +138,7 @@ fn historical_fillet_selection_evidence_covers_alias_partial_conflict_ambiguity_
             operands: &[],
             identities: &ids_diff,
             equal_radius_blend_groups: &std::collections::HashSet::default(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );
@@ -190,6 +192,7 @@ fn historical_fillet_selection_evidence_covers_alias_partial_conflict_ambiguity_
             operands: &ops_conflict,
             identities: &ids_conflict,
             equal_radius_blend_groups: &std::collections::HashSet::default(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );
@@ -246,6 +249,7 @@ fn historical_fillet_selection_evidence_covers_alias_partial_conflict_ambiguity_
             operands: &ops_ambig,
             identities: &[],
             equal_radius_blend_groups: &std::collections::HashSet::default(),
+            closed_members: &std::collections::HashMap::new(),
         },
         &mut Vec::new(),
     );
