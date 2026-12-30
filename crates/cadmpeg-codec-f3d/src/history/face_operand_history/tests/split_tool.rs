@@ -172,6 +172,29 @@ fn a_split_tool_name_that_two_faces_carry_selects_none() {
 }
 
 #[test]
+fn only_the_one_group_at_reference_zero_of_the_scope_lists_split_tools() {
+    let names: &[(&str, i64)] = &[("a", 10), ("b", 20)];
+    let history = history([names; 3]);
+    let tools = tool_group(&[111, 112]);
+    let mut targets = tools.clone();
+    targets.scope_reference_ordinal = 1;
+    let mut other_scope = tools.clone();
+    other_scope.scope_record_index = SCOPE + 1;
+    for (groups, selected) in [
+        (vec![tools.clone()], vec![20]),
+        (vec![tools.clone(), other_scope.clone()], vec![20]),
+        (vec![tools.clone(), tools], vec![]),
+        (vec![targets], vec![]),
+        (vec![other_scope], vec![]),
+    ] {
+        assert_eq!(
+            bound(vec![tool_face(2, &["b"])], &groups, &history),
+            [selected]
+        );
+    }
+}
+
+#[test]
 fn every_reference_of_a_split_tool_face_names_the_one_face() {
     let names: &[(&str, i64)] = &[("a", 10), ("b", 10), ("c", 20)];
     let history = history([names; 3]);
