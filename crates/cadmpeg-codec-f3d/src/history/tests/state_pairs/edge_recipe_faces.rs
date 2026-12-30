@@ -297,5 +297,9 @@ fn scope_binding_reads_the_one_candidate_blob_that_holds_every_edge_recipe_name(
     let open = bind(&[record_name.clone(), copy.clone(), rival]);
     assert!(!open.contains_key(&scope.id));
     // So does a name that the one candidate blob does not hold.
-    assert!(!bind(&[record_name, copy]).contains_key(&scope.id));
+    assert!(!bind(&[record_name.clone(), copy]).contains_key(&scope.id));
+    // A name on faces of past states alone takes no part beside a current face.
+    let mut past = tag(5, 41, "f3d:brep/first.smbh/brep:entity#7");
+    past.set_past();
+    assert_eq!(bind(&[record_name, past])[&scope.id], histories[1].id);
 }
