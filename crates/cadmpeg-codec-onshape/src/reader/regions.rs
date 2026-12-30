@@ -342,8 +342,16 @@ fn face_region(
                     arrangement_assumed |= boundary_inferred;
                 }
                 if let ([listed], false) = (edges.as_slice(), boundary_inferred) {
-                    if trimmed_conic || !listed.closed {
-                        looped = Some(bordered_region(solved, listed, OPEN_BOUNDARY, recovery)?);
+                    let refusal = recovery
+                        .loops
+                        .get(&sketch_id[..])
+                        .and_then(|loops| loops.as_ref().err().cloned());
+                    if trimmed_conic || !listed.closed || refusal.is_some() {
+                        let reason = match &refusal {
+                            Some(reason) if listed.closed => reason,
+                            _ => OPEN_BOUNDARY,
+                        };
+                        looped = Some(bordered_region(solved, listed, reason, recovery)?);
                         arrangement_assumed = true;
                     }
                 }

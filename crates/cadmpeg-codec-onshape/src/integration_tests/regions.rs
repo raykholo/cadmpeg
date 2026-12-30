@@ -639,6 +639,67 @@ fn one_listed_edge_selects_the_face_on_its_side_where_the_source_loops_do_not_gi
     }
 }
 
+/// The line `diagonal` divides a square inside the listed circle, so the source loops have ties.
+/// The arrangement cannot read a sketch that also has an ellipse; the circle alone would then
+/// hide what lies inside it, so the reader refuses.
+#[test]
+fn a_whole_circle_keeps_the_holes_inside_it_where_the_source_loops_have_ties() {
+    let line = |name: &str, [x, y]: [f64; 2], [u, v]: [f64; 2], length: f64| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,"startParam":0.0,"endParam":length,
+        "geometry":{"btType":"BTCurveGeometryLine-117","pntX":x,"pntY":y,"dirX":u,"dirY":v}})
+    };
+    let circle = |name: &str, radius: f64| {
+        json!({"btType":"BTMSketchCurve-4","entityId":name,"geometry":{
+            "btType":"BTCurveGeometryCircle-115","xCenter":0.005,"yCenter":0.005,
+            "radius":radius,"xDir":1.0,"yDir":0.0}})
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let square = [
+        line("bottom", [0.004, 0.004], [1.0, 0.0], 0.002),
+        line("right", [0.006, 0.004], [0.0, 1.0], 0.002),
+        line("top", [0.006, 0.006], [-1.0, 0.0], 0.002),
+        line("left", [0.004, 0.006], [0.0, -1.0], 0.002),
+        line("diagonal", [0.004, 0.004], [half, half], 0.002 / half),
+    ];
+    for ellipse in [false, true] {
+        let bytes = changed(|response| {
+            let face = plate_face(response, &json!("rim"), 1);
+            let mut entities = square.to_vec();
+            entities.push(circle("rim", 0.004));
+            if ellipse {
+                entities.push(
+                    json!({"btType":"BTMSketchCurve-4","entityId":"oval","geometry":{
+                    "btType":"BTCurveGeometryEllipse-1189","xCenter":0.02,"yCenter":0.005,
+                    "radius":0.002,"minorRadius":0.001,"xDir":1.0,"yDir":0.0}}),
+                );
+            }
+            response["features"][0]["entities"] = json!(entities);
+            replace_query(selected(response), &face);
+        });
+        let result = review::decode(&bytes);
+        if ellipse {
+            assert!(
+                region_refused(&result, "which this reading does not cover"),
+                "{:?}",
+                result.report().losses
+            );
+            continue;
+        }
+        assert_region_picks(&result, &[1]);
+        let pad = review::design_operation(result.ir(), "raised-plate");
+        let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+        let holes = region["holes"].as_array().unwrap();
+        assert_eq!(holes.len(), 1, "{pad}");
+        assert_eq!(holes[0].as_array().unwrap().len(), 4, "{pad}");
+        assert!(
+            has_loss(&result, OnshapeLossCode::RegionArrangementAssumed),
+            "{:?}",
+            result.report().losses
+        );
+        review::validate(result);
+    }
+}
+
 #[test]
 fn a_loop_inside_a_hole_does_not_change_the_face_of_a_whole_loop_edge_query() {
     let bytes = changed(|response| {

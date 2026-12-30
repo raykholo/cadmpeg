@@ -2227,7 +2227,9 @@ not change it.
 
 A region query can list one edge whose source loops do not give the face: the
 edge lies on no closed loop or on several, its loop has ties, or its side lies
-outside its loop. The edge can be one trimmed part of a conic. The reader then
+outside its loop. The edge can be one trimmed part of a conic, or a whole circle
+in a sketch whose other curves have ties: the circle alone would hide the loops
+inside it. The reader then
 arranges the non-construction lines, circles and arcs of the sketch: each
 curve splits where another curve crosses it, ends on it or touches it. A line
 and a conic that touch within arithmetic roundoff touch at one point. A piece
