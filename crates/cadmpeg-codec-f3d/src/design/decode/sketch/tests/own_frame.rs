@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The frame that a Sketch stores beside the placement frame of its scope.
 
-use super::super::{in_own_frame, parse_scope_sketch_placement};
+use super::super::{in_own_frame, parse_member_run_head_placement, parse_scope_sketch_placement};
 use crate::design::test_support::indexed_record_offsets_for_test;
 use crate::loss::F3dLossCode;
 use crate::test_support::{indexed_header, push_marked_reference, translation};
@@ -147,4 +147,56 @@ fn the_record_of_a_sketch_is_no_placement_frame_of_its_scope() {
     assert_eq!(read(SKETCH, &[SKETCH, FRAME]), Some(FRAME));
     assert_eq!(read(SKETCH, &[SKETCH]), None);
     assert_eq!(read(OWN, &[SKETCH]), Some(SKETCH));
+}
+
+/// The record of a Sketch, with its entity header, has the length of a frame
+/// without a matrix. Its head record states the plane of the Sketch.
+#[test]
+fn an_entity_record_is_no_placement_frame_of_any_scope() {
+    let mut bytes = Vec::new();
+    indexed_header(&mut bytes, *b"303", SKETCH);
+    bytes.extend_from_slice(&[0; 10]);
+    let id = "0_100";
+    bytes.extend_from_slice(&u32::try_from(id.len()).unwrap().to_le_bytes());
+    bytes.extend(id.encode_utf16().flat_map(u16::to_le_bytes));
+    bytes.resize(201, 0);
+    indexed_header(&mut bytes, *b"304", SKETCH);
+    bytes.extend_from_slice(&[0; 8]);
+    push_marked_reference(&mut bytes, OWN);
+    indexed_header(&mut bytes, *b"305", OWN);
+    bytes.extend_from_slice(&[0; 11]);
+    let turned = [
+        [0.0, 0.0, 1.0, 1.5],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    push_rows(&mut bytes, turned);
+    bytes.push(0);
+    push_marked_reference(&mut bytes, 7);
+    let frame = bytes.len();
+    indexed_header(&mut bytes, *b"301", FRAME);
+    bytes.resize(frame + 55, 0);
+    push_rows(&mut bytes, on_face());
+    bytes.resize(frame + 329, 0);
+    indexed_header(&mut bytes, *b"302", FRAME);
+
+    let records = indexed_record_offsets_for_test(&bytes);
+    let read = |sketch: &str, references: &[u32]| {
+        let mut scope = Vec::new();
+        for reference in references {
+            push_marked_reference(&mut scope, *reference);
+        }
+        let name = sketch.to_owned().try_into().unwrap();
+        parse_scope_sketch_placement(&bytes, &scope, SCOPE, &name, &records)
+            .map(|placement| placement.record_index)
+    };
+    assert_eq!(read("0_120", &[SKETCH]), None);
+    assert_eq!(read("0_120", &[SKETCH, FRAME]), Some(FRAME));
+    assert_eq!(read("0_100", &[SKETCH]), None);
+
+    let name = "0_100".to_owned().try_into().unwrap();
+    let own = parse_member_run_head_placement(&bytes, 0, &name, &records)
+        .expect("the frame of the head record");
+    assert_eq!(*own.transform(), turned);
 }
