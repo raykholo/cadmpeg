@@ -241,7 +241,7 @@ fn parasolid_entity_value_records_dispatches_all_value_families() {
         let mut tags = vec![0x00, 0x58];
         tags.extend_from_slice(&1u32.to_be_bytes());
         tags.extend_from_slice(&16u16.to_be_bytes());
-        tags.extend_from_slice(&17u32.to_be_bytes());
+        tags.extend_from_slice(&17u16.to_be_bytes());
         bytes.extend(tags);
         bytes.extend(vector_record(0x59, 17, &vectors));
 
@@ -306,13 +306,11 @@ fn parasolid_value_scan_does_not_admit_nested_counted_candidates() {
 
 #[test]
 fn parasolid_tag_and_unicode_attribute_values_require_complete_counted_lanes() {
-    let tags = [
-        0x00, 0x58, 0, 0, 0, 2, 0, 24, 0, 0, 0, 7, 0xff, 0xff, 0xff, 0xff,
-    ];
+    let tags = [0x00, 0x58, 0, 0, 0, 2, 0, 24, 0, 7, 0xe3, 0xbf, 0, 1];
     let records = super::entity_value_records(&tags).unwrap().tags;
     assert_eq!(records.len(), 1);
     assert_eq!(u32::from(records[0].xmt), 24);
-    assert_eq!(records[0].value.as_slice(), [7, u32::MAX]);
+    assert_eq!(records[0].value.as_slice(), [7, 40_000]);
     assert!(super::entity_value_records(&tags[..tags.len() - 1])
         .unwrap()
         .tags

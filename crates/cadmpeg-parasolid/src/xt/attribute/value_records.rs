@@ -147,7 +147,7 @@ enum ValuePayload<'a> {
     Points(BorrowedValues<'a, [f64; 3]>),
     Vectors(BorrowedValues<'a, [f64; 3]>),
     Axes(BorrowedValues<'a, [[f64; 3]; 2]>),
-    Tags(BorrowedValues<'a, u32>),
+    Tags(CountedValues<u32>),
     Directions(BorrowedValues<'a, [f64; 3]>),
     Unicode(UnicodeLane<'a>),
 }
@@ -169,6 +169,15 @@ fn value_record_frame_at(bytes: &[u8], offset: usize) -> Option<ValueRecordFrame
     let tag = *bytes.get(offset.checked_add(1)?)?;
     let header = value_record_header_at(bytes, offset, tag)?;
     let at = header.payload_offset;
+    if tag == 0x58 {
+        let (end, values) = tag_values_at(bytes, at, header.count)?;
+        return Some(ValueRecordFrame {
+            offset,
+            end,
+            xmt: header.xmt,
+            payload: ValuePayload::Tags(values),
+        });
+    }
     let end = at.checked_add(header.count.checked_mul(value_width(tag)?)?)?;
     let payload = value_payload(tag, bytes.get(at..end)?)?;
     if matches!(payload, ValuePayload::String(_)) {
@@ -182,10 +191,22 @@ fn value_record_frame_at(bytes: &[u8], offset: usize) -> Option<ValueRecordFrame
     })
 }
 
-/// Source bytes of one value of a value-record family.
+/// The tag values that start at `at`, each in the encoding of a pointer, and
+/// their end.
+fn tag_values_at(bytes: &[u8], mut at: usize, count: usize) -> Option<(usize, CountedValues<u32>)> {
+    // A pointer takes at least two bytes.
+    let remaining = bytes.len().checked_sub(at)?;
+    (count <= remaining / 2).then_some(())?;
+    let values = (0..count)
+        .map(|_| read_xmt(bytes, &mut at))
+        .collect::<Option<Vec<_>>>()?;
+    Some((at, CountedValues::new(values).ok()?))
+}
+
+/// Source bytes of one value of a value-record family with values of one width.
 fn value_width(tag: u8) -> Option<usize> {
     match tag {
-        0x52 | 0x58 => Some(4),
+        0x52 => Some(4),
         0x53 => Some(8),
         0x54 => Some(1),
         0x55..=0x57 | 0x59 => Some(24),
@@ -205,7 +226,6 @@ fn value_payload(tag: u8, raw: &[u8]) -> Option<ValuePayload<'_>> {
         0x55 => BorrowedValues::new(raw).map(ValuePayload::Points),
         0x56 => BorrowedValues::new(raw).map(ValuePayload::Vectors),
         0x57 => BorrowedValues::new(raw).map(ValuePayload::Axes),
-        0x58 => BorrowedValues::new(raw).map(ValuePayload::Tags),
         0x59 => BorrowedValues::new(raw).map(ValuePayload::Directions),
         0x62 => UnicodeLane::new(raw).map(ValuePayload::Unicode),
         _ => None,
@@ -314,9 +334,7 @@ fn append_value_record<'a>(
                 .push(retained(offset, end, xmt, value.materialize()?));
         }
         ValuePayload::Tags(value) => {
-            records
-                .tags
-                .push(retained(offset, end, xmt, value.materialize()?));
+            records.tags.push(retained(offset, end, xmt, value));
         }
         ValuePayload::Directions(value) => {
             records
