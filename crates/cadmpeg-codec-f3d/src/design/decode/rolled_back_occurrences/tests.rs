@@ -138,7 +138,7 @@ fn a_relation_without_a_proven_rolled_back_step_is_unproven() {
         Creation::RolledBack
     );
     assert_eq!(
-        verdict_with(&[step(kind(), &[], Some(true))]),
+        verdict_with(&[step(kind(), &[21], Some(true))]),
         Creation::Unproven
     );
     assert_eq!(

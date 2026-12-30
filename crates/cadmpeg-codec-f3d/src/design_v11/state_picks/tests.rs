@@ -837,6 +837,14 @@ mod tail_bodies {
             )
             .unwrap(),
         );
+        // The tail of a body copy is longer than the frame of an empty scope.
+        scope
+            .try_edit(|draft| {
+                draft.frame_length = 200;
+                draft.paired_byte_offset = draft.byte_offset + draft.frame_length;
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
         scope
     }
 
