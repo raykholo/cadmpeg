@@ -381,3 +381,65 @@ fn a_superseded_path_stays_native() {
         assert_eq!(losses, [code.kind()], "{superseded}");
     }
 }
+
+/// A nested-design carrier moves occurrence 496 inside the insertion, from
+/// x = 45 mm to 90 mm. Occurrence 498 stands 7 mm further, below 496. It keeps
+/// its place when a design outside 496 poses it and moves along otherwise.
+#[test]
+fn a_nested_design_carrier_keeps_the_occurrences_that_an_outer_design_poses() {
+    const INSERTION: usize = 3;
+    const MOVED: usize = 5;
+    const CHILD: usize = 7;
+    let mut carrier = reference(vec![nested_retained(12, 496, translation(9.0, 0.0, 0.0))]);
+    carrier.current_pose = Some(XrefCurrentPose {
+        carrier_record_index: 11,
+        frame_bytes: Vec::new().into(),
+        transform: Some(translation(1.5, 0.0, 0.0).try_into().unwrap()),
+        last_operation_record_index: None,
+        last_operation_transform: None,
+        superseded: false,
+    });
+    let table = XrefTable {
+        references: vec![carrier],
+        ..Default::default()
+    };
+    for (frame, child) in [
+        (None, 7.0),
+        (Some(None), -38.0),
+        (Some(Some(INSERTION)), -38.0),
+        (Some(Some(MOVED)), 7.0),
+    ] {
+        let (mut ir, _, _) = placed_reference_edit(reference(Vec::new()), 10.0, |ir, parents| {
+            let id = "f3d:role/occurrence-0@model:occurrence#part-498".to_owned();
+            ir.model.occurrences.push(occurrence(&id, None, 7.0));
+            parents.push((id, Some(parents[MOVED].0.clone())));
+        });
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let scopes = InstanceScopes::new();
+        let mut index =
+            MemberPoseIndex::build(&ctx, &ir, ir.native.namespace("f3d").unwrap(), &scopes)
+                .unwrap();
+        index.stated.extend(frame.map(|frame| (CHILD, frame)));
+        place_contained_poses_in_members_cached(
+            &ctx,
+            &mut ir,
+            &table,
+            &mut Vec::new(),
+            &mut BTreeSet::new(),
+            PoseScope {
+                pass: ContainedPass::Nested,
+                boundary: None,
+                instance_scopes: &scopes,
+            },
+            &mut Some(index),
+        )
+        .unwrap();
+        for (position, expected) in [(MOVED, 75.0), (CHILD, child)] {
+            let found = x_of(&ir, position);
+            assert!(
+                (found - expected).abs() < 1e-9,
+                "{frame:?}, {position}: {found}, {expected}"
+            );
+        }
+    }
+}

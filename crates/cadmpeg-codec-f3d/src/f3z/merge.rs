@@ -1983,7 +1983,7 @@ fn place_contained_poses_in_members_cached(
     let mut bound_owned = BTreeSet::new();
     let mut owned_placed = 0usize;
     let mut own_placed = Vec::new();
-    let mut path_targets = BTreeSet::new();
+    let mut inner_targets = BTreeSet::new();
     let mut implied_targets = BTreeMap::<usize, (Transform, Vec<usize>)>::new();
     let mut qualified_constraints = false;
     let saved_state_native = references
@@ -2162,7 +2162,9 @@ fn place_contained_poses_in_members_cached(
                 bound.insert((reference.id.as_str(), ordinal));
                 let selected = if independent { *target } else { instance };
                 let world_pose = if independent { stored } else { implied };
-                if !independent {
+                if independent {
+                    inner_targets.insert(*target);
+                } else {
                     contained_targets.push((pose.owner_record_indices.len(), *target));
                 }
                 target_poses.entry(selected).or_default().push((
@@ -2210,7 +2212,7 @@ fn place_contained_poses_in_members_cached(
                     .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
                 bound_nested.insert((reference.id.as_str(), ordinal));
                 qualified_constraints = true;
-                path_targets.insert(target);
+                inner_targets.insert(target);
                 target_poses
                     .entry(target)
                     .or_default()
@@ -2414,7 +2416,7 @@ fn place_contained_poses_in_members_cached(
                 }
             }
         }
-        if path_targets.contains(&position) {
+        if inner_targets.contains(&position) {
             let before = parent_world
                 .compose(ir.model.occurrences[position].transform.unwrap_or_default())
                 .map_err(|_| {
