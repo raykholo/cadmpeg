@@ -1280,17 +1280,18 @@ fn isolated_arcs_do_not_partition_a_face_but_an_attached_arc_does() {
 }
 
 #[test]
-fn overlapping_dividers_are_not_lost_as_a_zero_area_ring() {
+fn a_divider_drawn_twice_bounds_the_half_with_the_hole_once() {
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if path.ends_with("features.json") {
             region_fixture::coincident_dividers(value);
         }
     });
-    let (_, report) = read(&bytes).unwrap();
-    assert!(report
-        .losses()
-        .iter()
-        .any(|l| l.detail.contains("open divider")));
+    let (model, report) = read(&bytes).unwrap();
+    assert!(
+        takes_the_half_with_the_hole(&model.ir, "divider"),
+        "{:?}",
+        report.losses()
+    );
 }
 
 #[test]

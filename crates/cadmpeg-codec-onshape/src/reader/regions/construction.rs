@@ -84,19 +84,8 @@ pub(super) fn bordering_all(
 ) -> Mapping<Vec<usize>> {
     let mut candidates: Option<BTreeSet<usize>> = None;
     for named in named {
-        recovery.budget.work(net.owner.len())?;
-        let bordering: BTreeSet<usize> = net
-            .owner
-            .iter()
-            .enumerate()
-            .filter_map(|(half, face)| {
-                let piece = net.pieces.get(half / 2)?;
-                let edge = net.edges.get(piece.edge)?;
-                (edge.id == named.curve && (half % 2 == 0) == named.left)
-                    .then_some(*face)
-                    .flatten()
-            })
-            .collect();
+        recovery.budget.work(net.owner.len() + net.repeated.len())?;
+        let bordering = net.beside(named.left, |edge, _| edge.id == named.curve);
         candidates = Some(match candidates {
             Some(known) => known.intersection(&bordering).copied().collect(),
             None => bordering,
@@ -219,6 +208,8 @@ pub(super) struct Net {
     /// The connected part of the sketch that each vertex belongs to, before such pieces go.
     parts: Vec<usize>,
     pieces: Vec<Piece>,
+    /// Each piece of a sketch curve that runs along an earlier piece, and that piece.
+    repeated: Vec<[Piece; 2]>,
     faces: Vec<Face>,
     /// The face to the left of each half edge; none for the outside.
     owner: Vec<Option<usize>>,
@@ -357,14 +348,26 @@ fn line_circle(line: &Edge, center: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
     }
 }
 
-/// Whether two whole circles are too close to be told apart.
-fn coincident(first: &Edge, second: &Edge) -> bool {
+/// Whether the circles of two curves are no more than `within` apart.
+fn coincident(first: &Edge, second: &Edge, within: f64) -> bool {
     match (circle(first), circle(second)) {
         (Some((from, one)), Some((to, other))) => {
-            gap(from, to) <= APART && (one - other).abs() <= APART
+            gap(from, to) <= within && (one - other).abs() <= within
         }
         _ => false,
     }
+}
+
+/// Whether `piece` of `edge` lies in the part `listed` of that curve.
+fn within(listed: &Edge, edge: &Edge, piece: &Piece) -> bool {
+    let [from, to] = listed.range;
+    let middle = f64::midpoint(piece.range[0], piece.range[1]);
+    edge.id == listed.id
+        && if matches!(edge.kind, EdgeKind::Line) {
+            from <= middle && middle <= to
+        } else {
+            (middle - from).rem_euclid(TAU) <= to - from
+        }
 }
 
 fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
@@ -439,7 +442,12 @@ impl Net {
             }
             for (j, second) in edges.iter().enumerate().skip(i + 1) {
                 // A face edge that runs along a sketch circle gives way to it below.
-                if j < drawn && first.closed && second.closed && coincident(first, second) {
+                if j < drawn
+                    && first.closed
+                    && second.closed
+                    && coincident(first, second, APART)
+                    && !coincident(first, second, MEET)
+                {
                     return Err(OVERLAID.into());
                 }
                 let mut points = crossings(first, second);
@@ -518,6 +526,7 @@ impl Net {
             loose: Vec::new(),
             parts: Vec::new(),
             pieces,
+            repeated: Vec::new(),
             faces: Vec::new(),
             owner: Vec::new(),
         };
@@ -527,41 +536,47 @@ impl Net {
         Ok(net)
     }
 
-    /// Drops the pieces of face edges that run along a piece of one of the first `drawn` curves.
+    /// Keeps one piece of those that run along one another, so that each stretch bounds once.
+    /// A piece of one of the first `drawn` curves that goes stays known by its curve.
     fn drop_repeated(&mut self, drawn: usize, recovery: &mut Recovery) -> Mapping<()> {
-        let (own, face): (Vec<Piece>, Vec<Piece>) = self
-            .pieces
-            .iter()
-            .copied()
-            .partition(|piece| piece.edge < drawn);
-        recovery
-            .budget
-            .work(own.len().checked_mul(face.len()).ok_or(BUDGET_LOSS)?)?;
-        let middle = |piece: &Piece| -> Mapping<[f64; 2]> {
-            let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
-            Ok(along(edge, f64::midpoint(piece.range[0], piece.range[1])))
-        };
+        let mut kept: Vec<Piece> = Vec::with_capacity(self.pieces.len());
+        for &piece in &self.pieces {
+            recovery.budget.work(kept.len())?;
+            let mut along = None;
+            for &known in &kept {
+                if self.same_stretch(&known, &piece)? {
+                    along = Some(known);
+                    break;
+                }
+            }
+            match along {
+                Some(known) if piece.edge < drawn => self.repeated.push([piece, known]),
+                Some(_) => {}
+                None => kept.push(piece),
+            }
+        }
+        self.pieces = kept;
+        Ok(())
+    }
+
+    /// Whether two pieces have the same ends and the same run between them.
+    fn same_stretch(&self, first: &Piece, second: &Piece) -> Mapping<bool> {
         let sorted = |piece: &Piece| {
             piece
                 .ends
                 .map(|[start, end]| [start.min(end), start.max(end)])
         };
-        let mut pieces = own.clone();
-        for piece in face {
-            let at = middle(&piece)?;
-            let mut repeated = false;
-            for known in &own {
-                if sorted(known) == sorted(&piece) && gap(middle(known)?, at) <= MEET {
-                    repeated = true;
-                    break;
-                }
-            }
-            if !repeated {
-                pieces.push(piece);
-            }
+        if sorted(first) != sorted(second) {
+            return Ok(false);
         }
-        self.pieces = pieces;
-        Ok(())
+        let [one, other] = [first, second].map(|piece| self.edges.get(piece.edge));
+        let [one, other] = [one.ok_or(BUDGET_LOSS)?, other.ok_or(BUDGET_LOSS)?];
+        let middle =
+            |edge: &Edge, piece: &Piece| along(edge, f64::midpoint(piece.range[0], piece.range[1]));
+        // A whole circle has at most one vertex, so its middle alone does not state its size.
+        let whole = first.ends.is_none_or(|[start, end]| start == end);
+        Ok(gap(middle(one, first), middle(other, second)) <= MEET
+            && (!whole || coincident(one, other, MEET)))
     }
 
     /// Refuses a free curve end that comes too close to another curve to be called free.
@@ -643,37 +658,55 @@ impl Net {
         Ok(area)
     }
 
-    /// The pieces of the part `listed` of a sketch curve that can bound a region.
-    fn pieces_of<'a>(&'a self, listed: &'a Edge) -> impl Iterator<Item = usize> + 'a {
-        let [from, to] = listed.range;
-        self.pieces
-            .iter()
-            .enumerate()
-            .filter(move |(_, piece)| {
-                let middle = f64::midpoint(piece.range[0], piece.range[1]);
-                self.edges.get(piece.edge).is_some_and(|edge| {
-                    edge.id == listed.id
-                        && if matches!(edge.kind, EdgeKind::Line) {
-                            from <= middle && middle <= to
-                        } else {
-                            (middle - from).rem_euclid(TAU) <= to - from
-                        }
-                })
+    /// The half edges that run along the pieces of the curves that `of` takes. A piece that
+    /// gave way to another curve runs along the piece of that curve.
+    fn runs(&self, of: impl Fn(&Edge, &Piece) -> bool) -> Vec<usize> {
+        let takes = |piece: &Piece| {
+            self.edges
+                .get(piece.edge)
+                .is_some_and(|edge| of(edge, piece))
+        };
+        let own = (0..self.pieces.len())
+            .filter(|&index| self.pieces.get(index).is_some_and(takes))
+            .map(|index| 2 * index);
+        let given = self.repeated.iter().filter_map(|[piece, known]| {
+            if !takes(piece) {
+                return None;
+            }
+            let index = self
+                .pieces
+                .iter()
+                .position(|at| at.edge == known.edge && at.range == known.range)?;
+            // Circles run counterclockwise, so only lines can run against one another.
+            let against = piece.ends != known.ends;
+            Some(2 * index + usize::from(against))
+        });
+        own.chain(given).collect()
+    }
+
+    /// The faces on one side of the pieces of the curves that `of` takes.
+    fn beside(&self, left: bool, of: impl Fn(&Edge, &Piece) -> bool) -> BTreeSet<usize> {
+        self.runs(of)
+            .into_iter()
+            .filter_map(|half| {
+                self.owner
+                    .get(if left { half } else { half ^ 1 })
+                    .copied()
+                    .flatten()
             })
-            .map(|(index, _)| index)
+            .collect()
     }
 
     /// Whether a part of `listed` bounds a region on either side.
     pub(super) fn bounds(&self, listed: &Edge) -> bool {
-        self.pieces_of(listed).next().is_some()
+        !self
+            .runs(|edge, piece| within(listed, edge, piece))
+            .is_empty()
     }
 
     /// The faces that border the part `listed` of a sketch curve on its stated side.
     pub(super) fn bordering(&self, listed: &Edge) -> BTreeSet<usize> {
-        let side = usize::from(listed.side < 0);
-        self.pieces_of(listed)
-            .filter_map(|index| self.owner.get(2 * index + side).copied().flatten())
-            .collect()
+        self.beside(listed.side >= 0, |edge, piece| within(listed, edge, piece))
     }
 
     /// The loose end nearest to another curve, among the curves joined to `listed`, and its

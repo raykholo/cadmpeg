@@ -2177,7 +2177,10 @@ The pick stays refused in these cases:
   sides.
 - The sketch has a non-construction curve that is not a point, line, circle or
   arc. An ellipse is such a curve.
-- A curve is degenerate, or two curves lie on one another.
+- A curve is degenerate.
+- Two curves lie along one another between 1e-6 mm and 1e-3 mm apart. Curves that
+  lie on one another within 1e-6 mm bound once, and the pick can name each of
+  them.
 - Two vertices, or a free end and a curve, are closer than 0.001 mm and do not
   meet.
 - A region has no area, or the named region touches itself.
@@ -2239,7 +2242,10 @@ as holes. Each boundary use names its source curve and an interval of that
 curve. The reader records `sketch.region-boundary-inferred` and
 `sketch.region-arrangement-assumed`. The query refuses when more than one face
 borders the listed edge on that side, when no face does, when the sketch has a
-curve of another kind, or when two sketch curves lie on one another. Points
+curve of another kind. Where sketch curves lie on one another within 1e-6 mm,
+they bound once: the stretch that they share is one edge of the arrangement, the
+query can list any of them, and the region names the first of them in the
+sketch. Curves that run along one another with a wider gap refuse. Points
 within 1e-6 mm are one vertex. A wider gap refuses, and the loss states the gap
 between the open curve end and the nearest other curve in millimetres. Two
 vertices closer than 1e-3 mm also refuse, with their distance.

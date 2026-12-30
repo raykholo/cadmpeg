@@ -993,6 +993,47 @@ fn a_piece_with_a_free_end_does_not_split_the_boundary() {
     }
 }
 
+/// The line `again` runs against `across`, from the other end; `part` runs along its lower half.
+#[test]
+fn a_curve_drawn_twice_bounds_once_under_each_of_its_names() {
+    let sketch = square_and(vec![
+        ("across", line([5.0, 0.0], [5.0, 10.0])),
+        ("again", line([5.0, 10.0], [5.0, 0.0])),
+        ("part", line([5.0, 0.0], [5.0, 4.0])),
+        (
+            "one",
+            json!({"kind":"circle","center":{"u":2.5,"v":5.0},"radius":1.0}),
+        ),
+        (
+            "two",
+            json!({"kind":"circle","center":{"u":2.5,"v":5.0},"radius":1.0}),
+        ),
+    ]);
+    for (name, left, side, holes) in [
+        ("across", true, "left", 1),
+        ("across", false, "right", 0),
+        ("again", true, "right", 0),
+        ("again", false, "left", 1),
+        ("part", true, "left", 1),
+        ("part", false, "right", 0),
+        ("one", false, "left", 1),
+        ("two", false, "left", 1),
+    ] {
+        let region = picked(&sketch, name, left).unwrap();
+        assert_eq!(
+            names(&region.outer),
+            ["across", "bottom", side, "top"],
+            "{name} {left}"
+        );
+        assert_eq!(region.holes.len(), holes, "{name} {left}");
+    }
+    for name in ["one", "two"] {
+        let disk = picked(&sketch, name, true).unwrap();
+        assert_eq!(names(&disk.outer), ["one"], "{name}");
+        assert!(disk.holes.is_empty(), "{name}");
+    }
+}
+
 #[test]
 fn an_arrangement_that_cannot_be_read_refuses_the_pick() {
     for (more, reason) in [
@@ -1001,7 +1042,7 @@ fn an_arrangement_that_cannot_be_read_refuses_the_pick() {
             "ends too close to another curve",
         ),
         (
-            vec![("one", round(2.0)), ("two", round(2.0))],
+            vec![("one", round(2.0)), ("two", round(2.0005))],
             "lie on one another",
         ),
         (

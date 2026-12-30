@@ -650,14 +650,18 @@ fn bore(name: &str) -> Value {
 }
 
 #[test]
-fn a_circle_drawn_twice_inside_the_arranged_region_is_refused() {
+fn a_circle_drawn_twice_inside_the_arranged_region_is_one_hole() {
     let mut entities = bay(0.0, false);
     let curves = entities.as_array_mut().unwrap();
     curves.extend([bore("bore"), bore("again")]);
     let result = picked(&entities, &listed("drawn-profile", "base", &[]), 1);
-    assert!(
-        refused(&result, "two sketch curves lie on one another"),
+    let pad = review::design_operation(result.ir(), "boss");
+    let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert_eq!(
+        region["holes"].as_array().map(Vec::len),
+        Some(1),
         "{:?}",
         result.report().losses
     );
+    review::validate(result);
 }
