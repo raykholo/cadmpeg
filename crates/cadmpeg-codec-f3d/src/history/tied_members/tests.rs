@@ -287,30 +287,50 @@ fn completed_of(
     (edges, losses)
 }
 
-/// The sets of a fillet after completion and the edges that their members take
-/// from their candidates, by group id.
+/// The sets of a treatment after completion, the edges that their members take
+/// from their candidates by group id, and the losses.
+type Completed = (
+    Vec<GroupEdges>,
+    HashMap<String, Vec<Option<i64>>>,
+    Vec<LossNote>,
+);
+
+/// The sets of a fillet after completion.
 fn completed_with_members(
     sets: &[Set<'_>],
     shown: Option<ReplacedEdges>,
     operands: &[DesignEdgeOperand],
     identities: &[DesignEdgeIdentityOperand],
-) -> (
-    Vec<GroupEdges>,
-    HashMap<String, Vec<Option<i64>>>,
-    Vec<LossNote>,
-) {
-    let scope = scope();
-    let groups = (43..)
+) -> Completed {
+    completed_groups(&groups_of(sets), sets, true, shown, operands, identities)
+}
+
+/// The groups of `sets`, from record 43 on.
+fn groups_of(sets: &[Set<'_>]) -> Vec<DesignConstructionOperandGroup> {
+    (43..)
         .zip(sets)
         .map(|(record, (members, ..))| {
             let members = members.iter().map(|member| member.0).collect::<Vec<_>>();
             group(record, &members)
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// As [`completed_with_members`], for the sets of `groups` in a fillet or in a
+/// chamfer.
+fn completed_groups(
+    groups: &[DesignConstructionOperandGroup],
+    sets: &[Set<'_>],
+    fillet: bool,
+    shown: Option<ReplacedEdges>,
+    operands: &[DesignEdgeOperand],
+    identities: &[DesignEdgeIdentityOperand],
+) -> Completed {
+    let scope = scope();
     let mut treatment = Treatment {
         scope: &scope,
         feature: FeatureId::mint("f3d:test:feature#42").expect("identity grammar"),
-        fillet: true,
+        fillet,
         sets: groups
             .iter()
             .zip(sets)
@@ -1119,6 +1139,108 @@ fn a_partial_group_stays_open_where_its_transition_or_another_set_excludes_the_e
     );
     assert_eq!(edges, [stated.clone(), other]);
     assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn a_group_with_a_lost_edge_reference_takes_no_candidates() {
+    let deleted = [11, 12];
+    let operands = [50, 51].map(|record| selector_member(record, &deleted, &deleted));
+    let members: [(u32, &[i64]); 2] = [(50, &[]), (51, &[])];
+    let sets: [Set<'_>; 1] = [(&members, GroupEdges::Unread, 3.0)];
+    let shown = found(&deleted.map(|edge| (edge, Some(3.0))), &[]);
+    let mut groups = groups_of(&sets);
+    for (lost, expected) in [
+        (false, GroupEdges::state(1, deleted).assumed()),
+        (true, GroupEdges::Unread),
+    ] {
+        if lost {
+            groups[0].lost_edge_references = vec!["f3d:Design/BulkStream.dat:lost-edge#1".into()];
+        }
+        let (edges, _, losses) =
+            completed_groups(&groups, &sets, true, Some(shown.clone()), &operands, &[]);
+        assert_eq!(edges, [expected]);
+        assert_eq!(losses.is_empty(), lost);
+    }
+
+    let (operands, stated) = partial_set();
+    let sets: [Set<'_>; 1] = [(&PARTIAL_MEMBERS, stated.clone(), 3.0)];
+    let mut groups = groups_of(&sets);
+    groups[0].lost_edge_references = vec!["f3d:Design/BulkStream.dat:lost-edge#1".into()];
+    let shown = Some(ReplacedEdges::default());
+    let (edges, members, losses) = completed_groups(&groups, &sets, true, shown, &operands, &[]);
+    assert_eq!(edges, [stated]);
+    assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn a_partial_chamfer_group_keeps_its_unresolved_members() {
+    let (operands, stated) = partial_set();
+    let sets: [Set<'_>; 1] = [(&PARTIAL_MEMBERS, stated.clone(), 3.0)];
+    let shown = Some(ReplacedEdges::default());
+    let (edges, members, losses) =
+        completed_groups(&groups_of(&sets), &sets, false, shown, &operands, &[]);
+    assert_eq!(edges, [stated]);
+    assert!(members.is_empty() && losses.is_empty());
+}
+
+#[test]
+fn the_last_open_member_completes_its_group() {
+    // The identity of the first member names edge 21, its recipe no edge that
+    // the feature treats.
+    let deleted = [21, 22, 24, 25];
+    let operands = [
+        selector_member(50, &[24, 25], &deleted),
+        selector_member(51, &[21, 22], &deleted),
+    ];
+    let stated = GroupEdges::State {
+        state_id: 1,
+        slots: vec![21],
+        unresolved: vec![operands[1].id.clone()],
+        inferred: false,
+    };
+    let members: [(u32, &[i64]); 2] = [(50, &[]), (51, &[])];
+    let (edges, members, losses) = completed_with_members(
+        &[(&members, stated, 3.0)],
+        Some(found(&[(21, Some(3.0)), (22, Some(3.0))], &[])),
+        &operands,
+        &[identity(50, 21)],
+    );
+    assert_eq!(edges, [GroupEdges::state(1, [21, 22]).assumed()]);
+    let group = group(43, &[50, 51]);
+    assert_eq!(members[&group.id], [None, Some(22)]);
+    assert_eq!(losses, [distinct_members_note(&group)]);
+}
+
+#[test]
+fn a_resolved_member_joins_the_candidates_only_in_the_state_of_the_feature() {
+    let deleted = [11, 12, 13];
+    let blends = deleted.map(|edge| (edge, Some(3.0)));
+    let members: [(u32, &[i64]); 3] = [(50, &[]), (51, &[]), (52, &[])];
+    for (state, completes) in [(None, true), (Some(1), true), (Some(2), false)] {
+        let mut resolved = selector_member(50, &[13], &deleted);
+        resolved.resolved_edge_slot = Some(13);
+        resolved.recipe_state_id = state;
+        let operands = [
+            resolved,
+            selector_member(51, &[11, 12], &deleted),
+            selector_member(52, &[11, 12], &deleted),
+        ];
+        let set = (&members[..], GroupEdges::Unread, 3.0);
+        let (edges, losses) = completed_of(&[set], Some(found(&blends, &[])), &operands, &[]);
+        let expected = if completes {
+            GroupEdges::state(1, deleted).assumed()
+        } else {
+            GroupEdges::Unread
+        };
+        assert_eq!(edges, [expected], "{state:?}");
+        assert_eq!(losses.is_empty(), !completes);
+
+        // A set without an unresolved member has no candidates to share.
+        let set = (&members[..1], GroupEdges::Unread, 3.0);
+        let (edges, losses) = completed_of(&[set], Some(found(&blends, &[])), &operands, &[]);
+        assert_eq!(edges, [GroupEdges::Unread], "{state:?}");
+        assert!(losses.is_empty());
+    }
 }
 
 fn open(edges: &[i64]) -> Option<BTreeSet<i64>> {
