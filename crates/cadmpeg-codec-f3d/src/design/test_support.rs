@@ -95,6 +95,24 @@ pub(crate) fn legacy_symmetric_extrude_scope(
     DesignParameterScope::try_new(draft.with_fixture_layout()).expect("legacy symmetric Extrude")
 }
 
+/// The parameter scope `record_index` of class `class_tag` at `byte_offset`.
+#[track_caller]
+pub(crate) fn parse_scope_record(
+    bytes: &[u8],
+    record_index: u32,
+    class_tag: &str,
+    byte_offset: usize,
+) -> Option<crate::records::feature::scope::DesignParameterScope> {
+    crate::design::decode::scopes::parameter_scope::parse_parameter_scope(
+        bytes,
+        &indexed_record_offsets_for_test(bytes),
+        record_index,
+        &class_tag.to_owned().try_into().unwrap(),
+        u64_from_index(byte_offset),
+    )
+    .unwrap()
+}
+
 pub(crate) fn parameter_record(
     owner: Option<u32>,
     expression: &str,
