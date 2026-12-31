@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 const MEMBERS: usize = 4096;
 const JSON_BYTES: u64 = 32 << 20;
-const EXPANDED_BYTES: u64 = 256 << 20;
+const EXPANDED_BYTES: u64 = 512 << 20;
 const DIRECTORY_BYTES: u64 = 16 << 20;
 pub(super) const ROWS: usize = 10_000;
 // resource-cap: MAX_REFERENCE_DEPTH = 2

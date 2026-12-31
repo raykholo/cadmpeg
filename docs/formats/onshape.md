@@ -1224,7 +1224,7 @@ An unresolved `cPlane` definition reports its `cplaneType` value with
 | ZIP members | 4,096 |
 | Central directory and ZIP64 end-record declared size | 16 MiB |
 | One JSON member | 32 MiB |
-| Sum of expanded member bytes | 256 MiB |
+| Sum of expanded member bytes | 512 MiB |
 | Feature and topology array length; query node count | 10,000 |
 | Query text and expanded query text | 1 MiB |
 | Query cached values and strings | 4 MiB |
