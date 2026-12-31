@@ -1376,6 +1376,7 @@ mod tail_bodies {
 }
 
 mod loft_sections;
+mod pasted_sources;
 mod remove_body_tail;
 mod reverse_normal;
 mod unstored;

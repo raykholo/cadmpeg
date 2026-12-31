@@ -57,6 +57,7 @@ use cadmpeg_ir::topology::{FaceLoops, LoopBoundary, Sense};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use cadmpeg_ir::Exactness;
 
+use self::pasted_sources::PastedSources;
 use self::tail_slots::{TailBodies, TailSlot};
 use super::exactness::{self, Mark};
 use super::records::Records;
@@ -70,6 +71,7 @@ use crate::records::topology::construction::{
     DesignUnresolvedMember, DesignUnresolvedMemberReason,
 };
 
+mod pasted_sources;
 mod tail_slots;
 
 /// What the picks of a scope read beside its records.
@@ -237,6 +239,7 @@ fn resolve_inner(
     let slots = OperandSlots::new(records, scope_histories, losses);
     let prefix = history_prefix(scope_definition.as_str());
     let tails = TailBodies::new(records, scope_histories, &prefix, body_tails, head_consumed);
+    let pasted = PastedSources::new(records);
     let scopes_by_id: FastMap<&str, (&str, u32)> = records
         .design_parameter_scopes
         .iter()
@@ -269,6 +272,7 @@ fn resolve_inner(
             states: &states,
             slots: &slots,
             tails: &tails,
+            pasted: &pasted,
             assumed_tail: std::cell::Cell::new(false),
             assumed_body: std::cell::Cell::new(false),
             prefix: &prefix,
@@ -3146,6 +3150,13 @@ impl<'a> ScopeStates<'a> {
             })
     }
 
+    /// Whether `stored` names a state and every state in it holds `body`.
+    fn hold_body(&self, stored: &[&LiveState], body: &BodyId) -> bool {
+        self.pool.body_index.get(body).is_some_and(|&index| {
+            !stored.is_empty() && stored.iter().all(|state| state.bodies.contains(index))
+        })
+    }
+
     /// Resolve `(kind, slot)` uniquely across every state in `stored`.
     fn match_slot(
         &self,
@@ -3894,6 +3905,7 @@ struct FeatureWalker<'a, 'b> {
     states: &'a ScopeStates<'b>,
     slots: &'a OperandSlots<'a>,
     tails: &'a TailBodies<'a>,
+    pasted: &'a PastedSources<'a>,
     /// Whether a tail node bound through an assumed slot.
     assumed_tail: std::cell::Cell<bool>,
     /// Whether a pick took one of the two bodies that the design link and the
@@ -4105,6 +4117,13 @@ impl FeatureWalker<'_, '_> {
                 || ((tail.is_some() || multi_tail.is_some()) && owned))
         {
             return None;
+        }
+        if let Some(body) = tail_key.and_then(|_| {
+            self.pasted
+                .body(self.stream, self.scope_record_index, value)
+        }) {
+            let held = self.states.hold_body(stored, body);
+            return held.then(|| (vec![EntityRef::Body(body.clone())], Exactness::Derived));
         }
         let slot_resolution = if asm_slot_direct {
             Some((EntityKind::Face, vec![value], false))
