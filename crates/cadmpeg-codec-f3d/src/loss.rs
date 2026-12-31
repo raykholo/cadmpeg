@@ -442,6 +442,10 @@ pub(crate) enum F3dLossCode {
     BodyOpacityNative,
     /// Body display members of a record version without a settled meaning, or the opacity of painted faces or transparent colours, are assumed.
     BodyDisplayAssumed,
+    /// Neither a browser node nor a display flag states the visibility of a body; the body is assumed to be shown.
+    BodyVisibilityUnread,
+    /// The display flag of a record version without a settled meaning alone hides a body; its meaning is assumed.
+    BodyVisibilityAssumed,
     /// A body-override appearance replaced a different appearance that the body's material assignment names; the override is assumed to take precedence.
     BodyOverridePrecedenceAssumed,
     /// A later body-override appearance naming a different appearance than the body's first override is not bound; the first override is assumed to bind.
@@ -1782,6 +1786,8 @@ impl F3dLossCode {
             Self::DecalDefinitionUnresolved => "appearance.decal-definition-unresolved",
             Self::BodyOpacityNative => "appearance.body-opacity-native",
             Self::BodyDisplayAssumed => "appearance.body-display-assumed",
+            Self::BodyVisibilityUnread => "scene.body-visibility-unread",
+            Self::BodyVisibilityAssumed => "scene.body-visibility-assumed",
             Self::BodyOverridePrecedenceAssumed => "appearance.body-override-precedence-assumed",
             Self::BodyOverrideSuperseded => "appearance.body-override-superseded",
             Self::EdgeReferenceLostUnrepaired => "feature.edge-reference-lost",
@@ -2901,6 +2907,8 @@ impl F3dLossCode {
             | Self::FaceAppearanceAmbiguous
             | Self::BodyOpacityNative
             | Self::BodyDisplayAssumed
+            | Self::BodyVisibilityUnread
+            | Self::BodyVisibilityAssumed
             | Self::BodyOverridePrecedenceAssumed
             | Self::BodyOverrideSuperseded
             | Self::ParameterExpressionUnbound
@@ -3282,7 +3290,9 @@ impl F3dLossCode {
             Self::SceneOverrideRefused
             | Self::SettingsUpAxisUnrecognized
             | Self::SettingsUpAxisRecordUnreadable => LossTaxonomy::RecordNotTyped,
-            Self::OccurrenceVisibilityNative => LossTaxonomy::AttributesNotTransferred,
+            Self::OccurrenceVisibilityNative
+            | Self::BodyVisibilityUnread
+            | Self::BodyVisibilityAssumed => LossTaxonomy::AttributesNotTransferred,
             Self::SceneVisibilityNative => LossTaxonomy::RecordNotTyped,
             Self::SettingsUpAxisRecordZeroAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::BendStationaryRoleAssumed
@@ -4277,6 +4287,8 @@ mod tests {
                 "appearance.decal-definition-unresolved",
                 "appearance.body-opacity-native",
                 "appearance.body-display-assumed",
+                "scene.body-visibility-unread",
+                "scene.body-visibility-assumed",
                 "appearance.body-override-precedence-assumed",
                 "appearance.body-override-superseded",
                 "feature.edge-reference-lost",

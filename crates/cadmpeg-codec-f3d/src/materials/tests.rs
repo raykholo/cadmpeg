@@ -1651,6 +1651,7 @@ fn body_visibility_maps_asm_keys_through_member_nodes() {
         let visibility = crate::design::decode::body::decode_all_body_visibility(scan).unwrap();
         assert_eq!(
             visibility
+                .nodes
                 .get(&("BREP.synthetic.smbh".into(), 3))
                 .map(|item| item.visible),
             Some(true),
@@ -1658,13 +1659,16 @@ fn body_visibility_maps_asm_keys_through_member_nodes() {
         );
         assert_eq!(
             visibility
+                .nodes
                 .get(&("BREP.synthetic.smbh".into(), 6))
                 .map(|item| item.visible),
             Some(false),
             "flag 1 decodes hidden"
         );
 
-        assert!(!visibility.contains_key(&("BREP.other.smbh".into(), 3)));
+        assert!(!visibility
+            .nodes
+            .contains_key(&("BREP.other.smbh".into(), 3)));
     });
 }
 

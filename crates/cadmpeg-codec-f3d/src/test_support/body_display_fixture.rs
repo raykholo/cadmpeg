@@ -8,7 +8,7 @@ use super::streams_fixture::{
     GeneratedDesignMetastreamVariant,
 };
 use super::zip_fixture::f3d_with_smbh_and_instance_properties_and_design_with_metastream;
-use crate::records::presentation::BODY_PRESENTATION_TYPE_GUID;
+use crate::records::presentation::{BODY_PRESENTATION_TYPE_GUID, BROWSER_NODE_TYPE_GUID};
 
 /// The display members and the registration of the body-presentation record.
 #[derive(Clone, Copy)]
@@ -19,6 +19,9 @@ pub(crate) struct Display {
     pub(crate) opacity: f32,
     /// Whether the archive holds the appearance of the body.
     pub(crate) appearance: bool,
+    /// The two bytes after the GUID of the browser node, or `None` for a
+    /// design that registers no browser node.
+    pub(crate) node: Option<[u8; 2]>,
 }
 
 /// The byte `1`, the display flag, the run of four f64 `-1`, and the opacity.
@@ -35,6 +38,15 @@ pub(crate) fn display_members(flag: u8, opacity: f32) -> Vec<u8> {
 /// after its entity header.
 pub(crate) fn f3d_with_body_display(smbh: &[u8], display: Display) -> Vec<u8> {
     let (mut bulk, mut records) = generated_design_bulkstream();
+    if let Some(node) = display.node {
+        let mut stored = vec![0, 1, 1];
+        stored.extend_from_slice(&985_u64.to_le_bytes());
+        let at = bulk
+            .windows(stored.len())
+            .position(|window| window == stored)
+            .expect("the flags of the browser node");
+        bulk[at..at + 2].copy_from_slice(&node);
+    }
     let mut entity_id = Vec::new();
     lp_utf16(&mut entity_id, "0_985");
     let at = bulk
@@ -53,6 +65,9 @@ pub(crate) fn f3d_with_body_display(smbh: &[u8], display: Display) -> Vec<u8> {
     for row in &mut types {
         if row.0 == BODY_PRESENTATION_TYPE_GUID {
             row.2 = display.version;
+        }
+        if row.0 == BROWSER_NODE_TYPE_GUID && display.node.is_none() {
+            row.4 = &[];
         }
     }
     let properties = display

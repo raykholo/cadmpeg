@@ -67,15 +67,12 @@ fn index_selected_body_key(
 }
 
 fn body_visibility_for<'m>(
-    index: &'m std::collections::HashMap<
-        (String, u64),
-        crate::design::decode::body::DecodedBodyVisibility,
-    >,
+    index: &'m crate::design::decode::body::DecodedBodyVisibilities,
     blob_name: &str,
     body_key: u64,
 ) -> Option<&'m crate::design::decode::body::DecodedBodyVisibility> {
     let name = blob_name.to_string();
-    index.get(&(name, body_key))
+    index.nodes.get(&(name, body_key))
 }
 
 fn join_text_brep_names(scan: &ContainerScan<'_>) -> String {
@@ -3323,7 +3320,7 @@ fn decode_scanned_document<'a>(
         );
     }
 
-    let (model_selection, unbound_body_bindings, all_body_visibility) =
+    let (mut model_selection, unbound_body_bindings, all_body_visibility) =
         if cadmpeg_core::parallelism() > 1 {
             let (sel, bind, vis) = crate::scoped::scope(|scope| {
                 let sel = scope.spawn(|| crate::design::decode::body::design_model_selection(scan));
@@ -3379,6 +3376,7 @@ fn decode_scanned_document<'a>(
         let mut brep = Brep::default();
         let mut body_visibilities = Vec::new();
         let mut decoded_brep_count = 0usize;
+        let mut display_alone = DisplayAlone::default();
         let all_body_visibility = match all_body_visibility {
             Some(vis) => vis,
             None => crate::design::decode::body::decode_all_body_visibility(scan)?,
@@ -3432,11 +3430,14 @@ fn decode_scanned_document<'a>(
                 }
                 primary_model_brep.get_or_insert(candidate);
                 body_visibilities.extend(stream.visibilities);
+                display_alone.assumed += stream.display_alone.assumed;
+                display_alone.unread += stream.display_alone.unread;
                 brep.append(part);
                 decoded_brep_count += 1;
             }
         }
         drop(selected);
+        model_selection.losses.extend(display_alone.losses());
         if let Some(primary_model_brep) = primary_model_brep {
             let (session, path) = F3dDecodeSession::from_geometry(
                 ctx,
@@ -5805,6 +5806,43 @@ struct ModelStream {
     given_up: Vec<GivenUpPart>,
     part: Option<Brep>,
     visibilities: Vec<crate::records::bodies::BodyVisibility>,
+    display_alone: DisplayAlone,
+}
+
+/// The bodies of a BREP stream whose visibility no browser node states.
+#[derive(Clone, Copy, Default)]
+struct DisplayAlone {
+    /// Hidden by the display flag of a record version without a settled
+    /// meaning.
+    assumed: usize,
+    /// Stated by no flag that is read.
+    unread: usize,
+}
+
+impl DisplayAlone {
+    fn add(&mut self, display: Option<crate::records::bodies::BodyDisplay>) {
+        self.assumed +=
+            usize::from(display.is_some_and(|display| !display.is_settled() && !display.shown));
+        self.unread += usize::from(display.is_none());
+    }
+
+    fn losses(self) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+        let mut losses = Vec::new();
+        if self.assumed != 0 {
+            losses.push(F3dLossCode::BodyVisibilityAssumed.note(format!(
+                "{} body or bodies without a deciding browser node are hidden by a body-presentation record of a type version other than {}; its display flag is assumed to mean what it means in that version (DR-4238).",
+                self.assumed,
+                crate::records::presentation::BODY_PRESENTATION_TYPE_VERSION
+            )));
+        }
+        if self.unread != 0 {
+            losses.push(F3dLossCode::BodyVisibilityUnread.note(format!(
+                "The visibility of {} body or bodies is not read: neither one browser node nor one display flag states it; they are assumed to be shown.",
+                self.unread
+            )));
+        }
+        losses
+    }
 }
 
 #[cfg_attr(test, derive(Default))]
@@ -5815,10 +5853,7 @@ struct SelectedBreps {
     /// Every selector of the Design body maps of each blob, history-only
     /// pairs included.
     map_selectors: std::collections::HashMap<String, std::collections::BTreeSet<u64>>,
-    all_body_visibility: std::collections::HashMap<
-        (String, u64),
-        crate::design::decode::body::DecodedBodyVisibility,
-    >,
+    all_body_visibility: crate::design::decode::body::DecodedBodyVisibilities,
     qualify_ids: bool,
     only_history_bodies: bool,
 }
@@ -5944,6 +5979,7 @@ impl SelectedBreps {
                 given_up: given_up.into_iter().collect(),
                 part: None,
                 visibilities: Vec::new(),
+                display_alone: DisplayAlone::default(),
             });
         };
         let blob_name = candidate.name.rsplit('/').next().unwrap_or(&candidate.name);
@@ -5993,6 +6029,7 @@ impl SelectedBreps {
             }
         };
         let mut visibilities = Vec::new();
+        let mut display_alone = DisplayAlone::default();
         if no_bodies
             || (part.asm.surfaces.is_empty()
                 && part.asm.points.is_empty()
@@ -6003,6 +6040,7 @@ impl SelectedBreps {
                 given_up,
                 part: None,
                 visibilities,
+                display_alone,
             });
         }
         let mut body_selectors = match selected_body_keys.get(blob_name) {
@@ -6010,14 +6048,19 @@ impl SelectedBreps {
             None => part.body_selectors(),
         };
         for body in &mut part.asm.bodies {
-            if let Some(visibility) = body_selectors
-                .get(&body.id)
-                .and_then(|selector| body_visibility_for(all_body_visibility, blob_name, *selector))
+            let selector = body_selectors.get(&body.id).copied();
+            if let Some(visibility) = selector
+                .and_then(|selector| body_visibility_for(all_body_visibility, blob_name, selector))
             {
                 body.visible = Some(crate::records::bodies::body_is_shown(
                     visibility.visible,
                     visibility.display,
                 ));
+            } else if !map_selectors.is_empty() {
+                let display = selector
+                    .and_then(|selector| all_body_visibility.display_alone(blob_name, selector));
+                body.visible = display.map(|display| display.shown);
+                display_alone.add(display);
             }
         }
         if *qualify_ids {
@@ -6067,6 +6110,7 @@ impl SelectedBreps {
             given_up,
             part: Some(part),
             visibilities,
+            display_alone,
         })
     }
 }

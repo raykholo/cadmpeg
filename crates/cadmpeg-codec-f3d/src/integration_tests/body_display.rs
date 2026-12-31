@@ -21,6 +21,7 @@ const SHOWN: Display = Display {
     flag: 1,
     opacity: 1.0,
     appearance: true,
+    node: Some([0, 1]),
 };
 
 fn design(display: Display) -> EditableDecodeResult {
@@ -61,6 +62,66 @@ fn the_display_flag_hides_a_body() {
     let hidden = design(hidden);
     assert_eq!(visible(&hidden), Some(false));
     assert_eq!(count_losses(&hidden, F3dLossCode::BodyDisplayAssumed), 0);
+}
+
+/// A browser node whose second byte is `0`, and an absent one, leave the
+/// visibility to the display flag. No native record then says that the node
+/// shows the body.
+#[test]
+fn the_display_flag_alone_states_the_visibility_without_a_deciding_node() {
+    for node in [Some([0, 0]), Some([1, 0]), None] {
+        for (flag, shown) in [(0, false), (1, true)] {
+            let display = Display {
+                flag,
+                node,
+                ..SHOWN
+            };
+            let result = design(display);
+            assert_eq!(visible(&result), Some(shown), "{node:?} {flag}");
+            assert!(f3d_native(result.ir()).body_visibilities.is_empty());
+            for code in [
+                F3dLossCode::BodyVisibilityUnread,
+                F3dLossCode::BodyVisibilityAssumed,
+            ] {
+                assert_eq!(count_losses(&result, code), 0, "{node:?} {flag}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_deciding_node_hides_a_body_with_a_set_display_flag() {
+    let result = design(Display {
+        node: Some([1, 1]),
+        ..SHOWN
+    });
+    assert_eq!(visible(&result), Some(false));
+    assert_eq!(stored_flags(&result), (false, Some(true)));
+}
+
+/// Version 12 stores no display members that are read, and version 18 stores
+/// members with an assumed meaning.
+#[test]
+fn a_body_without_a_deciding_node_charges_an_unread_and_an_assumed_flag() {
+    for (version, stated, unread, assumed) in [(12, None, 1, 0), (18, Some(false), 0, 1)] {
+        let result = design(Display {
+            version,
+            flag: 0,
+            node: Some([0, 0]),
+            ..SHOWN
+        });
+        assert_eq!(visible(&result), stated, "version {version}");
+        assert_eq!(
+            count_losses(&result, F3dLossCode::BodyVisibilityUnread),
+            unread,
+            "version {version}"
+        );
+        assert_eq!(
+            count_losses(&result, F3dLossCode::BodyVisibilityAssumed),
+            assumed,
+            "version {version}"
+        );
+    }
 }
 
 #[test]

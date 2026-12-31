@@ -1410,6 +1410,39 @@ pub(crate) struct DecodedBodyVisibility {
     pub(crate) display: Option<BodyDisplay>,
 }
 
+/// The visibility that the Design streams state for the bodies of the BREP
+/// blobs, by blob name and body selector.
+#[derive(Debug, Default)]
+pub(crate) struct DecodedBodyVisibilities {
+    /// The bodies whose browser node states their visibility.
+    pub(crate) nodes: HashMap<(String, u64), DecodedBodyVisibility>,
+    /// The display members of the bodies without such a node. `None` marks
+    /// a body whose browser nodes or display flags disagree.
+    pub(crate) displays: HashMap<(String, u64), Option<BodyDisplay>>,
+}
+
+impl DecodedBodyVisibilities {
+    /// The display members that alone state the visibility of a body.
+    pub(crate) fn display_alone(&self, blob_name: &str, body_key: u64) -> Option<BodyDisplay> {
+        let key = (blob_name.to_owned(), body_key);
+        if self.nodes.contains_key(&key) {
+            return None;
+        }
+        self.displays.get(&key).copied().flatten()
+    }
+
+    fn add_display(&mut self, key: (String, u64), display: Option<BodyDisplay>) {
+        self.displays
+            .entry(key)
+            .and_modify(|stated| {
+                if stated.map(|stated| stated.shown) != display.map(|display| display.shown) {
+                    *stated = None;
+                }
+            })
+            .or_insert(display);
+    }
+}
+
 /// The first type version of a body-presentation record whose display members
 /// are read. [`BodyDisplay::is_settled`] states the version with a settled
 /// meaning.
@@ -1492,8 +1525,8 @@ fn body_displays(
 
 pub(crate) fn decode_all_body_visibility(
     scan: &ContainerScan,
-) -> Result<HashMap<(String, u64), DecodedBodyVisibility>, CodecError> {
-    let mut out = HashMap::new();
+) -> Result<DecodedBodyVisibilities, CodecError> {
+    let mut out = DecodedBodyVisibilities::default();
     for entry in scan
         .entries
         .iter()
@@ -1507,15 +1540,27 @@ pub(crate) fn decode_all_body_visibility(
         };
         let hidden_by_entity =
             typed_browser_node_hidden_flags_from_scan(scan, &entry.name, bytes, &metadata)?;
+        let node_entities = crate::design::decode::presentation::scan_browser_node_records(
+            scan,
+            &entry.name,
+            bytes,
+            &metadata,
+        )?
+        .into_iter()
+        .map(|node| node.entity_suffix)
+        .collect::<std::collections::HashSet<_>>();
         let displays = body_displays(bytes, &metadata)?;
         for record in selected_body_map_records(bytes, &metadata)? {
             for binding in record.bindings {
+                let key = record.blob_name.clone();
+                let display = displays.get(&binding.entity_suffix).copied();
                 let Some(node) = hidden_by_entity.get(&binding.entity_suffix) else {
+                    let agreed = !node_entities.contains(&binding.entity_suffix);
+                    out.add_display((key, binding.asm_key), display.filter(|_| agreed));
                     continue;
                 };
-                let key = record.blob_name.clone();
                 let stream = entry.name.clone();
-                out.insert(
+                out.nodes.insert(
                     (key, binding.asm_key),
                     DecodedBodyVisibility {
                         stream,
@@ -1524,7 +1569,7 @@ pub(crate) fn decode_all_body_visibility(
                         entity_suffix: binding.entity_suffix,
                         browser_node_entity: node.entity,
                         visible: !node.hidden,
-                        display: displays.get(&binding.entity_suffix).copied(),
+                        display,
                     },
                 );
             }
@@ -1744,6 +1789,29 @@ mod tests {
             [display_members(1, 1.0), display_members(1, 1.0)].concat(),
         ] {
             assert_eq!(read(&refused), None);
+        }
+    }
+
+    #[test]
+    fn display_flags_that_disagree_state_no_visibility() {
+        let display = |shown| {
+            Some(super::BodyDisplay {
+                flag_offset: 1,
+                shown,
+                opacity: 1.0,
+                record_version: 19,
+            })
+        };
+        for (second, stated) in [
+            (display(false), Some(false)),
+            (display(true), None),
+            (None, None),
+        ] {
+            let mut decoded = super::DecodedBodyVisibilities::default();
+            decoded.add_display(("blob".to_owned(), 3), display(false));
+            decoded.add_display(("blob".to_owned(), 3), second);
+            let alone = decoded.display_alone("blob", 3);
+            assert_eq!(alone.map(|display| display.shown), stated);
         }
     }
 
@@ -2455,6 +2523,7 @@ mod tests {
             let visibility = super::decode_all_body_visibility(scan).unwrap();
             assert!(
                 visibility
+                    .nodes
                     .get(&("BREP.synthetic.smbh".to_owned(), 7))
                     .unwrap()
                     .visible
