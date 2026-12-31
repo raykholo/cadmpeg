@@ -69,9 +69,7 @@ pub(crate) fn charge_unstated(
     for dimension in dimensions {
         let bores: Vec<Option<f64>> = steps
             .iter()
-            .filter(|step| {
-                step.members.contains(&dimension.member) && step.members.contains(&dimension.hole)
-            })
+            .filter(|step| step.members.contains(&dimension.hole))
             .map(|step| step.bore)
             .collect();
         if let Some(reason) = dimension.unread_reason(&bores) {

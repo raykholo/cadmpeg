@@ -951,7 +951,7 @@ Kinds `4` and `5` on `CLSID_JHole2d` (99 bytes) store the hole radius at offset
 66 of the hole object as the header value, and twice that radius in the trailing
 value block. The bore diameter of the hole step states this size, and the
 dimension then adds no constraint and no loss (section 5.5). The dimension stays
-unread when no hole step uses the profile, when the step states no bore
+unread when no hole step uses the hole position, when the step states no bore
 diameter, or when the values do not agree. The neutral IR
 `SketchRelation::Radial` refuses a `Point` entity, so the sketch cannot state
 such a diameter. Concentric radial-difference dimensions (offset 12 equal to `1` or bit

@@ -209,6 +209,25 @@ fn a_hole_step_with_another_profile_does_not_state_the_diameter() {
 }
 
 #[test]
+fn a_dimension_in_another_profile_names_the_hole_of_the_step() {
+    for (step_bore, expected) in [(BORE_M, 0), (0.006, 1)] {
+        let step = HoleStep {
+            unused: vec![
+                hole_position(UNUSED_HOLE, 0.04, 0.008),
+                DRIVING.object(DIMENSION),
+            ],
+            ..HoleStep::new(
+                props(0, step_bore),
+                vec![hole_position(FIRST_HOLE, 0.0, step_bore)],
+            )
+        };
+        let result = decode(step.document());
+        assert_eq!(unread(&result), expected);
+        assert_no_constraint(&result, 2);
+    }
+}
+
+#[test]
 fn a_step_without_a_bore_diameter_states_no_dimension() {
     let result = decode(hole_step(members([BORE_M, 0.006], DRIVING)).document());
     assert!(bore(hole(&result)).diameter.is_none());

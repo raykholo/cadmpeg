@@ -15,7 +15,7 @@ use crate::psm::Object;
 
 const EPS_BORE_M: f64 = 1e-6;
 
-const NO_STEP: &str = "no hole step uses the profile of the hole diameter";
+const NO_STEP: &str = "no hole step uses the hole position of the diameter";
 const NO_BORE: &str = "the hole step states no bore diameter";
 const DISAGREES: &str = "the hole diameter disagrees with the bore diameter";
 
