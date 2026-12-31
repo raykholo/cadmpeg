@@ -2151,7 +2151,8 @@ The `INTERSECT` side tag of a vertex states which end of the directed curve the
 vertex is: `-1` the start and `1` the end. A circle or arc runs counterclockwise
 when `clockwise` is false, so the kept part runs counterclockwise from the `-1`
 vertex to the `1` vertex. The side of the boundary in the face query does not
-change this reading. Line trimming uses the two tags only to require that they
+change this reading. A line runs from its stored start to its stored end.
+Trimming at two vertices of a line uses the tags only to require that they
 differ. The reading of an ellipse and of a clockwise arc follows the stored
 direction of the curve in the same way and records
 `sketch.region-arc-sense-assumed` (ONSHAPE-061).
@@ -2289,8 +2290,18 @@ names one arc of a conic that other curves meet. The reader reads the face on
 the stated side of the whole source loop of that conic, by the rule above. An
 open curve that touches no other sketch curve is clear. An open line that does
 not enter that face is clear: it meets the loop only at its own ends and lies
-outside it, or it lies inside a hole. Any other open curve refuses. A vertex that stores order data keeps the trimming
-refusal.
+outside it, or it lies inside a hole. Any other outside it, or it lies inside a hole. Any other open curve refuses.
+
+A line boundary edge can list one `INTERSECT` vertex, and so can a conic boundary
+edge whose vertex stores order data. Every sketch curve splits where another one
+meets it, so exactly one piece of the directed curve starts at that vertex and one
+ends there. The tag selects the piece: `-1` the one that starts, `1` the one that
+ends. The region is the one face of the arrangement that borders each listed edge,
+or its piece at each stored vertex, on the stated side. The vertex is the point that
+all named curves share. Two such points need the `ORDER`, which counts them along
+the directed curve, and record `sketch.region-crossing-order-assumed`. The reader
+records `sketch.region-arrangement-assumed`. No common point, `ORDER` data where the
+curves share one point, no such face, and more than one refuse.
 
 A boundary that lists lines closes by a walk when the listed intervals chain
 to one open end and one open start and the whole-loop-edge rule above names

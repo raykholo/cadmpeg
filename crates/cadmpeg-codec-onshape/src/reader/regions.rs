@@ -25,6 +25,7 @@ mod closing;
 mod construction;
 mod line_net;
 mod missing;
+mod stretch;
 const WORK_LIMIT: usize = 100_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
@@ -201,6 +202,9 @@ fn face_region(
     let Some(solved) = sketch::find(sketches, &sketch_id) else {
         return Err("the selected sketch has no resolved geometry and plane".into());
     };
+    if let Some(face) = stretch::face(resolved, native, solved, recovery)? {
+        return Ok(face);
+    }
     let peers = sketch_tangent_peers(&sketch_id, sketches, &mut recovery.budget)?;
     let [disambiguation] = rows(resolved, "disambiguationData")? else {
         return Err("the sketch region has no unique boundary disambiguation".into());

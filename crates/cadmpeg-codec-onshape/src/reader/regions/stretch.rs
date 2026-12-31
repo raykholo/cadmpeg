@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A region pick in which a boundary edge states one end of its part of the source curve.
+//!
+//! Each sketch curve splits where another one meets it. So one vertex, with the end of the
+//! directed curve that it is, names one piece of the curve.
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use super::closing::undivided;
+use super::construction::{self, Net};
+use super::{
+    id, kind, operation, rows, text, vertex_order, whole_conic_edge, ArcSense, FaceRegion, Mapping,
+    Recovery, SketchEntityId, SolvedEntity, SolvedGeometry, SolvedSketch, NO_SOURCE_CURVE,
+};
+
+const REFUSED: &str = "the sketch-region intersection trimming is not supported yet";
+
+/// An angle, in radians, this close below a full turn is the start of the turn.
+const SEAM: f64 = 1e-9;
+
+/// A stored vertex at an end of the listed part of a curve.
+struct End {
+    /// The curves that meet the listed one at the vertex.
+    partners: Vec<SketchEntityId>,
+    /// Which of two common points the vertex is, in the direction of the curve.
+    order: Option<usize>,
+    /// Whether the directed curve starts here.
+    start: bool,
+}
+
+/// One listed boundary: the side of the curve that the region is on, and the stored ends.
+struct Listed<'a> {
+    curve: &'a SolvedEntity,
+    clockwise: bool,
+    left: bool,
+    ends: Vec<End>,
+}
+
+impl Listed<'_> {
+    /// The faces of `net` that border the listed part, one set for each stored end.
+    fn faces(&self, net: &Net, recovery: &mut Recovery) -> Mapping<Vec<BTreeSet<usize>>> {
+        if self.ends.is_empty() {
+            return Ok(vec![net.along(&self.curve.id, self.left)]);
+        }
+        self.ends
+            .iter()
+            .map(|end| {
+                let mut shared = net.shared(&self.curve.id, &end.partners, recovery)?;
+                if let (Some(frame), true) = (self.curve.conic, shared.len() > 1) {
+                    let turn = |at: f64| {
+                        let turned = at - frame.angle;
+                        let along = (if self.clockwise { -turned } else { turned })
+                            .rem_euclid(std::f64::consts::TAU);
+                        // A crossing at the reference direction itself comes first.
+                        if std::f64::consts::TAU - along <= SEAM {
+                            0.0
+                        } else {
+                            along
+                        }
+                    };
+                    for (at, _) in &mut shared {
+                        *at = turn(*at);
+                    }
+                }
+                shared.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let vertex = match (shared.as_slice(), end.order) {
+                    ([], _) => {
+                        return Err(
+                            "the sketch-region intersection curves do not meet at one point".into(),
+                        )
+                    }
+                    ([(_, only)], None) => *only,
+                    ([(_, first), _], Some(0)) => *first,
+                    ([_, (_, second)], Some(1)) => *second,
+                    ([_, _, ..], None) => {
+                        return Err("the sketch-region intersection order is ambiguous".into())
+                    }
+                    _ => return Err(REFUSED.into()),
+                };
+                // Pieces of circles run counterclockwise.
+                Ok(net.at_vertex(
+                    &self.curve.id,
+                    vertex,
+                    end.start != self.clockwise,
+                    self.left,
+                ))
+            })
+            .collect()
+    }
+}
+
+/// Whether the stored edge states one end of its part of the source curve.
+fn one_ended(stored: &Value, native: &str, solved: &SolvedSketch) -> bool {
+    let Ok((_, source)) = construction::boundary(stored, native) else {
+        return false;
+    };
+    let Some(edge) = stored.get(0) else {
+        return false;
+    };
+    let single = matches!(rows(edge, "disambiguationData"), Ok([data])
+        if text(data, "disambiguationType").is_ok_and(|kind| kind == "TOPOLOGY")
+            && matches!(rows(data, "entities"), Ok([_])));
+    single
+        && solved
+            .entity(&id("entity", &format!("{native}/{source}")))
+            .is_some_and(|entity| {
+                matches!(entity.geometry, SolvedGeometry::Line { .. })
+                    || matches!(whole_conic_edge(edge, native), Ok(false))
+            })
+}
+
+fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapping<Vec<End>> {
+    if edge.get("disambiguationData").is_none() {
+        return Ok(Vec::new());
+    }
+    let [data] = rows(edge, "disambiguationData")? else {
+        return Err(REFUSED.into());
+    };
+    if text(data, "disambiguationType")? != "TOPOLOGY" {
+        return Err(REFUSED.into());
+    }
+    let stored = rows(data, "entities")?;
+    let mut ends = Vec::with_capacity(stored.len());
+    for pair in stored {
+        let [vertex, side] = pair.as_array().map(Vec::as_slice).ok_or(REFUSED)? else {
+            return Err(REFUSED.into());
+        };
+        kind(vertex, "VERTEX", "INTERSECT")?;
+        if operation(vertex, ".imprint")? != native {
+            return Err(REFUSED.into());
+        }
+        let mut own = 0_usize;
+        let mut partners = Vec::new();
+        for curve in rows(vertex, "derivedFrom")? {
+            kind(curve, "EDGE", "SKETCH_ENTITY")?;
+            if operation(curve, ".wireOp")? != native {
+                return Err(REFUSED.into());
+            }
+            let name = text(curve, "sketchEntityId")?;
+            if name == source {
+                own += 1;
+                continue;
+            }
+            let partner = solved
+                .entity(&id("entity", &format!("{native}/{name}")))
+                .ok_or("a sketch-region trimming curve has no solved geometry")?;
+            if partner.construction {
+                return Err(construction::REFUSAL.into());
+            }
+            partners.push(partner.id.clone());
+        }
+        if own != 1 || partners.is_empty() {
+            return Err(REFUSED.into());
+        }
+        ends.push(End {
+            partners,
+            order: vertex_order(vertex)?,
+            start: match side.as_i64() {
+                Some(-1) => true,
+                Some(1) => false,
+                _ => return Err(REFUSED.into()),
+            },
+        });
+    }
+    match ends.as_slice() {
+        [_] => Ok(ends),
+        [one, two] if one.start != two.start => Ok(ends),
+        _ => Err(REFUSED.into()),
+    }
+}
+
+/// The region of a face query of the sketch `native` in which a boundary states one end of its
+/// part of the curve; none where no boundary does.
+pub(super) fn face(
+    resolved: &Value,
+    native: &str,
+    solved: &SolvedSketch,
+    recovery: &mut Recovery,
+) -> Mapping<Option<FaceRegion>> {
+    let Ok([disambiguation]) = rows(resolved, "disambiguationData") else {
+        return Ok(None);
+    };
+    if text(disambiguation, "disambiguationType")? != "TOPOLOGY" {
+        return Ok(None);
+    }
+    let boundaries = rows(disambiguation, "entities")?;
+    let lookups = boundaries
+        .len()
+        .checked_mul(solved.all_entities().count())
+        .ok_or(super::BUDGET_LOSS)?;
+    recovery.budget.work(lookups)?;
+    if !boundaries
+        .iter()
+        .any(|stored| one_ended(stored, native, solved))
+    {
+        return Ok(None);
+    }
+    let mut listed = Vec::with_capacity(boundaries.len());
+    for stored in boundaries {
+        let (side, source) = construction::boundary(stored, native)?;
+        let curve = solved
+            .entity(&id("entity", &format!("{native}/{source}")))
+            .ok_or(NO_SOURCE_CURVE)?;
+        if curve.construction {
+            return Err(construction::REFUSAL.into());
+        }
+        let clockwise = curve.side_clockwise()?;
+        listed.push(Listed {
+            curve,
+            clockwise,
+            left: (side == 1) != clockwise,
+            ends: ends(stored.get(0).ok_or(REFUSED)?, native, source, solved)?,
+        });
+    }
+    let find = |net: &Net, recovery: &mut Recovery| -> Mapping<Vec<usize>> {
+        let mut candidates: Option<BTreeSet<usize>> = None;
+        for listed in &listed {
+            for faces in listed.faces(net, recovery)? {
+                candidates = Some(match candidates {
+                    Some(known) => known.intersection(&faces).copied().collect(),
+                    None => faces,
+                });
+            }
+        }
+        Ok(candidates.into_iter().flatten().collect())
+    };
+    let net = Net::of(solved, &[], recovery)?;
+    let candidates = find(&net, recovery)?;
+    let [face] = candidates.as_slice() else {
+        return Err(if candidates.is_empty() {
+            "no region of the sketch borders each listed edge at its stated vertices".into()
+        } else {
+            "several regions of the sketch border each listed edge at its stated vertices".into()
+        });
+    };
+    net.require_clear_ends(recovery)?;
+    undivided(solved, net.face_area(*face)?, find, recovery)?;
+    let trimmed = || listed.iter().filter(|listed| !listed.ends.is_empty());
+    Ok(Some(FaceRegion {
+        sketch: solved.id.clone(),
+        region: net.region(*face, recovery)?,
+        crossing_order_assumed: trimmed()
+            .flat_map(|listed| &listed.ends)
+            .any(|end| end.order.is_some()),
+        arc_sense: if trimmed().any(|listed| listed.clockwise) {
+            ArcSense::Assumed
+        } else {
+            ArcSense::Stated
+        },
+        boundary_inferred: false,
+        arrangement_assumed: true,
+    }))
+}

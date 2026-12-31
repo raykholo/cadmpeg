@@ -1286,3 +1286,139 @@ fn many_interior_segments_stay_inside_the_work_limit() {
     };
     assert!(interior_line_trees(&curves, |_| false, |_| true, 1e-9, &mut budget).unwrap());
 }
+
+/// A listed boundary: the curve `name` with the stored vertices of its part, and its side.
+fn bounded(name: &str, vertices: &[(&[&str], Option<u64>, i64)], side: i64) -> Value {
+    let mut edge = json!({"entityType":"EDGE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":[format!("{NATIVE}.imprint")],"derivedFrom":source_edge(name)});
+    if !vertices.is_empty() {
+        let entities: Vec<_> = vertices
+            .iter()
+            .map(|&(curves, order, end)| json!([intersect_vertex(curves, order), end]))
+            .collect();
+        edge["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":entities}]);
+    }
+    json!([edge, side])
+}
+
+fn face_beside(
+    mut sketch: super::super::sketch::SolvedSketch,
+    boundaries: &[Value],
+) -> Mapping<FaceRegion> {
+    sketch.id = SketchId::mint(id("sketch", NATIVE)).unwrap();
+    let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":[format!("{NATIVE}.imprint")],
+        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":boundaries}]});
+    face_region(&query, &[sketch], &mut Recovery::default())
+}
+
+fn two_dividers() -> super::super::sketch::SolvedSketch {
+    square_and(vec![
+        ("v4", line([4.0, 0.0], [4.0, 10.0])),
+        ("v7", line([7.0, 0.0], [7.0, 10.0])),
+    ])
+}
+
+// The bottom runs to the right, so its left side is inside the square. The top runs to the left.
+#[test]
+fn one_vertex_and_its_end_name_one_piece_of_a_line() {
+    let left = ["bottom", "left", "top", "v4"];
+    let middle = ["bottom", "top", "v4", "v7"];
+    let right = ["bottom", "right", "top", "v7"];
+    for (curve, partner, end, expected) in [
+        ("bottom", "v4", -1, middle),
+        ("bottom", "v4", 1, left),
+        ("bottom", "v7", -1, right),
+        ("bottom", "v7", 1, middle),
+        ("top", "v7", -1, middle),
+        ("top", "v7", 1, right),
+    ] {
+        let boundary = bounded(curve, &[(&[curve, partner], None, end)], 1);
+        let face = face_beside(two_dividers(), &[boundary]).unwrap_or_else(|reason| {
+            panic!("{curve} {partner} {end}: {reason}");
+        });
+        assert_eq!(
+            names(&face.region.outer),
+            expected,
+            "{curve} {partner} {end}"
+        );
+        assert!(face.region.holes.is_empty());
+        assert!(face.arrangement_assumed && !face.crossing_order_assumed);
+    }
+}
+
+#[test]
+fn listed_edges_that_border_no_common_region_refuse() {
+    let reason = |boundaries: &[Value]| face_beside(two_dividers(), boundaries).err().unwrap();
+    let start = bounded("bottom", &[(&["bottom", "v4"], None, -1)], 1);
+    // The left side of the square does not border the middle region.
+    let refusal = reason(&[start.clone(), bounded("left", &[], 1)]);
+    assert!(refusal.contains("no region of the sketch"), "{refusal}");
+    // Nothing lies below the bottom.
+    let below = bounded("bottom", &[(&["bottom", "v4"], None, -1)], -1);
+    let refusal = reason(&[below]);
+    assert!(refusal.contains("no region of the sketch"), "{refusal}");
+    // The dividers do not meet.
+    let apart = bounded("v4", &[(&["v4", "v7"], None, -1)], 1);
+    let refusal = reason(&[apart]);
+    assert!(refusal.contains("do not meet at one point"), "{refusal}");
+}
+
+// The line crosses the circle at the angles 0 and pi. A counterclockwise circle whose angles
+// count from 0 meets the point at 0 first.
+#[test]
+fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
+    use super::super::sketch::ConicFrame;
+    let sketch = |clockwise: bool| {
+        let mut sketch = trim_sketch(&[
+            ("round", round(3.0)),
+            ("cut", line([0.0, 5.0], [10.0, 5.0])),
+        ]);
+        sketch.entities[0].conic = Some(ConicFrame {
+            angle: 0.0,
+            clockwise,
+            swapped: false,
+            open_side: false,
+        });
+        sketch
+    };
+    let upper = [0.0, PI];
+    let lower = [PI, TAU];
+    for (clockwise, order, end, expected) in [
+        (false, 0, -1, upper),
+        (false, 0, 1, lower),
+        (false, 1, -1, lower),
+        (false, 1, 1, upper),
+        (true, 0, -1, lower),
+        (true, 1, -1, upper),
+    ] {
+        // The inside is to the left of a counterclockwise circle and to the right of a
+        // clockwise one, and the arc is a part of the border of its half in both cases.
+        let side = if clockwise { -1 } else { 1 };
+        let boundary = bounded("round", &[(&["round", "cut"], Some(order), end)], side);
+        let label = format!("{clockwise} {order} {end}");
+        let face = face_beside(sketch(clockwise), &[boundary])
+            .unwrap_or_else(|reason| panic!("{label}: {reason}"));
+        assert_eq!(names(&face.region.outer), ["cut", "round"], "{label}");
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]).rem_euclid(TAU);
+        assert!(
+            (middle - f64::midpoint(expected[0], expected[1])).abs() < 1e-9,
+            "{label}: {:?}",
+            arc.interval
+        );
+        assert!(face.crossing_order_assumed, "{label}");
+        assert_eq!(face.arc_sense == ArcSense::Assumed, clockwise, "{label}");
+    }
+    let unordered = bounded("round", &[(&["round", "cut"], None, -1)], 1);
+    let line_part = bounded("cut", &[(&["cut", "round"], None, -1)], 1);
+    let refusal = face_beside(sketch(false), &[line_part, unordered])
+        .err()
+        .unwrap();
+    assert!(refusal.contains("order is ambiguous"), "{refusal}");
+}

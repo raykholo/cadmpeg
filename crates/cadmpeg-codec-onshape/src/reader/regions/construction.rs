@@ -740,6 +740,62 @@ impl Net {
             .collect()
     }
 
+    /// The faces on one side of the curve `id`.
+    pub(super) fn along(&self, id: &SketchEntityId, left: bool) -> BTreeSet<usize> {
+        self.beside(left, |edge, _| edge.id == *id)
+    }
+
+    /// The faces on one side of the piece of the curve `id` that starts at `vertex`, or that
+    /// ends there.
+    pub(super) fn at_vertex(
+        &self,
+        id: &SketchEntityId,
+        vertex: usize,
+        start: bool,
+        left: bool,
+    ) -> BTreeSet<usize> {
+        self.beside(left, |edge, piece| {
+            edge.id == *id
+                && piece
+                    .ends
+                    .is_some_and(|[from, to]| (if start { from } else { to }) == vertex)
+        })
+    }
+
+    /// The vertices that lie on the curve `id` and on each of `partners`, with the parameter on
+    /// the curve: the fraction of a line, or the angle on a circle.
+    pub(super) fn shared(
+        &self,
+        id: &SketchEntityId,
+        partners: &[SketchEntityId],
+        recovery: &mut Recovery,
+    ) -> Mapping<Vec<(f64, usize)>> {
+        recovery.budget.work(
+            (self.edges.len() + self.vertices.len())
+                .checked_mul(partners.len() + 1)
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let find = |id: &SketchEntityId| {
+            self.edges
+                .iter()
+                .find(|edge| edge.id == *id)
+                .ok_or("a sketch-region trimming curve is not in the arrangement")
+        };
+        let own = find(id)?;
+        let partners = partners.iter().map(find).collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .vertices
+            .iter()
+            .enumerate()
+            .filter(|(_, point)| {
+                partners
+                    .iter()
+                    .all(|partner| parameter(partner, **point).is_some())
+            })
+            .filter_map(|(at, point)| Some((parameter(own, *point)?, at)))
+            .collect())
+    }
+
     /// Whether a part of `listed` bounds a region on either side.
     pub(super) fn bounds(&self, listed: &Edge) -> bool {
         !self
