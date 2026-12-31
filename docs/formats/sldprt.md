@@ -2069,7 +2069,7 @@ A `suObList` object is an MFC `CObList`: a u16 element count, then that many obj
 
 A new class takes the next map index, and the object that follows its declaration takes the index after it. A body field that refers to an object already written stores that object's map index as a little-endian u16 with bit 15 clear, or, for an index of `0x7fff` or above, as `ff 7f` followed by the index as a little-endian u32. The index can name an object of the `Config-N` stream from the `ResolvedFeatures` stream, because the two streams share one map. A field that refers to a later object holds that object, written in place.
 
-A class tag is followed by the first field of the object body. The map-entry rule below selects class tags in bytes that no rule reads.
+A class tag is followed by the first field of the object body. The map-entry rule below selects class tags in bytes that no rule reads. A word in the enclosure of a `moTransRefPlaneData_c` (the 80 bytes after a presence byte of `1`, §8) is part of an f64 value and is no class tag.
 
 Unicode strings inside a body are `ff fe ff`, a length byte, and that many UTF-16LE code units; a length byte of `ff` is followed by a u16 length.
 

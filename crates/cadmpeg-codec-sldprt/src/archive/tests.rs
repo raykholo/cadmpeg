@@ -196,6 +196,30 @@ fn the_walk_keeps_the_first_index_that_reaches_the_resolved_count() {
 }
 
 #[test]
+fn a_word_in_the_enclosure_of_a_transformed_plane_opens_no_object() {
+    let stream = |presence: u8, after: &[u8]| {
+        let mut stream = named_part();
+        stream.extend(declaration("moContainer_c"));
+        stream.extend_from_slice(&[0; 8]);
+        stream.extend(declaration("moTransRefPlaneData_c"));
+        stream.extend_from_slice(&[0; 24]);
+        stream.push(presence);
+        let mut enclosure = [0; 80];
+        enclosure[18..20].copy_from_slice(&tag(7));
+        stream.extend_from_slice(&enclosure);
+        stream.extend_from_slice(after);
+        stream
+    };
+    let mut object = tag(7).to_vec();
+    object.extend([0; 8]);
+    assert_eq!(end_count(&stream(1, &[0; 8]), None), 11);
+    assert_eq!(end_count(&stream(1, &object), None), 12);
+    // No enclosure stands behind a presence byte other than 1, so the word is a tag there.
+    assert_eq!(end_count(&stream(0, &[0; 8]), None), 12);
+    assert_eq!(end_count(&stream(2, &[0; 8]), None), 12);
+}
+
+#[test]
 fn a_reference_site_counts_the_objects_its_class_opened_before_it() {
     let mut stream = named_part();
     stream.extend(declaration("moThing_c"));
