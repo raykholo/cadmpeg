@@ -908,7 +908,7 @@ fn rhead(r: &mut Reader<'_>) -> Res<V> {
     let endpoints_first = !r.st.sk.cylinder_3d()
         && (off(r.p, 8).is_some_and(|p| r.eq(p, &F64_MINUS_ONE))
             || (off(r.p, 2).is_some_and(|p| r.eq(p, &NO_SECOND_ENDPOINT))
-                && off(r.p, 2 + NO_SECOND_ENDPOINT.len())
+                && off(r.p, const { 2 + NO_SECOND_ENDPOINT.len() })
                     .is_some_and(|p| r.eq(p, &F64_MINUS_ONE))));
     if !endpoints_first && (r.eq(r.p, &[0, 0]) || w >= 0x100) {
         // Before 11000 the next word is the tag .
