@@ -1451,7 +1451,10 @@ pub(crate) fn twopointaxis(r: &mut Reader<'_>) -> Res<V> {
         if !objat(r, r.p) {
             return Err(bad(format!("two-point axis: reference end at +{}", r.p)));
         }
-        points.push(V::map([("reference", V::from(reference)), ("point", point)]));
+        points.push(V::map([
+            ("reference", V::from(reference)),
+            ("point", point),
+        ]));
     }
     Ok(V::map([
         ("values", list(values)),

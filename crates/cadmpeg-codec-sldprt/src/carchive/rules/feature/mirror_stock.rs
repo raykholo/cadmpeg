@@ -293,10 +293,8 @@ mod tests {
             bytes.truncate(bytes.len() - AFTER_NAMED_OBJECT.len());
             push_fields(&mut bytes, "00*4");
             push_fields(&mut bytes, tail);
-            let classes = HashMap::from([
-                (1, "moNodeName_c".into()),
-                (2, "moProfileFeature_c".into()),
-            ]);
+            let classes =
+                HashMap::from([(1, "moNodeName_c".into()), (2, "moProfileFeature_c".into())]);
             read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
                 stock(reader).map(|_| bytes.len() - reader.p)
             })

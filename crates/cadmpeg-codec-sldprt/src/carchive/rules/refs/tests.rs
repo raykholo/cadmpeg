@@ -52,11 +52,7 @@ fn a_handle_only_reference_can_hold_a_number_before_its_run() {
         let gap = format!("00*2 00*4 u32:{number} 00*4");
         assert_eq!(end(&gap), Ok(8), "{number}");
     }
-    for gap in [
-        "00*4 u32:1 00*6",
-        "00*4 u32:2 00*6",
-        "00*2 00*4 u32:7 00*4",
-    ] {
+    for gap in ["00*4 u32:1 00*6", "00*4 u32:2 00*6", "00*2 00*4 u32:7 00*4"] {
         assert!(matches!(end(gap), Err(Stop::Bad(_))), "{gap}");
     }
 }

@@ -3889,8 +3889,7 @@ fn arc_circle_at(r: &Reader<'_>, at: usize) -> bool {
     else {
         return false;
     };
-    r.pu32(flag_at).is_ok_and(|flag| flag <= 1)
-        && off(flag_at, 4).is_some_and(|p| r.zeros(p, 2))
+    r.pu32(flag_at).is_ok_and(|flag| flag <= 1) && off(flag_at, 4).is_some_and(|p| r.zeros(p, 2))
 }
 
 fn arc_range_before_circle_at(r: &Reader<'_>, at: usize) -> bool {
