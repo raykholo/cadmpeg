@@ -48,6 +48,8 @@ const GUID_UNITS: u32 = 36;
 const GUID_UNITS_USIZE: usize = 36;
 /// Width of a marked u64 reference: marker byte and value.
 const MARKED_U64: usize = 9;
+/// Bytes a local record reference occupies beyond the one-byte null reference.
+const SOURCE_REFERENCE_BYTES: usize = MARKED_U64 + 2 - 1;
 /// Longest role string of a typed local occurrence, in UTF-16 code units. The
 /// frame states the count, and the frame extent bounds it.
 const TYPED_ROLE_UNIT_LIMIT: usize = 256;
@@ -171,6 +173,17 @@ pub(crate) fn decode_component_occurrences(
         superseded += admitted.superseded;
         ambiguous_current_poses += bind_current_poses(&mut stream_occurrences, &poses);
         bind_unread_poses(&mut stream_occurrences, &unadmitted_paths);
+        if stream_occurrences
+            .iter()
+            .any(|occurrence| occurrence.source_record_index().is_some())
+        {
+            let bodies = super::external_derive::result_bodies(scan, &entry.name)?;
+            for occurrence in &mut stream_occurrences {
+                occurrence.source_bodies = occurrence
+                    .source_record_index()
+                    .and_then(|source| bodies.get(&source).cloned());
+            }
+        }
         paths.extend(component_paths(&scope, &stream_occurrences, path_carriers));
         occurrences.extend(stream_occurrences);
     }
@@ -1221,6 +1234,9 @@ struct FixedFrameShape {
     key_units: usize,
     /// UTF-16 code units of the instance name.
     name_units: usize,
+    /// Bytes a source-record reference adds to the zero byte that otherwise
+    /// follows the occurrence key.
+    source_bytes: usize,
 }
 
 impl FixedFrameShape {
@@ -1236,7 +1252,9 @@ impl FixedFrameShape {
         } else {
             at
         };
-        if at >= prefix::COMPONENT_REFERENCE_REPEAT - 1 {
+        if at >= prefix::COMPONENT_REFERENCE_REPEAT {
+            at_shifted - self.short_key_bytes() + self.source_bytes
+        } else if at == prefix::COMPONENT_REFERENCE_REPEAT - 1 {
             at_shifted - self.short_key_bytes()
         } else {
             at_shifted
@@ -1253,7 +1271,11 @@ impl FixedFrameShape {
             shift,
             key_units,
             name_units: 0,
+            source_bytes: 0,
         };
+        if frame.get(shape.offset(prefix::COMPONENT_REFERENCE_REPEAT - 1)) == Some(&1) {
+            shape.source_bytes = SOURCE_REFERENCE_BYTES;
+        }
         let (name_at, empty_length) = match frame.get(shape.offset(prefix::IDENTITY_FLAG))? {
             1 => (
                 prefix::LEN + identity_tail::INSTANCE_NAME_LENGTH,
@@ -1284,7 +1306,11 @@ fn exact_component_occurrence_frame(
         0
     };
     match FixedFrameShape::of(frame, shift) {
-        Some(shape) if shape.name_units == 0 && shape.key_units == GUID_UNITS_USIZE => {
+        Some(shape)
+            if shape.name_units == 0
+                && shape.source_bytes == 0
+                && shape.key_units == GUID_UNITS_USIZE =>
+        {
             fixed_component_occurrence_frame(bytes, start, end, stream, shape)
         }
         Some(shape) => fixed_component_occurrence_frame(bytes, start, end, stream, shape)
@@ -1308,6 +1334,7 @@ fn fixed_component_occurrence_frame(
         shift,
         name_units,
         key_units,
+        source_bytes,
     } = shape;
     let empty_attributes = shift != 0;
     let name_bytes = name_units.checked_mul(2)?;
@@ -1321,6 +1348,7 @@ fn fixed_component_occurrence_frame(
         let record_index = View::u32_le_at(bytes, after_tag)?;
         let frame_length = (end.checked_sub(start)? + shape.short_key_bytes())
             .checked_sub(shift)?
+            .checked_sub(source_bytes)?
             .checked_sub(name_bytes)?;
         let at = |relative: usize| start + offset(relative);
         if !matches!(frame_length, BASE_FRAME_LENGTH | PLACED_FRAME_LENGTH)
@@ -1330,7 +1358,6 @@ fn fixed_component_occurrence_frame(
             || (!empty_attributes
                 && bytes.get(at(prefix::PATH_TERMINATOR)) != Some(&prefix::PATH_TERMINATOR_VALUE))
             || bytes.get(at(prefix::COMPONENT_REFERENCE)) != Some(&1)
-            || bytes.get(at(prefix::COMPONENT_REFERENCE_REPEAT) - 1) != Some(&0)
             || bytes.get(at(prefix::COMPONENT_REFERENCE_REPEAT)) != Some(&1)
         {
             return None;
@@ -1341,6 +1368,21 @@ fn fixed_component_occurrence_frame(
         {
             return None;
         }
+        let source_record = {
+            let mut source_end = at(prefix::COMPONENT_REFERENCE_REPEAT - 1);
+            let source = crate::bytes::take_reference(bytes, &mut source_end)?;
+            if source_end != at(prefix::COMPONENT_REFERENCE_REPEAT) {
+                return None;
+            }
+            if source_bytes == 0 {
+                None
+            } else {
+                match source.local()? {
+                    (target, None) => Some(std::num::NonZeroU64::new(target)?),
+                    _ => return None,
+                }
+            }
+        };
         let occurrence_ordinal =
             std::num::NonZeroU32::new(View::u32_le_at(bytes, at(prefix::OCCURRENCE_ORDINAL))?)?;
         if View::u32_le_at(bytes, at(prefix::CARRIER_GUID)) != Some(GUID_UNITS)
@@ -1349,7 +1391,7 @@ fn fixed_component_occurrence_frame(
                 .is_none()
             || View::u32_le_at(bytes, at(prefix::OCCURRENCE_GUID)) != u32::try_from(key_units).ok()
             || bytes
-                .get(at(prefix::OCCURRENCE_GUID) + 4..at(prefix::COMPONENT_REFERENCE_REPEAT) - 1)
+                .get(at(prefix::OCCURRENCE_GUID) + 4..at(prefix::COMPONENT_REFERENCE_REPEAT - 1))
                 .is_none()
             || bytes.get(
                 at(prefix::COMPONENT_REFERENCE_REPEAT) + MARKED_U64..at(prefix::IDENTITY_FLAG),
@@ -1429,7 +1471,7 @@ fn fixed_component_occurrence_frame(
             component_record_index,
             placement,
             owner_entity,
-            instance_name,
+            (instance_name, source_record),
         ))
     })();
     let (
@@ -1439,7 +1481,7 @@ fn fixed_component_occurrence_frame(
         component_record_index,
         placement,
         owner_entity,
-        instance_name,
+        (instance_name, source_record),
     ) = parsed?;
     let (component_guid, after_component) =
         lp_utf16_bounded(bytes, start + offset(prefix::CARRIER_GUID), 36..=36)?;
@@ -1449,7 +1491,7 @@ fn fixed_component_occurrence_frame(
         key_units..=key_units,
     )?;
     if after_component != start + offset(prefix::OCCURRENCE_GUID)
-        || after_occurrence != start + offset(prefix::COMPONENT_REFERENCE_REPEAT) - 1
+        || after_occurrence != start + offset(prefix::COMPONENT_REFERENCE_REPEAT - 1)
     {
         return None;
     }
@@ -1478,6 +1520,9 @@ fn fixed_component_occurrence_frame(
     .ok()?;
     if empty_attributes {
         occurrence = occurrence.with_empty_attributes().ok()?;
+    }
+    if let Some(source) = source_record {
+        occurrence = occurrence.with_source_record(source).ok()?;
     }
     if let Some(name) = instance_name {
         occurrence = occurrence.with_instance_name(name).ok()?;
@@ -1930,6 +1975,7 @@ mod tests {
     mod instance_names;
     mod leading_flag;
     mod original;
+    mod source_record;
     mod unmarked;
 
     use super::{attributed_component_occurrence, root_instance_component};

@@ -633,6 +633,13 @@ pub(crate) fn project_with_states(
             bodies,
         } = spans.remove(&prefix).unwrap_or_default();
         joint::project(&mut projected.features, &definition, &joints, losses);
+        place::derived_components(
+            &mut projected.features,
+            &projected.items,
+            records,
+            (&definition, &ir.model.product_definitions),
+            component_places.occurrences,
+        );
         let transfers = place::creations(
             &mut projected.features,
             &projected.containers,

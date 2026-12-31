@@ -77,7 +77,7 @@ fn derive_record_names_its_source_asset_scope_and_elements() {
             source_name: "source".into(),
             derived_name: "Derived from source".into(),
             scope_records: vec![203, 207, 215],
-            result_count: 1,
+            results: vec![232],
             source_targets: vec![275],
             body_targets: vec![275],
             sketch_targets: Vec::new(),
@@ -104,7 +104,7 @@ fn derive_record_splits_its_source_elements_by_type() {
 #[test]
 fn derive_record_lists_every_result_entity() {
     let derive = parse_frame(&frame(202, &[226, 287, 326]), 202).unwrap();
-    assert_eq!(derive.result_count, 3);
+    assert_eq!(derive.results, [226, 287, 326]);
     assert_eq!(derive.source_asset_guid, ASSET);
 }
 

@@ -593,6 +593,7 @@ fn role(operation: &FeatureOperation) -> Role {
             Some("CoordinateSystem") => Role::Frame,
             Some(
                 "NewComponent"
+                | crate::design::decode::external_derive::DERIVED_COMPONENT
                 | "Paste"
                 | "CopyPaste"
                 | "CutPaste"

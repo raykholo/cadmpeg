@@ -180,7 +180,7 @@ fn apply_gives_a_followed_source_a_definition_and_links_the_derive_scope() {
         source_name: "source".into(),
         derived_name: "Derived from source".into(),
         scope_records: vec![10],
-        result_count: 1,
+        results: vec![232],
         source_targets: vec![3, 275, 276],
         body_targets: vec![275, 276],
         sketch_targets: Vec::new(),

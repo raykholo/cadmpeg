@@ -6,6 +6,8 @@ use crate::records::feature::assembly_features::DesignPlacedOccurrences;
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use cadmpeg_ir::ids::OccurrenceId;
 
+mod derived_components;
+
 fn placing(kind: DesignFeatureKind, keys: &[&str], unjoined: &[u64]) -> DesignParameterScope {
     let mut scope = scope(kind);
     scope.placed_occurrences = Some(DesignPlacedOccurrences {

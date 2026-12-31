@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use super::F3zSession;
 use crate::design::decode::external_derive::{
-    decode_external_derives, DesignExternalDerive, EXTERNAL_DERIVE_TYPE,
+    decode_external_derives, DesignExternalDerive, DERIVED_COMPONENT, EXTERNAL_DERIVE_TYPE,
 };
 use crate::loss::F3dLossCode;
 
@@ -306,11 +306,9 @@ fn link_timeline_item(features: &mut [Feature], record_index: u32, source: &SetS
         else {
             continue;
         };
-        if !kind
-            .as_str()
-            .strip_prefix("f3d:")
-            .is_some_and(|name| name.eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE))
-        {
+        if !kind.as_str().strip_prefix("f3d:").is_some_and(|name| {
+            name == DERIVED_COMPONENT || name.eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE)
+        }) {
             continue;
         }
         feature.definition.operation = FeatureOperation::Stored {
@@ -495,7 +493,7 @@ pub(super) fn apply(
                 derive.record_index,
                 derive.derived_name,
                 derive.source_name,
-                derive.result_count,
+                derive.results.len(),
                 derive.source_targets.len(),
                 linked.len(),
                 if followed.merged.contains_key(to) {

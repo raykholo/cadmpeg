@@ -10,7 +10,7 @@ use crate::records::sketch_placement::SketchPlacementMatrix;
 use cadmpeg_core::decode::u64_from_index;
 use cadmpeg_ir::ids::OccurrenceId;
 use serde::{Deserialize, Serialize};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 pub(crate) const OCCURRENCE_PLACEMENT_TYPE_GUID: &str = "CE2913AA-CFE0-4F04-9102-24424ED3BCFA";
 pub(crate) const DERIVED_INSTANCE_RELATION_TYPE_GUID: &str = "2D6E13A1-BBEF-4FB3-9277-00D99F634136";
@@ -715,6 +715,8 @@ const BASE_OWNER_OFFSET: u64 = 219;
 const PLACED_OWNER_OFFSET: u64 = 347;
 /// Bytes of one row-major 4 x 4 f64 matrix.
 const MATRIX_BYTES: u64 = 128;
+/// Bytes a local record reference occupies beyond the one-byte null reference.
+const SOURCE_REFERENCE_BYTES: u64 = 10;
 /// UTF-16 code units of a hyphenated GUID occurrence key.
 const GUID_KEY_UNITS: usize = 36;
 
@@ -754,10 +756,15 @@ pub(crate) struct DesignComponentOccurrence {
     pub(crate) unread_pose_records: Vec<u64>,
     /// The nonempty instance name the frame stores before its owner.
     instance_name: Option<String>,
+    /// The source record a fixed untyped frame names after its occurrence key.
+    fixed_source_record: Option<NonZeroU64>,
+    /// The body entities among the results of the source record, where every
+    /// result has a known type.
+    pub(crate) source_bodies: Option<Vec<u64>>,
 }
 
 pub(crate) const OCCURRENCE_OWNER_TYPE_GUID: &str = "904F885E-D859-4755-A7EF-6EBED8732FAD";
-/// Registered type of the record an attributed occurrence's source reference names.
+/// Registered type of the record an occurrence's source reference names.
 pub(crate) const OCCURRENCE_SOURCE_TYPE_GUID: &str = "8ACBA2E5-5A4C-4438-8351-276DE96E6982";
 
 /// The frame form of a local component-occurrence carrier.
@@ -892,6 +899,8 @@ impl Clone for DesignComponentOccurrence {
             operation_pose: self.operation_pose.clone(),
             unread_pose_records: self.unread_pose_records.clone(),
             instance_name: self.instance_name.clone(),
+            fixed_source_record: self.fixed_source_record,
+            source_bodies: self.source_bodies.clone(),
         }
     }
 }
@@ -966,6 +975,8 @@ impl DesignComponentOccurrence {
             operation_pose: None,
             unread_pose_records: Vec::new(),
             instance_name: None,
+            fixed_source_record: None,
+            source_bodies: None,
         })
     }
 
@@ -986,6 +997,28 @@ impl DesignComponentOccurrence {
             .ok_or("component occurrence offsets overflow byte_offset")?;
         self.frame = DesignComponentOccurrenceFrame::EmptyAttributes;
         Ok(self)
+    }
+
+    /// Give a fixed untyped frame its source-record reference, which moves
+    /// every field after the occurrence key.
+    pub(crate) fn with_source_record(mut self, source: NonZeroU64) -> Result<Self, String> {
+        if !matches!(
+            self.frame,
+            DesignComponentOccurrenceFrame::Fixed | DesignComponentOccurrenceFrame::EmptyAttributes
+        ) {
+            return Err("only a fixed untyped frame stores fixed_source_record".into());
+        }
+        self.owner_entity_offset()
+            .checked_add(SOURCE_REFERENCE_BYTES)
+            .ok_or("component occurrence offsets overflow byte_offset")?;
+        self.fixed_source_record = Some(source);
+        Ok(self)
+    }
+
+    /// The bytes the source-record reference of a fixed frame adds.
+    fn fixed_source_bytes(&self) -> u64 {
+        self.fixed_source_record
+            .map_or(0, |_| SOURCE_REFERENCE_BYTES)
     }
 
     /// Give a fixed frame its nonempty instance name, which moves its owner
@@ -1031,6 +1064,7 @@ impl DesignComponentOccurrence {
         self.byte_offset
             .checked_add(Self::empty_attributes_shift())?
             .checked_add(PLACED_OWNER_OFFSET)?
+            .checked_add(self.fixed_source_bytes())?
             .checked_add(name_bytes)
     }
 
@@ -1199,12 +1233,12 @@ impl DesignComponentOccurrence {
             + Self::leading_flag_matrix_bytes(placement)
     }
 
-    /// Source design record that an attributed frame references.
+    /// Source design record that an attributed or fixed untyped frame references.
     #[must_use]
     pub(crate) fn source_record_index(&self) -> Option<u64> {
         match &self.frame {
             DesignComponentOccurrenceFrame::Attributed(frame) => frame.source_record_index,
-            _ => None,
+            _ => self.fixed_source_record.map(NonZeroU64::get),
         }
     }
 
@@ -1357,6 +1391,7 @@ impl DesignComponentOccurrence {
                         DesignComponentOccurrencePlacement::Explicit { .. } => PLACED_OWNER_OFFSET,
                     }
                     + self.instance_name_bytes().unwrap_or_default()
+                    + self.fixed_source_bytes()
                     - self.short_key_bytes()
             }
             DesignComponentOccurrenceFrame::FixedTyped { separated, role } => {
@@ -1397,12 +1432,13 @@ impl DesignComponentOccurrence {
                         frame.transform_offset.unwrap_or(self.byte_offset + 209)
                     }
                     DesignComponentOccurrenceFrame::Fixed => {
-                        self.byte_offset + 209 - self.short_key_bytes()
+                        self.byte_offset + 209 + self.fixed_source_bytes() - self.short_key_bytes()
                     }
                     DesignComponentOccurrenceFrame::EmptyAttributes => self.byte_offset
                         + cadmpeg_core::decode::u64_from_index(
                             crate::layout::local_component_occurrence_empty_attributes_prefix::LEN,
                         )
+                        + self.fixed_source_bytes()
                         - self.short_key_bytes(),
                     DesignComponentOccurrenceFrame::FixedTyped { separated, .. } => {
                         self.byte_offset
@@ -1520,8 +1556,26 @@ struct DesignComponentOccurrenceWire {
         deserialize_with = "deserialize_occurrence_instance_name"
     )]
     instance_name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_fixed_source_record"
+    )]
+    fixed_source_record: Option<NonZeroU64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_source_bodies"
+    )]
+    source_bodies: Option<Vec<u64>>,
 }
 
+cadmpeg_core::named_optional_field!(deserialize_source_bodies, Vec<u64>, "source_bodies");
+cadmpeg_core::named_optional_field!(
+    deserialize_fixed_source_record,
+    NonZeroU64,
+    "fixed_source_record"
+);
 cadmpeg_core::named_optional_field!(deserialize_persistent_key, String, "persistent_key");
 cadmpeg_core::named_optional_field!(deserialize_guid_marker, u8, "guid_marker");
 cadmpeg_core::named_optional_field!(
@@ -1664,6 +1718,10 @@ impl Serialize for DesignComponentOccurrence {
             unread_pose_records: &'a [u64],
             #[serde(skip_serializing_if = "Option::is_none")]
             instance_name: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            fixed_source_record: Option<NonZeroU64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            source_bodies: Option<&'a [u64]>,
         }
         let transform = self.transform();
         WireRef {
@@ -1690,6 +1748,8 @@ impl Serialize for DesignComponentOccurrence {
             operation_pose: self.operation_pose.as_ref(),
             unread_pose_records: &self.unread_pose_records,
             instance_name: self.instance_name.as_deref(),
+            fixed_source_record: self.fixed_source_record,
+            source_bodies: self.source_bodies.as_deref(),
         }
         .serialize(serializer)
     }
@@ -1730,6 +1790,8 @@ impl From<DesignComponentOccurrence> for DesignComponentOccurrenceWire {
             operation_pose: value.operation_pose,
             unread_pose_records: value.unread_pose_records,
             instance_name: value.instance_name,
+            fixed_source_record: value.fixed_source_record,
+            source_bodies: value.source_bodies,
         }
     }
 }
@@ -1776,6 +1838,9 @@ impl TryFrom<DesignComponentOccurrenceWire> for DesignComponentOccurrence {
             if value.role.is_some() {
                 return Err("only a typed fixed frame stores a role".into());
             }
+            if value.fixed_source_record.is_some() {
+                return Err("only a fixed untyped frame stores fixed_source_record".into());
+            }
             if attributed.source_record_index == Some(0) {
                 return Err("an attributed frame's source reference names a nonzero record".into());
             }
@@ -1804,6 +1869,7 @@ impl TryFrom<DesignComponentOccurrenceWire> for DesignComponentOccurrence {
             record.current_pose = value.current_pose;
             record.operation_pose = value.operation_pose;
             record.unread_pose_records = value.unread_pose_records;
+            record.source_bodies = value.source_bodies;
             if let Some(name) = value.instance_name {
                 record = record.with_instance_name(name)?;
             }
@@ -1850,6 +1916,9 @@ impl TryFrom<DesignComponentOccurrenceWire> for DesignComponentOccurrence {
             }
             Self::try_new(draft)?
         };
+        if let Some(source) = value.fixed_source_record {
+            record = record.with_source_record(source)?;
+        }
         if let Some(name) = value.instance_name {
             record = record.with_instance_name(name)?;
         }
@@ -1872,6 +1941,7 @@ impl TryFrom<DesignComponentOccurrenceWire> for DesignComponentOccurrence {
         record.current_pose = value.current_pose;
         record.operation_pose = value.operation_pose;
         record.unread_pose_records = value.unread_pose_records;
+        record.source_bodies = value.source_bodies;
         Ok(record)
     }
 }

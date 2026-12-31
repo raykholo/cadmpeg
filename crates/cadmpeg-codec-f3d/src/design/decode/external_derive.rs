@@ -2,6 +2,8 @@
 //! The `ExternalDerived` record that names the source document of a derive
 //! operation ([spec §1.5](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#15-multi-document-archives-f3z)).
 
+use std::collections::BTreeMap;
+
 use crate::container::ContainerScan;
 use crate::layout::{
     external_derive_element as element, external_derive_prefix as prefix,
@@ -12,15 +14,21 @@ use cadmpeg_core::container::ContainerRole;
 use cadmpeg_core::decode::View;
 use cadmpeg_core::CodecError;
 
-use super::meta::metadata_for_bulk_stream;
+use super::meta::{metadata_for_bulk_stream, scan_cached_primary_frames, CachedDesignPrimaryFrame};
+use crate::records::feature::assembly_features::OCCURRENCE_PLACEMENT_TYPE_GUID;
 
 /// Type GUID of the record that holds a derive operation.
 pub(crate) const EXTERNAL_DERIVE_TYPE: &str = "8ACBA2E5-5A4C-4438-8351-276DE96E6982";
+/// Native kind of the timeline item of a derive record that creates
+/// component occurrences only.
+pub(crate) const DERIVED_COMPONENT: &str = "DerivedComponent";
 /// Record version of the derive record.
 const EXTERNAL_DERIVE_VERSION: u32 = 4;
-/// Type GUID of a source body element.
+/// Type GUID of a component record.
+const COMPONENT_TYPE: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
+/// Type GUID of a body element.
 const BODY_TYPE: &str = "D3937028-C20C-4E65-B010-94AD418A5C20";
-/// Type GUID of a source sketch element.
+/// Type GUID of a sketch element.
 const SKETCH_TYPE: &str = "44A64366-4BD3-4B24-881A-F94C206E8F2D";
 /// Kind string that distinguishes a derive record from the other records of
 /// its type.
@@ -52,8 +60,8 @@ pub(crate) struct DesignExternalDerive {
     /// Records the derive record names between the source name and its first
     /// source element, in order. They include the derived-base scope.
     pub(crate) scope_records: Vec<u64>,
-    /// Number of host result entities the record lists.
-    pub(crate) result_count: usize,
+    /// The host result entities the record lists, in order.
+    pub(crate) results: Vec<u64>,
     /// Record indices, in the source document, of the source elements the
     /// record lists, in order.
     pub(crate) source_targets: Vec<u64>,
@@ -78,37 +86,81 @@ pub(crate) fn decode_external_derives(
         let Some(meta) = metadata_for_bulk_stream(scan, &entry.name)? else {
             continue;
         };
-        let Some(frames) = super::meta::scan_cached_primary_frames(scan, &entry.name)? else {
+        let Some(frames) = scan_cached_primary_frames(scan, &entry.name)? else {
             continue;
         };
         let Some(view) = scan.entry_view(&entry.name) else {
             continue;
         };
         for frame in frames.iter() {
-            let Some(design_type) = meta.types.get(frame.type_ordinal) else {
-                continue;
-            };
-            if design_type.version != EXTERNAL_DERIVE_VERSION
-                || design_type.module != DESIGN_MODULE_FUSION
-                || !design_type
-                    .type_guid
-                    .as_str()
-                    .eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE)
-            {
-                continue;
-            }
-            let Ok(record_index) = u32::try_from(frame.entity_id) else {
-                continue;
-            };
-            let Some(bytes) = view.child(frame.start, frame.member_end) else {
-                continue;
-            };
-            if let Some(derive) = parse_frame(bytes.window(), record_index) {
-                derives.push(derive);
-            }
+            derives.extend(registered_derive(&meta, frame, view.window()));
         }
     }
     Ok(derives)
+}
+
+/// The derive record at `frame` of the Design stream `bytes`, where the type
+/// table registers one.
+fn registered_derive(
+    meta: &crate::metastream::MetaStream,
+    frame: &CachedDesignPrimaryFrame,
+    bytes: &[u8],
+) -> Option<DesignExternalDerive> {
+    let design_type = meta.types.get(frame.type_ordinal)?;
+    if design_type.version != EXTERNAL_DERIVE_VERSION
+        || design_type.module != DESIGN_MODULE_FUSION
+        || !design_type
+            .type_guid
+            .as_str()
+            .eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE)
+    {
+        return None;
+    }
+    parse_frame(
+        bytes.get(frame.start..frame.member_end)?,
+        u32::try_from(frame.entity_id).ok()?,
+    )
+}
+
+/// The host bodies among the results of each derive record of one Design
+/// stream, by record index. A record with a result of a type other than
+/// component, occurrence, body, and sketch has no entry.
+pub(super) fn result_bodies(
+    scan: &ContainerScan,
+    stream: &str,
+) -> Result<BTreeMap<u64, Vec<u64>>, CodecError> {
+    let (Some(meta), Some(frames)) = (
+        metadata_for_bulk_stream(scan, stream)?,
+        scan_cached_primary_frames(scan, stream)?,
+    ) else {
+        return Ok(BTreeMap::new());
+    };
+    let bytes = scan.entry_bytes(stream)?;
+    let mut known = BTreeMap::new();
+    for row in &meta.types {
+        let guid = row.type_guid.as_str();
+        let body = guid.eq_ignore_ascii_case(BODY_TYPE);
+        if body
+            || [COMPONENT_TYPE, OCCURRENCE_PLACEMENT_TYPE_GUID, SKETCH_TYPE]
+                .iter()
+                .any(|kind| guid.eq_ignore_ascii_case(kind))
+        {
+            known.extend(row.entities.values().map(|entity| (*entity, body)));
+        }
+    }
+    Ok(frames
+        .iter()
+        .filter_map(|frame| registered_derive(&meta, frame, bytes))
+        .filter_map(|derive| {
+            let mut bodies = Vec::new();
+            for result in derive.results {
+                if *known.get(&result)? {
+                    bodies.push(result);
+                }
+            }
+            Some((u64::from(derive.record_index), bodies))
+        })
+        .collect())
 }
 
 /// Reads the primary frame of a derive record, or `None` when it is not one.
@@ -128,15 +180,18 @@ pub(crate) fn parse_frame(frame: &[u8], record_index: u32) -> Option<DesignExter
     }
     let count = usize::try_from(View::u32_le_at(frame, prefix::RESULT_COUNT)?).ok()?;
     let mut at = prefix::LEN;
+    let mut results = Vec::new();
     for _ in 0..count {
         let end = at.checked_add(result::LEN)?;
         let slot = frame.get(at..end)?;
         if slot.get(result::MARKER) != Some(&1) || slot.get(result::ZERO..result::FLAG)? != [0, 0] {
             return None;
         }
-        if View::u64_le_at(frame, at.checked_add(result::TARGET)?)? == 0 {
+        let target = View::u64_le_at(frame, at.checked_add(result::TARGET)?)?;
+        if target == 0 {
             return None;
         }
+        results.push(target);
         at = end;
     }
     let asset_end = at.checked_add(ASSET_SEARCH)?;
@@ -189,7 +244,7 @@ pub(crate) fn parse_frame(frame: &[u8], record_index: u32) -> Option<DesignExter
         source_name,
         derived_name: derived_name?,
         scope_records,
-        result_count: count,
+        results,
         source_targets,
         body_targets,
         sketch_targets,

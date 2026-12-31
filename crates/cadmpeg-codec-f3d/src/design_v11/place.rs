@@ -9,21 +9,107 @@ use cadmpeg_ir::design::container::Container;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::names::InstanceIndex;
+use cadmpeg_ir::design::names::{CodecName, InstanceIndex};
 use cadmpeg_ir::design::ops::assembly::{ComponentInstance, ComponentPattern, Place, PlaceSet};
 use cadmpeg_ir::design::ops::shared::PatternLayout;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::refs::Member;
 use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+use cadmpeg_ir::products::{Occurrence, ProductDefinition};
 use cadmpeg_ir::scalar::FiniteReal;
 
 use super::body::{construction, Source};
 use super::joint::Places;
 use super::records::Records;
+use crate::design::decode::external_derive::{DERIVED_COMPONENT, EXTERNAL_DERIVE_TYPE};
 use crate::ids::native_stream;
 use crate::records::feature::occurrence_transfer::DesignOccurrenceTransferMode;
 use cadmpeg_ir::design::construction::{kinds, PostStep};
 use cadmpeg_ir::design::ops::assembly::PlacementBase;
+
+/// Name each derive item whose record creates component occurrences only. Its
+/// bodies belong to the components that those occurrences place, and none
+/// belongs to the component `scope` of the timeline.
+pub(super) fn derived_components(
+    features: &mut [Feature],
+    items: &BTreeMap<FeatureId, (String, u64)>,
+    records: &Records,
+    (scope, definitions): (&ProductDefinitionId, &[ProductDefinition]),
+    occurrences: &[Occurrence],
+) {
+    for feature in features {
+        let FeatureOperation::Native { kind, .. } = &mut feature.definition.operation else {
+            continue;
+        };
+        if !kind
+            .as_str()
+            .strip_prefix("f3d:")
+            .is_some_and(|name| name.eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE))
+        {
+            continue;
+        }
+        let Some((stream, record)) = items.get(&feature.id) else {
+            continue;
+        };
+        let carriers = records
+            .design_component_occurrences
+            .iter()
+            .filter(|carrier| {
+                carrier.source_record_index() == Some(*record)
+                    && native_stream(&carrier.id) == Some(stream.as_str())
+            })
+            .collect::<Vec<_>>();
+        let Some(created) = carriers
+            .iter()
+            .map(|carrier| {
+                let mut placed = occurrences.iter().filter(|occurrence| {
+                    occurrence
+                        .native_ref
+                        .as_ref()
+                        .is_some_and(|native| native.as_str() == carrier.id)
+                });
+                match (placed.next(), placed.next()) {
+                    (Some(occurrence), None) => Some(&occurrence.prototype),
+                    _ => None,
+                }
+            })
+            .collect::<Option<BTreeSet<_>>>()
+        else {
+            continue;
+        };
+        let outside = |entity: &u64| {
+            let mut bodies = records
+                .body_visibilities
+                .iter()
+                .filter(|body| {
+                    body.entity_suffix == *entity
+                        && native_stream(body.id()) == Some(stream.as_str())
+                })
+                .peekable();
+            bodies.peek().is_some()
+                && bodies.all(|body| {
+                    let mut owners = definitions
+                        .iter()
+                        .filter(|definition| definition.bodies.contains(&body.body))
+                        .peekable();
+                    owners.peek().is_some() && owners.all(|owner| created.contains(&owner.id))
+                })
+        };
+        if !created.is_empty()
+            && !created.contains(scope)
+            && carriers.iter().all(|carrier| {
+                carrier
+                    .source_bodies
+                    .as_ref()
+                    .is_some_and(|bodies| bodies.iter().all(outside))
+            })
+        {
+            if let Some(name) = CodecName::new(&cadmpeg_ir::codec_id!("f3d"), DERIVED_COMPONENT) {
+                *kind = name;
+            }
+        }
+    }
+}
 
 /// Project creation groups and bind occurrence-transfer carriers.
 pub(super) fn creations(
