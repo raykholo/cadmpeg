@@ -114,9 +114,10 @@ const CHAMFER_END_HEAD: usize = 26;
 const CHAMFER_END_TAILS: [usize; 2] = [6, 10];
 const CHAMFER_EDGE_ZEROS_MAX: usize = 64;
 
-/// Whether a chamfer's surface-identity lead stands at `p`: a u32, u32 `1` and the same u32, the
-/// zero run, the count of identity reps and the first rep's declaration.
-fn identity_lead(r: &Reader<'_>) -> Option<u32> {
+/// Whether a chamfer's surface-identity lead stands at the read position: a u32, u32 `1` and the
+/// same u32, the zero run, the count of identity reps and the first rep's declaration. After a null
+/// mark record (`null_mark`) the second u32 can be another nonzero one.
+fn identity_lead(r: &Reader<'_>, null_mark: bool) -> Option<u32> {
     let first = r.pu32(r.p.checked_add(identity::FIRST_WORD)?).ok()?;
     let second = r.pu32(r.p.checked_add(identity::SECOND_WORD)?).ok()?;
     let count = r.pu32(r.p.checked_add(identity::REP_COUNT)?).ok()?;
@@ -124,7 +125,7 @@ fn identity_lead(r: &Reader<'_>) -> Option<u32> {
     let zero_run = r.p.checked_add(identity::ZERO_RUN)?;
     let rep_at = r.p.checked_add(identity::LEN)?;
     let lead = one == identity::ONE_VALUE
-        && first == second
+        && (first == second || (null_mark && first != 0 && second != 0))
         && r.zeros(zero_run, identity::REP_COUNT - identity::ZERO_RUN)
         && count > 0
         && super::feature::rep_declared_at(r, rep_at);
@@ -147,8 +148,8 @@ fn read_identity_tail(r: &mut Reader<'_>, count: u32) -> Res<u16> {
     super::feature::skip_counted_ptrs(r, u16::MAX, "chamfer identity refs")
 }
 
-fn identity_tail(r: &mut Reader<'_>) -> Res<bool> {
-    let Some(count) = identity_lead(r) else {
+fn identity_tail(r: &mut Reader<'_>, null_mark: bool) -> Res<bool> {
+    let Some(count) = identity_lead(r, null_mark) else {
         return Ok(false);
     };
     let refs = r.attempt(|r| read_identity_tail(r, count))?;
@@ -161,7 +162,7 @@ fn identity_tail(r: &mut Reader<'_>) -> Res<bool> {
 pub(crate) fn chamfer(r: &mut Reader<'_>) -> Res<V> {
     let mut n = feature(r, "Fillet_c")?;
     r.skip(58);
-    r.ptr(Some(PMARK))?;
+    let null_mark = r.ptr(Some(PMARK))?.is_null();
     let lists_at = r.p;
     lists_lead(r)?;
     let mut nulls = 0_usize;
@@ -204,7 +205,7 @@ pub(crate) fn chamfer(r: &mut Reader<'_>) -> Res<V> {
         r.skip(2);
         displays(r, &mut dims)?;
     }
-    if identity_tail(r)? {
+    if identity_tail(r, null_mark)? {
         while isclass(r, r.p, SUOBLIST)? {
             r.ptr(None)?;
             displays(r, &mut dims)?;

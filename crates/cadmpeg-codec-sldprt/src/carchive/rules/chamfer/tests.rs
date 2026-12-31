@@ -10,8 +10,12 @@ const SURFACE_ID_REP: &[u8] = b"\xff\xff\x01\x00\x10\x00moSurfaceIdRep_c";
 const OWNER: &[u8] = b"\xff\xff\x01\x00\x06\x00moFR_c";
 
 fn identity_lead_bytes(count: u32) -> Vec<u8> {
+    identity_lead_of([7, 1, 7], count)
+}
+
+fn identity_lead_of(words: [u32; 3], count: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for word in [7_u32, 1, 7] {
+    for word in words {
         bytes.extend_from_slice(&word.to_le_bytes());
     }
     bytes.extend_from_slice(&[0; 50]);
@@ -28,8 +32,16 @@ fn surface_id_rep() -> Vec<u8> {
 }
 
 fn read_tail(bytes: &[u8], known: HashMap<u32, Arc<str>>) -> (bool, usize, Vec<(u32, u16)>) {
+    read_marked_tail(bytes, known, false)
+}
+
+fn read_marked_tail(
+    bytes: &[u8],
+    known: HashMap<u32, Arc<str>>,
+    null_mark: bool,
+) -> (bool, usize, Vec<(u32, u16)>) {
     read_with_classes(bytes, known, 0, None, |reader| {
-        let found = identity_tail(reader).expect("the walk goes on");
+        let found = identity_tail(reader, null_mark).expect("the walk goes on");
         (found, reader.p, reader.chamfer_identity_tails.clone())
     })
 }
@@ -40,6 +52,31 @@ fn a_surface_identity_tail_of_more_reps_than_the_stream_holds_is_not_read() {
     bytes.extend(surface_id_rep());
     bytes.extend_from_slice(&[0, 0]);
     assert_eq!(read_tail(&bytes, HashMap::new()), (false, 0, Vec::new()));
+}
+
+/// The two identifiers of the lead can differ only after a null mark record.
+#[test]
+fn a_surface_identity_tail_after_a_null_mark_can_hold_two_identifiers() {
+    let tail = |words: [u32; 3]| {
+        let mut bytes = identity_lead_of(words, 1);
+        bytes.extend(surface_id_rep());
+        bytes.extend_from_slice(&[0, 0]);
+        bytes
+    };
+    let differing = tail([7, 1, 9]);
+    let read = |bytes: &[u8], null_mark| read_marked_tail(bytes, HashMap::new(), null_mark);
+    let whole = (true, differing.len(), vec![(1, 0)]);
+    assert_eq!(read(&differing, true), whole);
+    assert_eq!(read(&tail([7, 1, 7]), true), whole);
+    assert_eq!(read(&tail([7, 1, 7]), false), whole);
+    assert_eq!(read(&differing, false), (false, 0, Vec::new()));
+    for words in [[7, 1, 0], [0, 1, 9], [7, 2, 9]] {
+        assert_eq!(
+            read(&tail(words), true),
+            (false, 0, Vec::new()),
+            "{words:?}"
+        );
+    }
 }
 
 #[test]
