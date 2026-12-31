@@ -4014,7 +4014,28 @@ fn arc_circle_at(r: &Reader<'_>, at: usize) -> bool {
     else {
         return false;
     };
-    r.pu32(flag_at).is_ok_and(|flag| flag <= 1) && off(flag_at, 4).is_some_and(|p| r.zeros(p, 2))
+    r.pu32(flag_at).is_ok_and(|flag| flag <= 1)
+        && off(flag_at, 4).is_some_and(|p| r.zeros(p, 2))
+        && (r.zeros(at, 1) || circle_ends_at(r, flag_at))
+}
+
+/// Whether the seven f64 before `end` are a circle: a finite centre, a unit axis and a positive
+/// radius. A curve that is no circle can write the two bytes `1` and the mark too, and the bytes of
+/// other records follow it.
+fn circle_ends_at(r: &Reader<'_>, end: usize) -> bool {
+    let value = |back: usize| {
+        8_usize
+            .checked_mul(back)
+            .and_then(|bytes| end.checked_sub(bytes))
+            .and_then(|p| r.pf64(p).ok())
+            .filter(|value| value.is_finite())
+    };
+    let (Some(x), Some(y), Some(z), Some(radius)) = (value(4), value(3), value(2), value(1)) else {
+        return false;
+    };
+    (5..=EDGE_CIRCLE_VALUES).all(|back| value(back).is_some())
+        && crate::axis_tail::unit_direction_within([x, y, z], UNIT_VECTOR_TOLERANCE).is_some()
+        && radius > 0.0
 }
 
 fn arc_range_before_circle_at(r: &Reader<'_>, at: usize) -> bool {

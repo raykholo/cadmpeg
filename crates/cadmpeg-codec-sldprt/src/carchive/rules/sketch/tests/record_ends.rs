@@ -645,14 +645,11 @@ fn an_early_point_reference_ends_after_its_point() {
 /// A byte `0` or two bytes `1` stand between an arc's parameter range and its circle.
 #[test]
 fn an_arc_circle_follows_its_parameter_range() {
-    let end = |lead: &str| {
+    let end_with = |lead: &str, circle: &str| {
         let mut bytes = Vec::new();
         push_fields(
             &mut bytes,
-            &format!(
-                "f64:0.5 f64:2 {lead} ff*8 00*6 f64:1 f64:2 f64:3 f64:0 f64:0 f64:1 f64:0.25 \
-                 00*4 00 00 11*8"
-            ),
+            &format!("f64:0.5 f64:2 {lead} ff*8 00*6 {circle} 00*4 00 00 11*8"),
         );
         read_with(&bytes, None, |reader| {
             arc_range_before_circle_at(reader, 0).then(|| {
@@ -663,11 +660,20 @@ fn an_arc_circle_follows_its_parameter_range() {
             })
         })
     };
+    let end = |lead: &str| end_with(lead, "f64:1 f64:2 f64:3 f64:0 f64:0 f64:1 f64:0.25");
     for lead in ["00", "01 01"] {
         assert_eq!(end(lead), Some((Some(0.25), 0, 8)), "{lead}");
     }
     for lead in ["01", "01 00", "00 01", "01 02"] {
         assert_eq!(end(lead), None, "{lead}");
+    }
+    // A curve that is no circle ends with the two bytes and the mark: other records follow it.
+    for other in [
+        "u32:1 00*52",
+        "f64:1 f64:2 f64:3 f64:0 f64:0 f64:0.5 f64:0.25",
+        "f64:1 f64:2 f64:3 f64:0 f64:0 f64:1 f64:0",
+    ] {
+        assert_eq!(end_with("01 01", other), None, "{other}");
     }
 }
 
