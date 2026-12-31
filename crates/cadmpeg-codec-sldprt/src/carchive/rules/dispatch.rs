@@ -390,6 +390,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moLineAxisData_c" => |r| feature::lineaxis(r),
         "moPlaneInterAxisData_c" => |r| feature::ref_plane::planeinteraxis(r),
         "moPlanePtAxisData_c" => |r| feature::ref_plane::planeinteraxis(r),
+        "moTwoPtsAxisData_c" => |r| feature::ref_plane::twopointaxis(r),
         "moLineBackedUpData_c" => |r| ctx::segmentbackup(r),
         "moLineRef_w" => |r| sketch::sketchextref(r),
         "moProfileRef_w" => |r| sketch::sketchextref(r),

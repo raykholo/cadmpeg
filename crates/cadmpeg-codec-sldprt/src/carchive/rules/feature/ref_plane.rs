@@ -1406,6 +1406,34 @@ fn point_surface_plane(r: &mut Reader<'_>, pt: Vec<V>, m: V, bx: Vec<V>) -> Res<
     ]))
 }
 
+/// `moTwoPtsAxisData_c` (an axis through two points): fourteen f64, then a point reference for each
+/// point. A reference that does not hold its point itself is followed by a handle-only block and the
+/// point (three f64). An object follows each reference.
+pub(crate) fn twopointaxis(r: &mut Reader<'_>) -> Res<V> {
+    let values = f64s(r, 14)?;
+    let mut points = Vec::new();
+    for _ in 0..2 {
+        let reference = r.ptr(Some(&["moPointRef_w"]))?;
+        if !reference.is_obj() {
+            return Err(bad(format!("two-point axis: no point reference at +{}", r.p)));
+        }
+        let point = if handle_only_at(r) {
+            handle_only(r)?;
+            list(f64s(r, 3)?)
+        } else {
+            V::None
+        };
+        if !objat(r, r.p) {
+            return Err(bad(format!("two-point axis: reference end at +{}", r.p)));
+        }
+        points.push(V::map([("reference", V::from(reference)), ("point", point)]));
+    }
+    Ok(V::map([
+        ("values", list(values)),
+        ("points", V::List(points)),
+    ]))
+}
+
 const PLANE_AXIS_FRAME_REACH: usize = 256;
 
 const PLANE_AXIS_FRAME_BACK: usize = 16;
@@ -1609,6 +1637,57 @@ mod tests {
         assert_eq!(gap(8, -1.0, 0), 8);
         assert_eq!(gap(12, 0.5, 0), 8);
         assert_eq!(gap(12, -1.0, 7), 8);
+    }
+
+    /// The bytes left after a two-point axis with these references, or the stop.
+    fn two_point_axis_with(references: &str) -> Result<usize, Stop> {
+        let mut bytes = vec![0; 14 * 8];
+        push_fields(&mut bytes, references);
+        push_fields(&mut bytes, "05 80 11*8");
+        let classes = HashMap::from([
+            (1, "moPointRef_w".into()),
+            (2, "moCompVertex_c".into()),
+            (3, "moUnitComponent_c".into()),
+            (4, "moCompSketchEntHandle_c".into()),
+            (5, "moPlaneRef_w".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(9_000), |reader| {
+            twopointaxis(reader).map(|_| bytes.len() - reader.p)
+        })
+    }
+
+    #[test]
+    fn a_two_point_axis_reads_both_point_references() {
+        const COMPONENT: &str = "03 80 02 00 00 00 00*39";
+        const RUN: &str = "i32:-12345 i32:-12345 i32:-12345 00*4 u32:9000 00*12 ff*4";
+        // A sketch point holds its point; a vertex is followed by the handle block and the point.
+        let sketch = format!(
+            "01 80 04 80 {COMPONENT} u32:7 u32:8 00 00 00*4 01 00 00 00 00*20 {RUN} f64:1 f64:2 \
+             f64:3"
+        );
+        let vertex = format!(
+            "01 80 02 80 {COMPONENT} 00 00 00 00 00 01 00*7 00 00 00*14 {RUN} f64:4 f64:5 f64:6"
+        );
+        for (first, second) in [
+            (&sketch, &vertex),
+            (&vertex, &sketch),
+            (&sketch, &sketch),
+            (&vertex, &vertex),
+        ] {
+            assert_eq!(two_point_axis_with(&format!("{first} {second}")), Ok(10));
+        }
+        let plane = sketch.replacen("01 80", "05 80", 1);
+        for references in [
+            sketch.clone(),
+            format!("{sketch} 00 00"),
+            format!("{sketch} {plane}"),
+            format!("{vertex} {vertex} 11 11"),
+        ] {
+            assert!(
+                matches!(two_point_axis_with(&references), Err(Stop::Bad(_))),
+                "{references}"
+            );
+        }
     }
 
     #[test]
