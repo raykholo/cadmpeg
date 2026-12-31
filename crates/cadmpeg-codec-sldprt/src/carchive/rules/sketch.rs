@@ -2396,7 +2396,7 @@ pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
             }
         }
     }
-    reader.expect_zeros(4, "settings u32 0")?;
+    settings_lead(reader, &mut walked)?;
     let count_ = reader.u16()?;
     let mut found_ = u32::from(reader.u16()?);
     if count_ > 256 || found_ > 4096 {
@@ -3316,6 +3316,63 @@ pub(crate) fn support(r: &mut Reader<'_>, st: i64) -> Res<V> {
         }
     }
     blobs(r)
+}
+
+const NEIGHBOUR_RELATIONS: u16 = 4096;
+/// The handles after the null pointer of a neighbour relation: a shared entity, then the entity
+/// before the relation's operand, the operand and the entity after it.
+const NEIGHBOUR_HANDLES: usize = 4;
+
+/// The word before the group counts of a sketch's settings: the count of its lists of neighbour
+/// relations, with the lists. Before `swVersion` 9000 it is u16 `0` where in-context groups follow.
+fn settings_lead(r: &mut Reader<'_>, walked: &mut WalkedSketch) -> Res<()> {
+    if !before_named_string(r)
+        && r.eq(r.p, &[1, 0, 0, 0, 0, 0, 0, 0])
+        && off(r.p, 8).is_some_and(|p| known_handle_at(r, p))
+    {
+        r.skip(8);
+        return neighbour_relations(r, walked);
+    }
+    if before_handle_gap(r) && context_groups_follow_half_word(r) {
+        return Ok(());
+    }
+    r.expect_zeros(4, "settings u32 0")
+}
+
+/// Whether u16 `0` ends at the reader's position and a group count, a reference count and the
+/// first in-context reference follow it.
+fn context_groups_follow_half_word(r: &Reader<'_>) -> bool {
+    let counted = |at: Option<usize>, most: u16| {
+        at.is_some_and(|p| r.pu16(p).is_ok_and(|n| (1..=most).contains(&n)))
+    };
+    r.p.checked_sub(2).is_some_and(|p| r.eq(p, &[0, 0]))
+        && counted(Some(r.p), FAV_SETTINGS_GROUPS)
+        && counted(off(r.p, 2), CONTEXT_GROUP_REFERENCES)
+        && off(r.p, 4).is_some_and(|p| isclass(r, p, &["moSketchExtRef_w"]).unwrap_or(false))
+}
+
+const CONTEXT_GROUP_REFERENCES: u16 = 4096;
+
+/// A list of neighbour relations: the handle of the shared entity, a u16 count and that many
+/// relations. A relation is a relation row with one operand, a null pointer and
+/// [`NEIGHBOUR_HANDLES`] handles, each an object or a back-reference to an earlier handle.
+fn neighbour_relations(r: &mut Reader<'_>, walked: &mut WalkedSketch) -> Res<()> {
+    r.ptr(None)?;
+    let n = r.u16()?;
+    if !(1..=NEIGHBOUR_RELATIONS).contains(&n) {
+        return Err(bad(format!("neighbour relation count at +{}", r.p)));
+    }
+    for _ in 0..n {
+        walked.rows.push(core(r, 0)?);
+        r.expect_bytes(&[0, 0], "neighbour relation null operand")?;
+        for _ in 0..NEIGHBOUR_HANDLES {
+            let handle = r.ptr(None)?;
+            if !handle.class().is_some_and(|class| class.ends_with("Handle")) {
+                return Err(bad(format!("neighbour relation handle at +{}", r.p)));
+            }
+        }
+    }
+    Ok(())
 }
 
 const FAV_SETTINGS_GROUPS: u16 = 256;

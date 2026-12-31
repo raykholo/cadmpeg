@@ -4,6 +4,7 @@ mod groups;
 mod long_tags;
 mod record_ends;
 mod region_tail;
+mod settings_lead;
 mod zero_runs;
 
 /// A u16 `0` can stand between two faces of a list that is kept. It is no member. Before the
