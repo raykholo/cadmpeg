@@ -421,6 +421,56 @@ fn a_loft_cut_reads_both_sketches_whose_choosers_have_no_groups() {
     }
 }
 
+/// A profile feature that takes the whole sketch of an earlier one ends after the group block that
+/// stands behind its null chooser.
+#[test]
+fn a_reused_profile_can_have_no_chooser() {
+    let read = |ending: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "01 80 ff fe ff 01 61 00 u32:0 u16:0 00 40 u32:77 u32:0 ff fe ff 00 00*8",
+        );
+        push_fields(
+            &mut bytes,
+            "00*12 00*35 ff fe ff 00 00 ff ff 00*51 02 00 00*8 00*6",
+        );
+        push_fields(&mut bytes, ending);
+        let end = bytes.len();
+        push_fields(&mut bytes, "02 80 00*8");
+        let classes = HashMap::from([
+            (1, "moNodeName_c".into()),
+            (2, "moProfileFeature_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 20, Some(10_000), |reader| {
+            reader.open.push(("moProfileFeature_c".into(), 3));
+            reader.note_profile(&V::Str("Base".into()));
+            reader.open.pop();
+            reader.positions.insert(9, 3);
+            reader.objs.insert(9, "moProfileFeature_c".into());
+            reader.objs.insert(10, "moRefPlane_c".into());
+            crate::carchive::rules::feature::profile(reader, "moProfileFeature_c")
+                .map(|_| (end - reader.p, reader.reused_profiles.clone()))
+        })
+    };
+    let reused = vec![("a".to_owned(), "Base".to_owned())];
+    assert_eq!(
+        read("u32:2 u16:9 u16:0 u16:19 u16:0 u32:100000 u16:0"),
+        Ok((0, reused))
+    );
+    for ending in [
+        // The source is no profile feature.
+        "u32:2 u16:10 u16:0 u16:19 u16:0 u32:100000 u16:0",
+        // The word before the null handle is zero.
+        "u32:2 u16:9 u16:0 u16:0 u16:0 u32:100000 u16:0",
+        // The group block states a group.
+        "u32:2 u16:9 u16:0 u16:19 u16:0 u32:100001 u16:1",
+    ] {
+        let read = read(ending);
+        assert!(matches!(read, Err(Stop::Bad(_))), "{ending}: {read:?}");
+    }
+}
+
 #[test]
 fn sketchextref_propagates_refused_budget_from_comp_ent_group_member() {
     use super::super::sketchextref;

@@ -3663,6 +3663,32 @@ pub(crate) fn livesectionfolder(r: &mut Reader<'_>) -> Res<V> {
     Ok(n)
 }
 
+/// A contour group block of no groups: u32 [`GROUP_ID_BASE`] and u16 `0`.
+const NO_CONTOUR_GROUPS: [u8; 6] = [0xa0, 0x86, 0x01, 0, 0, 0];
+
+/// Whether a profile that reuses the whole sketch of another one ends at the reader's position with
+/// no contour chooser: u32 `0`, u16 `0`, a non-zero u32, a back-reference to the source profile, a
+/// null pointer in place of the chooser, a non-zero u16, a null handle and [`NO_CONTOUR_GROUPS`].
+fn whole_reuse_at(r: &Reader<'_>) -> bool {
+    let ends = || {
+        let base = r.p.checked_add(10)?;
+        let chooser = r.tag_end(base);
+        let word = chooser.checked_add(2)?;
+        let handle = word.checked_add(2)?;
+        let groups = handle.checked_add(2)?;
+        Some(
+            r.back_ref_class(base) == Some("moProfileFeature_c")
+                && r.zeros(chooser, 2)
+                && !r.zeros(word, 2)
+                && r.zeros(handle, 2)
+                && r.eq(groups, &NO_CONTOUR_GROUPS),
+        )
+    };
+    r.zeros(r.p, 6)
+        && r.p.checked_add(6).is_some_and(|at| !r.zeros(at, 4))
+        && ends().unwrap_or(false)
+}
+
 pub(crate) fn profile(r: &mut Reader<'_>, c: &str) -> Res<V> {
     let cls = r
         .last_class()
@@ -3679,6 +3705,17 @@ pub(crate) fn profile(r: &mut Reader<'_>, c: &str) -> Res<V> {
         let base = r.ptr(None)?;
         r.note_reused_profile(n.get("name"), &base);
         r.ptr(Some(&["moContourChooser_c"]))?;
+        return Ok(n);
+    }
+    if whole_reuse_at(r) {
+        r.skip(6);
+        r.u32()?;
+        let base = r.ptr(None)?;
+        r.note_reused_profile(n.get("name"), &base);
+        r.expect_zeros(2, "reused profile chooser")?;
+        r.u16()?;
+        r.expect_zeros(2, "reused profile handle")?;
+        r.expect_bytes(&NO_CONTOUR_GROUPS, "reused profile contour groups")?;
         return Ok(n);
     }
     r.expect_zeros(10, "")?;
