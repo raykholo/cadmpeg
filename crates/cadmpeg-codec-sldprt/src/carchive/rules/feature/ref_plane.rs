@@ -1548,11 +1548,8 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        byref_refs, plane_version_gap, point_surface_plane, refplndata, word_before_handle_run,
-        BLOB_MARK,
-    };
     use crate::carchive::reader::{Stop, Trace, V};
+    use super::{BLOB_MARK, byref_refs, plane_version_gap, point_surface_plane, refplndata, twopointaxis, word_before_handle_run};
     use crate::test_support::carchive::{read_with_classes, reader_over};
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
