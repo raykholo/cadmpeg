@@ -1,7 +1,7 @@
 //! Where a sketch's record list, a dimension's parameter and a plane's trailer end.
 
 use super::super::{
-    arc_circle, arc_range_before_circle_at, dimension_groups, dimtext, list_trailer, oblist,
+    arc_circle, arc_range_before_circle_at, dimension_groups, dimtext, line, list_trailer, oblist,
     planetrailer, pntpntdist, text_path_body, PathBlock,
 };
 use crate::carchive::reader::{Stop, WalkedSketch, V};
@@ -715,11 +715,44 @@ fn a_dimension_before_7000_can_end_at_its_operands() {
     ] {
         let classes = HashMap::from([(1, class.into()), (2, "sgPntPntDist".into())]);
         let stands = read_with_classes(&bytes, classes, 9, Some(version), |reader| {
-            reader
-                .objs
-                .insert(PARAMETER, "moLengthParameter_c".into());
+            reader.objs.insert(PARAMETER, "moLengthParameter_c".into());
             reader.ptr(None).is_ok() && reader.p == end
         });
         assert_eq!(stands, ends, "{class} {version}");
     }
+}
+
+/// A line record before 11000 with no second endpoint, whose first endpoint has a small index or
+/// one from `0x100` on.
+#[test]
+fn a_line_with_no_second_endpoint_names_its_first_after_the_header() {
+    let read = |endpoints: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "ff ff 07 00 01 ff*8 00 00 80 bf u32:0 00 00 u16:5 u16:1 u16:2 u16:0 00 00 80 bf \
+             00 00 0d 00 00*9 f64:1",
+        );
+        push_fields(&mut bytes, endpoints);
+        push_fields(&mut bytes, "f64:-1 00 00 01 00 u32:0 u32:23");
+        read_with(&bytes, Some(5_000), |reader| {
+            let line = line(reader)?;
+            assert_eq!(reader.p, bytes.len());
+            assert_eq!(line.get("id"), &V::Int(23));
+            assert_eq!(line.get("b"), &V::Int(0));
+            Ok::<_, Stop>((line.get("i0").as_int(), line.get("i1").as_int()))
+        })
+    };
+    let absent = "ff ff fe ff ff ff 00*4";
+    for first in [0x2d, 0x22d] {
+        let one = read(&format!("u16:{first} {absent}"));
+        assert_eq!(one, Ok((Some(first), Some(0xffff))));
+        let two = read(&format!("u16:{first} u16:7 u32:0"));
+        assert_eq!(two, Ok((Some(first), Some(7))));
+    }
+    let stop = read("u16:0x22d ff ff fe ff ff ff 01 00*3");
+    assert!(
+        matches!(&stop, Err(Stop::Bad(message)) if message.contains("record zeros 2")),
+        "{stop:?}"
+    );
 }

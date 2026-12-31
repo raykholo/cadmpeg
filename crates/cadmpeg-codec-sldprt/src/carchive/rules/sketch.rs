@@ -890,8 +890,11 @@ fn rhead(r: &mut Reader<'_>) -> Res<V> {
     // Before 11000 the endpoint indices, a u32 and the f64 `-1` follow at once; the f64 stands 8
     // bytes on, where the later form holds its endpoint indices and u32.
     // A cylinder record's eight zero bytes stand before its seven f64, whichever value the first is.
-    let endpoints_first =
-        !r.st.sk.cylinder_3d() && off(r.p, 8).is_some_and(|p| r.eq(p, &F64_MINUS_ONE));
+    let endpoints_first = !r.st.sk.cylinder_3d()
+        && (off(r.p, 8).is_some_and(|p| r.eq(p, &F64_MINUS_ONE))
+            || (off(r.p, 2).is_some_and(|p| r.eq(p, &NO_SECOND_ENDPOINT))
+                && off(r.p, 2 + NO_SECOND_ENDPOINT.len())
+                    .is_some_and(|p| r.eq(p, &F64_MINUS_ONE))));
     if !endpoints_first && (r.eq(r.p, &[0, 0]) || w >= 0x100) {
         // Before 11000 the next word is the tag .
         record_zeros(r)?;
@@ -907,6 +910,10 @@ fn rhead(r: &mut Reader<'_>) -> Res<V> {
         ("mode", V::from(mode)),
     ]))
 }
+
+/// What a curve with no second endpoint writes after its first: u16 `0xffff`, i32 `-2` and u32
+/// `0`. The f64 `-1` follows.
+const NO_SECOND_ENDPOINT: [u8; 10] = [0xff, 0xff, 0xfe, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 
 const FACE_RECORD_ZEROS: usize = 8;
 const FACE_LIST_TRAILER: usize = 18;
@@ -1872,6 +1879,31 @@ fn pattern_directions_lead(r: &Reader<'_>) -> Option<usize> {
     .then_some(6)
 }
 
+/// The bytes of a pattern direction's point, vector and closing value.
+const DIRECTION_VALUES: usize = 7 * size_of::<f64>();
+
+/// Whether the values of a pattern direction stand after eight zero bytes at the reader's
+/// position, and not after four. The first value can open with zero bytes, so the values start
+/// after four where only then an object follows them.
+fn direction_after_two_words(r: &Reader<'_>) -> bool {
+    if !r.zeros(r.p, 8) || off(r.p, 8).is_none_or(|p| r.zeros(p, 8)) {
+        return false;
+    }
+    let closed = |lead: usize| {
+        r.p.checked_add(lead)
+            .and_then(|p| p.checked_add(DIRECTION_VALUES))
+            .is_some_and(|end| {
+                DIRECTION_END_ZEROS
+                    .into_iter()
+                    .any(|z| r.zeros(end, z) && off(end, z).is_some_and(|p| objat(r, p)))
+            })
+    };
+    closed(8) || !closed(4)
+}
+
+/// The zero bytes between a linear pattern's last direction and its count dimension.
+const DIRECTION_END_ZEROS: [usize; 3] = [7, 3, 1];
+
 /// `linpatt` (inside `sketch`).
 fn linpatt(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
     let id = entry_id(r)?;
@@ -1907,7 +1939,7 @@ fn linpatt(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
             if window.windows(4).any(|w| w == [0xc7, 0xcf, 0xff, 0xff]) {
                 refblock(r)?;
             }
-            if r.zeros(r.p, 8) && off(r.p, 8).is_some_and(|p| !r.zeros(p, 8)) {
+            if direction_after_two_words(r) {
                 r.skip(8);
             } else {
                 r.expect_zeros(4, "pattern direction u32 0")?;
@@ -1922,7 +1954,7 @@ fn linpatt(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
                 // An in-context direction: zero values, the context component
                 // and its handle block, then the direction's values.
                 refblock(r)?;
-                if r.zeros(r.p, 8) && off(r.p, 8).is_some_and(|p| !r.zeros(p, 8)) {
+                if direction_after_two_words(r) {
                     r.skip(8);
                 } else {
                     r.expect_zeros(4, "pattern direction context u32 0")?;
@@ -1943,7 +1975,7 @@ fn linpatt(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
             }
             break;
         }
-        let zz = [7_usize, 3, 1]
+        let zz = DIRECTION_END_ZEROS
             .into_iter()
             .find(|&z| r.zeros(r.p, z) && off(r.p, z).is_some_and(|p| objat(r, p)));
         if let Some(zz) = zz {

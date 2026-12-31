@@ -4,7 +4,7 @@
 use crate::carchive::reader::{Ptr, Reader, Stop, V};
 use crate::carchive::reader::{WalkedEntry, WalkedForm, WalkedOffset, WalkedRow};
 use crate::carchive::rules::sketch::{
-    bound_member, core, linpatt, offset_dimension, polygon, slot, Rel,
+    bound_member, core, direction_after_two_words, linpatt, offset_dimension, polygon, slot, Rel,
 };
 use crate::test_support::carchive::read_with_classes;
 use cadmpeg_test_support::bytes::push_fields;
@@ -254,4 +254,28 @@ fn the_helper_data_of_a_relation_can_start_with_the_words_32_and_16() {
             assert_eq!(reader.p, end, "{first}");
         });
     }
+}
+
+/// The low bytes of the f64 `0.125` are zero, so its value alone does not tell u32 `0` from u32 `0`
+/// twice.
+#[test]
+fn the_values_of_a_pattern_direction_end_at_the_count_dimension() {
+    let doubled = |lead: usize, first: f64, after: &str| {
+        let mut bytes = vec![0; lead];
+        for value in [first, 0.0, -0.1, 0.0, 1e-16, -1.0, 0.0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        push_fields(&mut bytes, after);
+        let known = HashMap::from([(1, Arc::from("sgLinearPattCntDim"))]);
+        read_with_classes(&bytes, known, 3, Some(VERSION), |reader| {
+            direction_after_two_words(reader)
+        })
+    };
+    let dimension = "00*3 01 80 00*4";
+    assert!(!doubled(4, 0.125, dimension));
+    assert!(doubled(8, 0.125, dimension));
+    assert!(!doubled(4, 0.1, dimension));
+    assert!(doubled(8, 0.1, dimension));
+    // Without a count dimension behind either reading, the zero bytes alone decide.
+    assert!(doubled(4, 0.125, "00*3 02 00 00*4"));
 }
