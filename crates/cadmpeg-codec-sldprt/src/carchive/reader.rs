@@ -2642,7 +2642,12 @@ impl<'b> Reader<'b> {
             } else if let Some(index) = short_class_index(word)
                 .filter(|_| at.checked_add(TWO_TAGS).is_some_and(|end| end <= to))
             {
-                let class = self.known.get(&u32::from(index)).cloned();
+                let index = u32::from(index);
+                let identity_at = at.checked_add(TWO_TAGS).ok_or(Stop::End(at))?;
+                let class = match self.known.get(&index).cloned() {
+                    None if self.hop_identity_at(identity_at) => self.passed_class(index, at),
+                    held => held,
+                };
                 let next_at = at.checked_add(TAG_LEN).ok_or(Stop::End(at))?;
                 let next = View::u16_le_at(bytes, next_at).ok_or(Stop::End(at))?;
                 if let Some(class) = class.filter(|class| self.opens_object(at, class, next)) {
@@ -2697,10 +2702,14 @@ impl<'b> Reader<'b> {
                         && crate::word::is_id_rep_class(class)
                         && at
                             .checked_add(TWO_TAGS)
-                            .and_then(|pos| self.tagged_class_at(pos))
-                            .is_some_and(|inner| &**inner == HOP_IDENTITY_CLASS))
+                            .is_some_and(|pos| self.hop_identity_at(pos)))
             }
         }
+    }
+
+    fn hop_identity_at(&self, at: usize) -> bool {
+        self.tagged_class_at(at)
+            .is_some_and(|class| &**class == HOP_IDENTITY_CLASS)
     }
 
     /// Gives no class to a class tag above its declaration's index, so a walk that tests a
@@ -2726,8 +2735,8 @@ impl<'b> Reader<'b> {
     /// the tag are. The walk passed objects that its rules do not count, so the class takes the
     /// tag's index and every index from the one the declaration took moves by the difference
     /// (sldprt.md §2.3). Where two such classes state those bytes, [`Self::owned_shift`] chooses
-    /// between them. `None` where the map holds no class below the tag whose body opening those
-    /// bytes are, or where the bytes do not choose one.
+    /// between them. Where none does, [`Self::passed_hop_shift`] looks for an identity class. `None`
+    /// where the bytes do not choose one class.
     fn passed_class(&mut self, index: u32, at: usize) -> Option<Arc<str>> {
         if self.passed_indices == PassedIndices::Unread {
             return None;
@@ -2745,7 +2754,7 @@ impl<'b> Reader<'b> {
             })
             .collect();
         let (shift, owner) = match shifts.as_slice() {
-            [] => return None,
+            [] => (self.passed_hop_shift(index, opening)?, None),
             &[shift] => (shift, None),
             several => {
                 let (shift, owner) = self.owned_shift(several, opening)?;
@@ -2764,6 +2773,31 @@ impl<'b> Reader<'b> {
              counts",
         ));
         Some(class)
+    }
+
+    /// The shift to the one identity class declared below `index` whose body holds the `moFR_c` tag
+    /// and producer that the body opening `opening` holds. The word before them names the owner,
+    /// which two objects of one class do not share.
+    fn passed_hop_shift(&self, index: u32, opening: [u8; OPENING_BYTES]) -> Option<u32> {
+        let [_, _, identity @ ..] = opening;
+        let (tag, _) = word::class_tag_at(&identity, 0)?;
+        let held = self.known.get(&tag)?;
+        if &**held != HOP_IDENTITY_CLASS {
+            return None;
+        }
+        let mut shifts = (1..=PASSED_INDICES).filter(|&passed| {
+            index.checked_sub(passed).is_some_and(|below| {
+                self.known
+                    .get(&below)
+                    .is_some_and(|class| word::is_id_rep_class(class))
+                    && self
+                        .declared_openings
+                        .get(&below)
+                        .is_some_and(|[_, _, declared @ ..]| *declared == identity)
+            })
+        });
+        let found = shifts.next()?;
+        shifts.next().is_none().then_some(found)
     }
 
     /// The one shift of `shifts` that puts an open object at the index that the back-reference at

@@ -698,6 +698,50 @@ fn the_open_object_that_a_body_names_chooses_between_two_classes_of_one_opening(
     }
 }
 
+/// `docs/formats/sldprt.md` §2.3: an identity class whose declared body and later body name two
+/// owners before the same `moFR_c` tag and producer.
+#[test]
+fn an_identity_tag_names_its_class_where_only_the_owner_word_differs() {
+    const DECLARED: u32 = 25;
+    const TAG_INDEX: u32 = 28;
+    let class = |name: &str| Arc::<str>::from(name);
+    let read = |declared_class: &str, declared: [u8; 6], body: [u8; 6], skipped: bool| {
+        let ctx = service_decode_context();
+        let mut bytes = vec![28, 0x80];
+        bytes.extend(body);
+        bytes.extend([0; 12]);
+        let known = HashMap::from([(5, class("moFR_c")), (DECLARED, class(declared_class))]);
+        let mut reader = Reader::new(&ctx, &bytes, 0, known, 30, None);
+        reader.declared_openings.insert(DECLARED, declared);
+        if skipped {
+            reader.jump(bytes.len()).expect("the jump moves");
+        } else {
+            reader.passed_class(TAG_INDEX, 0);
+        }
+        let found = reader.known.get(&TAG_INDEX).map(|name| name.to_string());
+        (found, reader.counter)
+    };
+    let name = "moSimpleSurfIdRep_c";
+    let owned = [21, 0, 5, 0x80, 7, 0];
+    let unowned = [0, 0, 5, 0x80, 7, 0];
+    let moved = Some(name.to_owned());
+    assert_eq!(read(name, owned, unowned, false), (moved.clone(), 33));
+    // The jump also counts the tagged object and the `moFR_c` in it.
+    assert_eq!(read(name, owned, unowned, true), (moved, 35));
+    for (declared_class, declared) in [
+        ("moEndSpec_c", owned),
+        (name, [21, 0, 5, 0x80, 8, 0]),
+        (name, [21, 0, 6, 0x80, 7, 0]),
+    ] {
+        let (found, counter) = read(declared_class, declared, unowned, false);
+        assert_eq!(
+            (found, counter),
+            (None, 30),
+            "{declared_class} {declared:?}"
+        );
+    }
+}
+
 #[test]
 fn a_flat_pattern_fixes_the_first_of_two_faces() {
     let face = |list: &[u32]| WalkedEntity::Face(list.to_vec());
