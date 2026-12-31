@@ -718,7 +718,7 @@ fn an_identity_tag_names_its_class_where_only_the_owner_word_differs() {
         } else {
             reader.passed_class(TAG_INDEX, 0);
         }
-        let found = reader.known.get(&TAG_INDEX).map(|name| name.to_string());
+        let found = reader.known.get(&TAG_INDEX).map(ToString::to_string);
         (found, reader.counter)
     };
     let name = "moSimpleSurfIdRep_c";
