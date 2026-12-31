@@ -108,3 +108,37 @@ fn a_vertex_trailer_can_hold_the_word_4_before_its_point() {
         assert!(matches!(vertex_end(17_000, 0, &tail), Err(Stop::Bad(_))));
     }
 }
+
+/// Below 10000 a vertex reference ends with four zero bytes and its point count `0`. The structure
+/// after it starts with u16 `0` and u32 `1`.
+#[test]
+fn a_vertex_before_version_10000_ends_after_four_zero_bytes_and_its_count() {
+    for next in ["00", "00*4 u32:1690 00*12", "00*3 03 80"] {
+        let tail = format!("00*4 u32:0 00 00 u32:1 {next}");
+        assert_eq!(vertex_end(9000, 0, &tail), Ok(VERTEX_LEAD + 8), "{next}");
+    }
+    // The later file has the eight-byte trailer before the count.
+    let tail = "00*8 u32:0 00 00 u32:1 00*4";
+    assert_eq!(vertex_end(10_000, 0, tail), Ok(VERTEX_LEAD + 12));
+    // More zero bytes after the count end where they did.
+    let tail = "00*18 u32:1690 00*12";
+    assert_eq!(vertex_end(9000, 0, tail), Ok(VERTEX_LEAD + 12));
+}
+
+/// A count of points that the stream cannot hold is a count of other bytes.
+#[test]
+fn a_vertex_point_count_past_the_end_is_refused() {
+    let point = "f64:1 f64:2 f64:3";
+    for (version, tail) in [
+        (10_000, "00*8 00 00 u32:1 00*32".to_owned()),
+        (9000, "00*8 00 00 u32:2 00*32".to_owned()),
+        (17_000, format!("00*8 u32:2 {point} 00*23")),
+    ] {
+        assert!(
+            matches!(vertex_end(version, 0, &tail), Err(Stop::Bad(_))),
+            "{version}"
+        );
+    }
+    let tail = format!("00*8 u32:2 {point} {point}");
+    assert_eq!(vertex_end(17_000, 0, &tail), Ok(VERTEX_LEAD + 12 + 48));
+}

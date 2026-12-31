@@ -2,7 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
-use super::super::reader::{bad, Ptr, Reader, Res, V};
+use super::super::reader::{bad, Ptr, Reader, Res, Stop, V};
 use super::feature::{
     before_named_string, is_version, isclass, objat, two_handle_at, M12345, TWO_HANDLE_RUN,
 };
@@ -10,6 +10,7 @@ use crate::layout::identity_reference_header as header;
 use crate::layout::three_sentinel_box_block as sentinel_box;
 use crate::stored::{marker_count, marker_header};
 use crate::word::LONG_TAG_WORD;
+use cadmpeg_core::decode::bounded_len;
 use cadmpeg_core::mfc_string::text_range;
 
 /// The zero bytes that end the entries of a reference in a file whose `swVersion` is below 10000.
@@ -435,6 +436,42 @@ fn edge_hops_around_vertex(r: &Reader<'_>) -> Option<u32> {
     r.pu32(header.checked_add(COUNT_AT)?).ok()
 }
 
+/// The bytes of one point of a vertex reference: three f64.
+const VERTEX_POINT_BYTES: usize = 24;
+
+/// Whether a vertex reference of a file whose `swVersion` is below 10000 ends at the reader's
+/// position with four zero bytes and the point count `0`, before a structure that starts with
+/// u16 `0` and u32 `1`. A later structure of zero bytes takes its first four in the eight-byte
+/// trailer that [`vertexref`] reads.
+fn short_vertex_end(r: &Reader<'_>) -> bool {
+    const NEXT_ZEROS: usize = 2;
+    const NEXT_WORD: usize = SHORT_VERTEX_END + NEXT_ZEROS;
+    before_named_string(r)
+        && r.zeros(r.p, NEXT_WORD)
+        && r.p
+            .checked_add(NEXT_WORD)
+            .is_some_and(|at| r.eq(at, &[1, 0, 0, 0]))
+}
+
+/// The four zero bytes and the point count of that end.
+const SHORT_VERTEX_END: usize = REF_TRAILER_BEFORE_10000 + 4;
+
+/// Reads a vertex reference's point count and its points. The count must fit in the rest of the
+/// stream.
+fn vertex_points(r: &mut Reader<'_>) -> Res<()> {
+    let at = r.p;
+    let count = r.u32()?;
+    let left = r.len().checked_sub(r.p).ok_or(Stop::End(at))?;
+    let points = bounded_len(u64::from(count), VERTEX_POINT_BYTES, left)
+        .ok_or_else(|| bad(format!("vertex ref point count {count} at +{at}")))?;
+    for _ in 0..points {
+        r.f64()?;
+        r.f64()?;
+        r.f64()?;
+    }
+    Ok(())
+}
+
 pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
     let h = r.p;
     r.skip(38);
@@ -504,17 +541,16 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         r.restore(end);
         return Ok(V::from(cnt));
     }
+    if short_vertex_end(r) {
+        r.skip(SHORT_VERTEX_END);
+        return Ok(V::from(cnt));
+    }
     r.skip(8);
     let nv = r.pu32(r.p)?;
     if is_version(nv) && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4)) {
         r.skip(8);
     }
-    let k = r.u32()?;
-    for _ in 0..k {
-        r.f64()?;
-        r.f64()?;
-        r.f64()?;
-    }
+    vertex_points(r)?;
     Ok(V::from(cnt))
 }
 
