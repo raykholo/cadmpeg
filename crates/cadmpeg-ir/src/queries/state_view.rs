@@ -28,7 +28,7 @@ pub use chains::{
 };
 mod resolver;
 pub(super) use resolver::apply_chain;
-pub use resolver::{EvaluationResolver, ResolverStats, RetainedTopologyStats};
+pub use resolver::{OLD_PATH, EvaluationResolver, ResolverStats, RetainedTopologyStats};
 
 /// Result of [`CadIr::usable_state_or_error`].
 pub enum UsableState<'a> {

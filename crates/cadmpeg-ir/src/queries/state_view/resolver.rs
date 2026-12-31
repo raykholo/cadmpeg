@@ -1201,6 +1201,7 @@ impl<'a> EvaluationResolver<'a> {
             cur = chain.base;
         };
 
+        if !OLD_PATH.load(std::sync::atomic::Ordering::Relaxed) {
         if let (StartSource::ParentHint(parent), [(eval_idx, _)], 0) =
             (&source, suffix.as_slice(), self.cache.max_states)
         {
@@ -1210,6 +1211,7 @@ impl<'a> EvaluationResolver<'a> {
             };
             let state = composed_state(parent, &content.delta, &mut self.stats);
             return Ok((target_idx, state));
+        }
         }
 
         let mut working = match source {
@@ -1459,3 +1461,6 @@ fn first_owners<'a, K: Eq + std::hash::Hash>(
     }
     owners
 }
+
+/// Measurement only.
+pub static OLD_PATH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -472,6 +472,7 @@ pub(crate) fn check_cmd(
             None,
             loader::DigestReaders::None,
         )?;
+        if std::env::var_os("LIB_TIME").is_some() { time_states(&loaded.ir); return Ok(()); }
         let mut stdout = io::stdout();
         if let Some(report) = loaded.decode_report() {
             print_decode_report(&mut io::stderr(), report, full)?;
@@ -897,3 +898,63 @@ pub(crate) fn diff(
 
 impl crate::reporting::ReportBody for InspectPayload<'_> {}
 impl crate::reporting::ReportBody for DiffReportPayload<'_> {}
+
+/// Measurement only: each stored state after its base, with the 64 states read last kept outside
+/// a session that keeps none.
+fn time_states(ir: &cadmpeg_ir::document::CadIr) {
+    use cadmpeg_ir::design::evaluation::StateBase;
+    use cadmpeg_ir::queries::state_view::{ResolvedState, OLD_PATH};
+    use std::collections::{HashMap, VecDeque};
+    use std::rc::Rc;
+    let limits = cadmpeg_core::decode::ResourceLimits::default();
+    let ids: HashMap<&str, usize> = ir.design.evaluations.iter().enumerate().map(|(i, e)| (e.id.as_str(), i)).collect();
+    let run = |old: bool, all: bool| {
+        OLD_PATH.store(old, std::sync::atomic::Ordering::Relaxed);
+        let mut out: Vec<Option<Rc<ResolvedState>>> = Vec::new();
+        let mut kept: HashMap<usize, Rc<ResolvedState>> = HashMap::new();
+        let mut order: VecDeque<usize> = VecDeque::new();
+        let (mut hinted, mut failed) = (0_usize, 0_usize);
+        let start = std::time::Instant::now();
+        let mut resolver = ir.evaluation_resolver().with_max_cached_states(0);
+        for target in 0..ir.design.evaluations.len() {
+            let mut chain = Vec::new();
+            let mut at = Some(target);
+            let mut parent: Option<(usize, Rc<ResolvedState>)> = None;
+            while let Some(i) = at {
+                if let Some(state) = kept.get(&i) { parent = Some((i, state.clone())); break; }
+                if chain.len() > 100_000 { break; }
+                chain.push(i);
+                at = match ir.design.evaluations[i].content.as_ref().map(|c| &c.base) {
+                    Some(StateBase::Evaluation(b)) => ids.get(b.as_str()).copied(),
+                    _ => None,
+                };
+            }
+            while let Some(i) = chain.pop() {
+                let id = &ir.design.evaluations[i].id;
+                let state = match &parent {
+                    Some((p, s)) => { hinted += 1; resolver.resolve_with_parent(&ir.design.evaluations[*p].id, s, id, &limits) }
+                    None => resolver.resolve(id, &limits),
+                };
+                let Ok(state) = state else { failed += 1; parent = None; break; };
+                let state = Rc::new(state);
+                while kept.len() >= 64 { if let Some(o) = order.pop_front() { kept.remove(&o); } }
+                if kept.insert(i, state.clone()).is_none() { order.push_back(i); }
+                parent = Some((i, state));
+            }
+            if all { out.push(parent.map(|(_, s)| s)); }
+        }
+        (start.elapsed().as_secs_f64(), hinted, failed, out)
+    };
+    let mut best = [f64::INFINITY; 2];
+    let mut n = (0, 0);
+    for _ in 0..3 {
+        for old in [true, false] {
+            let (t, hinted, failed, _) = run(old, false);
+            best[usize::from(!old)] = best[usize::from(!old)].min(t);
+            n = (hinted, failed);
+        }
+    }
+    let evaluations = ir.design.evaluations.len();
+    let same = if evaluations <= 400 { (run(true, true).3 == run(false, true).3).to_string() } else { "skipped".into() };
+    println!("TIME evaluations {evaluations} composed {} failed {} old {:.4} new {:.4} same {same}", n.0, n.1, best[0], best[1]);
+}
