@@ -5342,6 +5342,18 @@ pub(crate) mod sketch_group_member {
     pub(crate) const SECOND_STEPS: usize = 16;
 }
 
+/// Byte offsets for the `sketch_group_member_before_5000` record.
+///
+/// Spec §Sketch objects. Record length 12 B.
+pub(crate) mod sketch_group_member_before_5000 {
+    /// Record length in bytes. Spec §Sketch objects.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `entry` (`u16`, little-endian). Spec §Sketch objects.
+    pub(crate) const ENTRY: usize = 0;
+    /// Offset of `step` (`u16`, little-endian). Spec §Sketch objects.
+    pub(crate) const STEP: usize = 8;
+}
+
 /// Byte offsets for the `compact_mirror_plane_tail` record.
 ///
 /// Spec §Extrusion feature objects. Record length 260 B.

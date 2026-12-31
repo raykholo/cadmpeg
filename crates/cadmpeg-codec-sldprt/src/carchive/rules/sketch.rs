@@ -389,6 +389,7 @@ use crate::layout::sketch_block_map_entry as block_map;
 use crate::layout::sketch_block_object_head as block_head;
 use crate::layout::sketch_dimension_tail_before_8000 as dim_tail_8000;
 use crate::layout::sketch_group_member as group_member;
+use crate::layout::sketch_group_member_before_5000 as short_member;
 use crate::layout::sketch_pattern_member_relation as pattern_member;
 use crate::layout::sketch_relation_head_10000 as relation_head_10000;
 use crate::layout::sketch_relation_head_before_10000 as relation_head;
@@ -1709,7 +1710,7 @@ fn core(r: &mut Reader<'_>, gi: usize) -> Res<WalkedRow> {
         operands.push((class, handle_slot(&handle)));
     }
     let ops = operands.len();
-    let small = |at: usize| r.pu16(at).is_ok_and(|w| w <= HELPER_WORD_MAX);
+    let small = |at: usize| r.pu16(at).is_ok_and(|w| w <= ARRAY_HELPER_WORD_MAX);
     let helper_lead = [0_usize, 2].into_iter().find(|&lead| {
         r.zeros(r.p, lead)
             && off(r.p, lead).is_some_and(small)
@@ -1770,6 +1771,8 @@ fn core(r: &mut Reader<'_>, gi: usize) -> Res<WalkedRow> {
 }
 
 const HELPER_WORD_MAX: u16 = 16;
+/// The largest of the two words before a `suObArray` of helper data.
+const ARRAY_HELPER_WORD_MAX: u16 = 32;
 
 pub(crate) fn helper_word(r: &Reader<'_>, at: usize) -> bool {
     let small = |k: u16| (1..=HELPER_WORD_MAX).contains(&k);
@@ -2025,6 +2028,38 @@ fn ispoly(reader: &Reader<'_>, at: usize) -> Res<bool> {
     }
     let word = reader.pu16(at_off(at, 46, "poly word")?)?;
     Ok(tagword(word))
+}
+
+/// The first `swVersion` whose group member record states the steps in both directions.
+const LONG_GROUP_MEMBER_SINCE: u32 = 5000;
+
+/// A relation that binds a member of one of `entries`, with its group member record.
+fn bound_member(r: &mut Reader<'_>, gi: usize, entries: &[WalkedEntry]) -> Res<WalkedMember> {
+    let row = core(r, gi)?;
+    if ver_or(r, LONG_GROUP_MEMBER_SINCE) < LONG_GROUP_MEMBER_SINCE {
+        let linear = |entry: &WalkedEntry| matches!(entry.form, WalkedForm::Linear { .. });
+        if entries.iter().any(linear) {
+            return Err(bad(format!("linear pattern member at +{}", r.p)));
+        }
+        let entry = r.pu16(at_off(r.p, short_member::ENTRY, "group member entry")?)?;
+        let step = r.pu16(at_off(r.p, short_member::STEP, "group member step")?)?;
+        r.skip(short_member::LEN);
+        return Ok(WalkedMember {
+            row,
+            entry,
+            steps: [step, 0],
+        });
+    }
+    let first_at = at_off(r.p, group_member::FIRST_STEPS, "group member first steps")?;
+    let second_at = at_off(r.p, group_member::SECOND_STEPS, "group member second steps")?;
+    let entry_at = at_off(r.p, group_member::ENTRY, "group member entry")?;
+    let member = WalkedMember {
+        row,
+        entry: r.pu16(entry_at)?,
+        steps: [r.pu16(first_at)?, r.pu16(second_at)?],
+    };
+    r.skip(20);
+    Ok(member)
 }
 
 /// A chain list with no group count writes 14 zero bytes before its first
@@ -2299,25 +2334,8 @@ pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
             }
             let mut members = Vec::new();
             for _ in 0..mask {
-                let row = core(reader, gi)?;
+                members.push(bound_member(reader, gi, &entries)?);
                 rels.push((gi, Rel::Core));
-                let entry_at = at_off(reader.p, group_member::ENTRY, "group member entry")?;
-                let first_at = at_off(
-                    reader.p,
-                    group_member::FIRST_STEPS,
-                    "group member first steps",
-                )?;
-                let second_at = at_off(
-                    reader.p,
-                    group_member::SECOND_STEPS,
-                    "group member second steps",
-                )?;
-                members.push(WalkedMember {
-                    row,
-                    entry: reader.pu16(entry_at)?,
-                    steps: [reader.pu16(first_at)?, reader.pu16(second_at)?],
-                });
-                reader.skip(20);
             }
             walked.groups.push(WalkedGroup { entries, members });
         }
@@ -5371,6 +5389,9 @@ fn handles_before_short_tail(r: &Reader<'_>) -> Option<(usize, usize)> {
     Some((handles, at))
 }
 
+/// The dimensions that write no bytes after their operands below `swVersion` 7000.
+const ENDS_AT_OPERANDS_BEFORE_7000: [&str; 2] = ["sgCircleDim", "sgSplineTanMagnitudeDim"];
+
 pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
     let class = r.last_class();
     r.expect_zeros(4, "dim u32 0")?;
@@ -5386,7 +5407,9 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
         r.obj(None)?
     };
     if !handle_word(r)
-        && class.as_deref() == Some("sgCircleDim")
+        && class
+            .as_deref()
+            .is_some_and(|class| ENDS_AT_OPERANDS_BEFORE_7000.contains(&class))
         && (isdim(r, r.p)? || (r.st.sk.dimlast() && okat(r, r.p)?))
     {
         return Ok(V::from(p));

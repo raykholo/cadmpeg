@@ -6200,6 +6200,22 @@ Parsed by:
 | 16 | 2 | `second_steps` | `u16` | little | spec | each followed by a 20-byte group member record |
 | 18 | 2 | `last_zero` | `u16` | little | spec | each followed by a 20-byte group member record |
 
+## `sketch_group_member_before_5000`
+
+Spec §Sketch objects · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `entry` | `u16` | little | spec | a 12-byte group member record |
+| 2 | 2 | `previous` | `u16` | little | spec | a 12-byte group member record |
+| 4 | 2 | `next` | `u16` | little | spec | a 12-byte group member record |
+| 6 | 2 | `own` | `u16` | little | spec | a 12-byte group member record |
+| 8 | 2 | `step` | `u16` | little | spec | a 12-byte group member record |
+| 10 | 2 | `one` | `u16` | little | spec | a 12-byte group member record |
+
 ## `compact_mirror_plane_tail`
 
 Spec §Extrusion feature objects · layout: byte offsets · size: 260 B

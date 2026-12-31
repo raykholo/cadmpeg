@@ -20977,6 +20977,57 @@ source = "spec"
 anchor = "each followed by a 20-byte group member record"
 
 [[record]]
+name = "sketch_group_member_before_5000"
+kind = "byte"
+section = "Sketch objects"
+anchor = "a 12-byte group member record"
+size = 12
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs"
+
+[[record.field]]
+name = "entry"
+offset = 0
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record.field]]
+name = "previous"
+offset = 2
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record.field]]
+name = "next"
+offset = 4
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record.field]]
+name = "own"
+offset = 6
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record.field]]
+name = "step"
+offset = 8
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record.field]]
+name = "one"
+offset = 10
+type = "u16"
+source = "spec"
+anchor = "a 12-byte group member record"
+
+[[record]]
 name = "compact_mirror_plane_tail"
 kind = "byte"
 section = "Extrusion feature objects"

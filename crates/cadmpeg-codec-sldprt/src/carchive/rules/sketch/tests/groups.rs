@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The entries of a relation group and the relations that bind its members.
 
-use crate::carchive::reader::{Ptr, Reader, V};
+use crate::carchive::reader::{Ptr, Reader, Stop, V};
 use crate::carchive::reader::{WalkedEntry, WalkedForm, WalkedOffset, WalkedRow};
-use crate::carchive::rules::sketch::{core, linpatt, offset_dimension, polygon, slot, Rel};
+use crate::carchive::rules::sketch::{
+    bound_member, core, linpatt, offset_dimension, polygon, slot, Rel,
+};
 use crate::test_support::carchive::read_with_classes;
+use cadmpeg_test_support::bytes::push_fields;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 const LINE: u16 = 0x8001;
 const POINT: u16 = 0x8002;
@@ -160,4 +165,93 @@ fn a_slot_keeps_where_its_record_head_stands() {
     }
     let slots = read(&bytes, |reader| slot(reader).map(|_| reader.slots.clone()));
     assert_eq!(slots.ok(), Some(vec![8]));
+}
+
+/// A relation before `swVersion` 7000 on two lines, then the words of its group member record.
+fn member(record: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    push_fields(
+        &mut bytes,
+        "00*8 ff*4 00*14 u32:57 u32:2 u32:0 u32:0xfffe \
+         01 80 u16:3 ff*4 01 80 u16:4 ff*4 00*8 ff*8 00*24",
+    );
+    push_fields(&mut bytes, record);
+    bytes
+}
+
+#[test]
+fn a_group_member_record_before_5000_ends_before_the_steps_in_each_direction() {
+    let entry = |form| WalkedEntry {
+        id: None,
+        count: None,
+        form,
+    };
+    let circular = entry(WalkedForm::Circular {
+        ordinal: 0,
+        instances: 6,
+        center: None,
+        at: [0.0; 2],
+    });
+    let linear = entry(WalkedForm::Linear {
+        ordinals: [0, 1],
+        instances: [6, 6],
+        direction: [1.0, 0.0],
+        line: None,
+        pitch: 1.0,
+    });
+    let bound = |record: &str, version, entry: &WalkedEntry| {
+        let mut bytes = member(record);
+        let end = bytes.len();
+        bytes.extend([0; 16]);
+        let known = HashMap::from([(1, Arc::from("sgLineHandle"))]);
+        read_with_classes(&bytes, known, 3, Some(version), |reader| {
+            let member = bound_member(reader, 6, std::slice::from_ref(entry))?;
+            Ok::<_, Stop>((member.entry, member.steps, end == reader.p))
+        })
+    };
+    let short = "u16:1 u16:5 u16:4 u16:3 u16:2 u16:1";
+    let long = "u16:1 u16:5 u16:4 u16:3 u16:2 u16:1 u16:2 u16:0 u16:4 u16:0";
+    assert_eq!(bound(short, 4_700, &circular), Ok((1, [2, 0], true)));
+    assert_eq!(bound(long, 5_000, &linear), Ok((1, [2, 4], true)));
+    let refused = bound(short, 4_700, &linear);
+    assert!(
+        matches!(&refused, Err(Stop::Bad(message)) if message.contains("linear pattern member")),
+        "{refused:?}"
+    );
+}
+
+/// The two words before the helper data of a spline's relation are not small counts only.
+#[test]
+fn the_helper_data_of_a_relation_can_start_with_the_words_32_and_16() {
+    let known = || {
+        HashMap::from([
+            (1, Arc::from("sgLineHandle")),
+            (2, Arc::from("suObArray")),
+            (3, Arc::from("sgDimEntityHelpData_c")),
+        ])
+    };
+    let relation = |first: u16| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "00*8 ff*4 00*16 u32:8 u32:2 00 00 u32:0xfffe \
+             01 80 u16:14 ff*4 00*4 01 80 u16:23 ff*4 00*4",
+        );
+        let operands_end = bytes.len();
+        push_fields(
+            &mut bytes,
+            &format!("u16:{first} u16:16 02 80 02 00 00 00 03 80"),
+        );
+        push_fields(&mut bytes, "f64:0 00*4 00*4 01 00 00 00 ff*8 00*24");
+        (bytes, operands_end)
+    };
+    for (first, helped) in [(2, true), (32, true), (33, false)] {
+        let (bytes, operands_end) = relation(first);
+        read_with_classes(&bytes, known(), 4, Some(VERSION), |reader| {
+            let row = core(reader, 3).expect("the relation");
+            assert_eq!(row.operands.len(), 2);
+            let end = if helped { bytes.len() } else { operands_end };
+            assert_eq!(reader.p, end, "{first}");
+        });
+    }
 }

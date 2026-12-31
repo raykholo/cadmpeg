@@ -3,3 +3,5 @@
 - Count the empty face list behind the thickness of a shell in SolidWorks parts before version 10000, so the archive walk reads the sketch texts and references after it.
 - Read a class tag past index 32,766 in a SolidWorks part whose archive walk passed uncounted objects, as the walk reads a short class tag, and name a sketch handle class by the tag of another handle of that class.
 - Read the lists of neighbour relations in a SolidWorks sketch and report their relations, and read the in-context references of sketches in parts before version 9000 whose group count follows two zero bytes.
+- Read the spline tangent magnitude dimensions of a SolidWorks sketch in parts before version 7000.
+- Read the relations that bind the members of a polygon or circular pattern in SolidWorks sketches before version 5000, and the relations on splines whose helper data starts with a word above 16.

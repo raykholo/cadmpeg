@@ -698,3 +698,28 @@ fn sketchextref_propagates_refused_budget_from_comp_ent_group_member() {
     });
     assert!(matches!(sketchextref(&mut reader), Err(Stop::Refused(_))));
 }
+
+/// A dimension with its parameter by reference and no operands, then the next dimension.
+#[test]
+fn a_dimension_before_7000_can_end_at_its_operands() {
+    const PARAMETER: u32 = 5;
+    let mut bytes = Vec::new();
+    push_fields(&mut bytes, "01 80 00*4 05 00 00 00 00*32");
+    let end = bytes.len();
+    push_fields(&mut bytes, "02 80 00*80");
+    for (class, version, ends) in [
+        ("sgSplineTanMagnitudeDim", 5_000, true),
+        ("sgCircleDim", 5_000, true),
+        ("sgSplineTanMagnitudeDim", 7_000, false),
+        ("sgPntPntDist", 5_000, false),
+    ] {
+        let classes = HashMap::from([(1, class.into()), (2, "sgPntPntDist".into())]);
+        let stands = read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            reader
+                .objs
+                .insert(PARAMETER, "moLengthParameter_c".into());
+            reader.ptr(None).is_ok() && reader.p == end
+        });
+        assert_eq!(stands, ends, "{class} {version}");
+    }
+}
