@@ -956,6 +956,27 @@ fn picked(
     construction::select(sketch, &[named], &mut Recovery::default())
 }
 
+#[test]
+fn a_line_whose_ends_are_one_point_bounds_no_region() {
+    for at in [[10.0, 0.0], [5.0, 5.0], [5.0, 0.0]] {
+        let sketch = square_and(vec![("dot", line(at, at))]);
+        let region = picked(&sketch, "bottom", true).unwrap();
+        assert_eq!(
+            names(&region.outer),
+            ["bottom", "left", "right", "top"],
+            "{at:?}"
+        );
+        assert!(region.holes.is_empty(), "{at:?}");
+        // The point itself has no side, so a pick of it names no region.
+        let refusal = picked(&sketch, "dot", true).unwrap_err();
+        assert!(refusal.contains("no present region borders"), "{refusal}");
+    }
+    // A line with a length too short to place reliably still refuses.
+    let sketch = square_and(vec![("short", line([5.0, 5.0], [5.0, 5.0005]))]);
+    let refusal = picked(&sketch, "bottom", true).unwrap_err();
+    assert!(refusal.contains("degenerate curve"), "{refusal}");
+}
+
 fn names(ring: &[RingUse]) -> Vec<&str> {
     let mut names: Vec<_> = ring
         .iter()

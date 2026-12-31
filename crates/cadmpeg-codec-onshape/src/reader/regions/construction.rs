@@ -416,6 +416,10 @@ impl Net {
                 ));
             }
             let edge = Edge::from_solved(entity, None)?;
+            // A line with one vertex for both ends bounds and divides nothing.
+            if !of_face && matches!(edge.kind, EdgeKind::Line) && gap(edge.a, edge.b) <= MEET {
+                continue;
+            }
             let empty = match circle(&edge) {
                 Some((_, radius)) => radius <= APART,
                 None => gap(edge.a, edge.b) <= APART,

@@ -2177,7 +2177,8 @@ The pick stays refused in these cases:
   sides.
 - The sketch has a non-construction curve that is not a point, line, circle or
   arc. An ellipse is such a curve.
-- A curve is degenerate.
+- A curve is degenerate. A sketch line whose two ends are one vertex is not a
+  curve of the arrangement: it bounds and divides nothing.
 - Two curves lie along one another between 1e-6 mm and 1e-3 mm apart. Curves that
   lie on one another within 1e-6 mm bound once, and the pick can name each of
   them.
