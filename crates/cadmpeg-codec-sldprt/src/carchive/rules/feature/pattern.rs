@@ -655,6 +655,13 @@ pub(super) fn turned_axis(reference: &Ptr) -> Option<WalkedEntity> {
     u32::try_from(feature).ok().map(WalkedEntity::Axis)
 }
 
+/// Whether the stream ends at `at` with the bytes of a linear pattern that is its last object and
+/// whose flag byte is `1`: eight zero bytes, the flag byte and four zero bytes.
+fn flagged_stream_end_at(reader: &Reader<'_>, at: usize) -> bool {
+    const END: [u8; 13] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    reader.eq(at, &END) && at.checked_add(END.len()) == Some(reader.len())
+}
+
 fn pattern_fields(
     reader: &mut Reader<'_>,
     class: &str,
@@ -768,6 +775,10 @@ fn pattern_fields(
                     .is_some_and(|at| objat(reader, at)))
         {
             reader.skip(zeros_);
+            return Ok(count);
+        }
+        if flagged_stream_end_at(reader, reader.p) {
+            reader.p = reader.len();
             return Ok(count);
         }
         return Err(bad(format!("lpattern end {zeros_}")));
@@ -1122,6 +1133,25 @@ mod tests {
             let line = [2.0, 0.0, 0.25, 0.5, 0.0, 1.0, 0.0];
             assert_eq!(values.as_list(), Some(line.map(V::from).as_slice()));
             assert_eq!(reader.p, end);
+        }
+    }
+
+    #[test]
+    fn a_last_linear_pattern_can_end_with_a_flag_byte_and_four_zero_bytes() {
+        for (fields, ends) in [
+            ("00*8 01 00*4", true),
+            ("00*8 01 00*4 00", false),
+            ("00*8 01 00*3", false),
+            ("00*8 02 00*4", false),
+            ("00*7 01 00*5", false),
+        ] {
+            let mut bytes = Vec::new();
+            cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+            let read =
+                crate::test_support::carchive::read_with(&bytes, Some(17_000), |reader| {
+                    flagged_stream_end_at(reader, 0)
+                });
+            assert_eq!(read, ends, "{fields}");
         }
     }
 
