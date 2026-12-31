@@ -64,7 +64,12 @@ whose cached planar witness matches the limit plane and whose resulting face
 passes through the hinge line at the draft angle). A later feature can remove
 or modify the face that lay on a limit plane.
 The meaning of the side for two planes that cross inside the profile is open;
-the decoder keeps the stored order with `feature.limit-order-assumed`. Save one
+the decoder keeps the stored order with `feature.limit-order-assumed`. The
+result for two planes that cross in the region of an open profile, but not on
+its curves, is also open; the decoder keeps the order of the curves with the
+same loss (§6.2). Save a cutout with one open line and a tilted end plane that
+crosses the start plane inside the body, on the removed side, and compare the
+walls. Save one
 extent between crossing planes with side `1` and with side `2`, and compare the
 walls. The part of a picked body that ends the extent is open; the decoder
 charges `feature.limit-body-assumed`. Save an extent that ends at a
@@ -141,11 +146,11 @@ reads its value as the radius with `feature.round-radius-assumed` (§7.3).
 
 ### DR-1281. Side value 6
 
-**Question.** How does the side value `6` differ from the side value `3`? How does the finite depth of a hole with side `3` divide between the two sides?
+**Question.** How does the side value `6` differ from the side value `3`?
 
-**Known.** Both values extend a feature to both sides of the profile plane (§6.2). Cutouts of kind `14` and `16` store value `6`. Holes can store value `3`, which the decoder reads as both sides with `feature.hole-side-assumed` (§7.2). A hole of finite depth with side `3` keeps its stored depth on the side against the profile normal.
+**Known.** Both values extend a feature to both sides of the profile plane (§6.2). Cutouts of kind `14` and `16` store value `6`. A finite hole with a plain head and side `3` uses its depth on each side (§7.2).
 
-**Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives. One hole of finite depth to both sides, with its profile plane inside the material, and a copy with only the depth changed.
+**Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives.
 
 ### DR-1027. Tapped hole with counterbore
 
@@ -586,7 +591,8 @@ that control the origin within the plane and the undirected x axis.
 **Question.** Which way does the walk of an open chain go when other members
 join both ends of the first listed member? With several open chains of a
 protrusion or of a revolved feature, which material region does the side
-select? What does an empty profile-side reference select for an open
+select? How does a chain extend past an end that is an arc, an elliptical arc
+or a spline? What does an empty profile-side reference select for an open
 protrusion? Does the thickness side of a base
 contour flange (§15.5) use the same walk, with value `1` on its left?
 
@@ -611,8 +617,11 @@ The decoder reads the other cases by the same rules and charges
 `feature.open-profile-side-assumed`. It states no side for chains that disagree.
 For the thickness side of a base contour flange it uses the same walk (§15.5)
 and charges `sheet-metal.contour-thickness-assumed`.
+It does not assume an extension of a curved end: for limit planes that are not
+parallel it charges `feature.limit-order-assumed` (§6.2).
 
-**Need.** Save a cutout whose first listed member lies inside the chain, and
+**Need.** Save a cutout with one arc, and one with one spline, whose ends lie
+inside the body, and compare the walls past the two ends. Save a cutout whose first listed member lies inside the chain, and
 compare the trimmed walls with the walk. Save a protrusion with two open
 profiles in matching and in opposing directions, and one with two open chains
 in one profile, and compare the added material regions. Repeat with a revolved
@@ -796,7 +805,13 @@ structured?
 **Known.** Section 5.5 defines selector bits `0x1`, `0x2`, `0x4` and `0x20` for
 `CLSID_JKeyPoint2d` (46 bytes), `CLSID_JPointOn2d` (34 bytes),
 `CLSID_JAlignHz2d` (74 bytes), `CLSID_JAlignVt2d` (74 bytes) and
-`CLSID_JIntersect2d` (38 bytes), plus `CLSID_JColinear2d` (22 bytes) and
+`CLSID_JIntersect2d` (38 bytes), and for one fixed point of a line, circle, arc
+or hole position in `CLSID_JFix2d` (30 bytes). The point number of a hole
+position, a sketch point, an elliptical arc or a spline end, and a point number
+with the whole-curve selector, are assumptions that charge
+`sketch.fixed-point-assumed`. A fixed point with another number or selector
+stays unread. Section 5.5 also defines
+`CLSID_JColinear2d` (22 bytes) and
 `CLSID_JSymmetric2d` (26 bytes, selector `0x0` for lines and `0x4` for
 centered curves; selector `0x6` and proxy axes stay unread). Section 5.5 also
 states the older named constraint classes at the current record lengths; their
@@ -815,7 +830,7 @@ relations carry `0x02 vv 42 02`, `0x02 vv 43 02`, `0x04 vv 41 06`,
 profile points), and `0x0e vv 20 00` headers. `CLSID_JOffsetCns2d` records whose
 source entries are all `CLSID_JMTopologyProxy` objects carrying one unique
 embedded 2D line, circle, or arc marker under headers `0x02 vv 42 02`,
-`0x02 vv 43 02`, `0x02 vv 47 02`, or `0x04 vv 49 02` resolve to derived sketch
+`0x02 vv 43 02`, `0x02 vv 47 02`, `0x04 vv 49 02`, or `0x04 vv 41 06` resolve to derived sketch
 entities (`Project` at zero offset or `Offset` at one uniform non-zero signed
 distance) when geometrically confirmed; mixed or conflicting records stay unread. Coordinate-system proxies (`0x06 vv C0 02`, selector `0x40`), slotted
 coordinate-system proxies (`0x02 vv 43 02`, selector `0x1`, header at offset
@@ -832,7 +847,12 @@ at offset `16` or `20` with duplicated source-plane slots near
 its end) referencing a principal plane or earlier listed datum plane also
 resolve to `Operand::Frame(XAxis / YAxis)` or `Operand::Model` in
 `CLSID_JColinear2d`, `CLSID_JPointOn2d`, `CLSID_JTangent2d`, and linear
-`CLSID_JDim` when geometrically confirmed. The neutral IR `Operand::Model` carries
+`CLSID_JDim` when geometrically confirmed. Projected profile-set point proxies
+(`0x06 vv C0 02`, selector `0x40`, standard offset `16` or extended offset
+`20`, naming a `CLSID_JProfileSet` after the tag and duplicated
+`CLSID_JProfile` typed slots near the end, with a unique embedded 2D point
+marker) resolve to `Operand::Model` with a point witness in the sketch plane.
+The neutral IR `Operand::Model` carries
 no endpoint or keypoint selector, and edge monikers carry no structured
 `TopoName`, so other proxy operands in sketch relations stay unread. Relations with a null (`0`) operand,
 conflicting signed directions inside one `CLSID_JOffsetCns2d` (the neutral IR
@@ -847,7 +867,8 @@ ellipse, two lines and a mirror axis. Save one variant per change: attach a
 line end to a spline interior point; attach a line end to a circle quadrant
 point; rotate the sketch coordinate system and place a horizontal constraint;
 place a symmetric constraint about a model edge and about a reference plane;
-place a chamfer constraint between two lines. Compare the changed selector
+place a chamfer constraint between two lines; fix the centre of a hole, the
+end of a spline and the end of an elliptical arc. Compare the changed selector
 words, reference direction vectors, proxy headers and operand identifiers.
 Extend the neutral IR if projected model-edge keypoints must be stated.
 
@@ -1030,6 +1051,23 @@ versions and compare the feature records.
 **Known.** Section 8.2 states the two readings selected by the copied carrier seed list. A second pattern of the original seeds has reflected linear directions or reversed circular pitch. This reading requires the plane to contain the profile normal and the circular axis. A mirror image of a circular pattern, or of a pattern whose profile normal is outside the plane, uses `feature.mirror-layout-assumed`.
 
 **Need.** Save a circular fast pattern and a mirror of only the pattern about a plane parallel to its axis at a distance from it. Save a rectangular fast pattern and a mirror about an oblique plane. Save each again with the original seed also selected. Compare the copy seed lists, occurrence positions, and STEP geometry.
+
+### DR-5493. Second protrusion extent and headed hole side
+
+**Question.** Do protrusions use the second extent slots of cutouts, and what
+solid does a headed hole with side `3` remove?
+
+**Known.** A cutout stores a second extent kind, opposite side and finite
+depth at name-end +352, +380 and +408, with the profile shift of §6.1.
+A hole stores its side at name-end +236. The decoder reads a protrusion with
+these second-extent slots with `feature.second-extent-assumed`. It keeps the
+stored extent of a headed side-3 hole against the normal with
+`feature.hole-side-assumed`.
+
+**Need.** Save a protrusion with a finite depth on each side, then change only
+the second depth. Compare the three second-extent slots. Save a counterbore
+and a countersink with their profile plane inside material and each available
+side control. Compare the side slots and the removed material.
 
 ### DR-5237. Edge sets of a chamfer with two sizes
 
