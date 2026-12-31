@@ -44,6 +44,7 @@ mod guid_pairs;
 pub(crate) mod helix;
 pub(crate) mod hole_data;
 mod knit;
+mod mark_close;
 mod mark_word_guid;
 mod mirror_faces;
 pub(crate) mod mirror_solid;
@@ -5866,8 +5867,7 @@ fn pmark_zero(r: &mut Reader<'_>, big_x: u32) -> Res<V> {
                 V::List(refs),
             ]));
         }
-        let tail_word = if r.eq(r.p, &[1, 0, 0, 0]) && at_zeros(r, r.p, 4, 10) && at_obj(r, r.p, 14)
-        {
+        let tail_word = if mark_close::word_at(r) {
             // u32 `1` and ten zero bytes in place of the zero bytes.
             let word = r.u32()?;
             r.skip(10);
