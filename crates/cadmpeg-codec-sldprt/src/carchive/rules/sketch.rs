@@ -5556,7 +5556,8 @@ pub(crate) fn oblist(r: &mut Reader<'_>) -> Res<V> {
     let mut out = r.list_storage(n, 2, "read SLDPRT archive object list")?;
     let fillet = r.starts_fillet_list();
     let mut after_face = false;
-    for item in &mut out {
+    let count = out.len();
+    for (index, item) in out.iter_mut().enumerate() {
         if fillet
             && after_face
             && r.zeros(r.p, 2)
@@ -5570,6 +5571,13 @@ pub(crate) fn oblist(r: &mut Reader<'_>) -> Res<V> {
         after_face = member.obj_class().or_else(|| member.ref_class()) == Some("moCompFace_c");
         if fillet {
             r.note_fillet_member(at, &member);
+        }
+        let more = index.checked_add(1).is_some_and(|next| next < count);
+        if more && r.st.sk.byref() && member.obj_class() == Some("moLineRef_w") {
+            // The last line's geometry block belongs to the text.
+            if let Some(next) = text_path_line_end(r, r.p).filter(|&next| objat(r, next)) {
+                r.p = next;
+            }
         }
         *item = V::from(member);
         if trailers && body_selector_at(r, r.p) {
@@ -8275,10 +8283,48 @@ enum PathBlock {
     Searched,
 }
 
+/// The end of the geometry block of a text path's line, for a reference that ends at
+/// `after_line`: a u32 `0` when the reference writes one, the line's length, its point, its unit
+/// direction and a zero byte.
+fn text_path_line_end(reader: &Reader<'_>, after_line: usize) -> Option<usize> {
+    [0_usize, 4]
+        .into_iter()
+        .filter(|&gap| reader.zeros(after_line, gap))
+        .filter_map(|gap| after_line.checked_add(gap))
+        .find(|&at| text_path_line_at(reader, at))
+        .and_then(|at| at.checked_add(TEXT_PATH_LINE_BLOCK))
+}
+
+/// Whether the geometry block of a text path's line stands at `at`.
+fn text_path_line_at(reader: &Reader<'_>, at: usize) -> bool {
+    let value = |index: usize| {
+        8_usize
+            .checked_mul(index)
+            .and_then(|delta| at.checked_add(delta))
+            .and_then(|p| reader.pf64(p).ok())
+            .filter(|value| value.is_finite())
+    };
+    let (Some(length), Some(_), Some(_), Some(_), Some(x), Some(y), Some(z)) = (
+        value(0),
+        value(1),
+        value(2),
+        value(3),
+        value(4),
+        value(5),
+        value(6),
+    ) else {
+        return false;
+    };
+    length > 0.0
+        && crate::axis_tail::unit_direction_within([x, y, z], UNIT_VECTOR_TOLERANCE).is_some()
+        && off(at, TEXT_PATH_LINE_BLOCK - 1).is_some_and(|p| reader.eq(p, &[0]))
+}
+
 /// Where a text path's compressed body starts, for references that end at
 /// `after_path`, and how it was found. A line reference's geometry block
-/// comes first: six f64 and nine zero bytes, after a u32 `0` when the
-/// reference writes one. Another block (after an arc, or references holding
+/// comes first: six f64 and nine zero bytes, or the values that
+/// [`text_path_line_at`] checks, after a u32 `0` when the reference writes
+/// one. Another block (after an arc, or references holding
 /// further records) ends at the first body header within
 /// [`TEXT_PATH_BODY_REACH`] bytes with no class tag between the references
 /// and the header; the header's own bytes can read as a class tag, so the
@@ -8293,7 +8339,8 @@ fn text_path_body(reader: &Reader<'_>, after_path: usize) -> Res<(usize, PathBlo
                 .and_then(|p| p.checked_add(TEXT_PATH_LINE_BLOCK))
         })
         .find(|&at| {
-            sub(at, TEXT_PATH_LINE_ZEROS).is_some_and(|p| reader.zeros(p, TEXT_PATH_LINE_ZEROS))
+            (sub(at, TEXT_PATH_LINE_ZEROS).is_some_and(|p| reader.zeros(p, TEXT_PATH_LINE_ZEROS))
+                || sub(at, TEXT_PATH_LINE_BLOCK).is_some_and(|p| text_path_line_at(reader, p)))
                 && body_header_at(reader, at).unwrap_or(false)
         });
     if let Some(at) = line_form {

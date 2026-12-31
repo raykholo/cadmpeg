@@ -1,6 +1,8 @@
 //! Where a sketch's record list, a dimension's parameter and a plane's trailer end.
 
-use super::super::{dimension_groups, list_trailer, planetrailer, pntpntdist};
+use super::super::{
+    dimension_groups, list_trailer, oblist, planetrailer, pntpntdist, text_path_body, PathBlock,
+};
 use crate::carchive::reader::{Stop, WalkedSketch, V};
 use crate::test_support::carchive::{inline_declaration, read_with, read_with_classes};
 use cadmpeg_test_support::bytes::push_fields;
@@ -30,6 +32,60 @@ fn the_zero_bytes_after_a_record_list_end_at_the_first_dimension() {
             list_trailer(reader, &[last]).expect("the trailer")
         });
         assert_eq!(found, zeros);
+    }
+}
+
+/// Each line of a text path but the last is followed by its length, point, unit direction and a
+/// zero byte before the next line's class tag.
+#[test]
+fn the_lines_of_a_text_path_hold_their_geometry_between_them() {
+    let read = |direction: &str, end: &str, by_reference: bool| {
+        let geometry = format!("00*4 f64:0.5 f64:0.25 f64:0.125 f64:2 {direction} {end}");
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, &format!("u16:2 01 80 00*2 {geometry}"));
+        let next = bytes.len();
+        push_fields(&mut bytes, &format!("01 80 00*2 {geometry} 11*8"));
+        let classes = HashMap::from([(1, "moLineRef_w".into())]);
+        read_with_classes(&bytes, classes, 2, Some(16_000), |reader| {
+            reader.st.sk.set_byref(by_reference);
+            let V::List(lines) = oblist(reader).expect("the path's references") else {
+                panic!("a list of references")
+            };
+            assert_eq!(lines.len(), 2);
+            // The last line's geometry stays with the text.
+            reader.p == next + 4
+        })
+    };
+    assert!(read("f64:-1 f64:0 f64:0", "00", true));
+    assert!(read("f64:0 f64:0.6 f64:-0.8", "00", true));
+    // No text path.
+    assert!(!read("f64:-1 f64:0 f64:0", "00", false));
+    // No unit direction, and no zero byte before the next line.
+    assert!(!read("f64:-1 f64:0.5 f64:0", "00", true));
+    assert!(!read("f64:-1 f64:0 f64:0", "01", true));
+}
+
+/// The last line's block ends at the compressed body also when its direction has a third value.
+#[test]
+fn a_text_path_line_with_any_unit_direction_needs_no_search() {
+    let form = |gap: &str, direction: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!("{gap} f64:0.5 f64:0.25 f64:0.125 f64:2 {direction} 00"),
+        );
+        let body = bytes.len();
+        push_fields(&mut bytes, "00 u32:25 00 u32:20 11*20");
+        read_with(&bytes, None, |reader| {
+            let (at, form) = text_path_body(reader, 0).expect("the body's header");
+            assert_eq!(at, body);
+            form
+        })
+    };
+    for gap in ["", "00*4"] {
+        assert_eq!(form(gap, "f64:1 f64:0 f64:0"), PathBlock::Line);
+        assert_eq!(form(gap, "f64:0.6 f64:0 f64:-0.8"), PathBlock::Line);
+        assert_eq!(form(gap, "f64:0.6 f64:0 f64:0.6"), PathBlock::Searched);
     }
 }
 
@@ -438,10 +494,7 @@ fn a_reused_profile_can_have_no_chooser() {
         push_fields(&mut bytes, ending);
         let end = bytes.len();
         push_fields(&mut bytes, "02 80 00*8");
-        let classes = HashMap::from([
-            (1, "moNodeName_c".into()),
-            (2, "moProfileFeature_c".into()),
-        ]);
+        let classes = HashMap::from([(1, "moNodeName_c".into()), (2, "moProfileFeature_c".into())]);
         read_with_classes(&bytes, classes, 20, Some(10_000), |reader| {
             reader.open.push(("moProfileFeature_c".into(), 3));
             reader.note_profile(&V::Str("Base".into()));
