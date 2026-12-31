@@ -280,6 +280,9 @@ pub(crate) enum F3dLossCode {
     /// A placed occurrence whose creating step can stand after the rollback
     /// marker.
     OccurrenceRollbackUnproven,
+    /// A placed occurrence without a creation relation in a design with steps
+    /// after the rollback marker.
+    OccurrenceCreationUnread,
     /// Occurrences that a Remove takes out of the design, stated as suppressed.
     RemovedOccurrenceSuppressed,
     /// The same, where the effect, the timeline membership or the stored form
@@ -1698,6 +1701,7 @@ impl F3dLossCode {
             Self::SavedFreeEdgeBodyUnowned => "assembly.saved-free-edge-body-unowned",
             Self::LocalOccurrenceEnvelopeNative => "assembly.local-occurrence-envelope-native",
             Self::OccurrenceRollbackUnproven => "assembly.occurrence-rollback-unproven",
+            Self::OccurrenceCreationUnread => "assembly.occurrence-creation-unread",
             Self::RemovedOccurrenceSuppressed => "assembly.removed-occurrence-suppressed",
             Self::RemovedOccurrenceAssumed => "assembly.removed-occurrence-assumed",
             Self::RemovedOccurrenceNative => "assembly.removed-occurrence-native",
@@ -2754,6 +2758,7 @@ impl F3dLossCode {
             | Self::LocalOccurrenceSourceUnregistered
             | Self::LocalOccurrenceEnvelopeNative
             | Self::OccurrenceRollbackUnproven
+            | Self::OccurrenceCreationUnread
             | Self::RemovedOccurrenceSuppressed
             | Self::RemovedOccurrenceAssumed
             | Self::RemovedOccurrenceNative
@@ -3893,6 +3898,7 @@ impl F3dLossCode {
             | Self::LocalOccurrenceTypeUnregistered
             | Self::LocalOccurrenceEnvelopeNative
             | Self::OccurrenceRollbackUnproven
+            | Self::OccurrenceCreationUnread
             | Self::RemovedOccurrenceSuppressed
             | Self::RemovedOccurrenceAssumed
             | Self::RemovedOccurrenceNative
@@ -4219,6 +4225,7 @@ mod tests {
                 "assembly.local-occurrence-envelope-superseded",
                 "assembly.local-occurrence-envelope-native",
                 "assembly.occurrence-rollback-unproven",
+                "assembly.occurrence-creation-unread",
                 "assembly.removed-occurrence-suppressed",
                 "assembly.removed-occurrence-assumed",
                 "assembly.removed-occurrence-native",

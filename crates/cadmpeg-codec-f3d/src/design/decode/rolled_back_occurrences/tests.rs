@@ -178,6 +178,6 @@ fn a_rolled_back_new_component_group_names_its_creation_relation() {
 /// stands after the marker.
 #[test]
 fn an_occurrence_without_a_relation_depends_on_the_marker() {
-    assert_eq!(verdict(None, true), Creation::Unproven);
+    assert_eq!(verdict(None, true), Creation::Unrelated);
     assert_eq!(verdict(None, false), Creation::Current);
 }

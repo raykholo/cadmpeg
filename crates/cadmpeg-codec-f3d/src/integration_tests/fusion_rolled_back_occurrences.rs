@@ -69,6 +69,12 @@ fn rolled_back(archive: &[u8], offsets: &[usize]) -> Vec<u8> {
 /// The record index of each placed local occurrence, and the count of losses
 /// that name an unproven rollback state.
 fn placed(archive: &[u8]) -> (BTreeSet<u32>, usize) {
+    placed_with(archive, F3dLossCode::OccurrenceRollbackUnproven)
+}
+
+/// The record index of each placed local occurrence, and the count of losses
+/// with `code`.
+fn placed_with(archive: &[u8], code: F3dLossCode) -> (BTreeSet<u32>, usize) {
     let result = decode(archive.to_vec());
     let validation = cadmpeg_ir::validate_neutral(result.ir()).unwrap();
     assert!(validation.is_ok(), "{validation:#?}");
@@ -85,13 +91,13 @@ fn placed(archive: &[u8]) -> (BTreeSet<u32>, usize) {
         })
         .map(|carrier| carrier.record_index)
         .collect();
-    let unproven = result
+    let charged = result
         .report()
         .losses
         .iter()
-        .filter(|loss| loss.code == F3dLossCode::OccurrenceRollbackUnproven.kind())
+        .filter(|loss| loss.code == code.kind())
         .count();
-    (placed, unproven)
+    (placed, charged)
 }
 
 #[test]
@@ -110,6 +116,27 @@ fn a_component_copy_whose_step_state_disagrees_stays_with_a_loss() {
     let (_, relations) = state_bytes(COPY, &[DesignFeatureKind::CopyPaste]);
     let marked = rolled_back(COPY, &relations);
     assert_eq!(placed(&marked), (BTreeSet::from([253, 413, 521]), 1));
+}
+
+/// The copy step stands after the marker and its relation is not read, so no
+/// record states the creation of the copy. The copy stays, with a loss of its
+/// own.
+#[test]
+fn a_component_copy_without_a_relation_that_is_read_stays_with_its_own_loss() {
+    let (steps, relations) = state_bytes(COPY, &[DesignFeatureKind::CopyPaste]);
+    let marked = with_member(&rolled_back(COPY, &steps), DESIGN, |payload| {
+        let mut payload = payload.to_vec();
+        for &at in &relations {
+            let zero_run = at - RELATION_STATE + crate::layout::indexed_design_record_header::LEN;
+            assert_eq!(payload[zero_run], 0);
+            payload[zero_run] = 1;
+        }
+        payload
+    });
+    let all = BTreeSet::from([253, 413, 521]);
+    assert_eq!(placed(&marked), (all.clone(), 0));
+    let own = placed_with(&marked, F3dLossCode::OccurrenceCreationUnread);
+    assert_eq!(own, (all, 1));
 }
 
 #[test]

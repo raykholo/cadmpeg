@@ -40,6 +40,9 @@ enum Creation {
     RolledBack,
     /// The relation stores the rolled-back state and its step is not proven.
     Unproven,
+    /// No relation creates the carrier, and the design has steps after the
+    /// rollback marker.
+    Unrelated,
 }
 
 /// The sources that decide which occurrences are left out.
@@ -50,15 +53,17 @@ pub(crate) struct Sources<'a> {
 }
 
 /// Remove each occurrence whose creating step stands after the rollback
-/// marker. The loss counts the occurrences that stay although their creating
-/// step can stand after the marker.
+/// marker. One loss counts the occurrences that stay although a state after
+/// the marker is stored for them, and one those that no relation creates in a
+/// design with steps after the marker.
 pub(crate) fn omit(
     scan: &ContainerScan<'_>,
     sources: &Sources<'_>,
     occurrences: &mut Vec<DesignComponentOccurrence>,
-) -> Result<Option<LossNote>, CodecError> {
+) -> Result<Vec<LossNote>, CodecError> {
     let mut omitted = BTreeSet::new();
     let mut unproven = 0_usize;
+    let mut unrelated = 0_usize;
     for entry in scan
         .entries
         .iter()
@@ -102,6 +107,7 @@ pub(crate) fn omit(
                     omitted.insert((stream.clone(), carrier));
                 }
                 Creation::Unproven => unproven += 1,
+                Creation::Unrelated => unrelated += 1,
             }
         }
         unproven += external
@@ -114,20 +120,27 @@ pub(crate) fn omit(
         crate::ids::native_stream(&carrier.id)
             .is_none_or(|stream| !omitted.contains(&(stream.to_owned(), carrier.record_index)))
     });
-    Ok((unproven != 0).then(|| {
-        F3dLossCode::OccurrenceRollbackUnproven.note(format!(
-            "{unproven} component occurrence(s) are placed although the step that creates them can stand after the rollback marker: no record joins the occurrence to one step whose rollback state is read, or the occurrence places another document."
-        ))
-    }))
+    let mut losses = Vec::new();
+    if unproven != 0 {
+        losses.push(F3dLossCode::OccurrenceRollbackUnproven.note(format!(
+            "{unproven} component occurrence(s) are placed although the relation or the step that creates them stores a state after the rollback marker: the relation and the step do not agree, or the occurrence places another document."
+        )));
+    }
+    if unrelated != 0 {
+        losses.push(F3dLossCode::OccurrenceCreationUnread.note(format!(
+            "{unrelated} component occurrence(s) of a design with steps after the rollback marker have no creation relation that is read; their creating steps are assumed to stand before the marker."
+        )));
+    }
+    Ok(losses)
 }
 
 /// The state of one carrier from every relation that creates it. A carrier
-/// with no creation relation is unproven only in a design that has steps
-/// after the marker.
+/// with no creation relation is current in a design that has no steps after
+/// the marker.
 fn verdict(states: Option<&BTreeSet<Creation>>, rolled_back: bool) -> Creation {
     let Some(states) = states else {
         return if rolled_back {
-            Creation::Unproven
+            Creation::Unrelated
         } else {
             Creation::Current
         };
