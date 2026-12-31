@@ -4444,6 +4444,36 @@ fn plane_point_at(r: &Reader<'_>, block: usize) -> bool {
         && off(block, TWO_SENTINEL_POINT + POINT_BYTES).is_some_and(|at| objat(r, at))
 }
 
+/// The bytes of a handle block with two i32 `-12345` before its point in a file below
+/// [`HANDLE_GAP_VERSION`]: the point follows the version at once.
+const NEAR_POINT: usize = 36;
+
+/// Whether the handle block at `block`, with two i32 `-12345`, belongs to a point reference of a
+/// file below [`HANDLE_GAP_VERSION`] and ends with the point (three f64) before the next object.
+fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
+    const VERSION: usize = 32;
+    let coordinate = |index: usize| {
+        8_usize
+            .checked_mul(index)
+            .and_then(|delta| delta.checked_add(NEAR_POINT))
+            .and_then(|delta| off(block, delta))
+            .is_some_and(|at| {
+                r.pf64(at).is_ok_and(|value| {
+                    value == 0.0 || (CSEH_POINT_MIN..FACE_FORM_BOX_LIMIT).contains(&value.abs())
+                })
+            })
+    };
+    before_handle_gap(r)
+        && r.open
+            .iter()
+            .rev()
+            .nth(1)
+            .is_some_and(|(class, _)| &**class == "moPointRef_w")
+        && off(block, VERSION).is_some_and(|at| handle_version(r, at))
+        && (0..3).all(coordinate)
+        && off(block, NEAR_POINT + POINT_BYTES).is_some_and(|at| objat(r, at))
+}
+
 pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
     if !nok {
         r.u32()?;
@@ -4548,6 +4578,12 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             // Eight zero bytes after the version, then a plane geometry's point form.
             r.skip(44);
             return Ok(V::List(vec![V::None, V::None]));
+        }
+        if two && near_point_at(r, p) {
+            // The point follows the version.
+            r.skip(NEAR_POINT);
+            let point = f64s(r, 3)?;
+            return Ok(V::List(vec![V::None, point]));
         }
         if two && r.st.sk.byref() && plane_point_at(r, p) {
             // Eight zero bytes after the version, then the point of a plane's reference.

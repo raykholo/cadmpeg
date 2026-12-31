@@ -585,6 +585,39 @@ fn a_reused_profile_can_have_no_chooser() {
     }
 }
 
+/// Before `swVersion` 9000 the point of a sketch point's reference follows the version of its
+/// handle block at once.
+#[test]
+fn an_early_point_reference_ends_after_its_point() {
+    let left = |version: u32, block: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "01 80 02 80 03 80 02 00 00 00 00*39 u32:7 u32:8 00 00 00*4 01 00 00 00 00*20 \
+                 {block} 04 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([
+            (1, "moPointRef_w".into()),
+            (2, "moCompSketchEntHandle_c".into()),
+            (3, "moUnitComponent_c".into()),
+            (4, "moCirPattern_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            reader.ptr(None).ok().map(|_| bytes.len() - reader.p)
+        })
+    };
+    let early = "i32:-12345 i32:-12345 00*4 u32:7000";
+    for point in ["00*24", "f64:0.5 f64:0 f64:2"] {
+        assert_eq!(left(7000, &format!("{early} {point}")), Some(10), "{point}");
+    }
+    let later = "i32:-12345 i32:-12345 i32:-12345 00*4 u32:10000 00*12 ff*4 f64:0.5 f64:0 f64:2";
+    assert_eq!(left(10_000, later), Some(10));
+    // Two more bytes before the next object: the block is no point block.
+    assert_eq!(left(7000, &format!("{early} 00*26")), Some(16));
+}
+
 /// A byte `0` or two bytes `1` stand between an arc's parameter range and its circle.
 #[test]
 fn an_arc_circle_follows_its_parameter_range() {
