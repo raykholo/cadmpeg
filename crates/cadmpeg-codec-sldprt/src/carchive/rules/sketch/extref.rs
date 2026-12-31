@@ -825,17 +825,7 @@ fn sketchextref_silhouette(
                 nm,
             ])));
         }
-        if let Some(end) = [50_usize, 54].into_iter().find(|&end| {
-            off(reader.p, 16).is_some_and(|p| reader.eq(p, &M12345[..8]))
-                && off(reader.p, 24).is_some_and(|p| reader.zeros(p, 4))
-                && end
-                    .checked_sub(32)
-                    .and_then(|len| reader.p.checked_add(32).map(|p| reader.zeros(p, len)))
-                    .unwrap_or(false)
-                && off(reader.p, end).is_some_and(|p| reader.eq(p, &STRING_MARKER))
-        }) {
-            // The 50- or 54-byte handle tail: sixteen bytes, two i32 -12345, u32 0, the
-            // version and eighteen or 22 zero bytes before the name.
+        if let Some(end) = silhouette_name_block(reader) {
             reader.skip(end);
             let nm = V::Str(reader.cstring()?);
             return Ok(Some(V::List(vec![
@@ -870,6 +860,26 @@ fn sketchextref_silhouette(
         ])));
     }
     Ok(None)
+}
+
+/// The length of the handle block at the reader's position between a silhouette edge's values and
+/// its name: sixteen bytes, two i32 `-12345`, u32 `0`, the version and eighteen or 22 zero bytes,
+/// or ten before `swVersion` 9000.
+pub(super) fn silhouette_name_block(reader: &Reader<'_>) -> Option<usize> {
+    const VERSION_END: usize = 32;
+    let lengths = [
+        before_handle_gap(reader).then_some(42_usize),
+        Some(50),
+        Some(54),
+    ];
+    lengths.into_iter().flatten().find(|&end| {
+        off(reader.p, 16).is_some_and(|p| reader.eq(p, &M12345[..8]))
+            && off(reader.p, 24).is_some_and(|p| reader.zeros(p, 4))
+            && end.checked_sub(VERSION_END).is_some_and(|len| {
+                off(reader.p, VERSION_END).is_some_and(|p| reader.zeros(p, len))
+            })
+            && off(reader.p, end).is_some_and(|p| reader.eq(p, &STRING_MARKER))
+    })
 }
 
 /// The identifier and the point of the end point reference whose handle block with two i32

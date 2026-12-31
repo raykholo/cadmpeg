@@ -1,7 +1,7 @@
 //! A run of zero bytes ends where the next field starts, also where that field's first bytes
 //! are zero.
 
-use super::super::extref::{face_box_at, silhouette_vertex_name};
+use super::super::extref::{face_box_at, silhouette_name_block, silhouette_vertex_name};
 use super::super::{
     cseh_tail, group_curve_end, line_behind, meshvertex, pgmprofile, sketchextref, support,
     synch_group_box_end, tempaxis, versioned_name_at,
@@ -343,4 +343,24 @@ fn an_early_named_handle_block_holds_its_name_sooner() {
     assert_eq!(name(12_000, 0, 10), None);
     assert_eq!(name(2400, 0, 9), None);
     assert_eq!(name(2400, 0, 11), None);
+}
+
+#[test]
+fn the_name_of_a_silhouette_edge_ends_its_handle_block() {
+    for (version, zeros, length) in [
+        (4_700, 10, Some(42)),
+        (4_700, 18, Some(50)),
+        (14_000, 18, Some(50)),
+        (14_000, 22, Some(54)),
+        (14_000, 10, None),
+        (4_700, 12, None),
+    ] {
+        let bytes = field_bytes(&format!(
+            "u32:125 00*12 i32:-12345 i32:-12345 00*4 u32:{version} 00*{zeros} ff fe ff 01 61 00"
+        ));
+        let found = read_with_classes(&bytes, HashMap::new(), 9, Some(version), |reader| {
+            silhouette_name_block(reader)
+        });
+        assert_eq!(found, length, "{version} {zeros}");
+    }
 }

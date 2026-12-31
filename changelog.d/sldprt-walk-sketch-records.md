@@ -8,3 +8,4 @@
 - Read the lines of a SolidWorks sketch before version 11000 that have no second endpoint and whose first endpoint has an index above 255.
 - Read a linear sketch pattern whose direction starts at a coordinate with zero low bytes in SolidWorks parts.
 - Read a parabola whose first point is the sixty-fifth record of a SolidWorks sketch, which the walk took for a style spline, and splines whose flag word is 32.
+- Read the silhouette edges that a SolidWorks sketch projects in parts before version 9000.
