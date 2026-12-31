@@ -162,15 +162,13 @@ const STOCK_BODY_LEAD: usize = 16;
 const STOCK_NO_IDS_TAIL: usize = 8;
 
 /// `moStock_c`: the feature, then its body head, mark record, source body, references to the source
-/// part's features and placement. A part whose body has another form keeps the feature only.
+/// part's features and placement. A part without a source body ends with the feature.
 pub(crate) fn stock(r: &mut Reader<'_>) -> Res<V> {
     let mut n = feature(r, "moStock_c")?;
     if r.p >= r.len() || objat(r, r.p) {
         return Ok(n);
     }
-    if let Ok(part) = r.attempt(stock_part)? {
-        n.set("part", part);
-    }
+    n.set("part", stock_part(r)?);
     Ok(n)
 }
 
@@ -263,9 +261,11 @@ fn stock_placement(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::stock_placement;
+    use super::{stock, stock_placement};
     use crate::carchive::reader::Stop;
-    use crate::test_support::carchive::read_with_classes;
+    use crate::test_support::carchive::{
+        named_feature_object, read_with_classes, AFTER_NAMED_OBJECT,
+    };
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
 
@@ -283,6 +283,26 @@ mod tests {
         read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
             stock_placement(reader).map(|_| bytes.len() - reader.p)
         })
+    }
+
+    /// The next feature can follow at once; other bytes after the feature stop the walk there.
+    #[test]
+    fn an_inserted_part_whose_body_has_another_form_is_refused() {
+        let left_after_feature = |tail: &str| {
+            let mut bytes = named_feature_object(false, true);
+            bytes.truncate(bytes.len() - AFTER_NAMED_OBJECT.len());
+            push_fields(&mut bytes, "00*4");
+            push_fields(&mut bytes, tail);
+            let classes = HashMap::from([
+                (1, "moNodeName_c".into()),
+                (2, "moProfileFeature_c".into()),
+            ]);
+            read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+                stock(reader).map(|_| bytes.len() - reader.p)
+            })
+        };
+        assert_eq!(left_after_feature("02 80 11*8"), Ok(10));
+        assert!(matches!(left_after_feature("03*40"), Err(Stop::Bad(_))));
     }
 
     #[test]
