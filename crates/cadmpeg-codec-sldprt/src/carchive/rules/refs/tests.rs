@@ -236,15 +236,16 @@ fn a_face_reads_its_hops_after_the_vertex_in_its_header() {
 }
 
 #[test]
-fn a_vertex_trailer_can_hold_the_word_4_before_its_point() {
+fn a_vertex_trailer_can_hold_the_word_4_or_5_before_its_point() {
     let point = "f64:1 f64:2 f64:3";
-    for word in [0, 3, 4] {
+    for word in [0, 3, 4, 5] {
         let tail = format!("u32:{word} 00*4 u32:17000 00*4 u32:1 {point}");
         assert_eq!(vertex_end(17_000, 0, &tail), Ok(VERTEX_LEAD + 20 + 24));
     }
     for tail in [
         format!("u32:4 00*4 u32:1 {point}"),
-        format!("u32:5 00*4 u32:17000 00*4 u32:1 {point}"),
+        format!("u32:5 00*4 u32:1 {point}"),
+        format!("u32:6 00*4 u32:17000 00*4 u32:1 {point}"),
     ] {
         assert!(matches!(vertex_end(17_000, 0, &tail), Err(Stop::Bad(_))));
     }

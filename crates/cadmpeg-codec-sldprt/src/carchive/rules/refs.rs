@@ -404,12 +404,12 @@ const VERTEX_HOP_SEPARATOR: [u8; 12] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const VERTEX_TRAILER_WORD_MAX: u32 = 3;
 
-/// The word of a vertex reference's trailer that stands only before a version and one point.
-const VERTEX_TRAILER_POINT_WORD: u32 = 4;
+/// The words of a vertex reference's trailer that stand only before a version and one point.
+const VERTEX_TRAILER_POINT_WORDS: std::ops::RangeInclusive<u32> = 4..=5;
 
 /// Whether a vertex reference's 8-byte trailer starts at `at`: eight zero
-/// bytes, or u32 `1` to `3` and u32 `0`; or u32 `4` and u32 `0` before the version, u32 `0` and the
-/// point count `1`.
+/// bytes, or u32 `1` to `3` and u32 `0`; or u32 `4` or `5` and u32 `0` before the version, u32 `0`
+/// and the point count `1`.
 fn vertex_trailer_at(r: &Reader<'_>, at: usize) -> bool {
     let zero_word = |delta: usize| at.checked_add(delta).is_some_and(|p| r.zeros(p, 4));
     let one_point = || {
@@ -419,7 +419,7 @@ fn vertex_trailer_at(r: &Reader<'_>, at: usize) -> bool {
             && at.checked_add(16).is_some_and(|p| r.eq(p, &[1, 0, 0, 0]))
     };
     r.pu32(at).is_ok_and(|word| {
-        word <= VERTEX_TRAILER_WORD_MAX || (word == VERTEX_TRAILER_POINT_WORD && one_point())
+        word <= VERTEX_TRAILER_WORD_MAX || (VERTEX_TRAILER_POINT_WORDS.contains(&word) && one_point())
     }) && zero_word(4)
 }
 
