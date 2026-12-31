@@ -17,7 +17,12 @@ pub(super) struct PastedSources<'a> {
 }
 
 impl<'a> PastedSources<'a> {
-    pub(super) fn new(records: &'a Records) -> Self {
+    /// `head_consumed` names the body of each history-only pair that a later
+    /// item consumes, by the blob and the native key of the pair.
+    pub(super) fn new(
+        records: &'a Records,
+        head_consumed: &'a BTreeMap<(String, u64), BodyId>,
+    ) -> Self {
         let pastes = records
             .design_parameter_scopes
             .iter()
@@ -35,14 +40,21 @@ impl<'a> PastedSources<'a> {
         }
         let mut bindings = HashMap::<_, Option<&BodyId>>::new();
         for binding in &records.design_body_bindings {
-            if let Some(stream) = native_stream(binding.id()) {
-                bindings
-                    .entry((stream, binding.entity_suffix))
-                    .and_modify(|held| {
-                        *held = held.filter(|body| binding.body.as_ref() == Some(*body));
+            let Some(stream) = native_stream(binding.id()) else {
+                continue;
+            };
+            let body = binding.body.as_ref().or_else(|| {
+                binding
+                    .history_only
+                    .then(|| {
+                        head_consumed.get(&(binding.blob_name().to_owned(), binding.asm_body_key))
                     })
-                    .or_insert(binding.body.as_ref());
-            }
+                    .flatten()
+            });
+            bindings
+                .entry((stream, binding.entity_suffix))
+                .and_modify(|held| *held = held.filter(|held| body == Some(*held)))
+                .or_insert(body);
         }
         let mut bodies = HashMap::new();
         for (stream, record, stored) in pastes {

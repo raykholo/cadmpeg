@@ -741,3 +741,40 @@ fn nested_worker_pool_decodes_light_histories_with_many_states_matching_serial()
     assert!(serial.0.iter().all(Result::is_ok));
     assert_eq!(run_workers(16), serial);
 }
+
+#[test]
+fn a_body_that_several_items_select_lasts_until_the_last_of_them() {
+    let design = design(&["a", "b", "c", "d"], "d", Vec::new());
+    let stored = [Stored {
+        name: "BREP.x",
+        states: &[1, 2, 3, 4],
+    }];
+    let (entries, _) = walk(
+        &design,
+        vec![
+            bound(0, 1, None),
+            bound(0, 2, Some(1)),
+            bound(0, 3, Some(2)),
+            bound(0, 4, Some(3)),
+        ],
+        &stored,
+    );
+    let mut consumed = Consumed::default();
+    // A join into the body, a cut that keeps it, and the join that takes it.
+    consumed.select(7, [3, 1, 2].into_iter());
+    consumed.select(7, std::iter::empty());
+    consumed.select(8, std::iter::empty());
+    assert_eq!(consumed.placed, BTreeMap::from([(7, Some(3)), (8, None)]));
+    let plan = plan_of(&entries, &stored);
+    let held = super::super::wants(&entries, &plan.planned, &[consumed])
+        .into_iter()
+        .map(|wants| {
+            wants
+                .into_iter()
+                .flatten()
+                .any(|want| want.consumed.contains(&7))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(held, vec![true; plan.planned.len()]);
+    assert!(!held.is_empty());
+}

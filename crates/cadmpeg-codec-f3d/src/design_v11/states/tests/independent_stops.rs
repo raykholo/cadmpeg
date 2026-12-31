@@ -112,7 +112,7 @@ fn each_stopped_history_states_its_own_reason() {
 }
 
 #[test]
-fn an_item_that_holds_every_history_has_no_state_where_one_stops() {
+fn an_item_that_stores_no_state_holds_the_histories_that_do_not_stop() {
     let design = design(&["a", "b", "c", "d", "e"], "e", Vec::new());
     let stored = [
         Stored {
@@ -142,11 +142,46 @@ fn an_item_that_holds_every_history_has_no_state_where_one_stops() {
             .iter()
             .map(|item| (item.entry, item.targets.clone()))
             .collect::<Vec<_>>(),
-        [(3, vec![Some(4), Some(2)]), (1, vec![None, Some(2)])]
+        [
+            (3, vec![Some(4), Some(2)]),
+            (2, vec![None, Some(2)]),
+            (1, vec![None, Some(2)])
+        ]
+    );
+    assert_eq!(plan.stop.unwrap().features, [feature_id("a")]);
+}
+
+#[test]
+fn an_item_that_stores_no_state_has_none_where_every_history_stops() {
+    let design = design(&["a", "b", "c", "d", "e"], "e", Vec::new());
+    let stored = [Stored {
+        name: "BREP.x",
+        states: &[1, 2, 3, 4, 5],
+    }];
+    let (mut entries, _) = walk(
+        &design,
+        vec![
+            Kind::NoState,
+            bound(0, 3, Some(1)),
+            Kind::NoState,
+            bound(0, 4, Some(2)),
+            bound(0, 5, Some(4)),
+        ],
+        &stored,
+    );
+    entries[0].moves = Moves::Holds;
+    entries[2].moves = Moves::Holds;
+    let plan = plan_of(&entries, &stored);
+    assert_eq!(
+        plan.planned
+            .iter()
+            .map(|item| (item.entry, item.targets.clone()))
+            .collect::<Vec<_>>(),
+        [(3, vec![Some(4)])]
     );
     assert_eq!(
         plan.stop.unwrap().features,
-        [feature_id("c"), feature_id("a")]
+        [feature_id("c"), feature_id("b"), feature_id("a")]
     );
 }
 
@@ -334,30 +369,39 @@ fn a_gap_does_not_name_a_feature_whose_evaluation_a_stop_removes() {
             name: "BREP.y",
             states: &[1, 2, 3, 4],
         },
+        Stored {
+            name: "BREP.z",
+            states: &[1, 2],
+        },
     ];
-    let (mut entries, _) = walk(
+    let (entries, _) = walk(
         &design,
         vec![
             bound(1, 2, Some(1)),
             bound(0, 2, Some(1)),
-            Kind::NoState,
+            bound(2, 2, Some(1)),
             bound(0, 4, Some(3)),
             bound(1, 4, Some(1)),
             bound(0, 5, Some(4)),
         ],
         &stored,
     );
-    entries[2].moves = Moves::Holds;
-    let plan = plan_of(&entries, &stored);
+    // The third history shares a body with the second, which stops.
+    let (plan, _) = super::super::plan_histories(
+        &entries,
+        &[Some(5), Some(4), Some(2)],
+        &["BREP.x", "BREP.y", "BREP.z"],
+        &[BTreeSet::new(), BTreeSet::from([2]), BTreeSet::from([1])],
+    );
     assert_eq!(
         plan.planned
             .iter()
             .map(|item| (item.entry, item.targets.clone()))
             .collect::<Vec<_>>(),
         [
-            (4, vec![Some(4), Some(4)]),
-            (3, vec![Some(4), None]),
-            (1, vec![Some(2), None])
+            (4, vec![Some(4), Some(4), Some(2)]),
+            (3, vec![Some(4), None, None]),
+            (1, vec![Some(2), None, None])
         ]
     );
     let [gap] = plan.gaps.as_slice() else {

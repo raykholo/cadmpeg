@@ -4,6 +4,7 @@
 use super::tail_bodies::{history, pair, with_states, CREATOR, HISTORY};
 use super::*;
 use crate::design_v11::body::tests::{picks, Document};
+use crate::records::bodies::DesignBodyBinding;
 use crate::records::feature::base_feature::{
     DesignBaseFeatureConstruction, DesignBaseFeatureEntry, DesignPasteSource,
 };
@@ -13,6 +14,22 @@ use crate::records::feature::scope::DesignScopePayloadMut;
 /// `sources`. `bound` states the body of each bound suffix, and `held` the
 /// bodies of the state that the paste enters.
 fn resolved(sources: &[u64], bound: &[(u64, &str)], held: &[&str]) -> Vec<Option<Vec<EntityRef>>> {
+    let bound = bound
+        .iter()
+        .zip(0..)
+        .map(|(&(suffix, body), ordinal)| pair(ordinal, suffix, Some(body), false))
+        .collect();
+    resolved_with(sources, bound, &BTreeMap::new(), held)
+}
+
+/// [`resolved`] with the stated pairs `bound` and the consumed bodies
+/// `head_consumed`.
+fn resolved_with(
+    sources: &[u64],
+    bound: Vec<DesignBodyBinding>,
+    head_consumed: &BTreeMap<(String, u64), BodyId>,
+    held: &[&str],
+) -> Vec<Option<Vec<EntityRef>>> {
     let mut paste = scope_at(DesignFeatureKind::BaseFeature, SCOPE);
     let DesignScopePayloadMut::BaseFeature(stored) = paste.payload_mut() else {
         panic!("expected a base feature")
@@ -41,11 +58,7 @@ fn resolved(sources: &[u64], bound: &[(u64, &str)], held: &[&str]) -> Vec<Option
     let paste = with_states(paste, 2, 1);
     let creator = with_states(scope_at(DesignFeatureKind::Split, CREATOR), 1, 0);
     let mut document = Document::new([paste.clone(), creator.clone()]);
-    document.records.design_body_bindings = bound
-        .iter()
-        .zip(0..)
-        .map(|(&(suffix, body), ordinal)| pair(ordinal, suffix, Some(body), false))
-        .collect();
+    document.records.design_body_bindings = bound;
     let operation = document.stated().operation;
     let mut state = Topology::default();
     for id in held {
@@ -76,7 +89,7 @@ fn resolved(sources: &[u64], bound: &[(u64, &str)], held: &[&str]) -> Vec<Option
     let scope_histories = [&paste, &creator]
         .map(|scope| (scope.id.clone(), HISTORY.to_owned()))
         .into();
-    resolve(
+    resolve_with_head_consumed(
         &mut ir,
         &records,
         &definition,
@@ -85,6 +98,7 @@ fn resolved(sources: &[u64], bound: &[(u64, &str)], held: &[&str]) -> Vec<Option
             body_tails: &[],
             bound_move_faces: &BTreeSet::new(),
         },
+        head_consumed,
         &mut Vec::new(),
         &mut Vec::new(),
     )
@@ -140,4 +154,27 @@ fn each_of_several_sources_binds_on_its_own() {
 fn a_body_that_two_sources_bind_is_no_source() {
     let bound = [(41, FIRST), (42, FIRST)];
     assert_eq!(resolved(&[41, 42], &bound, &[FIRST]), [None, None]);
+}
+
+#[test]
+fn a_source_that_a_later_item_consumes_binds_the_consumed_body() {
+    let consumed =
+        |blob: &str, key| BTreeMap::from([((blob.to_owned(), key), BodyId::mint(FIRST).unwrap())]);
+    let source = |history_only, consumed, held: &[&str]| {
+        resolved_with(
+            &[41],
+            vec![pair(0, 41, None, history_only)],
+            &consumed,
+            held,
+        )
+    };
+    let held = [FIRST, SECOND];
+    assert_eq!(
+        source(true, consumed("BREP.a.smbh", 9), &held),
+        [Some(body(FIRST))]
+    );
+    assert_eq!(source(true, consumed("BREP.a.smbh", 9), &[SECOND]), [None]);
+    assert_eq!(source(true, consumed("BREP.a.smbh", 8), &held), [None]);
+    assert_eq!(source(true, consumed("BREP.b.smbh", 9), &held), [None]);
+    assert_eq!(source(false, consumed("BREP.a.smbh", 9), &held), [None]);
 }

@@ -1088,7 +1088,7 @@ fn plan_histories(
         } = entry.kind
         else {
             if entry.evaluated() {
-                if stopped.is_empty() && at.iter().all(Option::is_some) {
+                if at.iter().any(Option::is_some) {
                     planned.push(Planned {
                         entry: index,
                         targets: at.clone(),
@@ -1135,21 +1135,23 @@ fn plan_histories(
                 }
             }
             // The items since this history last advanced have no state of it.
-            // One of an affected history, or that holds the state of every
-            // history, has no evaluation.
+            // One of an affected history, or that holds no other history, has
+            // no evaluation.
             let from = set[history];
             let mut removed = Vec::new();
             for (offset, mut item) in (from..).zip(planned.split_off(from)) {
                 let entry = &entries[item.entry];
-                if entry.moves == Moves::Holds
-                    || matches!(entry.kind, Kind::Bound { history, .. } if affected.contains(&history))
-                {
+                for &found in &affected {
+                    item.targets[found] = None;
+                }
+                let unread_here = match entry.kind {
+                    Kind::Bound { history, .. } => affected.contains(&history),
+                    _ => item.targets.iter().all(Option::is_none),
+                };
+                if unread_here {
                     unread.push(entry.feature.clone());
                     removed.push(offset);
                 } else {
-                    for &found in &affected {
-                        item.targets[found] = None;
-                    }
                     planned.push(item);
                 }
             }
@@ -1303,8 +1305,8 @@ enum Rule {
 /// The consumed bodies of the head of one history.
 #[derive(Default)]
 struct Consumed {
-    /// The timeline index of the first consumer of each body, by body-map
-    /// key, or `None` where no timeline item consumes it.
+    /// The timeline index of the consumer of each body, by body-map key, or
+    /// `None` where no timeline item consumes it.
     placed: BTreeMap<u64, Option<usize>>,
     /// The owner of each placed body, and how it takes it, by key.
     owners: BTreeMap<u64, (ProductDefinitionId, Rule)>,
@@ -1390,6 +1392,14 @@ fn history_owners(
 }
 
 impl Consumed {
+    /// The items at `positions` select the body of `key`. The body exists at
+    /// each of them, so the last of all consumes it and the earlier ones name
+    /// it as a target or as a kept tool.
+    fn select(&mut self, key: u64, positions: impl Iterator<Item = usize>) {
+        let last = self.placed.entry(key).or_default();
+        *last = (*last).max(positions.max());
+    }
+
     /// Records the history-only body-map pair `id` of `key`, whose selector
     /// is a body ordinal when `ordinal`.
     fn pair(&mut self, key: u64, id: String, ordinal: bool) {
@@ -2460,16 +2470,13 @@ impl<'r> Reader<'r, '_> {
                 entry.1.extend(&pair.definition);
                 entry.2.extend(&pair.container_owner);
             }
-            let consumer = binding
-                .consumers
-                .iter()
-                .filter_map(|consumer| positions.get(&(stream, *consumer)).copied())
-                .min();
-            let first = out[at].placed.entry(key).or_insert(consumer);
-            *first = match (*first, consumer) {
-                (Some(first), Some(consumer)) => Some(first.min(consumer)),
-                (first, consumer) => first.or(consumer),
-            };
+            out[at].select(
+                key,
+                binding
+                    .consumers
+                    .iter()
+                    .filter_map(|consumer| positions.get(&(stream, *consumer)).copied()),
+            );
         }
         let defined = self
             .ir
