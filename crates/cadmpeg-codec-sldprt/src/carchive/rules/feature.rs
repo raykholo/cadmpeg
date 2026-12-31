@@ -7857,6 +7857,22 @@ fn framed_end_at(r: &Reader<'_>, owner: Option<&str>, reach: usize) -> Option<us
     frame
 }
 
+/// The members of a framed block whose body opens with their `moUnitComponent_c`, written in place.
+const COMPONENT_MEMBERS: &[&str] = &[
+    "moCompEntGroup_c",
+    "moCompProfile_c",
+    "moCompEdge_c",
+    "moCompFace_c",
+];
+
+/// Whether an object of one of the classes `members` stands at `at`. The bytes of a value can equal
+/// the class tag of a component, so an object has to follow that tag.
+fn framed_member_at(r: &Reader<'_>, at: usize, members: &[&str]) -> bool {
+    isclass(r, at, members).unwrap_or(false)
+        && (!isclass(r, at, COMPONENT_MEMBERS).unwrap_or(false)
+            || r.body_at(at).is_ok_and(|body| objat(r, body)))
+}
+
 fn framed_members(
     r: &mut Reader<'_>,
     parts: &mut Vec<Ptr>,
@@ -7874,7 +7890,7 @@ fn framed_members(
             }
             return Err(bad(format!("framed block: no next object at +{}", r.p)));
         };
-        if let Some(at) = (r.p..frame).find(|&q| isclass(r, q, members).unwrap_or(false)) {
+        if let Some(at) = (r.p..frame).find(|&q| framed_member_at(r, q, members)) {
             r.jump(at)?;
             let part = r.ptr(None)?;
             let last = closes && part.obj_class() == members.last().copied();
