@@ -271,12 +271,7 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
                         };
                         continue;
                     }
-                    if r.zeros(r.p, 4)
-                        && r.p
-                            .checked_add(4)
-                            .is_some_and(|at| super::axis::tail_at(r, at))
-                    {
-                        // The axis of a line reference: its values can hold the bytes of a class tag.
+                    if led_axis_tail_at(r, r.p) {
                         break;
                     }
                     if byref_circle_tail_at(r, r.p) {
@@ -742,6 +737,15 @@ pub(super) fn bare_face_end(r: &mut Reader<'_>) -> Res<Option<usize>> {
     })
 }
 
+/// Whether u32 `0` and the axis of a line reference stand at `at`. The values of the axis can hold
+/// the bytes of a class tag.
+fn led_axis_tail_at(r: &Reader<'_>, at: usize) -> bool {
+    r.zeros(at, 4)
+        && at
+            .checked_add(4)
+            .is_some_and(|at| super::axis::tail_at(r, at))
+}
+
 fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
     const LINE_REF_BYTES: usize = 8 * LINE_REFERENCE_VALUES;
     const LINE_REF_NEXT: usize = LINE_REF_BYTES + 1;
@@ -751,6 +755,7 @@ fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
         if byref_tail_at(r, r.p).is_some()
             || byref_flag_tail_at(r, r.p)
             || byref_circle_tail_at(r, r.p)
+            || led_axis_tail_at(r, r.p)
         {
             break;
         }
@@ -1662,6 +1667,22 @@ mod tests {
         assert_eq!(gap(8, -1.0, 0), 8);
         assert_eq!(gap(12, 0.5, 0), 8);
         assert_eq!(gap(12, -1.0, 7), 8);
+    }
+
+    #[test]
+    fn a_line_axis_whose_point_holds_a_known_class_tag_ends_the_references_of_a_plane() {
+        let tail = |point: &str, direction: &str| {
+            let mut tail = Vec::new();
+            push_fields(
+                &mut tail,
+                &format!("00*4 f64:0.05 {point} f64:0.25 f64:0.5 {direction} 00 01 00*13"),
+            );
+            plane_with_tail(&tail)
+        };
+        let unit = "f64:0 f64:0 f64:1";
+        assert_eq!(tail("f64:0.125", unit), Ok(10));
+        assert_eq!(tail("00*4 01 80 a3 bf", unit), Ok(10));
+        assert_ne!(tail("00*4 01 80 a3 bf", "f64:0 f64:0 f64:2"), Ok(10));
     }
 
     /// The bytes left after a two-point axis with these references, or the stop.
