@@ -1485,7 +1485,7 @@ fn an_edge_that_ends_inside_neither_section_keeps_the_section_on_the_line() {
         let Some(SolvedCurveGeometry::Nurbs(section)) = approximate(ir, curve) else {
             panic!("a constant-parameter curve on a spline surface has an exact spline form");
         };
-        section.pole_rows().raw_points().clone()
+        section.pole_rows().raw_points()
     };
     assert_eq!(poles(&ir, &curve), poles(&free, &free_curve));
 }
