@@ -49,7 +49,7 @@ pub(super) fn face_list(r: &mut Reader<'_>, block: &[u8]) -> Res<Option<Vec<Ptr>
 
 /// Reads a feature pattern's null mark record and the face list after it, when both stand at the
 /// reader's position: the `suObList` of the pattern's seeds follows the eighteen zero bytes.
-/// Returns whether it read them.
+/// Returns whether it read them. No operand of the pattern keeps the faces, so it reports them.
 pub(super) fn face_list_after_null_mark(r: &mut Reader<'_>) -> Res<bool> {
     let count =
         r.p.checked_add(NULL_MARK)
@@ -71,6 +71,10 @@ pub(super) fn face_list_after_null_mark(r: &mut Reader<'_>) -> Res<bool> {
         return Err(bad(format!("pattern face list tail at +{}", r.p)));
     }
     r.skip(FACE_LIST_TAIL);
+    r.layout_assumptions.push(format!(
+        "a feature pattern lists {count} face(s) before its seed features: assume the seed \
+         features state all that it repeats"
+    ));
     Ok(true)
 }
 
@@ -85,8 +89,9 @@ mod tests {
     /// A face component of `swVersion` 10000 with a null reference.
     const FACE: &str = "01 80 02 80 02 00*42 00 00 00";
 
-    /// Whether the fields hold a face list after a null mark record, and the bytes after it.
-    fn read(fields: &str) -> Result<(bool, usize), Stop> {
+    /// Whether the fields hold a face list after a null mark record, the bytes after it and the
+    /// number of assumptions that report the faces.
+    fn read(fields: &str) -> Result<(bool, usize, usize), Stop> {
         let mut bytes = Vec::new();
         push_fields(&mut bytes, fields);
         let classes = HashMap::from([
@@ -96,7 +101,8 @@ mod tests {
         ]);
         read_with_classes(&bytes, classes, 9, Some(10_000), |reader| {
             let read = face_list_after_null_mark(reader)?;
-            Ok((read, bytes.len() - reader.p))
+            let assumed = reader.layout_assumptions.len();
+            Ok((read, bytes.len() - reader.p, assumed))
         })
     }
 
@@ -105,12 +111,12 @@ mod tests {
         let list = "03 80 00 00";
         assert_eq!(
             read(&format!("00*42 u32:2 {FACE} {FACE} 00*18 {list}")),
-            Ok((true, 4))
+            Ok((true, 4, 1))
         );
         let empty = format!("00*64 {list}");
-        assert_eq!(read(&empty), Ok((false, 68)));
+        assert_eq!(read(&empty), Ok((false, 68, 0)));
         let short = format!("00*41 u32:1 {FACE} 00*18 {list}");
-        assert!(matches!(read(&short), Ok((false, _))));
+        assert!(matches!(read(&short), Ok((false, _, 0))));
         for tail in ["00*17", "00*17 01"] {
             let stop = read(&format!("00*42 u32:1 {FACE} {tail} {list}"));
             assert!(

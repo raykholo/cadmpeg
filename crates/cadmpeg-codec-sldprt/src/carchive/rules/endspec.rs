@@ -1444,7 +1444,8 @@ mod tests {
     fn an_end_takes_the_direction_of_the_reference_axis_before_its_header() {
         let read = |length: &str, tail: &str| {
             let axis = format!(
-                "00*4 {length} f64:1 f64:2 f64:3 f64:0 f64:1 f64:0 {tail} 03 00 {ONE_DIRECTION}"
+                "00*4 {length} f64:1 f64:2 f64:3 f64:0 f64:1 f64:0 {tail} 03 00 {ONE_DIRECTION} \
+                 u32:0 u32:0"
             );
             let mut bytes = Vec::new();
             push_fields(&mut bytes, &axis);
@@ -1466,6 +1467,36 @@ mod tests {
         ] {
             assert_eq!(read(length, tail), None, "{length} {tail}");
         }
+    }
+
+    /// The direction names a reference axis, whose handle block, eight zero bytes and axis follow
+    /// it.
+    #[test]
+    fn an_end_along_a_reference_axis_keeps_its_direction() {
+        let read = |word: u32| {
+            let fields = format!(
+                "04 80 u32:1 u16:1 05 80 06 80 03 80 02 00 00 00 00*39 u32:7 u32:8 00 00 01 00*7 \
+                 u32:225 00*12 i32:-12345 i32:-12345 i32:-12345 00*4 u32:9000 00*12 ff*4 00*8 \
+                 f64:0.5 f64:0.125 f64:0.25 f64:0.375 f64:0.6 f64:0 f64:-0.8 00 u32:{word} 00 \
+                 03 00 {ONE_DIRECTION} u32:0 u32:0 {NEXT}"
+            );
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &fields);
+            let classes = HashMap::from([
+                (2, "moFromEndSpec_c".into()),
+                (3, "moUnitComponent_c".into()),
+                (4, "moDirectionSpec_c".into()),
+                (5, "moLineRef_w".into()),
+                (6, "moCompRefAxis_c".into()),
+            ]);
+            read_with_classes(&bytes, classes, 9, Some(9_000), |reader| {
+                endspec(reader)?;
+                let direction = reader.end_specs.last().and_then(|end| end.direction);
+                Ok::<_, Stop>((bytes.len() - reader.p, direction))
+            })
+        };
+        assert_eq!(read(1), Ok((10, Some([0.6, 0.0, -0.8]))));
+        assert!(matches!(read(2), Err(Stop::Bad(_))));
     }
 
     #[test]

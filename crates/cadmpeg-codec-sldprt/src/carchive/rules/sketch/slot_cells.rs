@@ -10,20 +10,23 @@ use super::super::feature::objat;
 const CELLS: usize = 6;
 /// The bytes of a handle's u16 index.
 const INDEX: usize = 2;
-/// The bytes of the i32 `-1` after it.
-const MINUS_ONE: usize = 4;
+/// The bytes of the i32 after it.
+const MARK: usize = 4;
+/// The i32 `-1` or `-2` that a handle writes there.
+const MARKS: [u32; 2] = [0xffff_ffff, 0xffff_fffe];
 
-/// Whether six packed handle cells stand at `at`: each an object tag, a u16 index and i32 `-1`,
-/// and the next cell at once.
+/// Whether six packed handle cells stand at `at`: each an object tag, a u16 index and i32 `-1` or
+/// `-2`, and the next cell at once.
 pub(super) fn packed_at(reader: &Reader<'_>, at: usize) -> bool {
     let end = (0..CELLS).try_fold(at, |cell, _| {
         if !objat(reader, cell) {
             return None;
         }
-        let minus_one = reader.body_at(cell).ok()?.checked_add(INDEX)?;
-        reader
-            .ffs(minus_one, MINUS_ONE)
-            .then(|| minus_one.checked_add(MINUS_ONE))
+        let mark_at = reader.body_at(cell).ok()?.checked_add(INDEX)?;
+        let mark = reader.pu32(mark_at).ok()?;
+        MARKS
+            .contains(&mark)
+            .then(|| mark_at.checked_add(MARK))
             .flatten()
     });
     end.is_some()
@@ -58,6 +61,7 @@ mod tests {
     #[test]
     fn a_slot_with_packed_cells_reads_all_six_after_its_short_head() {
         assert_eq!(left(PACKED_VERSION, 64, "ff*4"), Some(LEFT));
+        assert_eq!(left(PACKED_VERSION, 64, "i32:-2"), Some(LEFT));
     }
 
     #[test]

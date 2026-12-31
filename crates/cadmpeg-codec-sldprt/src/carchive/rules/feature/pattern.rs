@@ -778,6 +778,11 @@ fn pattern_fields(
             return Ok(count);
         }
         if flagged_stream_end_at(reader, reader.p) {
+            reader.layout_assumptions.push(
+                "linear pattern: assume the flag byte `1` among the last bytes of the stream has \
+                 no effect on the copies"
+                    .to_owned(),
+            );
             reader.p = reader.len();
             return Ok(count);
         }
