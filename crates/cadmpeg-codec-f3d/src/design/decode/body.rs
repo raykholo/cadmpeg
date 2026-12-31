@@ -1416,8 +1416,8 @@ pub(crate) struct DecodedBodyVisibility {
 pub(crate) struct DecodedBodyVisibilities {
     /// The bodies whose browser node states their visibility.
     pub(crate) nodes: HashMap<(String, u64), DecodedBodyVisibility>,
-    /// The display members of the bodies without such a node. `None` marks
-    /// a body whose browser nodes or display flags disagree.
+    /// The display members that state the visibility of the bodies without
+    /// such a node. `None` marks a body whose visibility is not read.
     pub(crate) displays: HashMap<(String, u64), Option<BodyDisplay>>,
 }
 
@@ -1550,13 +1550,25 @@ pub(crate) fn decode_all_body_visibility(
         .map(|node| node.entity_suffix)
         .collect::<std::collections::HashSet<_>>();
         let displays = body_displays(bytes, &metadata)?;
+        let flag_decides = crate::design::decode::presentation::scan_bodies_of_undeciding_nodes(
+            scan,
+            &entry.name,
+            bytes,
+            &metadata,
+        )?;
         for record in selected_body_map_records(bytes, &metadata)? {
             for binding in record.bindings {
                 let key = record.blob_name.clone();
                 let display = displays.get(&binding.entity_suffix).copied();
                 let Some(node) = hidden_by_entity.get(&binding.entity_suffix) else {
-                    let agreed = !node_entities.contains(&binding.entity_suffix);
-                    out.add_display((key, binding.asm_key), display.filter(|_| agreed));
+                    let ambiguous = node_entities.contains(&binding.entity_suffix);
+                    out.add_display(
+                        (key, binding.asm_key),
+                        display.filter(|display| {
+                            !ambiguous
+                                && (display.shown || flag_decides.contains(&binding.entity_suffix))
+                        }),
+                    );
                     continue;
                 };
                 let stream = entry.name.clone();

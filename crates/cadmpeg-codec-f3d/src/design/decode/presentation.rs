@@ -4,7 +4,7 @@
 use crate::bytes::lp_utf16_bounded;
 use cadmpeg_core::decode::u64_from_index;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_core::CodecError;
@@ -177,6 +177,58 @@ fn browser_node_records_from_frames(
         });
     }
     Ok(out)
+}
+
+/// The body entities of a stream in which no browser node states a
+/// visibility: every registered node is read, names a body of its own, and
+/// has second flag `0`. Empty for every other stream.
+pub(super) fn scan_bodies_of_undeciding_nodes(
+    scan: &ContainerScan,
+    entry_name: &str,
+    bytes: &[u8],
+    meta: &crate::metastream::MetaStream,
+) -> Result<HashSet<u64>, CodecError> {
+    let registered = meta
+        .types
+        .iter()
+        .filter(|row| {
+            row.type_guid
+                .as_str()
+                .eq_ignore_ascii_case(BROWSER_NODE_TYPE_GUID)
+        })
+        .map(|row| row.entities.values().count())
+        .sum::<usize>();
+    let frames = scan_typed_primary_frames(
+        scan,
+        entry_name,
+        meta,
+        BROWSER_NODE_TYPE_GUID,
+        "browser-node",
+    )?;
+    let nodes = frames.iter().map(|frame| {
+        let record = bytes
+            .get(frame.start..frame.end)
+            .filter(|_| frame.design_type.version == BROWSER_NODE_TYPE_VERSION)?;
+        let (_, after_guid) = browser_node_guid(record)?;
+        let &[0 | 1, second @ (0 | 1), 1] = record.get(after_guid..after_guid + 3)? else {
+            return None;
+        };
+        Some((View::u64_le_at(record, after_guid + 3)?, second == 1))
+    });
+    Ok(bodies_of_undeciding_nodes(registered, nodes))
+}
+
+/// [`scan_bodies_of_undeciding_nodes`] from the count of registered nodes and
+/// the body entity and second flag of each node that is read.
+fn bodies_of_undeciding_nodes(
+    registered: usize,
+    nodes: impl Iterator<Item = Option<(u64, bool)>>,
+) -> HashSet<u64> {
+    nodes
+        .map(|node| node.filter(|(_, second)| !second).map(|(body, _)| body))
+        .collect::<Option<HashSet<_>>>()
+        .filter(|bodies| bodies.len() == registered)
+        .unwrap_or_default()
 }
 
 /// The LP-UTF16 GUID that a browser-node record stores after its ten zero
@@ -1010,7 +1062,7 @@ pub(crate) fn collect_body_presentation_names(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     use super::{
         body_presentations, browser_node_records, presentation_scene_node_guids,
@@ -1040,6 +1092,24 @@ mod tests {
     ) -> Option<super::PresentationMaterial> {
         super::bare_presentation_material(bytes, start, end, entity_suffix, &HashMap::new(), &[])
             .unwrap()
+    }
+
+    #[test]
+    fn nodes_state_no_visibility_only_when_all_are_read_with_second_flag_zero() {
+        let bodies = |registered, nodes: &[Option<(u64, bool)>]| {
+            super::bodies_of_undeciding_nodes(registered, nodes.iter().copied())
+        };
+        let zero = |body| Some((body, false));
+        assert_eq!(bodies(2, &[zero(7), zero(9)]), HashSet::from([7, 9]));
+        for (registered, nodes) in [
+            (0, vec![]),
+            (3, vec![zero(7), zero(9)]),
+            (2, vec![zero(7), None]),
+            (2, vec![zero(7), zero(7)]),
+            (2, vec![zero(7), Some((9, true))]),
+        ] {
+            assert_eq!(bodies(registered, &nodes), HashSet::new(), "{nodes:?}");
+        }
     }
 
     #[test]

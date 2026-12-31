@@ -5812,8 +5812,7 @@ struct ModelStream {
 /// The bodies of a BREP stream whose visibility no browser node states.
 #[derive(Clone, Copy, Default)]
 struct DisplayAlone {
-    /// Hidden by the display flag of a record version without a settled
-    /// meaning.
+    /// Hidden by the display flag.
     assumed: usize,
     /// Stated by no flag that is read.
     unread: usize,
@@ -5821,8 +5820,7 @@ struct DisplayAlone {
 
 impl DisplayAlone {
     fn add(&mut self, display: Option<crate::records::bodies::BodyDisplay>) {
-        self.assumed +=
-            usize::from(display.is_some_and(|display| !display.is_settled() && !display.shown));
+        self.assumed += usize::from(display.is_some_and(|display| !display.shown));
         self.unread += usize::from(display.is_none());
     }
 
@@ -5830,14 +5828,13 @@ impl DisplayAlone {
         let mut losses = Vec::new();
         if self.assumed != 0 {
             losses.push(F3dLossCode::BodyVisibilityAssumed.note(format!(
-                "{} body or bodies without a deciding browser node are hidden by a body-presentation record of a type version other than {}; its display flag is assumed to mean what it means in that version (DR-4238).",
-                self.assumed,
-                crate::records::presentation::BODY_PRESENTATION_TYPE_VERSION
+                "{} body or bodies are hidden by their display flag alone: no browser node of a body in the design states a visibility, and the flag is assumed to state it.",
+                self.assumed
             )));
         }
         if self.unread != 0 {
             losses.push(F3dLossCode::BodyVisibilityUnread.note(format!(
-                "The visibility of {} body or bodies is not read: neither one browser node nor one display flag states it; they are assumed to be shown.",
+                "The visibility of {} body or bodies is not read: no browser node states it, and no display flag that is read shows them; they are assumed to be shown.",
                 self.unread
             )));
         }

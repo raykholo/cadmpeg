@@ -64,28 +64,50 @@ fn the_display_flag_hides_a_body() {
     assert_eq!(count_losses(&hidden, F3dLossCode::BodyDisplayAssumed), 0);
 }
 
-/// A browser node whose second byte is `0`, and an absent one, leave the
-/// visibility to the display flag. No native record then says that the node
-/// shows the body.
+/// The visibility of the one body, without a native record, and the counts of
+/// the assumed and of the unread visibility.
+fn visibility_without_a_record(display: Display) -> (Option<bool>, usize, usize) {
+    let result = design(display);
+    assert!(f3d_native(result.ir()).body_visibilities.is_empty());
+    (
+        visible(&result),
+        count_losses(&result, F3dLossCode::BodyVisibilityAssumed),
+        count_losses(&result, F3dLossCode::BodyVisibilityUnread),
+    )
+}
+
+/// The second byte of the only browser node is `0`, so no node states a
+/// visibility and the display flag does. Version 12 stores no flag that is
+/// read.
 #[test]
-fn the_display_flag_alone_states_the_visibility_without_a_deciding_node() {
-    for node in [Some([0, 0]), Some([1, 0]), None] {
-        for (flag, shown) in [(0, false), (1, true)] {
-            let display = Display {
-                flag,
-                node,
-                ..SHOWN
-            };
-            let result = design(display);
-            assert_eq!(visible(&result), Some(shown), "{node:?} {flag}");
-            assert!(f3d_native(result.ir()).body_visibilities.is_empty());
-            for code in [
-                F3dLossCode::BodyVisibilityUnread,
-                F3dLossCode::BodyVisibilityAssumed,
-            ] {
-                assert_eq!(count_losses(&result, code), 0, "{node:?} {flag}");
-            }
-        }
+fn the_display_flag_decides_in_a_design_whose_nodes_state_no_visibility() {
+    for (version, flag, expected) in [
+        (19, 1, (Some(true), 0, 0)),
+        (19, 0, (Some(false), 1, 0)),
+        (18, 0, (Some(false), 1, 0)),
+        (12, 0, (None, 0, 1)),
+    ] {
+        let display = Display {
+            version,
+            flag,
+            node: Some([0, 0]),
+            ..SHOWN
+        };
+        let stated = visibility_without_a_record(display);
+        assert_eq!(stated, expected, "version {version} flag {flag}");
+    }
+}
+
+/// A design without a browser node does not hide a body by its display flag.
+#[test]
+fn a_cleared_display_flag_without_a_browser_node_is_an_unread_visibility() {
+    for (flag, expected) in [(1, (Some(true), 0, 0)), (0, (None, 0, 1))] {
+        let display = Display {
+            flag,
+            node: None,
+            ..SHOWN
+        };
+        assert_eq!(visibility_without_a_record(display), expected, "{flag}");
     }
 }
 
@@ -97,31 +119,6 @@ fn a_deciding_node_hides_a_body_with_a_set_display_flag() {
     });
     assert_eq!(visible(&result), Some(false));
     assert_eq!(stored_flags(&result), (false, Some(true)));
-}
-
-/// Version 12 stores no display members that are read, and version 18 stores
-/// members with an assumed meaning.
-#[test]
-fn a_body_without_a_deciding_node_charges_an_unread_and_an_assumed_flag() {
-    for (version, stated, unread, assumed) in [(12, None, 1, 0), (18, Some(false), 0, 1)] {
-        let result = design(Display {
-            version,
-            flag: 0,
-            node: Some([0, 0]),
-            ..SHOWN
-        });
-        assert_eq!(visible(&result), stated, "version {version}");
-        assert_eq!(
-            count_losses(&result, F3dLossCode::BodyVisibilityUnread),
-            unread,
-            "version {version}"
-        );
-        assert_eq!(
-            count_losses(&result, F3dLossCode::BodyVisibilityAssumed),
-            assumed,
-            "version {version}"
-        );
-    }
 }
 
 #[test]

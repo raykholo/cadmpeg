@@ -445,9 +445,9 @@ pub(crate) enum F3dLossCode {
     BodyOpacityNative,
     /// Body display members of a record version without a settled meaning, or the opacity of painted faces or transparent colours, are assumed.
     BodyDisplayAssumed,
-    /// Neither a browser node nor a display flag states the visibility of a body; the body is assumed to be shown.
+    /// No browser node states the visibility of a body and no display flag shows it; the body is assumed to be shown.
     BodyVisibilityUnread,
-    /// The display flag of a record version without a settled meaning alone hides a body; its meaning is assumed.
+    /// The display flag alone hides a body in a design whose browser nodes state no visibility.
     BodyVisibilityAssumed,
     /// A body-override appearance replaced a different appearance that the body's material assignment names; the override is assumed to take precedence.
     BodyOverridePrecedenceAssumed,
@@ -2608,7 +2608,9 @@ impl F3dLossCode {
             Self::SettingsLengthUnitCustomAssumed => Severity::Warning,
             Self::SettingsLengthUnitRecordZeroAssumed => Severity::Warning,
             Self::SettingsLengthUnitPrefixAssumed => Severity::Warning,
-            Self::SceneOverrideAmbiguous | Self::SceneOverrideUnbound => Severity::Info,
+            Self::SceneOverrideAmbiguous
+            | Self::SceneOverrideUnbound
+            | Self::BodyVisibilityUnread => Severity::Info,
             Self::ScopeOutputOwnerMismatch | Self::ScopeSketchOwnerMismatch => Severity::Warning,
             Self::WriterAppearancePropertiesOmitted => Severity::Warning,
             Self::WriterProceduralReduced => Severity::Warning,
@@ -2912,7 +2914,6 @@ impl F3dLossCode {
             | Self::FaceAppearanceAmbiguous
             | Self::BodyOpacityNative
             | Self::BodyDisplayAssumed
-            | Self::BodyVisibilityUnread
             | Self::BodyVisibilityAssumed
             | Self::BodyOverridePrecedenceAssumed
             | Self::BodyOverrideSuperseded
