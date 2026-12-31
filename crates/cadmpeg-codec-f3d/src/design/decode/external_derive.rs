@@ -22,8 +22,10 @@ pub(crate) const EXTERNAL_DERIVE_TYPE: &str = "8ACBA2E5-5A4C-4438-8351-276DE96E6
 /// Native kind of the timeline item of a derive record that creates
 /// component occurrences only.
 pub(crate) const DERIVED_COMPONENT: &str = "DerivedComponent";
-/// Record version of the derive record.
+/// Record version of the derive record whose whole frame is read.
 const EXTERNAL_DERIVE_VERSION: u32 = 4;
+/// Record versions of the derive record that open with the same result run.
+const RESULT_VERSIONS: std::ops::RangeInclusive<u32> = 3..=EXTERNAL_DERIVE_VERSION;
 /// Type GUID of a component record.
 const COMPONENT_TYPE: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
 /// Type GUID of a body element.
@@ -106,20 +108,27 @@ fn registered_derive(
     frame: &CachedDesignPrimaryFrame,
     bytes: &[u8],
 ) -> Option<DesignExternalDerive> {
-    let design_type = meta.types.get(frame.type_ordinal)?;
-    if design_type.version != EXTERNAL_DERIVE_VERSION
-        || design_type.module != DESIGN_MODULE_FUSION
-        || !design_type
-            .type_guid
-            .as_str()
-            .eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE)
-    {
+    if derive_version(meta, frame)? != EXTERNAL_DERIVE_VERSION {
         return None;
     }
     parse_frame(
         bytes.get(frame.start..frame.member_end)?,
         u32::try_from(frame.entity_id).ok()?,
     )
+}
+
+/// The registered record version of `frame` when its type is the derive type.
+fn derive_version(
+    meta: &crate::metastream::MetaStream,
+    frame: &CachedDesignPrimaryFrame,
+) -> Option<u32> {
+    let design_type = meta.types.get(frame.type_ordinal)?;
+    (design_type.module == DESIGN_MODULE_FUSION
+        && design_type
+            .type_guid
+            .as_str()
+            .eq_ignore_ascii_case(EXTERNAL_DERIVE_TYPE))
+    .then_some(design_type.version)
 }
 
 /// The host bodies among the results of each derive record of one Design
@@ -150,21 +159,38 @@ pub(super) fn result_bodies(
     }
     Ok(frames
         .iter()
-        .filter_map(|frame| registered_derive(&meta, frame, bytes))
-        .filter_map(|derive| {
+        .filter(|frame| {
+            derive_version(&meta, frame).is_some_and(|version| RESULT_VERSIONS.contains(&version))
+        })
+        .filter_map(|frame| {
+            let results = derive_results(
+                bytes.get(frame.start..frame.member_end)?,
+                u32::try_from(frame.entity_id).ok()?,
+            )?;
             let mut bodies = Vec::new();
-            for result in derive.results {
+            for result in results {
                 if *known.get(&result)? {
                     bodies.push(result);
                 }
             }
-            Some((u64::from(derive.record_index), bodies))
+            Some((frame.entity_id, bodies))
         })
         .collect())
 }
 
-/// Reads the primary frame of a derive record, or `None` when it is not one.
-pub(crate) fn parse_frame(frame: &[u8], record_index: u32) -> Option<DesignExternalDerive> {
+/// The host result entities of a derive record of any of [`RESULT_VERSIONS`],
+/// or `None` when the frame is not one.
+fn derive_results(frame: &[u8], record_index: u32) -> Option<Vec<u64>> {
+    let (results, at) = result_run(frame, record_index)?;
+    source_asset(frame, at)?;
+    (at..frame.len())
+        .any(|at| lp_utf16(frame, at).is_some_and(|(text, _)| text == KIND))
+        .then_some(results)
+}
+
+/// The indexed header and the counted result run at the start of a derive
+/// record, and the offset after the run.
+fn result_run(frame: &[u8], record_index: u32) -> Option<(Vec<u64>, usize)> {
     let (tag, after_tag) = lp_ascii(frame, 0)?;
     if tag.len() != 3
         || !tag.bytes().all(|byte| byte.is_ascii_digit())
@@ -194,11 +220,22 @@ pub(crate) fn parse_frame(frame: &[u8], record_index: u32) -> Option<DesignExter
         results.push(target);
         at = end;
     }
-    let asset_end = at.checked_add(ASSET_SEARCH)?;
-    let (source_asset_guid, after_asset) = (at..asset_end).find_map(|start| {
+    Some((results, at))
+}
+
+/// The source asset GUID that follows the result run, and the offset after it.
+fn source_asset(frame: &[u8], at: usize) -> Option<(String, usize)> {
+    (at..at.checked_add(ASSET_SEARCH)?).find_map(|start| {
         let (text, end) = lp_utf16(frame, start)?;
         guid_text(&text).then_some((text, end))
-    })?;
+    })
+}
+
+/// Reads the primary frame of a derive record of version
+/// [`EXTERNAL_DERIVE_VERSION`], or `None` when it is not one.
+pub(crate) fn parse_frame(frame: &[u8], record_index: u32) -> Option<DesignExternalDerive> {
+    let (results, at) = result_run(frame, record_index)?;
+    let (source_asset_guid, after_asset) = source_asset(frame, at)?;
     let (_, after_root) = external_element(frame, after_asset)?;
     if *frame.get(after_root)? != 0 {
         return None;

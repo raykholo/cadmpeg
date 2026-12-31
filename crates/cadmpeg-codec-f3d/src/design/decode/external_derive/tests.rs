@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{guid_text, parse_frame, DesignExternalDerive};
+use super::{derive_results, guid_text, parse_frame, DesignExternalDerive};
 
 const ASSET: &str = "11111111-2222-3333-4444-555555555555";
 const COMPONENT_TYPE: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
@@ -106,6 +106,29 @@ fn derive_record_lists_every_result_entity() {
     let derive = parse_frame(&frame(202, &[226, 287, 326]), 202).unwrap();
     assert_eq!(derive.results, [226, 287, 326]);
     assert_eq!(derive.source_asset_guid, ASSET);
+}
+
+#[test]
+fn both_record_versions_open_with_the_same_result_run() {
+    let current = frame(202, &[226, 287, 326]);
+    // Version 3 stores the source name once.
+    let mut earlier = current.clone();
+    let name = utf16("source");
+    let at = earlier
+        .windows(name.len())
+        .position(|window| window == name.as_slice())
+        .unwrap();
+    earlier.drain(at..at + name.len());
+    for bytes in [&current, &earlier] {
+        assert_eq!(derive_results(bytes, 202), Some(vec![226, 287, 326]));
+        assert_eq!(derive_results(bytes, 203), None);
+    }
+    let kind = utf16("ExternalDerived");
+    let at = earlier
+        .windows(kind.len())
+        .position(|window| window == kind.as_slice())
+        .unwrap();
+    assert_eq!(derive_results(&earlier[..at], 202), None);
 }
 
 #[test]
