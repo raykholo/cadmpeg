@@ -422,18 +422,37 @@ fn vertex_trailer_at(r: &Reader<'_>, at: usize) -> bool {
     }) && zero_word(4)
 }
 
-/// The hop count of the edge reference whose header stands before the vertex reference that is
-/// being read.
-fn edge_hops_around_vertex(r: &Reader<'_>) -> Option<u32> {
+/// The hop count of the reference of class `class` whose header stands before the vertex
+/// reference that is being read.
+fn hops_around_vertex(r: &Reader<'_>, class: &str) -> Option<u32> {
     const COUNT_AT: usize = 8;
     let [.., (outer, _), (_, vertex)] = r.open.as_slice() else {
         return None;
     };
-    if &**outer != "moEdgeRef_c" {
+    if &**outer != class {
         return None;
     }
     let header = vertex.checked_sub(VERTEX_HEADER)?;
     r.pu32(header.checked_add(COUNT_AT)?).ok()
+}
+
+/// Whether the `further` hops before the reader's position, in a file whose `swVersion` is below
+/// 10000, are those of the face reference around the vertex reference: the face counts them, or
+/// them and the null pointer at the position, and zero bytes follow.
+fn face_hops_end(r: &Reader<'_>, further: u32) -> bool {
+    const NULL_HOP: usize = 2;
+    before_named_string(r)
+        && hops_around_vertex(r, "moFaceRef_c").is_some_and(|counted| {
+            let nulls = match counted.checked_sub(further) {
+                Some(0) => 0,
+                Some(1) => NULL_HOP,
+                _ => return false,
+            };
+            r.zeros(r.p, nulls)
+                && r.p
+                    .checked_add(nulls)
+                    .is_some_and(|at| r.zeros(at, TRAILER_LEAD))
+        })
 }
 
 /// The bytes of one point of a vertex reference: three f64.
@@ -514,6 +533,11 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
                 .ok_or_else(|| bad("vertex ref hop count"))?;
         }
     }
+    if let Some(end) = own_hops.take_if(|_| face_hops_end(r, further_hops)) {
+        // The vertex ends with four zero bytes and the point count 0 before the face's hops.
+        r.restore(end);
+        return Ok(V::from(cnt));
+    }
     if r.eq(r.p, &LAST_HOP_SEPARATOR)
         && r.p
             .checked_add(LAST_HOP_SEPARATOR.len())
@@ -524,7 +548,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
     if !vertex_trailer_at(r, r.p) {
         if before_named_string(r)
             && r.zeros(r.p, REF_TRAILER_BEFORE_10000)
-            && edge_hops_around_vertex(r) == Some(further_hops)
+            && hops_around_vertex(r, "moEdgeRef_c") == Some(further_hops)
         {
             if let Some(end) = own_hops {
                 // The further hops and the four zero bytes after them are the edge's.

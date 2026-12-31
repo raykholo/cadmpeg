@@ -60,10 +60,20 @@ const HOP: &str = "01 80 02 80 00*6";
 /// Reads a vertex reference of one hop, then `tail`, which stands in an edge reference of
 /// `edge_hops` hops. Returns where the vertex reference ends.
 fn vertex_end(version: u32, edge_hops: u32, tail: &str) -> Result<usize, Stop> {
+    held_vertex_end("moEdgeRef_c", version, edge_hops, tail)
+}
+
+/// [`vertex_end`] in a reference of class `outer` and of `hops` hops.
+fn held_vertex_end(
+    outer: &'static str,
+    version: u32,
+    hops: u32,
+    tail: &str,
+) -> Result<usize, Stop> {
     let mut bytes = Vec::new();
     push_fields(
         &mut bytes,
-        &format!("00*8 u32:{edge_hops} 00*24 03 80 ff*8 u32:1 00*26 {HOP} {tail}"),
+        &format!("00*8 u32:{hops} 00*24 03 80 ff*8 u32:1 00*26 {HOP} {tail}"),
     );
     let classes = HashMap::from([
         (1, "moSurfaceIdRep_c".into()),
@@ -71,7 +81,7 @@ fn vertex_end(version: u32, edge_hops: u32, tail: &str) -> Result<usize, Stop> {
         (3, "moVertexRef_c".into()),
     ]);
     read_with_classes(&bytes, classes, 9, Some(version), |reader| {
-        reader.open.push(("moEdgeRef_c".into(), 0));
+        reader.open.push((outer.into(), 0));
         reader.open.push(("moVertexRef_c".into(), 36));
         reader.p = 38;
         vertexref(reader).map(|_| reader.p)
@@ -91,6 +101,20 @@ fn a_vertex_ends_before_the_hops_that_its_edge_counts() {
             vertex_end(version, count, &hops),
             Err(Stop::Bad(_))
         ));
+    }
+}
+
+/// The last hop that a face counts can be a null pointer.
+#[test]
+fn a_vertex_ends_before_the_hops_that_its_face_counts() {
+    let hops = format!("00*8 {HOP} {HOP} 00*2 00*8 07*8");
+    for counted in [2, 3] {
+        let end = held_vertex_end("moFaceRef_c", 9000, counted, &hops);
+        assert_eq!(end, Ok(VERTEX_LEAD + 8), "{counted}");
+    }
+    for (version, counted) in [(9000, 1), (9000, 4), (12_000, 3)] {
+        let end = held_vertex_end("moFaceRef_c", version, counted, &hops);
+        assert!(matches!(end, Err(Stop::Bad(_))), "{version} {counted}");
     }
 }
 
