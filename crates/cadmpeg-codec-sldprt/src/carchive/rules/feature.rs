@@ -53,6 +53,7 @@ mod offset_block;
 mod own_bytes;
 pub(crate) mod pattern;
 pub(crate) mod ref_plane;
+mod revolve_axis;
 mod revolve_head;
 mod short_head;
 mod sketched_bend;
@@ -1413,16 +1414,18 @@ fn cut_item_lead(r: &Reader<'_>, end: usize) -> Res<bool> {
             .is_some_and(|len| r.zeros(after, len)))
 }
 
-/// The u32 `0` (in files of `swVersion` 16000 and above), the seven f64 and the zero byte that end
-/// a revolve's axis reference. An axis reference that holds a `moCompRefAxis_c` has read them in its
-/// jump to the next object, so the reader already stands at the `moRevEndSpec_c` and nothing is left
-/// to read.
+/// The u32 `0` (in files of `swVersion` 16000 and above, and the end of a handle block with two
+/// i32 `-12345`), the seven f64 and the zero byte that end a revolve's axis reference. An axis
+/// reference that holds a `moCompRefAxis_c` can have read them in its jump to the next object, so
+/// the reader already stands at the `moRevEndSpec_c` and nothing is left to read.
 fn revolve_axis_tail(reader: &mut Reader<'_>) -> Res<()> {
     if isclass(reader, reader.p, &["moRevEndSpec_c"])? {
         return Ok(());
     }
     if ver_or(reader, 99999) >= 16000 {
         reader.expect_zeros(4, "revolve u32 0")?;
+    } else {
+        revolve_axis::handle_rest(reader)?;
     }
     for _ in 0..7 {
         reader.f64()?;
