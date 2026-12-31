@@ -452,6 +452,8 @@ A placement frame is valid only when its complete member sequence closes at the 
 
 A `.f3z` is a ZIP archive holding `Manifest.json`, `DesignDescription.json`, and one member per document. A 3D design member has extension `.f3d`. A drawing member has extension `.f2d`. A single F3D stores its reference metadata in the entries and manifest extension of §1.4.
 
+A member whose active asset folder is `MachineAsset[Active]` is the machine of a manufacturing setup. When no occurrence places that member, it is no part of the assembly.
+
 `Manifest.json` is the single-member object `{"root":"<file>.f3d"}` naming the root document's member.
 
 The root member can instead be an F2D drawing. In this form, the root design object has `contentType` `f2d` and one `DERIVED` reference to the design object whose `contentType` is `f3d`. That referenced object's `relativePath` names the archive's derived 3D model member. The drawing payload and the derived model are separate documents. The model does not contain the drawing sheets, views, dimensions, or annotations.

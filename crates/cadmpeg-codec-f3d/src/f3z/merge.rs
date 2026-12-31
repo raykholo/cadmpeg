@@ -643,6 +643,8 @@ impl MergeSession<'_, '_> {
         losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     ) -> Result<(), CodecError> {
         let mut parts = std::collections::BTreeMap::new();
+        let mut machines = std::collections::BTreeMap::new();
+        let mut named = std::collections::BTreeSet::new();
         let nested = self.component_path_tables.iter().map(|(_, table)| table);
         for table in std::iter::once(table).chain(nested) {
             for reference in &table.references {
@@ -658,6 +660,27 @@ impl MergeSession<'_, '_> {
                 }
                 let label = xref::design_for(table, reference)
                     .map_or(path, |design| design.display_name.as_str());
+                let machine = match machines.get(path) {
+                    Some(machine) => *machine,
+                    None => {
+                        let machine = self.is_machine(path)?;
+                        machines.insert(path.to_owned(), machine);
+                        machine
+                    }
+                };
+                if machine {
+                    let omitted = format!("xref {}: ", reference.id);
+                    losses.retain(|loss| {
+                        loss.code != F3dLossCode::XrefOccurrenceUnplaced.kind()
+                            || !loss.message.starts_with(&omitted)
+                    });
+                    if named.insert(path.to_owned()) {
+                        losses.push(F3dLossCode::XrefMachineUnplaced.note(format!(
+                            "xref {label}: {path} is the machine of a manufacturing setup; no occurrence places it, so it is no part of the assembly"
+                        )));
+                    }
+                    continue;
+                }
                 if !parts.contains_key(path) {
                     let names =
                         match self
@@ -678,6 +701,23 @@ impl MergeSession<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether the active asset of the archive member `path` is a machine.
+    fn is_machine(&self, path: &str) -> Result<bool, CodecError> {
+        const FOLDER: &str = "MachineAsset[Active]/";
+        match self
+            .session
+            .archive
+            .with_member_scan(self.scan, path, |scan| {
+                Ok(scan
+                    .entries
+                    .iter()
+                    .any(|entry| entry.name.starts_with(FOLDER)))
+            }) {
+            Err(error) if !matches!(error, CodecError::ResourceLimit(_)) => Ok(false),
+            read => read,
+        }
     }
 
     /// Merges each followed derive source as a member definition.

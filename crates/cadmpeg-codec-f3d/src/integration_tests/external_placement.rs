@@ -143,3 +143,61 @@ fn unadmitted_existing_references_report_one_identity_warning_each() {
     ));
     assert_valid(&result);
 }
+
+/// `archive` with an empty file in the asset folder `folder`.
+fn with_asset_folder(archive: Vec<u8>, folder: &str) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new_append(std::io::Cursor::new(archive)).unwrap();
+    zip.start_file(
+        format!("{folder}/Properties.dat"),
+        crate::zip_write::file_options(zip::CompressionMethod::Stored),
+    )
+    .unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn an_unplaced_machine_is_one_note_and_no_missing_part() {
+    let root = {
+        let mut table: serde_json::Value = serde_json::from_str(&redirections_json(
+            "root.f3d",
+            &[("child.f3d", XREF_ROLE), ("source.f3d", "source-role")],
+        ))
+        .unwrap();
+        table["references"][1]["type"] = "DERIVED".into();
+        f3d_with_redirections_json("assembly-design", &json::to_vec(&table).unwrap())
+    };
+    let placed =
+        f3d_with_identity_xrefs("assembly-design", "root.f3d", &[("child.f3d", XREF_ROLE)]);
+    let child = |folder| with_asset_folder(f3d_with_smbh(&synthetic_geometry_smbh()), folder);
+    let count = |root: &[u8], folder, code: F3dLossCode| {
+        let result = decode(f3z_archive(
+            "root.f3d",
+            &[("root.f3d", root), ("child.f3d", &child(folder))],
+        ));
+        assert_valid(&result);
+        let losses = &result.report().losses;
+        let found = losses.iter().filter(|loss| loss.code == code.kind());
+        found.count()
+    };
+    for (root, folder, note, design, part) in [
+        (&root, "MachineAsset[Active]", 1, 0, 0),
+        (&root, "MachineAsset", 0, 1, 1),
+        (&placed, "MachineAsset[Active]", 0, 0, 0),
+    ] {
+        assert_eq!(count(root, folder, F3dLossCode::XrefMachineUnplaced), note);
+        assert_eq!(
+            count(root, folder, F3dLossCode::XrefOccurrenceUnplaced),
+            design
+        );
+        assert_eq!(
+            count(root, folder, F3dLossCode::XrefOccurrenceUnplacedPart),
+            part
+        );
+    }
+    assert_eq!(
+        F3dLossCode::XrefMachineUnplaced
+            .note(String::new())
+            .severity,
+        cadmpeg_ir::report::Severity::Info
+    );
+}
