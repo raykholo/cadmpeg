@@ -1,0 +1,2 @@
+-p cadmpeg-codec-usd -p cadmpeg-codec-xt -p cadmpeg-container -p cadmpeg-core -p cadmpeg-derive
+all
