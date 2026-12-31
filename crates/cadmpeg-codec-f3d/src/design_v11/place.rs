@@ -78,19 +78,24 @@ pub(super) fn derived_components(
             continue;
         };
         let outside = |entity: &u64| {
-            let mut bodies = records
-                .body_visibilities
+            let mut bindings = records
+                .design_body_bindings
                 .iter()
-                .filter(|body| {
-                    body.entity_suffix == *entity
-                        && native_stream(body.id()) == Some(stream.as_str())
+                .filter(|binding| {
+                    binding.entity_suffix == *entity
+                        && native_stream(binding.id()) == Some(stream.as_str())
                 })
                 .peekable();
-            bodies.peek().is_some()
-                && bodies.all(|body| {
+            bindings.peek().is_some()
+                && bindings.all(|binding| {
                     let mut owners = definitions
                         .iter()
-                        .filter(|definition| definition.bodies.contains(&body.body))
+                        .filter(|definition| {
+                            binding
+                                .body
+                                .as_ref()
+                                .is_some_and(|body| definition.bodies.contains(body))
+                        })
                         .peekable();
                     owners.peek().is_some() && owners.all(|owner| created.contains(&owner.id))
                 })

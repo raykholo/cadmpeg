@@ -4,7 +4,7 @@
 use std::num::NonZeroU64;
 
 use super::super::*;
-use crate::records::bodies::{BodyVisibility, BodyVisibilityWire};
+use crate::records::bodies::{DesignBodyBinding, DesignBodyBindingWire};
 use crate::records::feature::assembly_features::{
     DesignComponentOccurrence, DesignComponentOccurrenceDraft, DesignComponentOccurrencePlacement,
 };
@@ -55,17 +55,23 @@ fn kind_of(source_bodies: Option<Vec<u64>>, owner: Option<&str>) -> String {
     occurrence.native_ref = cadmpeg_ir::native::native_record_id(carrier.id.clone());
     let records = Records {
         design_component_occurrences: vec![carrier],
-        body_visibilities: vec![BodyVisibility::try_from(BodyVisibilityWire {
-            id: format!("{STREAM}:body-visibility#1"),
-            body: body.clone(),
-            stream: "Design/BulkStream.dat".to_owned(),
-            byte_offset: 0,
-            asm_body_key_offset: 10,
+        design_body_bindings: vec![DesignBodyBinding::try_from(DesignBodyBindingWire {
+            component_owner: None,
+            component_owner_unresolved: false,
+            history_only: false,
+            selector_ordinal: false,
+            consumers: Vec::new(),
+            id: format!("{STREAM}:design-body-binding#20"),
+            stream: "Design/BulkStream.dat".into(),
+            pair_count: 1,
+            pair_ordinal: 0,
             asm_body_key: 1,
+            asm_body_key_offset: 20,
             entity_suffix: BODY,
-            browser_node_entity: 2,
-            visible: true,
-            display: None,
+            entity_suffix_offset: 28,
+            blob_name: "BREP.a.smbh".into(),
+            blob_name_offset: 40,
+            body: Some(body.clone()),
         })
         .unwrap()],
         ..Default::default()
