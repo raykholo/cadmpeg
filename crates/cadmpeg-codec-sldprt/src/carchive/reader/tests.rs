@@ -728,6 +728,9 @@ fn an_identity_tag_names_its_class_where_only_the_owner_word_differs() {
     assert_eq!(read(name, owned, unowned, false), (moved.clone(), 33));
     // The jump also counts the tagged object and the `moFR_c` in it.
     assert_eq!(read(name, owned, unowned, true), (moved, 35));
+    // An owner that no object index holds: the jump passes the `moFR_c` only, and moves no index.
+    let unopened = [0xff, 0x7e, 5, 0x80, 7, 0];
+    assert_eq!(read(name, owned, unopened, true), (None, 31));
     for (declared_class, declared) in [
         ("moEndSpec_c", owned),
         (name, [21, 0, 5, 0x80, 8, 0]),

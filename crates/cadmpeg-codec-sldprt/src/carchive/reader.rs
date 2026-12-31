@@ -2644,13 +2644,15 @@ impl<'b> Reader<'b> {
             {
                 let index = u32::from(index);
                 let identity_at = at.checked_add(TWO_TAGS).ok_or(Stop::End(at))?;
-                let class = match self.known.get(&index).cloned() {
-                    None if self.hop_identity_at(identity_at) => self.passed_class(index, at),
-                    held => held,
-                };
                 let next_at = at.checked_add(TAG_LEN).ok_or(Stop::End(at))?;
                 let next = View::u16_le_at(bytes, next_at).ok_or(Stop::End(at))?;
-                if let Some(class) = class.filter(|class| self.opens_object(at, class, next)) {
+                let class = match self.known.get(&index).cloned() {
+                    None if self.hop_identity_at(identity_at) => {
+                        self.passed_object(index, at, next)
+                    }
+                    held => held.filter(|class| self.opens_object(at, class, next)),
+                };
+                if let Some(class) = class {
                     self.count_skipped_object(class, at)?;
                     at = next_at;
                     continue;
@@ -2773,6 +2775,19 @@ impl<'b> Reader<'b> {
              counts",
         ));
         Some(class)
+    }
+
+    /// The class that [`Self::passed_class`] gives the tag at `at`, where the tag, followed by the
+    /// word `next`, opens an object of it. Where it opens none, the map keeps its indices.
+    fn passed_object(&mut self, index: u32, at: usize, next: u16) -> Option<Arc<str>> {
+        let before = self.snapshot();
+        let class = self
+            .passed_class(index, at)
+            .filter(|class| self.opens_object(at, class, next));
+        if class.is_none() {
+            self.restore(before);
+        }
+        class
     }
 
     /// The shift to the one identity class declared below `index` whose body holds the `moFR_c` tag
