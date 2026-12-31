@@ -23,6 +23,17 @@ use crate::layout::plane_geometry_handle_short as short_handle;
 /// The tail of a plane by references whose last reference is a `moCompReferenceCurve_c`: four zero bytes, u32 `1` and
 /// six zero bytes, before the next object.
 const BYREF_CURVE_TAIL: [u8; 14] = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+/// The tail of a plane by references whose last reference is a sketch arc with two bytes `1` before
+/// its circle: u32 `1` and ten zero bytes, before the next object.
+const BYREF_CIRCLE_TAIL: [u8; 14] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// Whether [`BYREF_CIRCLE_TAIL`] and the next object stand at `at`.
+fn byref_circle_tail_at(r: &Reader<'_>, at: usize) -> bool {
+    r.eq(at, &BYREF_CIRCLE_TAIL)
+        && at
+            .checked_add(BYREF_CIRCLE_TAIL.len())
+            .is_some_and(|end| objat(r, end))
+}
 
 /// The first `swVersion` whose plane writes 44 zero bytes before its three
 /// f64; lower versions write 40 and their fields stand four bytes earlier
@@ -268,6 +279,9 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
                         // The axis of a line reference: its values can hold the bytes of a class tag.
                         break;
                     }
+                    if byref_circle_tail_at(r, r.p) {
+                        break;
+                    }
                     let gap = if r.p.checked_add(24).is_some_and(|at| r.zeros(at, 4))
                         && r.p.checked_add(28).is_some_and(|at| objat(r, at))
                     {
@@ -309,6 +323,10 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
         }
         if let Some(len) = byref_tail_at(r, r.p) {
             r.skip(len);
+            return Ok(done);
+        }
+        if byref_circle_tail_at(r, r.p) {
+            r.skip(BYREF_CIRCLE_TAIL.len());
             return Ok(done);
         }
         if let Some(body_end) = byref_curve_body_end(r, r.p) {
@@ -730,7 +748,10 @@ fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
     let mut refs = 1_usize;
     r.ptr(None)?;
     loop {
-        if byref_tail_at(r, r.p).is_some() || byref_flag_tail_at(r, r.p) {
+        if byref_tail_at(r, r.p).is_some()
+            || byref_flag_tail_at(r, r.p)
+            || byref_circle_tail_at(r, r.p)
+        {
             break;
         }
         if r.zeros(r.p, 4)
@@ -1588,6 +1609,20 @@ mod tests {
         assert_eq!(gap(8, -1.0, 0), 8);
         assert_eq!(gap(12, 0.5, 0), 8);
         assert_eq!(gap(12, -1.0, 7), 8);
+    }
+
+    #[test]
+    fn a_plane_by_references_ends_after_the_circle_of_its_arc() {
+        let end = |tail: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, tail);
+            plane_with_tail(&bytes)
+        };
+        assert_eq!(end("u32:1 00*10"), Ok(10));
+        assert_eq!(end("00*4 u32:1 00*6"), Ok(10));
+        for tail in ["u32:2 00*10", "u32:1 00*9 01"] {
+            assert!(matches!(end(tail), Err(Stop::Bad(_))), "{tail}");
+        }
     }
 
     #[test]

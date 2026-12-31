@@ -1,8 +1,8 @@
 //! Where a sketch's record list, a dimension's parameter and a plane's trailer end.
 
 use super::super::{
-    dimension_groups, dimtext, list_trailer, oblist, planetrailer, pntpntdist, text_path_body,
-    PathBlock,
+    arc_circle, arc_range_before_circle_at, dimension_groups, dimtext, list_trailer, oblist,
+    planetrailer, pntpntdist, text_path_body, PathBlock,
 };
 use crate::carchive::reader::{Stop, WalkedSketch, V};
 use crate::test_support::carchive::{inline_declaration, read_with, read_with_classes};
@@ -582,6 +582,35 @@ fn a_reused_profile_can_have_no_chooser() {
     ] {
         let read = read(ending);
         assert!(matches!(read, Err(Stop::Bad(_))), "{ending}: {read:?}");
+    }
+}
+
+/// A byte `0` or two bytes `1` stand between an arc's parameter range and its circle.
+#[test]
+fn an_arc_circle_follows_its_parameter_range() {
+    let end = |lead: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "f64:0.5 f64:2 {lead} ff*8 00*6 f64:1 f64:2 f64:3 f64:0 f64:0 f64:1 f64:0.25 \
+                 00*4 00 00 11*8"
+            ),
+        );
+        read_with(&bytes, None, |reader| {
+            arc_range_before_circle_at(reader, 0).then(|| {
+                reader.p = 16;
+                let (circle, flag) = arc_circle(reader).expect("the circle");
+                let radius = circle.as_list().and_then(|values| values.last()?.as_f64());
+                (radius, flag, bytes.len() - reader.p)
+            })
+        })
+    };
+    for lead in ["00", "01 01"] {
+        assert_eq!(end(lead), Some((Some(0.25), 0, 8)), "{lead}");
+    }
+    for lead in ["01", "01 00", "00 01", "01 02"] {
+        assert_eq!(end(lead), None, "{lead}");
     }
 }
 

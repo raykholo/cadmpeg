@@ -3865,17 +3865,31 @@ fn synch_group_handle_at(r: &Reader<'_>, at: usize) -> bool {
         && off(at, SYNCH_GROUP_HANDLE).is_some_and(|p| objat(r, p))
 }
 
-/// Whether a sketch arc's circle stands at `at` after its parameter range: byte `0`, eight `ff`
-/// bytes, six zero bytes, the circle's seven f64, a u32 flag `0` or `1` and u16 `0`.
+/// The bytes between an arc's parameter range and the mark of its circle: a byte `0`, or two
+/// bytes `1`.
+const ARC_CIRCLE_LEADS: [&[u8]; 2] = [&[0], &[1, 1]];
+
+/// The length of the bytes at `at` before the mark of an arc's circle; see [`ARC_CIRCLE_LEADS`].
+fn arc_circle_lead(r: &Reader<'_>, at: usize) -> Option<usize> {
+    ARC_CIRCLE_LEADS
+        .into_iter()
+        .find(|lead| {
+            r.eq(at, lead) && off(at, lead.len()).is_some_and(|p| r.eq(p, &EDGE_CIRCLE_MARK))
+        })
+        .map(<[u8]>::len)
+}
+
+/// Whether a sketch arc's circle stands at `at` after its parameter range: a byte `0` or two
+/// bytes `1`, eight `ff` bytes, six zero bytes, the circle's seven f64, a u32 flag `0` or `1` and
+/// u16 `0`.
 fn arc_circle_at(r: &Reader<'_>, at: usize) -> bool {
-    let Some(flag_at) =
-        at.checked_add(const { 1 + EDGE_CIRCLE_MARK.len() + 8 * EDGE_CIRCLE_VALUES })
+    let Some(flag_at) = arc_circle_lead(r, at)
+        .and_then(|lead| at.checked_add(lead))
+        .and_then(|p| p.checked_add(const { EDGE_CIRCLE_MARK.len() + 8 * EDGE_CIRCLE_VALUES }))
     else {
         return false;
     };
-    r.zeros(at, 1)
-        && off(at, 1).is_some_and(|p| r.eq(p, &EDGE_CIRCLE_MARK))
-        && r.pu32(flag_at).is_ok_and(|flag| flag <= 1)
+    r.pu32(flag_at).is_ok_and(|flag| flag <= 1)
         && off(flag_at, 4).is_some_and(|p| r.zeros(p, 2))
 }
 
@@ -3927,7 +3941,8 @@ fn edge_circle(r: &mut Reader<'_>) -> Res<(V, u32)> {
 }
 
 fn arc_circle(r: &mut Reader<'_>) -> Res<(V, u32)> {
-    r.skip(1);
+    let lead = arc_circle_lead(r, r.p).ok_or_else(|| bad(format!("arc circle at +{}", r.p)))?;
+    r.skip(lead);
     let circle = edge_circle(r)?;
     r.skip(2);
     Ok(circle)
