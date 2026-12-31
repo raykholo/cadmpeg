@@ -875,9 +875,9 @@ pub(super) fn silhouette_name_block(reader: &Reader<'_>) -> Option<usize> {
     lengths.into_iter().flatten().find(|&end| {
         off(reader.p, 16).is_some_and(|p| reader.eq(p, &M12345[..8]))
             && off(reader.p, 24).is_some_and(|p| reader.zeros(p, 4))
-            && end.checked_sub(VERSION_END).is_some_and(|len| {
-                off(reader.p, VERSION_END).is_some_and(|p| reader.zeros(p, len))
-            })
+            && end
+                .checked_sub(VERSION_END)
+                .is_some_and(|len| off(reader.p, VERSION_END).is_some_and(|p| reader.zeros(p, len)))
             && off(reader.p, end).is_some_and(|p| reader.eq(p, &STRING_MARKER))
     })
 }

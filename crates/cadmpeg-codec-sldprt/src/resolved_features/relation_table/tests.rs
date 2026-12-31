@@ -716,7 +716,10 @@ fn a_neighbour_relation_stays_a_native_relation_on_its_operand() {
     let mut payload = Vec::new();
     push_fields(&mut payload, "u32:86 u32:2 00 00 u32:0xfffe");
     let cells = payload.len();
-    push_fields(&mut payload, "01 80 u16:7 ff*4 00*4 00 00 01 80 u16:8 ff*4 00*4");
+    push_fields(
+        &mut payload,
+        "01 80 u16:7 ff*4 00*4 00 00 01 80 u16:8 ff*4 00*4",
+    );
     let row = WalkedRow {
         at: 0,
         cells,
@@ -736,7 +739,10 @@ fn a_neighbour_relation_stays_a_native_relation_on_its_operand() {
         locus: None,
         entity: None,
     };
-    assert_eq!(typed_definition(row.code, std::slice::from_ref(&operand)), None);
+    assert_eq!(
+        typed_definition(row.code, std::slice::from_ref(&operand)),
+        None
+    );
     let native = native_definition(&row, &[operand], |_| true);
     assert!(matches!(
         native,

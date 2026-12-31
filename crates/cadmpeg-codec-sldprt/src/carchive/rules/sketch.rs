@@ -3432,7 +3432,10 @@ fn neighbour_relations(r: &mut Reader<'_>, walked: &mut WalkedSketch) -> Res<()>
         r.expect_bytes(&[0, 0], "neighbour relation null operand")?;
         for _ in 0..NEIGHBOUR_HANDLES {
             let handle = r.ptr(None)?;
-            if !handle.class().is_some_and(|class| class.ends_with("Handle")) {
+            if !handle
+                .class()
+                .is_some_and(|class| class.ends_with("Handle"))
+            {
                 return Err(bad(format!("neighbour relation handle at +{}", r.p)));
             }
         }
