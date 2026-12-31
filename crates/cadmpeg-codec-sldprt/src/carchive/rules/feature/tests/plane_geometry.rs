@@ -1,4 +1,5 @@
 use super::super::M12345;
+use crate::carchive::reader::{Stop, V};
 use crate::test_support::carchive::declaration;
 use crate::test_support::carchive::read_with;
 
@@ -177,4 +178,42 @@ fn the_angle_of_a_plane_is_not_read_before_a_reference_to_an_earlier_object() {
         value.get("angle").as_f64()
     });
     assert_eq!(angle, None);
+}
+
+/// Three f64 can stand in place of the 24 zero bytes, only before a flag byte and the next object.
+#[test]
+fn a_plane_geometry_can_close_with_three_values() {
+    let read = |closing: [f64; 3], flag: &[u8]| {
+        let mut bytes = vec![0; 2];
+        for value in [0.5_f64, 0.5].into_iter().chain(closing) {
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend(flag);
+        let end = bytes.len();
+        bytes.extend(declaration("moX_c"));
+        bytes.extend([0x11; 32]);
+        read_with(&bytes, Some(9000), |reader| {
+            let value = super::super::ref_plane::planegeom(reader)?;
+            assert_eq!(reader.p, end);
+            let values = value.get("values").as_list().expect("a list");
+            Ok::<_, Stop>(values.iter().map(V::as_f64).collect::<Vec<_>>())
+        })
+    };
+    assert_eq!(
+        read([0.5, 0.0, -0.25], &[0]),
+        Ok(vec![Some(0.5), Some(0.0), Some(-0.25)])
+    );
+    assert_eq!(read([0.0; 3], &[0]), Ok(vec![]));
+    assert_eq!(read([0.0; 3], &[]), Ok(vec![]));
+    for (closing, flag) in [
+        ([0.5, 0.0, -0.25], &[][..]),
+        ([0.5, 0.0, -0.25], &[2][..]),
+        ([0.5, 0.0, 1.0e9], &[0][..]),
+        ([0.5, f64::NAN, 0.25], &[0][..]),
+    ] {
+        assert!(
+            matches!(read(closing, flag), Err(Stop::Bad(_))),
+            "{closing:?} {flag:?}"
+        );
+    }
 }

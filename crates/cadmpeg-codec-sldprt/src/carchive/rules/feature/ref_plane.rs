@@ -1269,7 +1269,12 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
         r.u8()?;
         frame.extend(f64s(r, 2)?);
     }
-    r.expect_zeros(24, "plane geom 24 zero")?;
+    let mut values = Vec::new();
+    if frame.is_empty() && plane_geom_closing_values_at(r, r.p) {
+        values = f64s(r, PLANE_GEOM_POINT_VALUES)?;
+    } else {
+        r.expect_zeros(24, "plane geom 24 zero")?;
+    }
     let mut flag = V::None;
     if r.byte(r.p).is_ok_and(|b| b <= 1)
         && r.p.checked_add(1).is_some_and(|at| objat(r, at))
@@ -1288,8 +1293,28 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
         ("ref", V::from(rf)),
         ("v", list(vec![V::from(a), V::from(b)])),
         ("frame", list(frame)),
+        ("values", list(values)),
         ("flag", flag),
     ]))
+}
+
+/// Whether three f64 stand at `at` in place of a plane geometry's 24 closing zero bytes: each is `0`
+/// or of the size of a model value, and a flag byte `0` or `1` and the next object follow.
+fn plane_geom_closing_values_at(r: &Reader<'_>, at: usize) -> bool {
+    const SIZES: std::ops::Range<f64> = 1.0e-30..1.0e3;
+    const FLAG_AT: usize = 8 * PLANE_GEOM_POINT_VALUES;
+    let Some(flag_at) = at.checked_add(FLAG_AT) else {
+        return false;
+    };
+    !r.zeros(at, FLAG_AT)
+        && [0_usize, 8, 16].into_iter().all(|offset| {
+            at.checked_add(offset)
+                .and_then(|value_at| r.pf64(value_at).ok())
+                .is_some_and(|value| value == 0.0 || SIZES.contains(&value.abs()))
+        })
+        && r.byte(flag_at).is_ok_and(|flag| flag <= 1)
+        && !objat(r, flag_at)
+        && flag_at.checked_add(1).is_some_and(|next| objat(r, next))
 }
 
 /// Whether a plane geometry's frame block (five f64, a flag byte and two
