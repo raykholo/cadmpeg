@@ -2,7 +2,7 @@
 
 use super::super::{
     arc_circle, arc_range_before_circle_at, dimension_groups, dimtext, line, list_trailer, oblist,
-    planetrailer, pntpntdist, text_path_body, PathBlock,
+    planetrailer, pntpntdist, spline_flags, text_path_body, PathBlock,
 };
 use crate::carchive::reader::{Stop, WalkedSketch, V};
 use crate::test_support::carchive::{inline_declaration, read_with, read_with_classes};
@@ -755,4 +755,56 @@ fn a_line_with_no_second_endpoint_names_its_first_after_the_header() {
         matches!(&stop, Err(Stop::Bad(message)) if message.contains("record zeros 2")),
         "{stop:?}"
     );
+}
+
+/// A parabola record holds the u32 index of its first point where other records hold a curve
+/// type, so the index `0x40` is no style spline.
+#[test]
+fn a_parabola_whose_first_point_has_the_index_of_a_style_spline_is_a_parabola() {
+    for (point, handles, parabola) in [
+        (0x3e, "i32:-2 i32:-2", true),
+        (0x40, "i32:-2 i32:-2", true),
+        (0x40, "i32:-2 i32:-1", false),
+    ] {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "ff ff 1f 00 03 ff*8 00 00 80 bf u32:1 00 00 u16:4 u16:2 u16:2 u16:0 00 00 80 bf \
+             00 00 0c 00 00*9 f64:1 00*8 u16:62 u16:63 u32:0 f64:-1",
+        );
+        push_fields(
+            &mut bytes,
+            &format!("u32:{point} u32:65 {handles} f64:1 f64:0.5"),
+        );
+        push_fields(&mut bytes, "01 00 00 00 u32:49 u32:13");
+        read_with(&bytes, Some(17_000), |reader| {
+            let read = line(reader);
+            if parabola {
+                let read = read.expect("the parabola");
+                assert!(!matches!(read.get("parabola"), V::None));
+                assert_eq!(read.get("d"), &V::Int(49));
+                assert_eq!(reader.p, bytes.len());
+            } else {
+                assert!(
+                    matches!(&read, Err(Stop::Bad(message)) if message.contains("style spline")),
+                    "{read:?}"
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn the_word_32_of_a_spline_stands_before_its_two_values_of_minus_1000() {
+    for (word, after, flags) in [
+        (3, "f64:0 f64:0", true),
+        (32, "f64:-1000 f64:-1000", true),
+        (32, "f64:-1000 f64:0", false),
+        (33, "f64:-1000 f64:-1000", false),
+    ] {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, &format!("00*4 u32:{word} {after}"));
+        let found = read_with(&bytes, None, |reader| spline_flags(reader, 0));
+        assert_eq!(found, flags, "{word} {after}");
+    }
 }

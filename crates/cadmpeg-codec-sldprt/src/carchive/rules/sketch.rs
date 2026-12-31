@@ -766,13 +766,28 @@ const SPLINE_TOLERANCE_LEADS: [usize; 2] = [8, 10];
 const SPLINE_TOLERANCE_ZEROS: usize = 20;
 
 const SPLINE_FLAG_MAX: u32 = 16;
+/// The largest small u32 where the spline's two f64 `-1000` follow it.
+const CONFIRMED_SPLINE_FLAG_MAX: u32 = 32;
+
+/// The word of a style spline record where other records hold their curve type or first index.
+const STYLE_SPLINE: u16 = 0x40;
 
 /// Whether a spline record's words after its end handles stand at `at`: two
 /// u16 flags, each `0` or `1`, and a small u32.
 pub(crate) fn spline_flags(reader: &Reader<'_>, at: usize) -> bool {
     reader.pu16(at).is_ok_and(|w| w <= 1)
         && off(at, 2).is_some_and(|p| reader.pu16(p).is_ok_and(|w| w <= 1))
-        && off(at, 4).is_some_and(|p| reader.pu32(p).is_ok_and(|w| w <= SPLINE_FLAG_MAX))
+        && off(at, 4).is_some_and(|p| {
+            reader.pu32(p).is_ok_and(|w| {
+                w <= SPLINE_FLAG_MAX
+                    || (w <= CONFIRMED_SPLINE_FLAG_MAX
+                        && [4, 12].into_iter().all(|lead| {
+                            off(p, lead).is_some_and(|value| {
+                                reader.pf64(value).is_ok_and(|v| v == SPLINE_SENTINEL)
+                            })
+                        }))
+            })
+        })
 }
 
 const PARABOLA_LIST_TRAILERS: [usize; 2] = [16, 14];
@@ -1280,7 +1295,7 @@ pub(crate) fn line(reader: &mut Reader<'_>) -> Res<V> {
             V::List(vec![V::from(order), V::from(nk), V::from(nc)]),
         );
         return close_curve_record(reader, value);
-    } else if second == 0x40 || bare_style {
+    } else if (second == STYLE_SPLINE && !conic) || bare_style {
         reader.expect_bytes(&[0, 0], "style spline u16 0")?;
         reader.u16()?;
         let cps = reader.ptr(Some(&["cptsSplineList_c"]))?;
