@@ -9,7 +9,7 @@ use super::{
 };
 use crate::axis_tail::{unit_direction, AxisTail};
 use crate::carchive::reader::{bad, Reader, Res, V};
-use crate::carchive::rules::refs::handle_run;
+use crate::carchive::rules::refs::{handle_run, handle_run_end};
 use crate::layout::axis_tail_version_15000_prefix as tail_prefix;
 use crate::layout::revolution_line_reference_record_tail as record_tail;
 
@@ -27,6 +27,36 @@ const AXIS_TWO_HANDLE_REST: usize = 4;
 /// The bytes from the start of that block's run to those zero bytes: the run, u32 `0`, the version
 /// and twelve zero bytes.
 const AXIS_TWO_HANDLE_BACK: usize = 28;
+
+/// The bytes of an axis's block of numbers: u32 `1`, a u32, eight bytes, a u32 and u16 `0`.
+const AXIS_NUMBERS: usize = 22;
+
+/// Whether an axis's block of numbers stands at `at`: both u32 are not zero, and u32 `1`, u32 `0`, a
+/// u32, twelve zero bytes and a handle run follow the block.
+fn axis_numbers_at(r: &Reader<'_>, at: usize) -> bool {
+    const SECOND: usize = 4;
+    const THIRD: usize = 16;
+    const ZERO: usize = 20;
+    const ID_ZEROS: usize = AXIS_NUMBERS + 12;
+    const RUN: usize = ID_ZEROS + 12;
+    let not_zero = |offset: usize| {
+        at.checked_add(offset)
+            .is_some_and(|word_at| r.pu32(word_at).is_ok_and(|word| word != 0))
+    };
+    r.eq(at, &[1, 0, 0, 0])
+        && not_zero(SECOND)
+        && not_zero(THIRD)
+        && at.checked_add(ZERO).is_some_and(|z_at| r.zeros(z_at, 2))
+        && at
+            .checked_add(AXIS_NUMBERS)
+            .is_some_and(|one_at| r.eq(one_at, &[1, 0, 0, 0, 0, 0, 0, 0]))
+        && at
+            .checked_add(ID_ZEROS)
+            .is_some_and(|z_at| r.zeros(z_at, 12))
+        && at
+            .checked_add(RUN)
+            .is_some_and(|run_at| handle_run_end(r, run_at).is_some())
+}
 
 pub(crate) fn axistail(r: &mut Reader<'_>) -> Res<V> {
     const AXIS_HANDLE_START_OFF: usize = 12 + AXIS_HANDLE_TAIL;
@@ -92,6 +122,9 @@ pub(crate) fn axistail(r: &mut Reader<'_>) -> Res<V> {
         return axis_values(r);
     }
     r.skip(z);
+    if axis_numbers_at(r, r.p) {
+        r.skip(AXIS_NUMBERS);
+    }
     r.expect_bytes(&[1, 0, 0, 0, 0, 0, 0, 0], "axis 1 0")?;
     r.u32()?;
     if !r.zeros(r.p, 12) && r.zeros(r.p, 4) && r.p.checked_add(8).is_some_and(|at| r.zeros(at, 4)) {
@@ -207,4 +240,48 @@ pub(crate) fn tworefpoint(r: &mut Reader<'_>) -> Res<V> {
         ("second", V::from(second)),
         ("second_values", V::Bytes(second_values)),
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::axistail;
+    use crate::carchive::reader::{Stop, V};
+    use crate::test_support::carchive::read_with;
+    use cadmpeg_test_support::bytes::push_fields;
+
+    /// The values of an axis with `numbers` before its u32 `1`, and the bytes left after them.
+    fn axis_after(numbers: &str) -> Result<(Vec<Option<f64>>, usize), Stop> {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00*8 {numbers} u32:1 u32:0 u32:77 00*12 i32:-12345 i32:-12345 i32:-12345 00*4 \
+                 u32:16000 00*12 ff*4 00*8 f64:0.5 f64:2 f64:3 f64:4 f64:0 f64:1 f64:0 00 11*8"
+            ),
+        );
+        read_with(&bytes, Some(16_000), |reader| {
+            let axis = axistail(reader)?;
+            let values = axis.as_list().expect("a list").iter().map(V::as_f64);
+            Ok((values.collect(), bytes.len() - reader.p))
+        })
+    }
+
+    #[test]
+    fn an_axis_can_write_a_block_of_numbers_before_its_handle_block() {
+        let values = [0.5, 2.0, 3.0, 4.0, 0.0, 1.0, 0.0].map(Some).to_vec();
+        for numbers in ["", "u32:1 u32:9 21*8 u32:8 00*2"] {
+            assert_eq!(axis_after(numbers), Ok((values.clone(), 8)), "{numbers}");
+        }
+        for numbers in [
+            "u32:2 u32:9 21*8 u32:8 00*2",
+            "u32:1 u32:9 21*8 u32:0 00*2",
+            "u32:1 u32:9 21*8 u32:8 01 00",
+            "u32:1 u32:9 21*8 u32:8 00*3",
+        ] {
+            assert!(
+                matches!(axis_after(numbers), Err(Stop::Bad(_))),
+                "{numbers}"
+            );
+        }
+    }
 }
