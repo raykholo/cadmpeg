@@ -322,6 +322,7 @@ fn spline_inside_circle_and_touching_spline() {
 }
 
 mod circular_boundaries;
+mod clockwise_arcs;
 
 #[test]
 fn review_concentric_loop_indices_do_not_state_two_regions() {

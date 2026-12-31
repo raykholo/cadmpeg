@@ -16,7 +16,7 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::Incidence;
-use crate::design::sketches::{SketchEntity as Stored, SketchLocus};
+use crate::design::sketches::{runs_clockwise, SketchEntity as Stored, SketchLocus};
 use crate::design::unique;
 use crate::loss::F3dLossCode;
 
@@ -36,6 +36,15 @@ impl CurvePoint {
             Self::Start => DefiningRole::Start,
             Self::End => DefiningRole::End,
             Self::Center => DefiningRole::Center,
+        }
+    }
+
+    /// The point of the stated curve that this point of the stored `curve` is.
+    fn stated(self, curve: &PlanarCurve) -> Self {
+        match self {
+            Self::Start if runs_clockwise(curve) => Self::End,
+            Self::End if runs_clockwise(curve) => Self::Start,
+            _ => self,
         }
     }
 
@@ -226,11 +235,11 @@ impl<'a> Points<'a> {
                         out.roles
                             .entry(*hit)
                             .or_default()
-                            .push(role(curve.id(), point));
+                            .push(role(curve.id(), point.stated(geometry)));
                     }
                     hits => losses.push(F3dLossCode::DesignSketchLocusAmbiguous.note(format!(
                         "the {} of sketch curve {} holds the point entities {}, which the source names alike; no point entity holds the role, and a relation on the point names a point minted there",
-                        point.name(),
+                        point.stated(geometry).name(),
                         curve.id(),
                         hits.iter()
                             .map(|hit| hit.as_str())
@@ -295,7 +304,7 @@ impl<'a> Points<'a> {
             Some(geometry) => point.on(ctx, geometry)?,
             None => None,
         };
-        let entity = SketchEntityId::mint(format!("{curve}:{}", point.name()))
+        let entity = SketchEntityId::mint(format!("{curve}:{}", self.stated(curve, point).name()))
             .ok()
             .filter(|id| !self.entities.contains_key(id));
         Ok(position.zip(entity).map(|(position, entity)| Located {
@@ -324,7 +333,7 @@ impl<'a> Points<'a> {
                     id: located.entity.clone(),
                     sketch: sketch.clone(),
                     definition: EntityDefinition::Free(PlanarCurve::Point(located.position)),
-                    roles: vec![role(curve, *point)],
+                    roles: vec![role(curve, self.stated(curve, *point))],
                     construction: None,
                     centerline: None,
                     native: None,
@@ -362,6 +371,17 @@ impl<'a> Points<'a> {
             [_] => lines.pop(),
             _ => None,
         }
+    }
+
+    /// The point of the stated curve that `point` of the stored `curve` is.
+    fn stated(&self, curve: &SketchEntityId, point: CurvePoint) -> CurvePoint {
+        self.curve(curve)
+            .map_or(point, |geometry| point.stated(geometry))
+    }
+
+    /// Whether the design states the curve `id` against its stored direction.
+    pub(super) fn turned(&self, id: &SketchEntityId) -> bool {
+        self.curve(id).is_some_and(runs_clockwise)
     }
 
     /// Whether the sketch states no entity record of `id`, its origin.

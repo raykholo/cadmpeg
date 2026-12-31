@@ -391,7 +391,7 @@ pub(super) fn geometric(kind: &Kind, points: &Points<'_>) -> Option<SketchRelati
             pairs,
             distance,
             parameter: None,
-        } => offset(pairs, Dimension::Literal(*distance), false)?,
+        } => offset(pairs, Dimension::Literal(*distance), false, points)?,
         _ => return None,
     })
 }
@@ -698,7 +698,7 @@ pub(super) fn dimension(
             pairs,
             parameter: Some(parameter),
             ..
-        } => offset(pairs, value.length()?, parameter.negated),
+        } => offset(pairs, value.length()?, parameter.negated, points),
         _ => None,
     }
 }
@@ -710,9 +710,11 @@ fn offset(
     pairs: &[SketchOffsetPair],
     distance: Dimension<Length>,
     negated: bool,
+    points: &Points<'_>,
 ) -> Option<SketchRelation<Planar>> {
-    let first = pairs.first()?;
-    let distance = if first.source_reversed == negated {
+    let against = |pair: &SketchOffsetPair| against_stated(pair, points);
+    let first = against(pairs.first()?);
+    let distance = if first == negated {
         distance
     } else {
         match distance {
@@ -724,17 +726,24 @@ fn offset(
     Some(SketchRelation::Offset(SketchOffset {
         pairs: pairs
             .iter()
-            .filter(|pair| pair.source_reversed == first.source_reversed)
+            .filter(|pair| against(pair) == first)
             .map(|pair| [pair.source.clone(), pair.result.clone()])
             .collect(),
         distance,
     }))
 }
 
+/// Whether the offset of `pair` runs against the curve that the design states
+/// for its source.
+fn against_stated(pair: &SketchOffsetPair, points: &Points<'_>) -> bool {
+    pair.source_reversed != points.turned(&pair.source)
+}
+
 /// The other source direction of an offset, driven by the opposite distance.
 pub(super) fn offset_companion(
     kind: &Kind,
     relation: &SketchRelation<Planar>,
+    points: &Points<'_>,
 ) -> Option<SketchRelation<Planar>> {
     let Kind::Offset { pairs, .. } = kind else {
         return None;
@@ -742,10 +751,10 @@ pub(super) fn offset_companion(
     let SketchRelation::Offset(offset) = relation else {
         return None;
     };
-    let first = pairs.first()?;
+    let first = against_stated(pairs.first()?, points);
     let pairs = pairs
         .iter()
-        .filter(|pair| pair.source_reversed != first.source_reversed)
+        .filter(|pair| against_stated(pair, points) != first)
         .map(|pair| [pair.source.clone(), pair.result.clone()])
         .collect::<Vec<_>>();
     if pairs.is_empty() {

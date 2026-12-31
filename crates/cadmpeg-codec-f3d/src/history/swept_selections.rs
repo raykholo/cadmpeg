@@ -666,7 +666,14 @@ fn profile_staged<'a>(
                             .arrangements
                             .get(sources.entities, &sketch_ref.id)
                             .ok()
-                            .and_then(|arrangement| arrangement.region(&outer, &holes).ok())
+                            .and_then(|arrangement| {
+                                arranged_region(
+                                    &arrangement,
+                                    (&outer, &holes),
+                                    sources.entities,
+                                    Some(&index.entities_by_id),
+                                )
+                            })
                         {
                             staged_regions.push(StagedRegion::Ready(region));
                         } else {
@@ -747,7 +754,9 @@ fn regions<'a>(
                 arrangements
                     .get(entities, &sketch.id)
                     .ok()
-                    .and_then(|arrangement| arrangement.region(&outer, &holes).ok())
+                    .and_then(|arrangement| {
+                        arranged_region(&arrangement, (&outer, &holes), entities, entities_by_id)
+                    })
                     .or_else(|| match index {
                         Some(idx) => crate::design::geometry::trimmed_sketch_region_cached(
                             &idx.trimmed_cache,
@@ -841,6 +850,38 @@ fn whole_circle_boundary_indexed(
         parameter_range,
         reversed: first.reversed,
     }]
+}
+
+/// The region of `rings` in the arrangement of the curves that the design
+/// states. A clockwise arc runs the other way there, and so does its use.
+fn arranged_region(
+    arrangement: &cadmpeg_ir::design::regions::Arrangement,
+    (outer, holes): (
+        &[crate::design::profiles::SketchProfileBoundaryUse],
+        &[Vec<crate::design::profiles::SketchProfileBoundaryUse>],
+    ),
+    entities: &[SketchEntity],
+    entities_by_id: Option<&FastMap<&SketchEntityId, &SketchEntity>>,
+) -> Option<SketchRegion> {
+    let clockwise = |id: &SketchEntityId| {
+        match entities_by_id {
+            Some(by_id) => by_id.get(id).copied(),
+            None => entities.iter().find(|entity| entity.id() == id),
+        }
+        .and_then(|entity| entity.geometry.curve())
+        .is_some_and(crate::design::sketches::runs_clockwise)
+    };
+    let stated = |ring: &[crate::design::profiles::SketchProfileBoundaryUse]| {
+        ring.iter()
+            .map(|usage| crate::design::profiles::SketchProfileBoundaryUse {
+                entity: usage.entity.clone(),
+                parameter_range: usage.parameter_range,
+                reversed: usage.reversed != clockwise(&usage.entity),
+            })
+            .collect::<Vec<_>>()
+    };
+    let holes = holes.iter().map(|hole| stated(hole)).collect::<Vec<_>>();
+    arrangement.region(&stated(outer), &holes).ok()
 }
 
 fn ring(sketch: &Sketch, index: usize) -> Option<Vec<BoundaryUse>> {

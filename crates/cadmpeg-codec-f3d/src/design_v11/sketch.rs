@@ -788,10 +788,10 @@ fn restate(
                         derived.note(entity.id().to_string(), &derivation);
                         EntityDefinition::Defined {
                             form: Box::new(EntityForm::Derived(Box::new(derivation))),
-                            solved: Some(curve.clone()),
+                            solved: Some(sketches::stated_curve(curve)),
                         }
                     }
-                    None => EntityDefinition::Free(curve.clone()),
+                    None => EntityDefinition::Free(sketches::stated_curve(curve)),
                 };
                 (
                     definition,
@@ -899,7 +899,7 @@ fn restate(
                 constraint.id
             )));
         }
-        let companion = relations::offset_companion(&constraint.definition, &relation)
+        let companion = relations::offset_companion(&constraint.definition, &relation, &points)
             .map(|relation| ("/opposite-offset", relation))
             .or_else(|| {
                 matches!(relation, SketchRelation::Radial { .. })

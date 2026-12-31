@@ -76,6 +76,32 @@ pub(crate) struct SketchEntityUse {
     pub(crate) reversed: bool,
 }
 
+/// Whether `curve` is an arc that runs clockwise in the sketch plane. The
+/// decoder keeps the direction of a source arc in the order of its angles,
+/// which it does not wrap.
+pub(crate) fn runs_clockwise(curve: &PlanarCurve) -> bool {
+    matches!(curve, PlanarCurve::Arc { start, end, .. } if end.get() < start.get())
+}
+
+/// `curve` as the neutral design states it: a clockwise arc from its other
+/// end, so that it runs counterclockwise.
+pub(crate) fn stated_curve(curve: &PlanarCurve) -> PlanarCurve {
+    match curve {
+        PlanarCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } if runs_clockwise(curve) => PlanarCurve::Arc {
+            center: *center,
+            radius: *radius,
+            start: *end,
+            end: *start,
+        },
+        _ => curve.clone(),
+    }
+}
+
 /// What a sketch entity is.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SketchGeometry {
@@ -163,7 +189,13 @@ impl<'a> From<&'a SketchEntity> for ArrangedEntity<'a> {
             id: &entity.id,
             sketch: &entity.sketch,
             construction: entity.construction,
-            curve: entity.geometry.curve().map(Cow::Borrowed),
+            curve: entity.geometry.curve().map(|curve| {
+                if runs_clockwise(curve) {
+                    Cow::Owned(stated_curve(curve))
+                } else {
+                    Cow::Borrowed(curve)
+                }
+            }),
         }
     }
 }

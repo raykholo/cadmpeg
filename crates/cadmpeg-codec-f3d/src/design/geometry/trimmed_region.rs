@@ -442,11 +442,10 @@ fn orient_ring(
         .map(|step| {
             let curve = &curves[step.curve_index].1;
             let [d_lo, d_hi] = curve.domain();
-            let [low, high] = if d_lo <= d_hi {
-                [step.from.min(step.to), step.from.max(step.to)]
-            } else {
-                [step.from.max(step.to), step.from.min(step.to)]
-            };
+            // The design states a clockwise arc from its other end, so its
+            // fragments count from there.
+            let turned = d_hi < d_lo;
+            let [low, high] = [step.from.min(step.to), step.from.max(step.to)];
             let ends = curve
                 .point_at(low)
                 .and_then(|pt| FinitePoint2::try_from(pt).ok())
@@ -456,11 +455,18 @@ fn orient_ring(
                         .and_then(|pt| FinitePoint2::try_from(pt).ok()),
                 )
                 .map(|(start, end)| [start, end]);
-            let reversed = (step.to < step.from) != (d_hi < d_lo);
             Some(BoundaryUse {
                 entity: step.entity.clone(),
-                fragment: step.fragment.map(|fragment| Fragment { ends, ..fragment }),
-                reversed: Some(reversed),
+                fragment: step.fragment.map(|fragment| Fragment {
+                    index: if turned {
+                        fragment.count - 1 - fragment.index
+                    } else {
+                        fragment.index
+                    },
+                    count: fragment.count,
+                    ends,
+                }),
+                reversed: Some(step.to < step.from),
             })
         })
         .collect()
