@@ -25,6 +25,7 @@ pub(super) fn len(r: &Reader<'_>) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::len;
+    use crate::layout::identity_reference_header as header;
     use crate::test_support::carchive::read_with_classes;
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
@@ -46,6 +47,43 @@ mod tests {
             let classes = HashMap::from([(1, "moFaceRef_c".into()), (2, "moEdgeRef_c".into())]);
             let read = read_with_classes(&bytes, classes, 9, Some(16_000), |reader| len(reader));
             assert_eq!(read, expected, "{fields}");
+        }
+    }
+
+    /// A silhouette edge ends after its faces, with or without the identifiers before them.
+    #[test]
+    fn a_silhouette_edge_ends_after_the_faces_behind_its_identifiers() {
+        let face = || {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "03 80 u32:1 00*34");
+            bytes[2 + header::MARKER..][..header::MARKER_VALUE.len()]
+                .copy_from_slice(&header::MARKER_VALUE);
+            push_fields(&mut bytes, "00*8 u32:14000 00*4");
+            bytes
+        };
+        for (identifiers, faces) in [
+            ("", 2),
+            ("u32:1 u32:7 11*8 u32:3", 1),
+            ("u32:2 u32:7 11*8 u32:3 u32:8 12*8 u32:3", 2),
+        ] {
+            let mut bytes = Vec::new();
+            // The unit component, a zero byte and a null reference.
+            push_fields(&mut bytes, "01 80 02 80 02 00*42 00 00 00");
+            push_fields(&mut bytes, identifiers);
+            for _ in 0..faces {
+                bytes.extend(face());
+            }
+            push_fields(&mut bytes, "04 80 11*8");
+            let classes = HashMap::from([
+                (1, "moCompSilhEdge_c".into()),
+                (2, "moUnitComponent_c".into()),
+                (3, "moFaceRef_c".into()),
+                (4, "suObList".into()),
+            ]);
+            let left = read_with_classes(&bytes, classes, 9, Some(10_000), |reader| {
+                reader.ptr(None).map(|_| bytes.len() - reader.p)
+            });
+            assert_eq!(left, Ok(10), "{identifiers}");
         }
     }
 }
