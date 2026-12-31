@@ -4219,14 +4219,18 @@ pub(crate) fn three_sentinel_head_at(r: &Reader<'_>, at: usize) -> bool {
 /// Where the parameter box of a sketch extent's face starts and ends, within
 /// [`EXTENT_FACE_REACH`] bytes of `at`: a handle block of two i32 `-12345`, u32 `0`, the version
 /// and eight zero bytes, or of three i32 `-12345`, u32 `0`, the version and twelve zero bytes,
-/// stands before its four f64.
+/// stands before its four f64. The i32 `-1` that closes other handle blocks can follow the twelve
+/// zero bytes, before a box whose first f64 is `-1`.
 fn extent_face_box(r: &Reader<'_>, at: usize) -> Option<(usize, usize)> {
     let reach = at.checked_add(EXTENT_FACE_REACH)?;
     (at..reach).find_map(|q| {
         if three_sentinel_head_at(r, q) {
+            let block = q.checked_add(sentinel_box::BOX)?;
+            let closed = r.ffs(block, 4) && off(block, 4).is_some_and(|p| r.eq(p, &F64_MINUS_ONE));
+            let lead = if closed { 4 } else { 0 };
             return Some((
-                q.checked_add(sentinel_box::BOX)?,
-                q.checked_add(sentinel_box::LEN)?,
+                block.checked_add(lead)?,
+                q.checked_add(sentinel_box::LEN)?.checked_add(lead)?,
             ));
         }
         let version = q.checked_add(12)?;

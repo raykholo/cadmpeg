@@ -3,7 +3,7 @@
 
 use super::super::extref::{face_box_at, silhouette_name_block, silhouette_vertex_name};
 use super::super::{
-    cseh_tail, group_curve_end, line_behind, meshvertex, pgmprofile, sketchextref, support,
+    cseh_tail, extent_face_box, group_curve_end, line_behind, meshvertex, pgmprofile, sketchextref, support,
     synch_group_box_end, tempaxis, versioned_name_at,
 };
 use crate::carchive::reader::{Stop, V};
@@ -362,5 +362,23 @@ fn the_name_of_a_silhouette_edge_ends_its_handle_block() {
             silhouette_name_block(reader)
         });
         assert_eq!(found, length, "{version} {zeros}");
+    }
+}
+
+/// The i32 `-1` that closes a handle block stands before the box of an extent's face, or not.
+#[test]
+fn the_box_of_an_extent_face_starts_after_the_block_that_holds_it() {
+    let box_values = "f64:-1 f64:1 f64:1 f64:-1";
+    for (values, found) in [
+        (box_values.to_owned(), Some((52, 84))),
+        (format!("ff*4 {box_values}"), Some((56, 88))),
+        // An i32 that is not followed by the first value of a box is part of the values.
+        ("ff*4 f64:2 f64:1 f64:1 f64:-1".to_owned(), Some((52, 84))),
+    ] {
+        let bytes = field_bytes(&format!("00*20 {HANDLE_RUN} 00*12 {values} 00*200"));
+        let at = read_with_classes(&bytes, HashMap::new(), 9, Some(17_000), |reader| {
+            extent_face_box(reader, 0)
+        });
+        assert_eq!(at, found, "{values}");
     }
 }
