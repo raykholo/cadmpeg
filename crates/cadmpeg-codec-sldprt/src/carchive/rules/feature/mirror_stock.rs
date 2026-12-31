@@ -1,10 +1,10 @@
-//! The mirrored part feature (`moMirrorStock_c`).
+//! The mirrored part feature (`moMirrorStock_c`) and the inserted part feature (`moStock_c`).
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use super::super::super::reader::{bad, Reader, Res, V};
 use super::{
-    bodyhead, f64s, feature, framed_tail, hd_x_is_1, isblob, isclass, len_v, list, u32s, units,
+    bodyhead, f64s, feature, framed_tail, hd_x_is_1, isblob, isclass, len_v, list, objat, u32s, units,
     PATTERN_INSTANCE_LIMIT, PMARK,
 };
 
@@ -154,4 +154,154 @@ pub(crate) fn mirrorstock(r: &mut Reader<'_>) -> Res<V> {
     n.set("plane", V::from(plane));
     n.set("parts", V::from(parts));
     Ok(n)
+}
+
+/// The most zero bytes between an inserted part's mark record and its source body.
+const STOCK_BODY_LEAD: usize = 16;
+/// The zero bytes after an inserted part's identifier count when the count is `0`.
+const STOCK_NO_IDS_TAIL: usize = 8;
+
+/// `moStock_c`: the feature, then its body head, mark record, source body, references to the source
+/// part's features and placement. A part whose body has another form keeps the feature only.
+pub(crate) fn stock(r: &mut Reader<'_>) -> Res<V> {
+    let mut n = feature(r, "moStock_c")?;
+    if r.p >= r.len() || objat(r, r.p) {
+        return Ok(n);
+    }
+    if let Ok(part) = r.attempt(stock_part)? {
+        n.set("part", part);
+    }
+    Ok(n)
+}
+
+fn stock_part(r: &mut Reader<'_>) -> Res<V> {
+    let hd = bodyhead(r, "moStock_c")?;
+    if hd_x_is_1(&hd) {
+        units(r)?;
+    }
+    r.ptr(Some(PMARK))?;
+    let lead = r.zero_run(r.p, STOCK_BODY_LEAD);
+    r.skip(lead);
+    let body = r.ptr(Some(&["moBodyRef_w"]))?;
+    // The component of the body reads the values up to the first reference; the u16 count of the
+    // references ends those values.
+    let count_at =
+        r.p.checked_sub(2)
+            .ok_or_else(|| bad("inserted part reference count"))?;
+    let count = r.pu16(count_at)?;
+    if count == 0 {
+        return Err(bad("inserted part reference count"));
+    }
+    let mut refs = Vec::new();
+    for _ in 0..count {
+        refs.push(V::from(r.ptr(Some(&["moDerivedFeatRef_w"]))?));
+    }
+    let placement = stock_placement(r)?;
+    Ok(V::map([
+        ("body", V::from(body)),
+        ("references", V::List(refs)),
+        ("placement", placement),
+    ]))
+}
+
+/// The placement of an inserted part: a u32 flag word, u16 `0`, an offset (three f64), a byte `0`
+/// or `1`, nine zero bytes, the rotation, u32 `1`, an identifier, the translation and the scale
+/// `1`; 28 bytes, a u32 count and that many identifiers, zero bytes, counted identifier pairs and
+/// u32 `0`. The next object or the end of the stream follows.
+fn stock_placement(r: &mut Reader<'_>) -> Res<V> {
+    let flags = r.u32()?;
+    r.expect_zeros(2, "inserted part u16 0")?;
+    let offset = f64s(r, 3)?;
+    let link = r.u8()?;
+    if link > 1 {
+        return Err(bad(format!("inserted part link byte {link}")));
+    }
+    r.expect_zeros(9, "inserted part 9 zero")?;
+    let rotation = f64s(r, 9)?;
+    r.expect_bytes(&[1, 0, 0, 0], "inserted part u32 1")?;
+    let id = r.u32()?;
+    let translation = f64s(r, 3)?;
+    if r.f64()? != 1.0 {
+        return Err(bad("inserted part scale"));
+    }
+    let words = r.read_bytes(MIRROR_STOCK_ID_COUNT_AT)?;
+    let id_count = r.u32()?;
+    if usize::try_from(id_count).map_or(true, |count| count > MIRROR_STOCK_ID_COUNT) {
+        return Err(bad("inserted part identifier count"));
+    }
+    let ids = u32s(r, id_count)?;
+    let tail = if id_count == 0 {
+        STOCK_NO_IDS_TAIL
+    } else {
+        MIRROR_STOCK_IDS_TAIL
+    };
+    r.expect_zeros(tail, "inserted part identifier zeros")?;
+    let pair_count = r.u32()?;
+    if pair_count > PATTERN_INSTANCE_LIMIT {
+        return Err(bad("inserted part pair count"));
+    }
+    let pair_words = pair_count
+        .checked_mul(2)
+        .ok_or_else(|| bad("inserted part pair count"))?;
+    let pairs = u32s(r, pair_words)?;
+    r.expect_zeros(4, "inserted part pairs u32 0")?;
+    if r.p != r.len() && !objat(r, r.p) {
+        return Err(bad(format!("inserted part end at +{}", r.p)));
+    }
+    Ok(V::map([
+        ("flags", V::from(flags)),
+        ("offset", list(offset)),
+        ("link", V::from(link)),
+        ("rotation", list(rotation)),
+        ("id", V::from(id)),
+        ("translation", list(translation)),
+        ("words", V::Bytes(words)),
+        ("ids", list(ids)),
+        ("pairs", list(pairs)),
+    ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stock_placement;
+    use crate::carchive::reader::Stop;
+    use crate::test_support::carchive::read_with_classes;
+    use cadmpeg_test_support::bytes::push_fields;
+    use std::collections::HashMap;
+
+    /// The bytes left after a placement with this scale and these fields after it.
+    fn left_after(scale: &str, tail: &str) -> Result<usize, Stop> {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "u32:18874481 00 00 f64:0.5 f64:0.25 f64:2 00*10 f64:1 00*24 f64:1 00*24 f64:1 \
+                 u32:1 u32:12 f64:3 f64:4 f64:5 {scale} {tail} 01 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(1, "moProfileFeature_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+            stock_placement(reader).map(|_| bytes.len() - reader.p)
+        })
+    }
+
+    #[test]
+    fn an_inserted_part_reads_its_placement_up_to_the_next_feature() {
+        let bare = "00*28 u32:0 00*8 u32:0 00*4";
+        let listed = "00*28 u32:1 u32:7 00*20 u32:2 u32:3 u32:7 u32:4 u32:0 00*4";
+        for tail in [bare, listed] {
+            assert_eq!(left_after("f64:1", tail), Ok(10), "{tail}");
+        }
+        assert!(matches!(left_after("f64:2", bare), Err(Stop::Bad(_))));
+        for tail in [
+            "00*28 u32:0 00*8 u32:0 00*6",
+            "00*28 u32:1 u32:7 00*8 u32:0 00*4",
+            "00*28 u32:17 00*68 00*20 u32:0 00*4",
+        ] {
+            assert!(
+                matches!(left_after("f64:1", tail), Err(Stop::Bad(_) | Stop::End(_))),
+                "{tail}"
+            );
+        }
+    }
 }

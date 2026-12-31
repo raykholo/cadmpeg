@@ -1415,7 +1415,7 @@ pub(crate) fn twopointaxis(r: &mut Reader<'_>) -> Res<V> {
     for _ in 0..2 {
         let reference = r.ptr(Some(&["moPointRef_w"]))?;
         if !reference.is_obj() {
-            return Err(bad(format!("two-point axis: no point reference at +{}", r.p)));
+            return Err(bad(format!("two-point axis: no reference at +{}", r.p)));
         }
         let point = if handle_only_at(r) {
             handle_only(r)?;

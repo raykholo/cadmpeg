@@ -861,11 +861,24 @@ pub(crate) fn derivedfeatref(r: &mut Reader<'_>) -> Res<V> {
         r.skip(2);
     }
     let data = r.ptr(None)?;
+    let kind = if data.obj_class() == Some("moFixedRefPlnData_c") {
+        // Six zero bytes, a u32 kind, i32 `-1` and u32 `0` after a sketch's plane.
+        r.expect_zeros(6, "derived feat ref plane zeros")?;
+        let kind = r.u32()?;
+        r.expect_bytes(
+            &[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
+            "derived feat ref -1 0",
+        )?;
+        V::from(kind)
+    } else {
+        V::None
+    };
     Ok(V::map([
         ("feature", V::from(feature)),
         ("fr", V::from(fr)),
         ("word", V::from(word)),
         ("data", V::from(data)),
+        ("kind", kind),
     ]))
 }
 

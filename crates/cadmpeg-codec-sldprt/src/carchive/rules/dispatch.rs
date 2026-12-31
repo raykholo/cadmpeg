@@ -254,7 +254,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moFeatureRefWrapper_c" => |r| feature::featrefwrapper(r),
         "moFeatGraphicsBodyFolder_c" => |r| feature::ftrfolder(r, "moFtrFolder_c"),
         "moMeshBodyFeatureFolder_c" => |r| feature::feature(r, "moMeshBodyFeatureFolder_c"),
-        "moStock_c" => |r| feature::feature(r, "moStock_c"),
+        "moStock_c" => |r| feature::mirror_stock::stock(r),
         "moMeshFeatureContainer_c" => {
             |r| feature::mesh_feature(r, "moMeshFeatureContainer_c", 0, "count", false)
         }

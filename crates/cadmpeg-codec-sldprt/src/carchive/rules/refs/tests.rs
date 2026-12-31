@@ -1,6 +1,6 @@
 //! Byte-level tests of the reference rules.
 
-use super::{handle_only, handle_only_at, ref_, refblock, vertexref};
+use super::{derivedfeatref, handle_only, handle_only_at, ref_, refblock, vertexref};
 use crate::carchive::reader::Stop;
 use crate::layout::identity_reference_header as header;
 use crate::test_support::carchive::read_with_classes;
@@ -52,7 +52,11 @@ fn a_handle_only_reference_can_hold_a_number_before_its_run() {
         let gap = format!("00*2 00*4 u32:{number} 00*4");
         assert_eq!(end(&gap), Ok(8), "{number}");
     }
-    for gap in ["00*4 u32:1 00*6", "00*4 u32:2 00*6", "00*2 00*4 u32:7 00*4"] {
+    for gap in [
+        "00*4 u32:1 00*6",
+        "00*4 u32:2 00*6",
+        "00*2 00*4 u32:7 00*4",
+    ] {
         assert!(matches!(end(gap), Err(Stop::Bad(_))), "{gap}");
     }
 }
@@ -73,11 +77,44 @@ fn a_handle_block_can_hold_a_number_before_its_run() {
             refblock(reader).map(|()| bytes.len() - reader.p)
         })
     };
-    for gap in ["00*12", "00*4 u32:1 00*4", "00*4 u32:2 00*4", "00*4 u32:6 00*4"] {
+    for gap in [
+        "00*12",
+        "00*4 u32:1 00*4",
+        "00*4 u32:2 00*4",
+        "00*4 u32:6 00*4",
+    ] {
         assert_eq!(end(gap), Ok(8), "{gap}");
     }
     for gap in ["u32:2 00*8", "00*4 u32:7 00*4"] {
         assert!(matches!(end(gap), Err(Stop::Bad(_))), "{gap}");
+    }
+}
+
+/// A reference to a sketch of the source part ends after the closing words of the sketch's plane.
+#[test]
+fn a_derived_feature_reference_reads_the_words_after_a_fixed_plane() {
+    let end = |close: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00 00 ff*4 01 80 00 00 u32:7 u32:8 u32:9 02 80 00*129 u32:1 00*12 {close} 11*8"
+            ),
+        );
+        let classes = HashMap::from([(1, "moFR_c".into()), (2, "moFixedRefPlnData_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+            derivedfeatref(reader).map(|_| bytes.len() - reader.p)
+        })
+    };
+    for kind in [2, 3] {
+        assert_eq!(end(&format!("00*6 u32:{kind} ff*4 00*4")), Ok(8), "{kind}");
+    }
+    for close in [
+        "00*4 u32:3 ff*4 00*4",
+        "00*6 u32:3 ff*4 u32:1",
+        "00*6 u32:3 00*8",
+    ] {
+        assert!(matches!(end(close), Err(Stop::Bad(_))), "{close}");
     }
 }
 
