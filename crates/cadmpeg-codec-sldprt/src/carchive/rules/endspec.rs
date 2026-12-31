@@ -14,6 +14,7 @@ use super::feature::{
 };
 use super::refs::{handle_only, handle_only_at, handle_run, handle_run_end, refblock};
 use super::sketch;
+use crate::axis_tail::AxisTail;
 use crate::carchive::start_blocks::{START_SURFACE, START_VERTEX};
 use crate::layout::from_end_spec_stamped_start as from_end;
 use crate::layout::up_to_surface_short_tail as surface_tail_short;
@@ -585,6 +586,22 @@ fn directed_header(r: &Reader<'_>, at: usize) -> Option<usize> {
         .and_then(|lead| lead.checked_add(DIRECTED_LEAD.len()))
 }
 
+/// The bytes between a direction's reference axis and the u16 before the end's header: a zero byte,
+/// u32 `1` and a zero byte.
+const DIRECTED_AXIS_TAIL: [u8; 6] = [0, 1, 0, 0, 0, 0];
+
+/// The unit direction of the reference axis at the reader, and where the bytes after it end. The
+/// reference reads the first four of the eight zero bytes before the axis.
+fn direction_axis(r: &Reader<'_>) -> Option<([f64; 3], usize)> {
+    const ZEROS: usize = 4;
+    const VALUES: usize = 7 * 8;
+    let axis_at = r.p.checked_add(ZEROS)?;
+    let axis = AxisTail::at(r.slice(axis_at, VALUES), 0)?;
+    let tail_at = axis_at.checked_add(VALUES)?;
+    let end = tail_at.checked_add(DIRECTED_AXIS_TAIL.len())?;
+    (r.zeros(r.p, ZEROS) && r.eq(tail_at, &DIRECTED_AXIS_TAIL)).then_some((axis.direction, end))
+}
+
 fn direction(r: &mut Reader<'_>) -> Res<()> {
     r.end_direction = None;
     super::with_flag(
@@ -606,8 +623,12 @@ fn direction(r: &mut Reader<'_>) -> Res<()> {
     }
     // Words, the handle block of the reference's edge, the line's range, point and direction. A
     // reference to a sketch line reads its handle block itself, and the first four bytes of the
-    // range.
-    let lines = [sketch::line_after_handle(r), sketch::line_behind(r)];
+    // range. A reference axis stands with other bytes before the header.
+    let lines = [
+        direction_axis(r),
+        sketch::line_after_handle(r),
+        sketch::line_behind(r),
+    ];
     for (line, end) in lines.into_iter().flatten() {
         if let Some(header) = directed_header(r, end) {
             r.p = header;
@@ -1257,7 +1278,7 @@ pub(crate) fn id_list_box_end(r: &Reader<'_>, values: &[V]) -> Res<Option<V>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{end_references, end_target, endspec, face_section, gaps_lead};
+    use super::{directed_header, direction_axis, end_references, end_target, endspec, face_section, gaps_lead};
     use crate::carchive::reader::{Stop, Trace, WalkedEndTarget, WalkedEntity, V};
     use crate::test_support::carchive::{declaration, read_with, read_with_classes};
     use cadmpeg_test_support::bytes::push_fields;
@@ -1415,6 +1436,36 @@ mod tests {
         assert_eq!(read(0), Ok((10, Some([0.0, 1.0, 0.0]))));
         assert_eq!(read(6), Ok((10, Some([0.0, 1.0, 0.0]))));
         assert!(matches!(read(9), Err(Stop::Bad(_))));
+    }
+
+    /// The seven f64 of a reference axis, a zero byte, u32 `1`, a zero byte and u16 `3` before the
+    /// header.
+    #[test]
+    fn an_end_takes_the_direction_of_the_reference_axis_before_its_header() {
+        let read = |length: &str, tail: &str| {
+            let axis = format!(
+                "00*4 {length} f64:1 f64:2 f64:3 f64:0 f64:1 f64:0 {tail} 03 00 {ONE_DIRECTION}"
+            );
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &axis);
+            read_with(&bytes, Some(17_000), |reader| {
+                direction_axis(reader)
+                    .and_then(|(line, end)| directed_header(reader, end).map(|at| (line, at)))
+            })
+        };
+        let header = 4 + 56 + 6 + 2;
+        assert_eq!(
+            read("f64:0.5", "00 u32:1 00"),
+            Some(([0.0, 1.0, 0.0], header))
+        );
+        for (length, tail) in [
+            ("f64:0", "00 u32:1 00"),
+            ("f64:0.5", "00 u32:2 00"),
+            ("f64:0.5", "00 u32:1 01"),
+            ("f64:0.5", "00*6"),
+        ] {
+            assert_eq!(read(length, tail), None, "{length} {tail}");
+        }
     }
 
     #[test]
