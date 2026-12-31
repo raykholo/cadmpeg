@@ -1,3 +1,4 @@
+use crate::carchive::reader::Stop;
 use crate::carchive::rules::feature::bbox;
 use crate::test_support::carchive::declaration;
 use crate::test_support::carchive::read_with_classes;
@@ -35,5 +36,31 @@ fn bounding_box_body_list_rejects_short_bodies_and_large_identifier_counts() {
             assert!(bbox(reader).is_err());
             assert!(reader.native_body_lists.is_empty());
         });
+    }
+}
+
+/// The first word of the box of a contour group states whether the identifier of a body follows.
+#[test]
+fn a_contour_group_box_can_name_no_body() {
+    let read = |words: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!("u32:1 f64:0.1 f64:0.2 f64:0 f64:0.3 {words} u16:1 u32:100000"),
+        );
+        read_with_classes(&bytes, HashMap::new(), 2, Some(9_000), |reader| {
+            reader.st.core.skbox = true;
+            bbox(reader).map(|read| (bytes.len() - reader.p, read.get("id").as_int()))
+        })
+    };
+    assert_eq!(read("u32:1 u16:214 u16:1 00*14 u32:0"), Ok((6, Some(214))));
+    assert_eq!(read("u32:0 u16:1 00*14 u32:0"), Ok((6, None)));
+    for words in [
+        "u32:0 u16:0 00*14 u32:0",
+        "u32:0 u16:1 00*12 u16:7 u32:0",
+        "u32:0 u16:214 u16:1 00*14 u32:0",
+    ] {
+        let end = read(words);
+        assert!(matches!(end, Err(Stop::Bad(_))), "{words}: {end:?}");
     }
 }

@@ -112,9 +112,16 @@ pub(crate) fn bbox(r: &mut Reader<'_>) -> Res<V> {
         v.push(V::from(r.f64()?));
     }
     if r.st.core.skbox {
-        r.u32()?;
-        let bid = short_or_long_ref(r)?;
+        // The first word states whether the identifier of a body follows it.
+        let bid = if r.u32()? == 0 {
+            V::None
+        } else {
+            V::from(short_or_long_ref(r)?)
+        };
         let c = r.u16()?;
+        if c == 0 && matches!(bid, V::None) {
+            return Err(bad("sketch box number"));
+        }
         r.expect_zeros(14, "sketch box 14 zero")?;
         let x = r.u32()?;
         r.note_contour_box(&v);
@@ -127,7 +134,7 @@ pub(crate) fn bbox(r: &mut Reader<'_>) -> Res<V> {
         }
         return Ok(V::map([
             ("v", V::List(v)),
-            ("id", V::from(bid)),
+            ("id", bid),
             ("x", V::from(x)),
         ]));
     }
