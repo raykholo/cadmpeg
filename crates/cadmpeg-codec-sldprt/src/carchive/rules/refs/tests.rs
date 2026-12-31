@@ -1,6 +1,6 @@
 //! Byte-level tests of the reference rules.
 
-use super::{handle_only, handle_only_at, ref_, vertexref};
+use super::{handle_only, handle_only_at, ref_, refblock, vertexref};
 use crate::carchive::reader::Stop;
 use crate::layout::identity_reference_header as header;
 use crate::test_support::carchive::read_with_classes;
@@ -30,9 +30,9 @@ fn a_reference_trailer_holds_a_version_from_3000_up() {
     }
 }
 
-/// u32 `1` can stand between two zero words before the handle run.
+/// A number from `1` to `6` can stand between two zero words before the handle run.
 #[test]
-fn a_handle_only_reference_can_hold_a_word_before_its_run() {
+fn a_handle_only_reference_can_hold_a_number_before_its_run() {
     let end = |gap: &str| {
         let mut bytes = Vec::new();
         push_fields(
@@ -48,9 +48,36 @@ fn a_handle_only_reference_can_hold_a_word_before_its_run() {
         })
     };
     assert_eq!(end("00*14"), Ok(8));
-    assert_eq!(end("00*2 00*4 u32:1 00*4"), Ok(8));
-    for gap in ["00*4 u32:1 00*6", "00*2 00*4 u32:2 00*4"] {
-        assert!(matches!(end(gap), Err(Stop::Bad(_))));
+    for number in 1..=6 {
+        let gap = format!("00*2 00*4 u32:{number} 00*4");
+        assert_eq!(end(&gap), Ok(8), "{number}");
+    }
+    for gap in ["00*4 u32:1 00*6", "00*4 u32:2 00*6", "00*2 00*4 u32:7 00*4"] {
+        assert!(matches!(end(gap), Err(Stop::Bad(_))), "{gap}");
+    }
+}
+
+/// A handle block after u32 `1`, u32 `0` and an identifier holds the same number.
+#[test]
+fn a_handle_block_can_hold_a_number_before_its_run() {
+    let end = |gap: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00 00 01 00*7 u32:491 {gap} i32:-12345 i32:-12345 i32:-12345 00*4 u32:16000 \
+                 00*12 ff*4 f64:0.5"
+            ),
+        );
+        read_with_classes(&bytes, HashMap::new(), 2, Some(16_000), |reader| {
+            refblock(reader).map(|()| bytes.len() - reader.p)
+        })
+    };
+    for gap in ["00*12", "00*4 u32:1 00*4", "00*4 u32:2 00*4", "00*4 u32:6 00*4"] {
+        assert_eq!(end(gap), Ok(8), "{gap}");
+    }
+    for gap in ["u32:2 00*8", "00*4 u32:7 00*4"] {
+        assert!(matches!(end(gap), Err(Stop::Bad(_))), "{gap}");
     }
 }
 

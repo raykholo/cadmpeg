@@ -683,12 +683,9 @@ pub(crate) fn refblock(r: &mut Reader<'_>) -> Res<()> {
                 .ok_or_else(|| bad("ref block skip overflow"))?,
         );
         r.u32()?;
-        // Zero bytes, or u32 `0`, u32 `1` and u32 `0`.
-        if r.zeros(r.p, 4)
-            && r.p.checked_add(4).is_some_and(|at| r.eq(at, &[1, 0, 0, 0]))
-            && r.p.checked_add(8).is_some_and(|at| r.zeros(at, 4))
-        {
-            r.skip(12);
+        // Zero bytes, or u32 `0`, a u32 number and u32 `0`.
+        if handle_number_at(r, r.p) {
+            r.skip(HANDLE_NUMBER);
         } else {
             r.expect_zeros(12, "ref block 12 zero")?;
         }
@@ -724,10 +721,23 @@ pub(crate) fn refblock(r: &mut Reader<'_>) -> Res<()> {
 pub(crate) const HANDLE_ONLY_LEAD: [u8; 10] = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 /// The zero bytes between that back-reference and the handle run.
 const HANDLE_ONLY_ZEROS: usize = 14;
-/// Those bytes when u32 `0`, u32 `1` and u32 `0` follow their first two, as in [`refblock`].
-const HANDLE_ONLY_WORDS: [u8; HANDLE_ONLY_ZEROS] = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+/// The bytes of u32 `0`, a number and u32 `0` before a handle run.
+const HANDLE_NUMBER: usize = 12;
+/// The highest number that a handle block writes there.
+const HANDLE_NUMBER_MAX: u32 = 6;
 /// The bytes from the start of a handle-only reference to its handle run.
 const HANDLE_ONLY_RUN: usize = 26;
+
+/// Whether u32 `0`, a number from `1` to [`HANDLE_NUMBER_MAX`] and u32 `0` stand at `at`, where
+/// other handle blocks write twelve zero bytes.
+fn handle_number_at(r: &Reader<'_>, at: usize) -> bool {
+    r.zeros(at, 4)
+        && at.checked_add(4).is_some_and(|p| {
+            r.pu32(p)
+                .is_ok_and(|number| (1..=HANDLE_NUMBER_MAX).contains(&number))
+        })
+        && at.checked_add(8).is_some_and(|p| r.zeros(p, 4))
+}
 
 pub(crate) fn handle_only_at(r: &Reader<'_>) -> bool {
     r.eq(r.p, &HANDLE_ONLY_LEAD)
@@ -737,12 +747,16 @@ pub(crate) fn handle_only_at(r: &Reader<'_>) -> bool {
 }
 
 /// The handle block of a reference that writes no reference object: u16 `0`,
-/// u32 `1`, u32 `0`, a back-reference, fourteen zero bytes or [`HANDLE_ONLY_WORDS`], three i32
-/// `-12345`, u32 `0` and the version with its tail.
+/// u32 `1`, u32 `0`, a back-reference, fourteen zero bytes (or u16 `0`, u32 `0`, a number and
+/// u32 `0`), three i32 `-12345`, u32 `0` and the version with its tail.
 pub(crate) fn handle_only(r: &mut Reader<'_>) -> Res<()> {
     r.skip(HANDLE_ONLY_LEAD.len());
     r.ptr(None)?;
-    if r.eq(r.p, &HANDLE_ONLY_WORDS) {
+    let numbered = r.zeros(r.p, 2)
+        && r.p
+            .checked_add(HANDLE_ONLY_ZEROS - HANDLE_NUMBER)
+            .is_some_and(|at| handle_number_at(r, at));
+    if numbered {
         r.skip(HANDLE_ONLY_ZEROS);
     } else {
         r.expect_zeros(HANDLE_ONLY_ZEROS, "handle-only reference zero bytes")?;
