@@ -90,6 +90,7 @@ impl Budget {
 pub(super) struct Recovery {
     budget: Budget,
     loops: BTreeMap<String, Mapping<Loops>>,
+    nets: BTreeMap<String, Vec<construction::Built>>,
 }
 
 impl Recovery {
@@ -116,6 +117,7 @@ impl Default for Recovery {
                 exhausted: false,
             },
             loops: BTreeMap::new(),
+            nets: BTreeMap::new(),
         }
     }
 }
@@ -736,7 +738,7 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
         .regions
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
-    let Recovery { budget, loops } = &mut *recovery;
+    let Recovery { budget, loops, .. } = &mut *recovery;
     let topology = loops
         .entry(sketch.as_str().to_owned())
         .or_insert_with(|| source_loops(sketch.as_str(), &sketches, budget))
@@ -763,7 +765,7 @@ pub(super) fn filtered_profile(
         .regions
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
-    let Recovery { budget, loops } = &mut *recovery;
+    let Recovery { budget, loops, .. } = &mut *recovery;
     let cached = loops
         .entry(sketch.as_str().to_owned())
         .or_insert_with(|| source_loops(sketch.as_str(), &sketches, budget));
@@ -866,7 +868,7 @@ fn loop_face(
     let ([edge], [None]) = (edges, joins) else {
         return Ok(None);
     };
-    let Recovery { budget, loops } = recovery;
+    let Recovery { budget, loops, .. } = recovery;
     let Ok(topology) = loops
         .entry(sketch.to_owned())
         .or_insert_with(|| source_loops(sketch, sketches, budget))
@@ -3536,7 +3538,7 @@ fn exterior_region(
     recovery: &mut Recovery,
 ) -> Mapping<TrimmedRegion> {
     let refused = "the outside sketch region has no unique enclosing source loop";
-    let Recovery { budget, loops } = recovery;
+    let Recovery { budget, loops, .. } = recovery;
     let topology = loops
         .entry(sketch.to_owned())
         .or_insert_with(|| source_loops(sketch, sketches, budget))

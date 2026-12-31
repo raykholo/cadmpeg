@@ -1240,6 +1240,8 @@ An unresolved `cPlane` definition reports its `cplaneType` value with
 
 Each bound applies before the corresponding unbounded operation. A compact
 reference also charges its expanded value size and depth.
+The region picks of one sketch share one arrangement of its curves, and that
+arrangement charges the region recovery work once.
 
 A decoder gives up each member that it rejects as an `archive-entry` part over
 the stored bytes of the member, and omits the member. A rejected member has an

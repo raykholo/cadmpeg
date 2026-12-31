@@ -47,7 +47,7 @@ pub(super) fn undivided(
 ) -> Mapping<()> {
     let faced = match &solved.face {
         Ok(edges) if edges.is_empty() => return Ok(()),
-        Ok(edges) => Net::new(solved, edges, recovery).and_then(|net| {
+        Ok(edges) => Net::of(solved, edges, recovery).and_then(|net| {
             net.require_clear_ends(recovery)?;
             Ok(net)
         }),
@@ -79,7 +79,7 @@ pub(super) fn region(
     listed: &Edge,
     recovery: &mut Recovery,
 ) -> Mapping<TrimmedRegion> {
-    let drawn = Net::new(solved, &[], recovery)?;
+    let drawn = Net::of(solved, &[], recovery)?;
     let found = bordered(&drawn, listed)?;
     if let Some(face) = found {
         drawn.require_clear_ends(recovery)?;
@@ -93,7 +93,7 @@ pub(super) fn region(
     }
     let edges = match &solved.face {
         Ok(edges) if edges.is_empty() => return Err(gap(&drawn, listed, recovery)?),
-        Ok(edges) => Net::new(solved, edges, recovery),
+        Ok(edges) => Net::of(solved, edges, recovery),
         Err(reason) => Err(reason.clone()),
     };
     let faced = match edges {

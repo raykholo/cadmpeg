@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
+use std::rc::Rc;
 
 use serde_json::Value;
 
@@ -14,7 +15,7 @@ use super::{
     id, kind, operation, rows, sketch, text, Edge, EdgeKind, FaceRegion, Mapping, Recovery, Ring,
     RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
-use crate::reader::sketch::FaceEdge;
+use crate::reader::sketch::{FaceEdge, SolvedEntity};
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";
@@ -149,7 +150,7 @@ pub(super) fn select(
     if named.is_empty() {
         return Err(refused("no curve of the query bounds a present region"));
     }
-    let net = Net::new(solved, &[], recovery).map_err(unarranged)?;
+    let net = Net::of(solved, &[], recovery).map_err(unarranged)?;
     net.require_clear_ends(recovery).map_err(unarranged)?;
     let names = named
         .iter()
@@ -390,14 +391,52 @@ fn root(parents: &[usize], mut node: usize) -> usize {
     node
 }
 
+/// The arrangement of one sketch, with the curves and the face edges that it was built from.
+pub(super) struct Built {
+    entities: Vec<SolvedEntity>,
+    face: Vec<FaceEdge>,
+    net: Mapping<Rc<Net>>,
+}
+
 impl Net {
     /// The arrangement of the solid curves of `solved` with the edges `face` of the body face
-    /// that carries the sketch. A face edge that runs along a sketch curve gives way to it.
-    pub(super) fn new(
+    /// that carries the sketch. The picks of one sketch share it.
+    pub(super) fn of(
         solved: &SolvedSketch,
         face: &[FaceEdge],
         recovery: &mut Recovery,
-    ) -> Mapping<Self> {
+    ) -> Mapping<Rc<Self>> {
+        recovery.check()?;
+        let known = recovery
+            .nets
+            .get(solved.id.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let work = known
+            .len()
+            .checked_mul(solved.entities.len() + face.len())
+            .ok_or(BUDGET_LOSS)?;
+        recovery.budget.work(work)?;
+        if let Some(built) = known
+            .iter()
+            .find(|built| built.entities == solved.entities && built.face == face)
+        {
+            return built.net.clone();
+        }
+        let net = Self::new(solved, face, recovery).map(Rc::new);
+        recovery
+            .nets
+            .entry(solved.id.as_str().to_owned())
+            .or_default()
+            .push(Built {
+                entities: solved.entities.clone(),
+                face: face.to_vec(),
+                net: net.clone(),
+            });
+        net
+    }
+
+    /// A face edge that runs along a sketch curve gives way to it.
+    fn new(solved: &SolvedSketch, face: &[FaceEdge], recovery: &mut Recovery) -> Mapping<Self> {
         let mut edges = Vec::new();
         let mut drawn = 0;
         for (entity, of_face) in solved

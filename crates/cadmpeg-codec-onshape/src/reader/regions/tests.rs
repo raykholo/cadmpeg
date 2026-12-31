@@ -947,13 +947,52 @@ fn picked(
     name: &str,
     left: bool,
 ) -> Mapping<TrimmedRegion> {
+    picked_with(sketch, name, left, &mut Recovery::default())
+}
+
+fn picked_with(
+    sketch: &super::super::sketch::SolvedSketch,
+    name: &str,
+    left: bool,
+    recovery: &mut Recovery,
+) -> Mapping<TrimmedRegion> {
     let curve = SketchEntityId::mint(id("entity", &format!("{NATIVE}/{name}"))).unwrap();
     let named = construction::Named {
         source: name.to_owned(),
         curve,
         left,
     };
-    construction::select(sketch, &[named], &mut Recovery::default())
+    construction::select(sketch, &[named], recovery)
+}
+
+#[test]
+fn the_picks_of_one_sketch_share_its_arrangement() {
+    let sketch = square_and(vec![("round", round(2.0))]);
+    let mut recovery = Recovery::default();
+    let mut spent = Vec::new();
+    for (name, left) in [("bottom", true), ("round", true), ("round", false)] {
+        let before = recovery.budget.work;
+        let region = picked_with(&sketch, name, left, &mut recovery).unwrap();
+        spent.push(before - recovery.budget.work);
+        let alone = picked(&sketch, name, left).unwrap();
+        assert_eq!(region, alone, "{name} {left}");
+    }
+    // Five curves cost 25 pairs once. A later pick compares them and reads its region.
+    assert!(spent[0] >= 25, "{spent:?}");
+    assert!(spent[1] < 25 && spent[2] < 25, "{spent:?}");
+}
+
+#[test]
+fn a_sketch_with_other_curves_has_its_own_arrangement() {
+    let mut recovery = Recovery::default();
+    for radius in [2.0, 3.0, 2.0] {
+        let sketch = square_and(vec![("round", round(radius))]);
+        let disk = picked_with(&sketch, "round", true, &mut recovery).unwrap();
+        let alone = picked(&sketch, "round", true).unwrap();
+        assert_eq!(disk, alone, "{radius}");
+    }
+    let kept: usize = recovery.nets.values().map(Vec::len).sum();
+    assert_eq!(kept, 2);
 }
 
 #[test]
