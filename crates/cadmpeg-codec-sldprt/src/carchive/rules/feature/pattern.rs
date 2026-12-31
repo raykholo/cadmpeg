@@ -388,7 +388,10 @@ pub(super) fn seed_head(reader: &mut Reader<'_>, class: &str) -> Res<(V, Ptr)> {
             Some(at) => isclass(reader, at, &["suObList"])?,
             None => false,
         };
-    if !isclass(reader, reader.p, PMARK)? && !axis_list {
+    if !isclass(reader, reader.p, PMARK)?
+        && !axis_list
+        && !super::mirror_faces::face_list_after_null_mark(reader)?
+    {
         let reach = reader
             .p
             .checked_add(REVOLVE_HEAD_REACH)
