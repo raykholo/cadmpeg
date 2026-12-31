@@ -3276,7 +3276,7 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
         r.skip(62);
     }
     if me.as_deref() == Some("moCompLoop_c")
-        && r.eq(r.p, &LOOP_TAIL)
+        && (r.eq(r.p, &LOOP_TAIL) || (in_list(r) && r.eq(r.p, &LISTED_LOOP_TAIL)))
         && at_obj(r, r.p, LOOP_TAIL.len())
     {
         r.skip(LOOP_TAIL.len());
@@ -3286,6 +3286,15 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
 
 /// The u32 `1` and u32 `0` a loop component can write after its reference.
 const LOOP_TAIL: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
+/// The u32 `2` and u32 `0` in their place that a loop component in a list can write. After a loop
+/// outside a list the same bytes lead a chamfer's next edge or its display objects.
+const LISTED_LOOP_TAIL: [u8; 8] = [2, 0, 0, 0, 0, 0, 0, 0];
+
+/// Whether the object being read is an entry of a `suObList`.
+fn in_list(r: &Reader<'_>) -> bool {
+    let holder = r.open.iter().rev().nth(1);
+    holder.is_some_and(|(class, _)| SUOBLIST.contains(&&**class))
+}
 
 const MULTI_EDGE_EDGES: u32 = 4096;
 

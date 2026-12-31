@@ -2576,7 +2576,7 @@ In an in-context part, `00 00`, little-endian u16 `1`, a context component, twel
 
 `moCompVertex_c` has the layout of `moCompEdge_c`, `moVertexRef_c` that of `moEdgeRef_c`, and `moTempAxisRef_w` that of `moSketchExtRef_w`. After its counted hops, a vertex reference can write two to sixteen zero bytes and further hops before its trailer.
 
-A `moOneContour_c` writes a little-endian u16 count and that many edge references. A loop component (`moCompLoop_c`) can write u32 `1` and u32 `0` after its reference, before the next object. A contour group block with no groups writes u32 `100000` and u16 `0`. An in-context group with no groups can also write six zero bytes, i32 `-1`, 17 zero bytes, two little-endian u32, u16 `0` and one chain of entity identifiers (u32 `0xfffe`, a little-endian u16 count, that many u32 and four zero bytes) before the settings' u32 `0`.
+A `moOneContour_c` writes a little-endian u16 count and that many edge references. A loop component (`moCompLoop_c`) can write u32 `1` and u32 `0` after its reference, before the next object. In a `suObList` (the loops selected for a chamfer) that u32 can be `2`, after every loop of the list. A contour group block with no groups writes u32 `100000` and u16 `0`. An in-context group with no groups can also write six zero bytes, i32 `-1`, 17 zero bytes, two little-endian u32, u16 `0` and one chain of entity identifiers (u32 `0xfffe`, a little-endian u16 count, that many u32 and four zero bytes) before the settings' u32 `0`.
 
 A `moBBoxCenterData2_c` writes little-endian u32 `3`, four f64, u32 `0`, a little-endian u32 flag (`0` or `1`) and six zero bytes.
 
