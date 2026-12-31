@@ -54,6 +54,10 @@ const FAV_ZERO_NAME_TAIL: usize = 12;
 /// whose `swVersion` is below [`FAVOURITE_LAST_STRING_VERSION`].
 const FAV_OLD_DISPLAY_TAIL: usize = 42;
 const FAV_OLD_DISPLAY_ZEROS: usize = 36;
+/// The bytes after a zero flag word before an empty object list of the feature that holds the
+/// display, in a file whose `swVersion` is below [`FAVOURITE_LAST_STRING_VERSION`]: the 42 bytes
+/// and one of the feature.
+const FAV_OLD_EMPTY_LIST_TAIL: usize = 43;
 
 const FAV_VIEW_BLOCK: u32 = 0x1_0000;
 
@@ -119,6 +123,13 @@ fn object_list_at(r: &Reader<'_>, at: usize) -> bool {
             .checked_add(2)
             .is_some_and(|p| r.pu16(p).is_ok_and(|count| count > 0))
         && at.checked_add(4).is_some_and(|p| objat(r, p))
+}
+
+/// Whether the class tag of a `suObList` with a count of zero stands at `at`.
+fn empty_list_tag_at(r: &Reader<'_>, at: usize) -> bool {
+    isclass(r, at, SUOBLIST).unwrap_or(false)
+        && r.tagged_class_at(at).is_some()
+        && r.zeros(r.tag_end(at), 2)
 }
 
 pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
@@ -380,6 +391,15 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
     {
         // The list's first entry stands four bytes after its tag, where the longer tail ends.
         Some(FAV_OLD_DISPLAY_TAIL)
+    } else if fl == 0
+        && ver_or(r, 99999) < FAVOURITE_LAST_STRING_VERSION
+        && r.zeros(r.p, FAV_OLD_EMPTY_LIST_TAIL)
+        && r.p
+            .checked_add(FAV_OLD_EMPTY_LIST_TAIL)
+            .is_some_and(|at| empty_list_tag_at(r, at))
+    {
+        // The longer tail ends inside the list, whose tag takes a map index.
+        Some(FAV_OLD_EMPTY_LIST_TAIL)
     } else if fl & 0x10080 == 0 && r.p.checked_add(l).is_none_or(|at| !objat(r, at)) {
         [28_usize, 30]
             .into_iter()
@@ -680,5 +700,45 @@ mod tests {
             assert_eq!(after_flag(version, 1), Ok(42), "{version}");
         }
         assert_ne!(after_flag(9000, 0), Ok(42));
+    }
+
+    /// `docs/formats/sldprt.md`, "Dimension display objects": below `swVersion` 11000 a zero flag
+    /// word has 43 zero bytes after it before an object list of no objects.
+    #[test]
+    fn a_zero_flag_word_before_11000_has_43_bytes_before_an_empty_object_list() {
+        const EMPTY: &str = "ff fe ff 00";
+        const OLD_TAIL: usize = 46;
+        let after_flag = |version: u32, zeros: usize, list: &str| {
+            let mut bytes = Vec::new();
+            push_fields(
+                &mut bytes,
+                &format!("00*206 {EMPTY} {EMPTY} {EMPTY} {EMPTY} 00*92 {EMPTY} {EMPTY}"),
+            );
+            push_fields(&mut bytes, &format!("00*12 {EMPTY} 00*40 u32:0"));
+            let flag_end = bytes.len();
+            push_fields(&mut bytes, &format!("00*{zeros} {list} 00*64"));
+            let known = HashMap::from([(1, "suObList".into()), (2, "moCompEdge_c".into())]);
+            read_with_classes(&bytes, known, 3, Some(version), |reader| {
+                favhandle(reader).map(|_| reader.p - flag_end)
+            })
+        };
+        // One empty list and u16 `0` before an edge, and two empty lists.
+        for list in ["01 80 00 00 00 00 02 80", "01 80 00 00 01 80 00 00 02 80"] {
+            for version in [9000, 10000] {
+                assert_eq!(after_flag(version, 43, list), Ok(43), "{version} {list}");
+            }
+        }
+        // A list with a count, another class, and a tag one byte later are no such list.
+        for (zeros, list) in [
+            (43, "01 80 01 00 00 00"),
+            (43, "02 80 00 00 00 00"),
+            (44, "01 80 00 00 00 00"),
+        ] {
+            assert_eq!(
+                after_flag(9000, zeros, list),
+                Ok(OLD_TAIL),
+                "{zeros} {list}"
+            );
+        }
     }
 }
