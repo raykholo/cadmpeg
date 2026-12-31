@@ -56,6 +56,7 @@ pub(crate) mod pattern;
 pub(crate) mod ref_plane;
 mod revolve_axis;
 mod revolve_head;
+mod screen_plane;
 mod short_head;
 mod silhouette_list;
 mod sketched_bend;

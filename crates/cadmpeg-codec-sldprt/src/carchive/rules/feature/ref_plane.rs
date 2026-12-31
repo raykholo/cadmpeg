@@ -9,9 +9,7 @@ use super::component_transform::{
 };
 use super::{
     bodyhead, end_point_handle_len, f64s, feature, geo_end_found, geo_frame, isblob, isclass,
-    isver, list, next_named_object, next_object_tag, next_object_within, objat, oldgeo, refgeo,
-    two_handle_at, ver, ver_or, BLOB_MARK, BLOB_ZLIB_HEADER_AT, LINE_REFERENCE_VALUES, M12345,
-    TWO_HANDLE_RUN, ZLIB_HEADER,
+    isver, list, next_named_object, next_object_tag, next_object_within, objat, oldgeo, refgeo, two_handle_at, ver, ver_or, BLOB_MARK, BLOB_ZLIB_HEADER_AT, LINE_REFERENCE_VALUES, M12345, TWO_HANDLE_RUN, ZLIB_HEADER, screen_plane,
 };
 use crate::carchive::reader::{
     bad, PlaneRelation, Ptr, Reader, Res, WalkedPlane, WalkedPlaneReference, V,
@@ -87,6 +85,7 @@ const PLANE_DATA: &[&str] = &[
     "moFaceRefPlnData_c",
     "moAbsoluteRefPlnData_c",
     "moFixedRefPlnData_c",
+    screen_plane::CLASS,
 ];
 
 /// Whether `class` is that of the data object of a reference plane.
@@ -184,13 +183,18 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
     if last == Some("moPntSurfRefPlnData_c") {
         return point_surface_plane(r, pt, m, bx);
     }
-    if !(face || absolute || constraint || byref) {
+    let screen = last == Some(screen_plane::CLASS);
+    if !(face || absolute || constraint || byref || screen) {
         for _ in 0..3 {
             r.f64()?;
         }
     }
     let kind = r.u32()?;
-    let accepted = kind == 1 || (face && kind == 5) || constraint || (byref && kind < 16);
+    let accepted = kind == 1
+        || (face && kind == 5)
+        || constraint
+        || (byref && kind < 16)
+        || (screen && kind == screen_plane::KIND);
     if !accepted {
         return Err(bad("refplndata u32 1"));
     }
@@ -199,6 +203,16 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
         v if v < 12000 => 6,
         _ => 12,
     });
+    if screen {
+        let reference = screen_plane::point(r)?;
+        return Ok(V::map([
+            ("pt", V::List(pt)),
+            ("M", m),
+            ("box", V::List(bx)),
+            ("kind", V::from(kind)),
+            ("ref", reference),
+        ]));
+    }
     if constraint {
         let refs = r.ptr(Some(&["moConstraintRefplaneInterfaceData_c"]))?;
         return Ok(V::map([

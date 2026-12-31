@@ -246,6 +246,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moFR_c" => |r| idrep::fr(r),
         "moFaceCenterRefPointData_c" => |r| feature::facecenterpt(r),
         "moFacePtRefPlnData_c" => |r| feature::ref_plane::refplndata(r),
+        "moPTSRefPlnData_c" => |r| feature::ref_plane::refplndata(r),
         "moPntSurfRefPlnData_c" => |r| feature::ref_plane::refplndata(r),
         "moFaceRefPlnData_c" => |r| feature::ref_plane::refplndata(r),
         "moFaceRef_c" => |r| refs::ref_(r),
