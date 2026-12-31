@@ -1399,7 +1399,7 @@ mod tests {
                  f64:0.5 f64:1 f64:2 f64:3 f64:0.25 f64:0 f64:1 f64:0 00*{zeros} 03 00"
             );
             let mut bytes = Vec::new();
-            for text in [&line, ONE_DIRECTION, "u32:0 u32:0", NEXT] {
+            for text in [line.as_str(), ONE_DIRECTION, "u32:0 u32:0", NEXT] {
                 push_fields(&mut bytes, text);
             }
             let classes = HashMap::from([
