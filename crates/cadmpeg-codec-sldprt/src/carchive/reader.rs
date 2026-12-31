@@ -2643,8 +2643,8 @@ impl<'b> Reader<'b> {
                 .filter(|_| at.checked_add(TWO_TAGS).is_some_and(|end| end <= to))
             {
                 let index = u32::from(index);
-                let identity_at = at.checked_add(TWO_TAGS).ok_or(Stop::End(at))?;
                 let next_at = at.checked_add(TAG_LEN).ok_or(Stop::End(at))?;
+                let identity_at = self.tag_end(next_at);
                 let next = View::u16_le_at(bytes, next_at).ok_or(Stop::End(at))?;
                 let class = match self.known.get(&index).cloned() {
                     None if self.hop_identity_at(identity_at) => {
@@ -2672,7 +2672,7 @@ impl<'b> Reader<'b> {
     /// counter is. A reference (a class of a name that ends with `Ref_w`) opens with a pointer to its
     /// component. Any other word is data that only looks like a tag: a tag word is followed by a class that exists,
     /// so a word with bit 15 set that names none, or a number that no object index can hold, cannot follow an
-    /// object's tag.
+    /// object's tag. A six-byte pointer opens a body as the two-byte pointer to the same index does.
     fn opens_object(&self, at: usize, class: &str, next: u16) -> bool {
         const TWO_TAGS: usize = 2 * TAG_LEN;
         let Some(after_tag) = at.checked_add(TAG_LEN) else {
@@ -2684,6 +2684,9 @@ impl<'b> Reader<'b> {
         let counted = u32::from(next) < self.counter;
         if in_stored_values(self.b, at) {
             return false;
+        }
+        if next == LONG_TAG_WORD {
+            return self.long_pointer_opens(after_tag, class);
         }
         match word_at(self.b, after_tag) {
             Word::Small | Word::Data if ends_stored_value(self.b, after_tag_byte) => false,
@@ -2707,6 +2710,23 @@ impl<'b> Reader<'b> {
                             .is_some_and(|pos| self.hop_identity_at(pos)))
             }
         }
+    }
+
+    /// Whether the six-byte pointer at `at` is the first field of an object of `class`: the tag of a class that
+    /// the map holds, or a reference to an earlier object, which for a class whose name ends with `Ref_w` is a
+    /// component and for an identity class stands before its `moFR_c`.
+    fn long_pointer_opens(&self, at: usize, class: &str) -> bool {
+        if self.tagged_class_at(at).is_some() {
+            return true;
+        }
+        let Some(index) = self.back_ref_at(at).filter(|&index| index < self.counter) else {
+            return false;
+        };
+        if class.ends_with(REFERENCE_CLASS_SUFFIX) {
+            let named = self.objs.get(&index);
+            return named.is_some_and(|named| named.starts_with(COMPONENT_CLASS_PREFIX));
+        }
+        !crate::word::is_id_rep_class(class) || self.hop_identity_at(self.tag_end(at))
     }
 
     fn hop_identity_at(&self, at: usize) -> bool {

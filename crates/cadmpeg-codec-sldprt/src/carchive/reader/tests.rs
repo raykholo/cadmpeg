@@ -1078,3 +1078,57 @@ fn a_declaration_without_a_class_name_stops_the_walk_without_its_bytes() {
     assert_eq!(read(u16::MAX, 6, b"moPart"), nameless());
     assert_eq!(read(1, 60, b"moPart"), Err(Stop::End(0)));
 }
+
+/// `docs/formats/sldprt.md` §2.3: an object that a jump passes takes its map index where a six-byte
+/// pointer opens its body, as where a two-byte pointer does.
+#[test]
+fn a_passed_object_whose_body_opens_with_a_six_byte_pointer_takes_its_map_index() {
+    const COUNTER: u32 = 40_000;
+    const OWNER: u32 = 35_000;
+    let counted = |class: &str, owner_class: &str, pointer: &[u8], next: &[u8]| {
+        let ctx = service_decode_context();
+        let known = HashMap::from([
+            (5, Arc::<str>::from("moFR_c")),
+            (6, Arc::from(class)),
+            (33_000, Arc::from("suObList")),
+        ]);
+        let mut bytes = vec![6, 0x80];
+        bytes.extend(pointer);
+        bytes.extend(next);
+        bytes.extend([0; 12]);
+        let mut reader = Reader::new(&ctx, &bytes, 0, known, COUNTER, None);
+        reader.objs.insert(OWNER, owner_class.into());
+        reader.jump(bytes.len()).expect("the jump moves");
+        reader.counter - COUNTER
+    };
+    let owner = word::back_ref_bytes(OWNER);
+    let identity = [5, 0x80, 7, 0];
+    // The identity object and the `moFR_c` in it, after an owner of either length.
+    assert_eq!(
+        counted("moFilletSurfIdRep_c", "Fillet_c", &owner, &identity),
+        2
+    );
+    assert_eq!(
+        counted("moFilletSurfIdRep_c", "Fillet_c", &[21, 0], &identity),
+        2
+    );
+    // No `moFR_c` after the owner, and an owner that the map does not hold yet.
+    assert_eq!(
+        counted("moFilletSurfIdRep_c", "Fillet_c", &owner, &[0; 4]),
+        0
+    );
+    let later = word::back_ref_bytes(COUNTER);
+    assert_eq!(
+        counted("moFilletSurfIdRep_c", "Fillet_c", &later, &identity),
+        1
+    );
+    // A reference opens with a pointer to a component.
+    assert_eq!(counted("moLineRef_w", "moCompEdge_c", &owner, &[0; 4]), 1);
+    assert_eq!(counted("moLineRef_w", "Fillet_c", &owner, &[0; 4]), 0);
+    // An object in place, by its six-byte class tag.
+    let nested = word::class_tag_bytes(33_000);
+    assert_eq!(
+        counted("moCompFeature_c", "Fillet_c", &nested, &[0; 4]),
+        2
+    );
+}
