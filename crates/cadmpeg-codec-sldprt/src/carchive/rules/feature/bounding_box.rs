@@ -132,11 +132,7 @@ pub(crate) fn bbox(r: &mut Reader<'_>) -> Res<V> {
                 }
             }
         }
-        return Ok(V::map([
-            ("v", V::List(v)),
-            ("id", bid),
-            ("x", V::from(x)),
-        ]));
+        return Ok(V::map([("v", V::List(v)), ("id", bid), ("x", V::from(x))]));
     }
     r.u32()?;
     r.u32()?;

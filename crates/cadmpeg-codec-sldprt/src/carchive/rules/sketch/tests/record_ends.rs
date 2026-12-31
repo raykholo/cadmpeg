@@ -1,12 +1,14 @@
 //! Where a sketch's record list, a dimension's parameter and a plane's trailer end.
 
 use super::super::{
-    dimension_groups, list_trailer, oblist, planetrailer, pntpntdist, text_path_body, PathBlock,
+    dimension_groups, dimtext, list_trailer, oblist, planetrailer, pntpntdist, text_path_body,
+    PathBlock,
 };
 use crate::carchive::reader::{Stop, WalkedSketch, V};
 use crate::test_support::carchive::{inline_declaration, read_with, read_with_classes};
 use cadmpeg_test_support::bytes::push_fields;
 use std::collections::HashMap;
+use std::io::Write;
 
 /// A dimension after the zero bytes states where they end. The shorter lengths of the list fit
 /// too, as an empty count and further empty counts.
@@ -63,6 +65,64 @@ fn the_lines_of_a_text_path_hold_their_geometry_between_them() {
     // No unit direction, and no zero byte before the next line.
     assert!(!read("f64:-1 f64:0.5 f64:0", "00", true));
     assert!(!read("f64:-1 f64:0 f64:0", "01", true));
+}
+
+/// A text on a path of `directions.len()` lines ends after its second string, and no line's
+/// geometry block needs an assumption.
+#[test]
+fn a_text_on_a_path_of_several_lines_is_read_to_its_end() {
+    let read = |directions: &[&str]| {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(b"x").unwrap();
+        let compressed = encoder.finish().unwrap();
+        let length = u32::try_from(compressed.len()).unwrap();
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "ff fe ff 01 41 00 f64:0 f64:0 f64:0 u32:3 00 00 \
+             u32:1 f64:0 f64:0 f64:0 f64:1 u32:0 u32:0 u32:1 u32:0 \
+             f64:0.000001 f64:0.000001 00*18 f64:1 00*4",
+        );
+        push_fields(&mut bytes, &format!("02 80 u16:{}", directions.len()));
+        for direction in directions {
+            push_fields(
+                &mut bytes,
+                &format!("01 80 00*2 00*4 f64:0.5 f64:0.25 f64:0.125 f64:2 {direction} 00"),
+            );
+        }
+        push_fields(
+            &mut bytes,
+            &format!("00 u32:{} 00 u32:{}", length + 29, length + 24),
+        );
+        bytes.extend(crate::carchive::rules::feature::BLOB_MARK);
+        push_fields(&mut bytes, &format!("00*12 u32:1 u32:{length}"));
+        bytes.extend(compressed);
+        push_fields(&mut bytes, "ff fe ff 01 41 00 u32:1 u32:1");
+        let end = bytes.len();
+        push_fields(&mut bytes, "11*8");
+        let classes = HashMap::from([(1, "moLineRef_w".into()), (2, "suObArray".into())]);
+        read_with_classes(&bytes, classes, 3, Some(16_000), |reader| {
+            dimtext(reader).map(|_| {
+                assert!(reader.layout_assumptions.is_empty());
+                assert!(!reader.st.sk.byref());
+                let [text] = reader.texts.as_slice() else {
+                    panic!("one text")
+                };
+                (end - reader.p, text.on_path)
+            })
+        })
+    };
+    let (along, back, tilted) = (
+        "f64:1 f64:0 f64:0",
+        "f64:-1 f64:0 f64:0",
+        "f64:0 f64:0.6 f64:-0.8",
+    );
+    assert_eq!(read(&[along]), Ok((0, true)));
+    assert_eq!(read(&[along, back]), Ok((0, true)));
+    assert_eq!(read(&[back, tilted, tilted]), Ok((0, true)));
+    let refused = read(&["f64:1 f64:1 f64:0", along]);
+    assert!(matches!(refused, Err(Stop::Bad(_))), "{refused:?}");
 }
 
 /// The last line's block ends at the compressed body also when its direction has a third value.
@@ -485,7 +545,7 @@ fn a_reused_profile_can_have_no_chooser() {
         let mut bytes = Vec::new();
         push_fields(
             &mut bytes,
-            "01 80 ff fe ff 01 61 00 u32:0 u16:0 00 40 u32:77 u32:0 ff fe ff 00 00*8",
+            "02 80 01 80 ff fe ff 01 61 00 u32:0 u16:0 00 40 u32:77 u32:0 ff fe ff 00 00*8",
         );
         push_fields(
             &mut bytes,
@@ -502,7 +562,8 @@ fn a_reused_profile_can_have_no_chooser() {
             reader.positions.insert(9, 3);
             reader.objs.insert(9, "moProfileFeature_c".into());
             reader.objs.insert(10, "moRefPlane_c".into());
-            crate::carchive::rules::feature::profile(reader, "moProfileFeature_c")
+            reader
+                .ptr(Some(&["moProfileFeature_c"]))
                 .map(|_| (end - reader.p, reader.reused_profiles.clone()))
         })
     };
