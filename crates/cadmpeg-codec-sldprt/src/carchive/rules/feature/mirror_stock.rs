@@ -4,8 +4,8 @@
 
 use super::super::super::reader::{bad, Reader, Res, V};
 use super::{
-    bodyhead, f64s, feature, framed_tail, hd_x_is_1, isblob, isclass, len_v, list, objat, u32s, units,
-    PATTERN_INSTANCE_LIMIT, PMARK,
+    bodyhead, f64s, feature, framed_tail, hd_x_is_1, isblob, isclass, len_v, list, objat, u32s,
+    units, PATTERN_INSTANCE_LIMIT, PMARK,
 };
 
 const MIRROR_STOCK_IDS: usize = 56;

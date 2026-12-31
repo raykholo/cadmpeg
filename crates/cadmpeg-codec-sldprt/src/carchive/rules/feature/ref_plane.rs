@@ -1407,8 +1407,8 @@ fn point_surface_plane(r: &mut Reader<'_>, pt: Vec<V>, m: V, bx: Vec<V>) -> Res<
 }
 
 /// `moTwoPtsAxisData_c` (an axis through two points): fourteen f64, then a point reference for each
-/// point. A reference that does not hold its point itself is followed by a handle-only block and the
-/// point (three f64). An object follows each reference.
+/// point. A reference that does not hold its point itself is followed by a handle-only block and
+/// the point (three f64). An object follows each reference.
 pub(crate) fn twopointaxis(r: &mut Reader<'_>) -> Res<V> {
     let values = f64s(r, 14)?;
     let mut points = Vec::new();
