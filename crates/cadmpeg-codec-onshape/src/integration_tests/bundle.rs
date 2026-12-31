@@ -1166,10 +1166,11 @@ fn repeated_exterior_consumers_exhaust_the_bundle_budget_early() {
         }
         region_fixture::frame(value, false);
         let entities = value["features"][0]["entities"].as_array_mut().unwrap();
-        for i in 0..128 {
+        // Each consumer writes more than 256 of the 20 000 boundary uses of a bundle.
+        for i in 0..256 {
             entities.push(json!({"btType":"BTMSketchCurve-4","entityId":format!("small-hole-{i}"),"geometry":{
                 "btType":"BTCurveGeometryCircle-115","radius":0.00005,
-                "xCenter":0.011 + f64::from(i % 16)*0.0004,"yCenter":0.001 + f64::from(i / 16)*0.0004,"xDir":1.0}}));
+                "xCenter":0.011 + f64::from(i % 32)*0.00019,"yCenter":0.001 + f64::from(i / 32)*0.0004,"xDir":1.0}}));
         }
         let template = value["features"][1].clone();
         let features = value["features"].as_array_mut().unwrap();

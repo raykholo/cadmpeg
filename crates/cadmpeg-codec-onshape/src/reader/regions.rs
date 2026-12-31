@@ -25,7 +25,7 @@ mod closing;
 mod construction;
 mod line_net;
 mod missing;
-const WORK_LIMIT: usize = 1_000_000;
+const WORK_LIMIT: usize = 100_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
 const OPEN_BOUNDARY: &str = "the directed sketch-region boundary is open or ambiguous";

@@ -1234,7 +1234,7 @@ An unresolved `cPlane` definition reports its `cplaneType` value with
 | Mate diagnostics per expanded assembly level | 16 |
 | Mate diagnostics per bundle, plus aggregate and work-limit notes | 256 |
 | Expression text | 65,536 bytes |
-| Region recovery work | 1,000,000 |
+| Region recovery work | 100,000,000 |
 | Region boundary output | 20,000 |
 | Serialized region boundaries | 8 MiB |
 

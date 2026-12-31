@@ -1279,7 +1279,7 @@ fn many_interior_segments_stay_inside_the_work_limit() {
         })
         .collect();
     let mut budget = Budget {
-        work: WORK_LIMIT,
+        work: 1_000_000,
         output: 0,
         bytes: 0,
         exhausted: false,
