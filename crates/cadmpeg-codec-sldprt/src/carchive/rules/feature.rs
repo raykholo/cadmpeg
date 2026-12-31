@@ -3274,6 +3274,13 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
     };
     if r.zeros(r.p, 62) && tagword(w) {
         r.skip(62);
+    } else if me.as_deref() == Some("moCompEdge_c")
+        && before_named_string(r)
+        && in_chamfer_list(r)
+        && r.zeros(r.p, LISTED_EDGE_ZEROS_BEFORE_10000)
+        && at_obj(r, r.p, LISTED_EDGE_ZEROS_BEFORE_10000)
+    {
+        r.skip(LISTED_EDGE_ZEROS_BEFORE_10000);
     }
     if me.as_deref() == Some("moCompLoop_c")
         && (r.eq(r.p, &LOOP_TAIL) || (in_list(r) && r.eq(r.p, &LISTED_LOOP_TAIL)))
@@ -3294,6 +3301,16 @@ const LISTED_LOOP_TAIL: [u8; 8] = [2, 0, 0, 0, 0, 0, 0, 0];
 fn in_list(r: &Reader<'_>) -> bool {
     let holder = r.open.iter().rev().nth(1);
     holder.is_some_and(|(class, _)| SUOBLIST.contains(&&**class))
+}
+
+/// The zero bytes left of the 62 after a listed edge of a chamfer below `swVersion` 10000: the
+/// edge reference ends with four zero bytes there, and its rule reads eight.
+const LISTED_EDGE_ZEROS_BEFORE_10000: usize = 58;
+
+/// Whether the object being read is an entry of a `suObList` of a chamfer.
+fn in_chamfer_list(r: &Reader<'_>) -> bool {
+    let holder = r.open.iter().rev().nth(2);
+    in_list(r) && holder.is_some_and(|(class, _)| &**class == "Chamfer_c")
 }
 
 const MULTI_EDGE_EDGES: u32 = 4096;
