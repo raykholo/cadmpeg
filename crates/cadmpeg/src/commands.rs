@@ -908,7 +908,9 @@ fn time_states(ir: &cadmpeg_ir::document::CadIr) {
     use std::rc::Rc;
     let limits = cadmpeg_core::decode::ResourceLimits::default();
     let ids: HashMap<&str, usize> = ir.design.evaluations.iter().enumerate().map(|(i, e)| (e.id.as_str(), i)).collect();
-    let run = |old: bool, all: bool| {
+    let differ = std::cell::Cell::new(0_usize);
+    let compared = std::cell::Cell::new(0_usize);
+    let run = |old: bool, all: bool, both: bool| {
         OLD_PATH.store(old, std::sync::atomic::Ordering::Relaxed);
         let mut out: Vec<Option<Rc<ResolvedState>>> = Vec::new();
         let mut kept: HashMap<usize, Rc<ResolvedState>> = HashMap::new();
@@ -935,6 +937,17 @@ fn time_states(ir: &cadmpeg_ir::document::CadIr) {
                     Some((p, s)) => { hinted += 1; resolver.resolve_with_parent(&ir.design.evaluations[*p].id, s, id, &limits) }
                     None => resolver.resolve(id, &limits),
                 };
+                if both {
+                    OLD_PATH.store(!old, std::sync::atomic::Ordering::Relaxed);
+                    let other = match &parent {
+                        Some((p, s)) => resolver.resolve_with_parent(&ir.design.evaluations[*p].id, s, id, &limits),
+                        None => resolver.resolve(id, &limits),
+                    };
+                    OLD_PATH.store(old, std::sync::atomic::Ordering::Relaxed);
+                    compared.set(compared.get() + 1);
+                    let equal = match (&state, &other) { (Ok(a), Ok(b)) => a == b, (Err(_), Err(_)) => true, _ => false };
+                    if !equal { differ.set(differ.get() + 1); }
+                }
                 let Ok(state) = state else { failed += 1; parent = None; break; };
                 let state = Rc::new(state);
                 while kept.len() >= 64 { if let Some(o) = order.pop_front() { kept.remove(&o); } }
@@ -945,16 +958,21 @@ fn time_states(ir: &cadmpeg_ir::document::CadIr) {
         }
         (start.elapsed().as_secs_f64(), hinted, failed, out)
     };
+    if std::env::var_os("LIB_SAME").is_some() {
+        run(false, false, true);
+        println!("SAME evaluations {} compared {} differ {}", ir.design.evaluations.len(), compared.get(), differ.get());
+        return;
+    }
     let mut best = [f64::INFINITY; 2];
     let mut n = (0, 0);
     for _ in 0..3 {
         for old in [true, false] {
-            let (t, hinted, failed, _) = run(old, false);
+            let (t, hinted, failed, _) = run(old, false, false);
             best[usize::from(!old)] = best[usize::from(!old)].min(t);
             n = (hinted, failed);
         }
     }
     let evaluations = ir.design.evaluations.len();
-    let same = if evaluations <= 400 { (run(true, true).3 == run(false, true).3).to_string() } else { "skipped".into() };
+    let same = if evaluations <= 400 { (run(true, true, false).3 == run(false, true, false).3).to_string() } else { "skipped".into() };
     println!("TIME evaluations {evaluations} composed {} failed {} old {:.4} new {:.4} same {same}", n.0, n.1, best[0], best[1]);
 }
