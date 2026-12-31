@@ -349,6 +349,7 @@ fn settings_zeros_behind(reader: &Reader<'_>) -> bool {
 mod extref;
 pub(crate) use extref::sketchextref;
 mod face_support;
+mod slot_cells;
 
 #[cfg(test)]
 mod tests;
@@ -7723,16 +7724,24 @@ pub(crate) fn contourchooser(r: &mut Reader<'_>) -> Res<V> {
     )
 }
 
-const SLOT_BLOCKS: [usize; 2] = [72, 64];
+const SLOT_PACKED_BLOCK: usize = 64;
+const SLOT_BLOCKS: [usize; 2] = [72, SLOT_PACKED_BLOCK];
 
 pub(crate) fn slot(r: &mut Reader<'_>) -> Res<V> {
     r.u32()?;
     let sid = r.u32()?;
     let blk = r.p;
     r.slots.push(blk);
-    let len = SLOT_BLOCKS
-        .into_iter()
-        .find(|&len| off(blk, len).is_some_and(|p| r.tagged_class_at(p).is_some()))
+    // The second of the packed cells after a 64-byte head stands where the first cell after a
+    // 72-byte head does.
+    let packed = off(blk, SLOT_PACKED_BLOCK).is_some_and(|p| slot_cells::packed_at(r, p));
+    let len = packed
+        .then_some(SLOT_PACKED_BLOCK)
+        .or_else(|| {
+            SLOT_BLOCKS
+                .into_iter()
+                .find(|&len| off(blk, len).is_some_and(|p| r.tagged_class_at(p).is_some()))
+        })
         .unwrap_or(SLOT_BLOCKS[0]);
     r.skip(len);
     let mut hs = Vec::new();
