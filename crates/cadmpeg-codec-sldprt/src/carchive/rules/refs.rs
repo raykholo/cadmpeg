@@ -277,6 +277,7 @@ fn ref_inner(r: &mut Reader<'_>, from: &mut usize) -> Res<V> {
             .checked_add(1)
             .ok_or_else(|| bad("extra hop count overflow"))?;
     }
+    r.st.reference.null_last_hop = last_null && extra == 0;
     if r.eq(r.p, &HOP_WORD)
         && r.p
             .checked_add(HOP_WORD.len())

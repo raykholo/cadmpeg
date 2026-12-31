@@ -41,15 +41,24 @@ const PLANE_ENTITY: &[&str] = &["moDimPlaneEntTag_c"];
 /// The first `swVersion` whose face reference takes in none of the zero bytes behind its trailer.
 const FACE_TRAILER_VERSION: u32 = 14000;
 
+/// The zero bytes that a face reference below [`FACE_TRAILER_VERSION`] leaves when the last hop it
+/// counts is a null pointer.
+const NULL_HOP_ZEROS: usize = 2;
+
 /// `moDimPlaneEntTag_c`: u16 `1`, the face of a dimension of one entity, and eight zero bytes behind
 /// the trailer of the face reference. That reference takes in all eight below `swVersion` 10000, and
-/// four of them below [`FACE_TRAILER_VERSION`].
+/// four of them below [`FACE_TRAILER_VERSION`]. When the last hop that the reference counts is a
+/// null pointer, those two bytes are part of the zero bytes and [`NULL_HOP_ZEROS`] are left.
 pub(crate) fn plane_entity(r: &mut Reader<'_>) -> Res<V> {
     r.expect_bytes(&1_u16.to_le_bytes(), "plane entity u16 1")?;
+    r.st.reference.null_last_hop = false;
     let face = r.ptr(Some(&["moCompFace_c"]))?;
-    let zeros = if before_named_string(r) {
+    let version = ver_or(r, u32::MAX);
+    let zeros = if r.st.reference.null_last_hop && version < FACE_TRAILER_VERSION {
+        NULL_HOP_ZEROS
+    } else if before_named_string(r) {
         0
-    } else if ver_or(r, u32::MAX) < FACE_TRAILER_VERSION {
+    } else if version < FACE_TRAILER_VERSION {
         4
     } else {
         8

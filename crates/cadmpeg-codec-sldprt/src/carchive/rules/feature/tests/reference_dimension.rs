@@ -4,6 +4,7 @@
 use crate::carchive::reader::{Res, Stop, V};
 use crate::carchive::rules::feature::dimension::{edge_entity_tail, refdimhandle};
 use crate::carchive::rules::refdim::{plane_entity, refdim};
+use crate::layout::identity_reference_header as header;
 use crate::test_support::carchive::{read_with, read_with_classes};
 use cadmpeg_test_support::bytes::push_fields;
 use std::collections::HashMap;
@@ -201,6 +202,13 @@ fn the_value_of_a_reference_dimension_is_no_displayed_length() {
 
 /// A plane entity whose face component names an earlier face, up to and with `zeros` zero bytes.
 fn plane(version: u32, zeros: usize) -> Vec<u8> {
+    let mut bytes = plane_component(version);
+    push_fields(&mut bytes, &format!("05 00 00*{zeros}"));
+    bytes
+}
+
+/// A plane entity up to its face reference.
+fn plane_component(version: u32) -> Vec<u8> {
     let component = match version {
         ..11_000 => "",
         11_000..12_000 => "ff*16 00*8",
@@ -209,9 +217,52 @@ fn plane(version: u32, zeros: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
     push_fields(
         &mut bytes,
-        &format!("01 00 06 80 07 80 02 00 67 00 00*39 {component} 00 05 00 00*{zeros}"),
+        &format!("01 00 06 80 07 80 02 00 67 00 00*39 {component} 00"),
     );
     bytes
+}
+
+/// A plane entity whose face reference has one written hop and, with `null`, a null hop, then
+/// `zeros` zero bytes and u32 `1`.
+fn plane_with_face(version: u32, null: bool, zeros: usize) -> Vec<u8> {
+    let mut bytes = plane_component(version);
+    push_fields(&mut bytes, "08 80");
+    let body = bytes.len();
+    let hops = if null { 2 } else { 1 };
+    push_fields(&mut bytes, &format!("u32:1 00*4 u32:{hops} 00*26"));
+    bytes[body + header::MARKER..][..header::MARKER_VALUE.len()]
+        .copy_from_slice(&header::MARKER_VALUE);
+    push_fields(&mut bytes, "09 80 0a 80 00*6");
+    if null {
+        push_fields(&mut bytes, "00 00");
+    }
+    push_fields(&mut bytes, &format!("00*{zeros} u32:1"));
+    bytes
+}
+
+#[test]
+fn a_null_last_hop_of_a_plane_entity_is_part_of_its_zero_bytes() {
+    let left = |version, null, zeros| {
+        let bytes = plane_with_face(version, null, zeros);
+        let mut known = classes();
+        known.insert(6, "moCompFace_c".into());
+        known.insert(7, "moUnitComponent_c".into());
+        known.insert(8, "moFaceRef_c".into());
+        known.insert(9, "moSurfaceIdRep_c".into());
+        known.insert(10, "sgPGMSectionHandles_c".into());
+        read_with_classes(&bytes, known, 11, Some(version), |reader| {
+            plane_entity(reader).map(|_| bytes.len() - reader.p)
+        })
+    };
+    for (version, zeros) in [(9_000, 12), (11_000, 16)] {
+        assert_eq!(left(version, false, zeros), Ok(4), "{version}");
+        assert_eq!(left(version, true, zeros - 2), Ok(4), "{version}");
+        let short = left(version, true, zeros - 3);
+        assert!(matches!(short, Err(Stop::Bad(_))), "{version}: {short:?}");
+    }
+    assert_eq!(left(14_000, false, 16), Ok(4));
+    let unknown = left(14_000, true, 10);
+    assert!(matches!(unknown, Err(Stop::Bad(_))), "{unknown:?}");
 }
 
 #[test]
