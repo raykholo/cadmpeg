@@ -6791,6 +6791,8 @@ pub(crate) fn region(r: &mut Reader<'_>) -> Res<V> {
 }
 
 const CHAIN_TAIL_ZEROS: usize = 12;
+/// The one word known to stand in the middle of those zero bytes.
+const CHAIN_TAIL_WORD: u32 = 10_010;
 const CHAIN_PAIRS: u32 = 4096;
 
 pub(crate) fn chain(r: &mut Reader<'_>) -> Res<V> {
@@ -6820,7 +6822,13 @@ pub(crate) fn chain(r: &mut Reader<'_>) -> Res<V> {
         r.u32()?;
         r.u32()?;
     }
-    r.expect_zeros(CHAIN_TAIL_ZEROS, "chain zero bytes")?;
+    if off(r.p, 4).is_some_and(|p| r.pu32(p).is_ok_and(|word| word == CHAIN_TAIL_WORD)) {
+        r.expect_zeros(4, "chain u32 0")?;
+        r.u32()?;
+        r.expect_zeros(4, "chain u32 0 after its word")?;
+    } else {
+        r.expect_zeros(CHAIN_TAIL_ZEROS, "chain zero bytes")?;
+    }
     if r.u32()? > 1 {
         return Err(bad(format!("chain flag at +{}", r.p)));
     }

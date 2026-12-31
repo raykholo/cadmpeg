@@ -9,3 +9,4 @@
 - Read a linear sketch pattern whose direction starts at a coordinate with zero low bytes in SolidWorks parts.
 - Read a parabola whose first point is the sixty-fifth record of a SolidWorks sketch, which the walk took for a style spline, and splines whose flag word is 32.
 - Read the silhouette edges that a SolidWorks sketch projects in parts before version 9000.
+- Read the slot handles of SolidWorks sketches before version 7000, and the sketch chains that hold a word among their last zero bytes.
