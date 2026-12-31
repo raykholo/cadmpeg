@@ -7588,7 +7588,7 @@ pub(crate) fn slot(r: &mut Reader<'_>) -> Res<V> {
 
 /// `sgSlotHandle` (`slothandle`): a handle's ten bytes in any form `handle` reads, then a
 /// cell whose selector can open a further `sgSlotHandle` written in place; that object's
-/// body is the cell's remaining ten bytes.
+/// body is the cell's remaining bytes: ten, or six in a file whose handles write no last u32.
 pub(crate) fn slothandle(r: &mut Reader<'_>) -> Res<V> {
     let slot = handle(r)?;
     let sel = r.pu16(r.p)?;
@@ -7606,7 +7606,10 @@ pub(crate) fn slothandle(r: &mut Reader<'_>) -> Res<V> {
         return Ok(V::List(vec![slot, V::from(sel)]));
     }
     let idx = r.u16()?;
-    r.expect_bytes(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0], "slot handle cell")?;
+    r.expect_bytes(&[0xff; 4], "slot handle cell")?;
+    if handle_word(r) {
+        r.expect_zeros(4, "slot handle cell u32 0")?;
+    }
     Ok(V::List(vec![slot, V::from(sel), V::from(idx)]))
 }
 

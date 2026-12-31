@@ -585,6 +585,30 @@ fn a_reused_profile_can_have_no_chooser() {
     }
 }
 
+/// Before `swVersion` 7000 neither handle of a slot handle writes a u32 after its i32.
+#[test]
+fn an_early_slot_handle_ends_after_its_second_cell() {
+    use super::super::slothandle;
+
+    let end = |version: u32, fields: &str| {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, fields);
+        let classes = HashMap::from([(1, "sgSlotHandle".into())]);
+        read_with_classes(&bytes, classes, 3, Some(version), |reader| {
+            slothandle(reader).ok().map(|_| (reader.p, reader.counter))
+        })
+    };
+    let early = "03 00 ff*4 01 80 01 00 ff*4 00*8 ff*8 00*24";
+    assert_eq!(end(6000, early), Some((14, 4)));
+    let later = "03 00 ff*4 00*4 01 80 01 00 ff*4 00*12 ff*8 00*24";
+    assert_eq!(end(7000, later), Some((22, 4)));
+    // The second cell has no i32 `-1`.
+    assert_eq!(
+        end(6000, "03 00 ff*4 01 80 01 00 ff*3 00*9 ff*8 00*24"),
+        None
+    );
+}
+
 /// Before `swVersion` 9000 the point of a sketch point's reference follows the version of its
 /// handle block at once.
 #[test]
