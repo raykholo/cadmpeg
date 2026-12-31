@@ -31,23 +31,23 @@ fn applied(relation: u64) -> Removal {
 }
 
 /// A relation of the 58-byte form that states `state`.
-fn relation(carrier: u32, state: [bool; 2]) -> Option<Relation> {
-    Some(Relation {
+fn relation(carrier: u32, state: [bool; 2]) -> Relation {
+    Relation {
         carrier,
         state,
         stores_state: true,
         step: 7,
-    })
+    }
 }
 
 /// A relation of a form without a state, of the item `step`.
-fn stateless(step: u32) -> Option<Relation> {
-    Some(Relation {
+fn stateless(step: u32) -> Relation {
+    Relation {
         carrier: CARRIER,
         state: [false; 2],
         stores_state: false,
         step,
-    })
+    }
 }
 
 /// The places of the halves `halves`, each with the carrier of its relation.
@@ -93,16 +93,16 @@ const LIVE: [bool; 2] = [false; 2];
 
 #[test]
 fn a_cut_occurrence_without_another_relation_has_no_place() {
-    let other = (PASTED, relation(CARRIER + 1, LIVE));
-    let source = (INSERTED, relation(CARRIER, LIVE));
+    let other = (PASTED, Some(relation(CARRIER + 1, LIVE)));
+    let source = (INSERTED, Some(relation(CARRIER, LIVE)));
     assert_eq!(places(vec![cut(INSERTED)], &[source, other], &[]), [gone()]);
 }
 
 #[test]
 fn a_pasted_occurrence_keeps_its_place() {
     let relations = [
-        (INSERTED, relation(CARRIER, LIVE)),
-        (PASTED, relation(CARRIER, LIVE)),
+        (INSERTED, Some(relation(CARRIER, LIVE))),
+        (PASTED, Some(relation(CARRIER, LIVE))),
     ];
     assert_eq!(
         places(vec![cut(INSERTED)], &relations, &[]),
@@ -113,12 +113,12 @@ fn a_pasted_occurrence_keeps_its_place() {
 #[test]
 fn an_occurrence_cut_twice_stands_where_the_second_paste_puts_it() {
     let mut relations = vec![
-        (INSERTED, relation(CARRIER, LIVE)),
-        (PASTED, relation(CARRIER, LIVE)),
+        (INSERTED, Some(relation(CARRIER, LIVE))),
+        (PASTED, Some(relation(CARRIER, LIVE))),
     ];
     let twice = || vec![cut(INSERTED), cut(PASTED)];
     assert_eq!(places(twice(), &relations, &[]), [Place::Before, gone()]);
-    relations.push((PASTED_AGAIN, relation(CARRIER, LIVE)));
+    relations.push((PASTED_AGAIN, Some(relation(CARRIER, LIVE))));
     assert_eq!(
         places(twice(), &relations, &[]),
         [Place::Stated, Place::Stated]
@@ -142,7 +142,7 @@ fn cut_and_removed(half_listed: bool, remove_certain: bool, relations: &[u64]) -
     cuts.push(record, Some(Box::new(applied(INSERTED))), source, false);
     let relations = relations
         .iter()
-        .map(|index| (*index, relation(CARRIER, LIVE)))
+        .map(|index| (*index, Some(relation(CARRIER, LIVE))))
         .collect();
     let mut found = cuts.places(&relations, &HashMap::new());
     assert_eq!(found.len(), 1);
@@ -167,12 +167,12 @@ fn a_removal_that_no_timeline_lists_takes_no_other_place_away() {
 
 #[test]
 fn a_relation_whose_state_contradicts_its_item_leaves_the_occurrence() {
-    let source = (INSERTED, relation(CARRIER, LIVE));
+    let source = (INSERTED, Some(relation(CARRIER, LIVE)));
     for (state, inactive) in [([true, true], false), ([true, false], false), (LIVE, true)] {
         assert_eq!(
             places(
                 vec![cut(INSERTED)],
-                &[source, (PASTED, relation(CARRIER, state))],
+                &[source, (PASTED, Some(relation(CARRIER, state)))],
                 &[(7, Some(inactive))]
             ),
             [Place::Unread],
@@ -183,12 +183,12 @@ fn a_relation_whose_state_contradicts_its_item_leaves_the_occurrence() {
 
 #[test]
 fn a_relation_of_an_inactive_item_gives_no_place() {
-    let source = (INSERTED, relation(CARRIER, LIVE));
+    let source = (INSERTED, Some(relation(CARRIER, LIVE)));
     for state in [[true, false], [true, true]] {
         assert_eq!(
             places(
                 vec![cut(INSERTED)],
-                &[source, (PASTED, relation(CARRIER, state))],
+                &[source, (PASTED, Some(relation(CARRIER, state)))],
                 &[]
             ),
             [gone()],
@@ -203,7 +203,7 @@ fn a_relation_of_an_inactive_item_gives_no_place() {
         assert_eq!(
             places(
                 vec![cut(INSERTED)],
-                &[source, (PASTED, stateless(9))],
+                &[source, (PASTED, Some(stateless(9)))],
                 &[(9, inactive)]
             ),
             [expected],
@@ -211,14 +211,18 @@ fn a_relation_of_an_inactive_item_gives_no_place() {
         );
     }
     assert_eq!(
-        places(vec![cut(INSERTED)], &[source, (PASTED, stateless(9))], &[]),
+        places(
+            vec![cut(INSERTED)],
+            &[source, (PASTED, Some(stateless(9)))],
+            &[]
+        ),
         [Place::Unread]
     );
 }
 
 #[test]
 fn an_unread_record_leaves_the_occurrence_in_the_product() {
-    let source = (INSERTED, relation(CARRIER, LIVE));
+    let source = (INSERTED, Some(relation(CARRIER, LIVE)));
     assert_eq!(
         places(vec![cut(INSERTED)], &[source, (PASTED, None)], &[]),
         [Place::Unread]
@@ -235,7 +239,7 @@ fn an_unread_record_leaves_the_occurrence_in_the_product() {
 
 #[test]
 fn an_inactive_removal_half_takes_nothing() {
-    let relations = [(INSERTED, relation(CARRIER, LIVE))];
+    let relations = [(INSERTED, Some(relation(CARRIER, LIVE)))];
     for state in [flags(true, false), flags(false, true)] {
         let half = (Some(Removal::Inactive(state)), None);
         assert_eq!(places(vec![half], &relations, &[]), [Place::Stated]);

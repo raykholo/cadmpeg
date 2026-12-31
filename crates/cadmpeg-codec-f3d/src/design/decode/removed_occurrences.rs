@@ -102,6 +102,15 @@ impl std::fmt::Display for RemoveRecord {
     }
 }
 
+/// What takes an occurrence out of the product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemovalKind {
+    Remove,
+    /// The removal half of a `CutPaste` after which no occurrence relation
+    /// gives the carrier a place.
+    Cut,
+}
+
 /// An applied Remove and the placement carrier of the occurrence that it takes
 /// out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,9 +129,7 @@ struct AppliedRemove {
     /// Other bytes than those of the known form stand before the
     /// source-relation reference.
     prefix_assumed: bool,
-    /// The record is the removal half of a `CutPaste` after which no occurrence
-    /// relation gives the carrier a place.
-    cut: bool,
+    kind: RemovalKind,
 }
 
 /// What a note says beyond its loss code.
@@ -137,7 +144,7 @@ enum Reason {
         form_assumed: bool,
         prefix_assumed: bool,
         stated_before: bool,
-        cut: bool,
+        kind: RemovalKind,
     },
     Unread,
     Moved,
@@ -550,7 +557,7 @@ impl<'a> StreamRemovals<'a> {
                 timeline_unread: timeline_unread && !self.stated.items.contains_key(&entity),
                 form_assumed,
                 prefix_assumed,
-                cut: false,
+                kind: RemovalKind::Remove,
             });
         }
         let relations = self.relations(&frames);
@@ -571,7 +578,7 @@ impl<'a> StreamRemovals<'a> {
                         target: carrier,
                         form_assumed: cut.form_assumed,
                         prefix_assumed: cut.prefix_assumed,
-                        cut: true,
+                        kind: RemovalKind::Cut,
                     });
                 }
             }
@@ -935,10 +942,11 @@ pub(crate) fn apply_removals(
         } else {
             F3dLossCode::RemovedOccurrenceAssumed
         };
-        let item = if remove.cut {
-            "removal half of a CutPaste, after which no occurrence relation gives the occurrence a place,"
-        } else {
-            "Remove"
+        let item = match remove.kind {
+            RemovalKind::Cut => {
+                "removal half of a CutPaste, after which no occurrence relation gives the occurrence a place,"
+            }
+            RemovalKind::Remove => "Remove",
         };
         suppressed.push(remove.record.note(
             code,
@@ -951,7 +959,7 @@ pub(crate) fn apply_removals(
             form_assumed: remove.form_assumed,
             prefix_assumed: remove.prefix_assumed,
             stated_before: own != count,
-            cut: remove.cut,
+            kind: remove.kind,
         });
     }
     for position in placed.values().flat_map(|removed| &removed.positions) {

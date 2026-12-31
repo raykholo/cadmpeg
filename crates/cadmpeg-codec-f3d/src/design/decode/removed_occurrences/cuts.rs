@@ -37,6 +37,7 @@ enum Half {
 }
 
 /// What the stream tells of the relation that a removal half names.
+#[derive(Clone, Copy)]
 pub(super) struct Source {
     /// The placement carrier of the relation, when the relation is read.
     pub(super) carrier: Option<u32>,
@@ -65,7 +66,7 @@ pub(super) enum Place {
 /// The removal halves of a stream and the relations that its records take away.
 #[derive(Default)]
 pub(super) struct Cuts {
-    cuts: Vec<Cut>,
+    halves: Vec<Cut>,
     /// The relations that an active Remove or removal half names.
     taken: BTreeSet<u64>,
     /// The relations that an active record names which no timeline lists, or
@@ -80,10 +81,7 @@ impl Cuts {
     /// the stream states that it acts.
     pub(super) fn take(&mut self, removal: Option<Removal>, certain: bool) {
         match removal {
-            Some(Removal::Moved(half)) => match half {
-                Some(half) => self.take(Some(*half), certain),
-                None => self.unread = true,
-            },
+            Some(Removal::Moved(Some(half))) => self.take(Some(*half), certain),
             Some(Removal::Applied { relation, .. }) => {
                 if certain {
                     self.taken.insert(relation);
@@ -92,7 +90,7 @@ impl Cuts {
                 }
             }
             Some(Removal::Inactive(_)) => {}
-            None => self.unread = true,
+            Some(Removal::Moved(None)) | None => self.unread = true,
         }
     }
 
@@ -128,7 +126,7 @@ impl Cuts {
             _ => Half::Unread,
         };
         self.take(Some(Removal::Moved(half)), listed && carrier.is_some());
-        self.cuts.push(Cut {
+        self.halves.push(Cut {
             record,
             form_assumed,
             prefix_assumed,
@@ -144,14 +142,14 @@ impl Cuts {
         inactive: &HashMap<u64, Option<bool>>,
     ) -> Vec<(Cut, Place)> {
         let Self {
-            cuts,
+            halves,
             taken,
             doubtful,
             unread,
         } = self;
         let any_unread = unread || relations.values().any(Option::is_none);
         let mut without = BTreeSet::new();
-        let mut out = cuts
+        let mut out = halves
             .into_iter()
             .rev()
             .map(|cut| {

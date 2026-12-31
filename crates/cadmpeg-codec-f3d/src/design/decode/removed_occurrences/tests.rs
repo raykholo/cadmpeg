@@ -250,7 +250,7 @@ fn remove(target: u32) -> AppliedRemove {
         timeline_unread: false,
         form_assumed: false,
         prefix_assumed: false,
-        cut: false,
+        kind: RemovalKind::Remove,
     }
 }
 
@@ -613,7 +613,7 @@ fn unread_half() -> Design<'static> {
 fn a_removal_half_takes_an_occurrence_without_another_relation_out() {
     let found = moved().read();
     assert_eq!(outcome(&found), applied(&[CARRIER]));
-    assert!(found.applied[0].cut);
+    assert_eq!(found.applied[0].kind, RemovalKind::Cut);
     for remove in [
         Design {
             items: &[RELATION],
@@ -1250,7 +1250,7 @@ fn the_design_streams_of_an_archive_give_the_removes() {
             timeline_unread: false,
             form_assumed: magic != MODERN_SERIALIZER_MAGIC,
             prefix_assumed: false,
-            cut: false,
+            kind: RemovalKind::Remove,
         };
         assert_eq!(
             decoded(&archive(&design, magic), &[]),
