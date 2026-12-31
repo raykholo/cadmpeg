@@ -116,6 +116,39 @@ fn a_vertex_ends_before_the_hops_that_its_face_counts() {
         let end = held_vertex_end("moFaceRef_c", version, counted, &hops);
         assert!(matches!(end, Err(Stop::Bad(_))), "{version} {counted}");
     }
+    // Another number of zero bytes before those hops is not that end.
+    for lead in ["00*6", "00*10"] {
+        let hops = format!("{lead} {HOP} {HOP} 00*2 00*8 07*8");
+        let end = held_vertex_end("moFaceRef_c", 9000, 3, &hops);
+        assert!(matches!(end, Err(Stop::Bad(_))), "{lead}");
+    }
+}
+
+/// The face reads the hops that it counts after the vertex, then its trailer.
+#[test]
+fn a_face_reads_its_hops_after_the_vertex_in_its_header() {
+    const MARKER: &str = "7d c3 94 25 ad 49 b2 54";
+    let left = |counted: u32| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "03 80 00*8 u32:{counted} 00*8 {MARKER} {MARKER} 04 80 ff*8 u32:1 00*26 {HOP} \
+                 00*8 {HOP} {HOP} 00*2 00*12 07*8"
+            ),
+        );
+        let classes = HashMap::from([
+            (1, "moSurfaceIdRep_c".into()),
+            (2, "sgPGMSectionHandles_c".into()),
+            (3, "moFaceRef_c".into()),
+            (4, "moVertexRef_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(9000), |reader| {
+            reader.ptr(None).map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(3), Ok(8));
+    assert_ne!(left(4), Ok(8));
 }
 
 #[test]

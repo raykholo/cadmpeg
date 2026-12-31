@@ -505,6 +505,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         r.ptr(None)?;
     }
     let mut own_hops = None;
+    let mut short_end = false;
     let mut further_hops = 0_u32;
     loop {
         let skip = if r.eq(r.p, &VERTEX_HOP_SEPARATOR)
@@ -524,6 +525,9 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         } else {
             break;
         };
+        if own_hops.is_none() {
+            short_end = skip == SHORT_VERTEX_END && r.zeros(r.p, SHORT_VERTEX_END);
+        }
         r.skip(skip);
         own_hops.get_or_insert_with(|| r.snapshot());
         while hop_at(r, r.p) {
@@ -533,7 +537,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
                 .ok_or_else(|| bad("vertex ref hop count"))?;
         }
     }
-    if let Some(end) = own_hops.take_if(|_| face_hops_end(r, further_hops)) {
+    if let Some(end) = own_hops.take_if(|_| short_end && face_hops_end(r, further_hops)) {
         // The vertex ends with four zero bytes and the point count 0 before the face's hops.
         r.restore(end);
         return Ok(V::from(cnt));
