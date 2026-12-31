@@ -708,6 +708,42 @@ fn a_wide_handle_tag_takes_the_class_that_the_walk_reads() {
     assert_eq!((kind, operand.slot), (Some(ArrayKind::Spline), 4));
 }
 
+/// `docs/formats/sldprt.md`, "Sketch objects": a neighbour relation has one operand, then a null
+/// pointer and the handles of its neighbours. The meaning of its type is not known, so it stays a
+/// native relation.
+#[test]
+fn a_neighbour_relation_stays_a_native_relation_on_its_operand() {
+    let mut payload = Vec::new();
+    push_fields(&mut payload, "u32:86 u32:2 00 00 u32:0xfffe");
+    let cells = payload.len();
+    push_fields(&mut payload, "01 80 u16:7 ff*4 00*4 00 00 01 80 u16:8 ff*4 00*4");
+    let row = WalkedRow {
+        at: 0,
+        cells,
+        place: None,
+        applied: true,
+        index: 0xfffe,
+        operands: vec![("sgLineHandle".to_owned(), Some(7))],
+    };
+    let row = RelationRow::walked(&payload, &row, &[]).expect("the relation");
+    assert_eq!((row.code, row.flag, row.operands.len()), (86, 0, 1));
+    let operand = Resolved {
+        kind: Some(ArrayKind::Line),
+        tag: row.operands[0].tag.clone(),
+        slot: row.operands[0].slot,
+        record: None,
+        marker: None,
+        locus: None,
+        entity: None,
+    };
+    assert_eq!(typed_definition(row.code, std::slice::from_ref(&operand)), None);
+    let native = native_definition(&row, &[operand], |_| true);
+    assert!(matches!(
+        native,
+        SketchConstraintDefinitionInput::Native { operands, .. } if operands.len() == 1
+    ));
+}
+
 #[test]
 fn the_instances_of_the_taken_dimensions_lie_in_their_objects() {
     let dimension = |at: usize, name: &str, slot: u16| WalkedDimension {

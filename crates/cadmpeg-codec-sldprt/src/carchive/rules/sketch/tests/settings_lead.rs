@@ -23,8 +23,7 @@ const AFTER: &str = "00*8 02 00 01 00";
 fn lead(fields: &str, behind: usize, version: u32) -> Result<(Vec<Option<u16>>, usize), Stop> {
     let mut bytes = Vec::new();
     push_fields(&mut bytes, fields);
-    let known: HashMap<u32, Arc<str>> =
-        CLASSES.map(|(index, class)| (index, class.into())).into();
+    let known = HashMap::from(CLASSES.map(|(index, class)| (index, Arc::from(class))));
     read_with_classes(&bytes, known, FIRST, Some(version), |reader| {
         reader.p = behind;
         let mut walked = WalkedSketch::default();
@@ -84,6 +83,26 @@ fn a_neighbour_that_is_no_handle_is_refused() {
     let stop = lead(&list([1, FIRST + 5]), 0, 16_000);
     assert!(
         matches!(&stop, Err(Stop::Bad(message)) if message.contains("neighbour relation handle")),
+        "{stop:?}"
+    );
+}
+
+#[test]
+fn a_list_of_no_neighbour_relations_is_refused() {
+    let fields = format!("u32:1 00*4 {} 00 00 {AFTER}", handle("02", 4));
+    let stop = lead(&fields, 0, 16_000);
+    assert!(
+        matches!(&stop, Err(Stop::Bad(message)) if message.contains("neighbour relation count")),
+        "{stop:?}"
+    );
+}
+
+/// Before `swVersion` 10000 a relation has another head, and no such list is known.
+#[test]
+fn a_list_of_neighbour_relations_before_10000_is_refused() {
+    let stop = lead(&list([FIRST + 4, FIRST + 5]), 0, 9_000);
+    assert!(
+        matches!(&stop, Err(Stop::Bad(message)) if message.contains("settings u32 0")),
         "{stop:?}"
     );
 }

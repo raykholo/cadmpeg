@@ -3,8 +3,8 @@
 
 use super::super::extref::{face_box_at, silhouette_name_block, silhouette_vertex_name};
 use super::super::{
-    cseh_tail, extent_face_box, group_curve_end, line_behind, meshvertex, pgmprofile, sketchextref, support,
-    synch_group_box_end, tempaxis, versioned_name_at,
+    cseh_tail, extent_face_box, group_curve_end, line_behind, meshvertex, pgmprofile, sketchextref,
+    support, synch_group_box_end, tempaxis, versioned_name_at,
 };
 use crate::carchive::reader::{Stop, V};
 use crate::test_support::carchive::read_with_classes;
