@@ -17,6 +17,9 @@ use super::{
 
 const REFUSED: &str = "the sketch-region intersection trimming is not supported yet";
 
+const LINE_ORDER: &str =
+    "the order of two crossings on a sketch line is not supported yet for one stored end";
+
 /// An angle, in radians, this close below a full turn is the start of the turn.
 const SEAM: f64 = 1e-9;
 
@@ -72,6 +75,11 @@ impl Listed<'_> {
                         )
                     }
                     ([(_, only)], None) => *only,
+                    ([_, _], Some(_))
+                        if matches!(self.curve.geometry, SolvedGeometry::Line { .. }) =>
+                    {
+                        return Err(LINE_ORDER.into())
+                    }
                     ([(_, first), _], Some(0)) => *first,
                     ([_, (_, second)], Some(1)) => *second,
                     ([_, _, ..], None) => {

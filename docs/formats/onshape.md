@@ -2298,10 +2298,12 @@ meets it, so exactly one piece of the directed curve starts at that vertex and o
 ends there. The tag selects the piece: `-1` the one that starts, `1` the one that
 ends. The region is the one face of the arrangement that borders each listed edge,
 or its piece at each stored vertex, on the stated side. The vertex is the point that
-all named curves share. Two such points need the `ORDER`, which counts them along
-the directed curve, and record `sketch.region-crossing-order-assumed`. The reader
-records `sketch.region-arrangement-assumed`. No common point, `ORDER` data where the
-curves share one point, no such face, and more than one refuse.
+all named curves share. Two such points on a conic edge need the `ORDER`, which
+counts them along the directed conic, and record
+`sketch.region-crossing-order-assumed`. Two such points on a line edge refuse,
+because the curve that the `ORDER` counts along is not known (ONSHAPE-075). The reader records `sketch.region-arrangement-assumed`. No common
+point, `ORDER` data where the curves share one point, no such face, and more than
+one refuse.
 
 A boundary that lists lines closes by a walk when the listed intervals chain
 to one open end and one open start and the whole-loop-edge rule above names

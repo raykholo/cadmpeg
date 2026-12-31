@@ -1415,6 +1415,11 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
         assert!(face.crossing_order_assumed, "{label}");
         assert_eq!(face.arc_sense == ArcSense::Assumed, clockwise, "{label}");
     }
+    for order in [0, 1] {
+        let part = bounded("cut", &[(&["cut", "round"], Some(order), -1)], 1);
+        let refusal = face_beside(sketch(false), &[part]).err().unwrap();
+        assert!(refusal.contains("on a sketch line"), "{refusal}");
+    }
     let unordered = bounded("round", &[(&["round", "cut"], None, -1)], 1);
     let line_part = bounded("cut", &[(&["cut", "round"], None, -1)], 1);
     let refusal = face_beside(sketch(false), &[line_part, unordered])
