@@ -51,10 +51,10 @@ const NULL_HOP_ZEROS: usize = 2;
 /// null pointer, those two bytes are part of the zero bytes and [`NULL_HOP_ZEROS`] are left.
 pub(crate) fn plane_entity(r: &mut Reader<'_>) -> Res<V> {
     r.expect_bytes(&1_u16.to_le_bytes(), "plane entity u16 1")?;
-    r.st.reference.null_last_hop = false;
+    r.st.dimension.null_last_hop = false;
     let face = r.ptr(Some(&["moCompFace_c"]))?;
     let version = ver_or(r, u32::MAX);
-    let zeros = if r.st.reference.null_last_hop && version < FACE_TRAILER_VERSION {
+    let zeros = if r.st.dimension.null_last_hop && version < FACE_TRAILER_VERSION {
         NULL_HOP_ZEROS
     } else if before_named_string(r) {
         0

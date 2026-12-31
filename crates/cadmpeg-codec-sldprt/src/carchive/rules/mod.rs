@@ -87,6 +87,8 @@ pub(crate) struct DimensionState {
     /// Whether the parameter read is the own parameter of a reference dimension, which ends
     /// behind its value.
     pub(crate) value_parameter: bool,
+    /// Whether the last hop that the header of the latest reference counts is a null pointer.
+    pub(crate) null_last_hop: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -105,8 +107,6 @@ pub(crate) struct ReferenceState {
     /// version.
     pub(crate) unpadded_face: bool,
     pub(crate) mate_reference: bool,
-    /// Whether the last hop that the header of the latest reference counts is a null pointer.
-    pub(crate) null_last_hop: bool,
     /// Whether the walk reads a `moCompRefPlane_c` handle tail, which can end
     /// in the face form before the plane's box.
     pub(crate) plane_tail: bool,
