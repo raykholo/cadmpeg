@@ -52,9 +52,9 @@ fn a_loop_outside_a_list_leaves_the_word_2() {
 /// An edge component with a null reference.
 const EDGE: &str = "04 80 02 80 02 00*42 00 00 00";
 
-/// Reads a list of two edges, each with `zeros` zero bytes after it, held by a `holder`, and gives
-/// the number of bytes after the list.
-fn edges_left(version: u32, holder: &'static str, zeros: usize) -> Result<usize, Stop> {
+/// Reads a list of two edges, each with `zeros` zero bytes after it, held by the last of the nested
+/// `holders`, and gives the number of bytes after the list.
+fn edges_left(version: u32, holders: &[&'static str], zeros: usize) -> Result<usize, Stop> {
     let mut bytes = Vec::new();
     let edge = format!("{EDGE} 00*{zeros}");
     push_fields(&mut bytes, &format!("03 80 u16:2 {edge} {edge} 03 80"));
@@ -64,23 +64,28 @@ fn edges_left(version: u32, holder: &'static str, zeros: usize) -> Result<usize,
         (4, "moCompEdge_c".into()),
     ]);
     read_with_classes(&bytes, classes, 9, Some(version), |reader| {
-        reader.open.push((holder.into(), 0));
+        for &holder in holders {
+            reader.open.push((holder.into(), 0));
+        }
         reader.ptr(None).map(|_| bytes.len() - reader.p)
     })
 }
 
 #[test]
 fn a_listed_edge_of_a_chamfer_before_version_10000_ends_after_58_zero_bytes() {
-    assert_eq!(edges_left(5000, "Chamfer_c", 58), Ok(2));
-    assert_eq!(edges_left(5000, "Chamfer_c", 62), Ok(2));
-    assert_eq!(edges_left(10_000, "Chamfer_c", 62), Ok(2));
+    assert_eq!(edges_left(5000, &["Chamfer_c"], 58), Ok(2));
+    assert_eq!(edges_left(5000, &["Chamfer_c"], 62), Ok(2));
+    assert_eq!(edges_left(10_000, &["Chamfer_c"], 62), Ok(2));
+    let marked = ["Chamfer_c", "moPMarkRecord_c"];
+    assert_eq!(edges_left(5000, &marked, 58), Ok(2));
     for (version, holder, zeros) in [
         (10_000, "Chamfer_c", 58),
         (5000, "Fillet_c", 58),
+        (5000, "moPMarkRecord_c", 58),
         (5000, "Chamfer_c", 57),
     ] {
         assert_ne!(
-            edges_left(version, holder, zeros),
+            edges_left(version, &[holder], zeros),
             Ok(2),
             "{version} {holder} {zeros}"
         );

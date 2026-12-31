@@ -3336,9 +3336,15 @@ fn in_list(r: &Reader<'_>) -> bool {
 /// edge reference ends with four zero bytes there, and its rule reads eight.
 const LISTED_EDGE_ZEROS_BEFORE_10000: usize = 58;
 
-/// Whether the object being read is an entry of a `suObList` of a chamfer.
+/// Whether the object being read is an entry of a `suObList` of a chamfer. The chamfer's mark record
+/// can hold the first list.
 fn in_chamfer_list(r: &Reader<'_>) -> bool {
-    let holder = r.open.iter().rev().nth(2);
+    let holder = r
+        .open
+        .iter()
+        .rev()
+        .skip(2)
+        .find(|(class, _)| !PMARK.contains(&&**class));
     in_list(r) && holder.is_some_and(|(class, _)| &**class == "Chamfer_c")
 }
 
