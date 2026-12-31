@@ -56,6 +56,7 @@ pub(crate) mod ref_plane;
 mod revolve_axis;
 mod revolve_head;
 mod short_head;
+mod silhouette_list;
 mod sketched_bend;
 pub(crate) mod split_line;
 pub(crate) mod surface_extension;
@@ -3287,6 +3288,9 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
         me.as_deref(),
         Some("moCompSilhEdge_c" | "moCompSilhVertex_c")
     ) {
+        if let Some(len) = silhouette_list::len(r) {
+            r.skip(len);
+        }
         while isclass(r, r.p, &["moFaceRef_c"])? {
             r.ptr(None)?;
         }
