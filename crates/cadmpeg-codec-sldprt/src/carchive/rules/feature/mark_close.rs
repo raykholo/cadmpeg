@@ -47,7 +47,7 @@ mod tests {
             let mut bytes = Vec::new();
             push_fields(&mut bytes, fields);
             let classes = HashMap::from([(1, "suObList".into()), (2, "moDisplayDim_c".into())]);
-            let read = read_with_classes(&bytes, classes, 9, Some(17_000), |reader| word_at(reader));
+            let read = read_with_classes(&bytes, classes, 9, None, |reader| word_at(reader));
             assert_eq!(read, ends, "{fields}");
         }
     }

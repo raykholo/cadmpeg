@@ -1147,10 +1147,9 @@ mod tests {
         ] {
             let mut bytes = Vec::new();
             cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
-            let read =
-                crate::test_support::carchive::read_with(&bytes, Some(17_000), |reader| {
-                    flagged_stream_end_at(reader, 0)
-                });
+            let read = crate::test_support::carchive::read_with(&bytes, Some(17_000), |reader| {
+                flagged_stream_end_at(reader, 0)
+            });
             assert_eq!(read, ends, "{fields}");
         }
     }

@@ -419,7 +419,8 @@ fn vertex_trailer_at(r: &Reader<'_>, at: usize) -> bool {
             && at.checked_add(16).is_some_and(|p| r.eq(p, &[1, 0, 0, 0]))
     };
     r.pu32(at).is_ok_and(|word| {
-        word <= VERTEX_TRAILER_WORD_MAX || (VERTEX_TRAILER_POINT_WORDS.contains(&word) && one_point())
+        word <= VERTEX_TRAILER_WORD_MAX
+            || (VERTEX_TRAILER_POINT_WORDS.contains(&word) && one_point())
     }) && zero_word(4)
 }
 
