@@ -181,25 +181,58 @@ fn stock_part(r: &mut Reader<'_>) -> Res<V> {
     let lead = r.zero_run(r.p, STOCK_BODY_LEAD);
     r.skip(lead);
     let body = r.ptr(Some(&["moBodyRef_w"]))?;
-    // The component of the body reads the values up to the first reference; the u16 count of the
-    // references ends those values.
-    let count_at =
-        r.p.checked_sub(2)
-            .ok_or_else(|| bad("inserted part reference count"))?;
-    let count = r.pu16(count_at)?;
-    if count == 0 {
-        return Err(bad("inserted part reference count"));
-    }
+    let mut part = V::map([("body", V::from(body))]);
+    let count = if stock_source_at(r)? {
+        let (source, config) = stock_source(r)?;
+        part.set("source", source);
+        part.set("config", config);
+        r.u16()?
+    } else {
+        // The component of the body reads the values up to the first reference; the u16 count of
+        // the references ends those values.
+        let count_at =
+            r.p.checked_sub(2)
+                .ok_or_else(|| bad("inserted part reference count"))?;
+        let count = r.pu16(count_at)?;
+        if count == 0 {
+            return Err(bad("inserted part reference count"));
+        }
+        count
+    };
     let mut refs = Vec::new();
     for _ in 0..count {
         refs.push(V::from(r.ptr(Some(&["moDerivedFeatRef_w"]))?));
     }
-    let placement = stock_placement(r)?;
-    Ok(V::map([
-        ("body", V::from(body)),
-        ("references", V::List(refs)),
-        ("placement", placement),
-    ]))
+    part.set("references", V::List(refs));
+    part.set("placement", stock_placement(r)?);
+    Ok(part)
+}
+
+/// The u16 between a source body that ends with its compressed body and the back-reference after
+/// it.
+const STOCK_BODY_WORD: [u8; 2] = [1, 0];
+
+/// Whether the source document of an inserted part follows its source body at the reader: u16 `1`,
+/// a back-reference and a `moExtObject_c`.
+fn stock_source_at(r: &Reader<'_>) -> Res<bool> {
+    let Some(reference_at) = r.p.checked_add(STOCK_BODY_WORD.len()) else {
+        return Ok(false);
+    };
+    Ok(r.eq(r.p, &STOCK_BODY_WORD)
+        && r.back_ref_at(reference_at).is_some()
+        && isclass(r, r.tag_end(reference_at), &["moExtObject_c"])?)
+}
+
+/// Reads the source document of an inserted part and its configuration name, with the zero bytes
+/// after them. The u16 count of the references to the source part's features follows.
+fn stock_source(r: &mut Reader<'_>) -> Res<(V, V)> {
+    r.expect_bytes(&STOCK_BODY_WORD, "inserted part body u16 1")?;
+    r.ptr(None)?;
+    let source = r.ptr(Some(&["moExtObject_c"]))?;
+    r.expect_zeros(4, "inserted part u32 0")?;
+    let config = r.cstring()?;
+    r.expect_zeros(MIRROR_STOCK_REFS_LEAD, "inserted part 6 zero")?;
+    Ok((V::from(source), V::from(config)))
 }
 
 /// The placement of an inserted part: a u32 flag word, u16 `0`, an offset (three f64), a byte `0`
@@ -261,7 +294,7 @@ fn stock_placement(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{stock, stock_placement};
+    use super::{stock, stock_placement, stock_source, stock_source_at};
     use crate::carchive::reader::Stop;
     use crate::test_support::carchive::{
         named_feature_object, read_with_classes, AFTER_NAMED_OBJECT,
@@ -301,6 +334,37 @@ mod tests {
         };
         assert_eq!(left_after_feature("02 80 11*8"), Ok(10));
         assert!(matches!(left_after_feature("03*40"), Err(Stop::Bad(_))));
+    }
+
+    /// The source document can follow the compressed source body. The count of the references
+    /// stands after the configuration name.
+    #[test]
+    fn an_inserted_part_reads_its_source_document_after_its_source_body() {
+        let read = |lead: &str, zeros: &str| {
+            let mut bytes = Vec::new();
+            push_fields(
+                &mut bytes,
+                &format!(
+                    "{lead} 03 80 00 00 00 00 02 00 00 u32:7 ff fe ff 00 00*18 ff fe ff 00 00*16 \
+                     00*4 ff fe ff 01 61 00 {zeros} 02 00 11*8"
+                ),
+            );
+            let classes = HashMap::from([(3, "moExtObject_c".into())]);
+            read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+                stock_source_at(reader)
+                    .expect("the class at the reader")
+                    .then(|| stock_source(reader).map(|_| bytes.len() - reader.p))
+            })
+        };
+        assert_eq!(read("01 00 05 00", "00*6"), Some(Ok(10)));
+        assert_eq!(read("01 00 ff 7f u32:40000", "00*6"), Some(Ok(10)));
+        assert!(matches!(
+            read("01 00 05 00", "00*4"),
+            Some(Err(Stop::Bad(_)))
+        ));
+        for lead in ["02 00 05 00", "01 00 00 00", "05 00"] {
+            assert_eq!(read(lead, "00*6"), None, "{lead}");
+        }
     }
 
     #[test]
