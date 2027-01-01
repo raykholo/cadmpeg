@@ -3,7 +3,7 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use super::{fillet_end_at, isclass, objat, ver_or, EF};
-use crate::carchive::reader::{bad, FilletEnd, Reader, Res};
+use crate::carchive::reader::{bad, FilletEnd, RadiusForm, Reader, Res, V};
 use crate::layout::{
     fillet_end_block_before_10000 as short_end, fillet_entry_tail_before_10000 as short_tail,
     fillet_stream_end_zeros as stream_end,
@@ -127,4 +127,20 @@ pub(super) fn stream_end_at(r: &Reader<'_>) -> bool {
     ver_or(r, 0) >= STREAM_END_SINCE
         && r.len().checked_sub(r.p) == Some(stream_end::LEN)
         && r.zeros(r.p, stream_end::LEN)
+}
+
+/// `pointRadiusObject_c`: the radius of a variable fillet at a point between the ends of an edge: its
+/// display dimension, the edge, the zero bytes of `edgeParamsObject_c` and the reference to the point.
+pub(crate) fn pointradius(r: &mut Reader<'_>) -> Res<V> {
+    let dim = r.ptr(None)?;
+    let edge_at = r.p;
+    let edge = r.ptr(Some(&["moCompEdge_c"]))?;
+    r.note_edge_radius(RadiusForm::Between, edge_at, &edge);
+    r.expect_zeros(super::EDGE_PARAMS_ZEROS, "point radius zero bytes")?;
+    let point = r.ptr(Some(&["moPointRef_w"]))?;
+    Ok(V::map([
+        ("dim", V::from(dim)),
+        ("edge", V::from(edge)),
+        ("point", V::from(point)),
+    ]))
 }

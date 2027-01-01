@@ -22,7 +22,7 @@ pub(crate) mod dimension;
 mod direction_face;
 pub(crate) mod draft;
 pub(crate) mod extrusion_block;
-mod fillet_tail;
+pub(crate) mod fillet_tail;
 mod framed_end;
 mod framed_scan;
 use framed_scan::{
@@ -6563,22 +6563,6 @@ pub(crate) fn edgeparams(r: &mut Reader<'_>) -> Res<V> {
     r.note_edge_radius(RadiusForm::Distance, edge_at, &edge);
     r.expect_zeros(EDGE_PARAMS_ZEROS, "edge parameters zero bytes")?;
     Ok(V::map([("dim", V::from(dim)), ("edge", V::from(edge))]))
-}
-
-/// `pointRadiusObject_c`: the radius of a variable fillet at a point between the ends of an edge: its
-/// display dimension, the edge, the zero bytes of `edgeParamsObject_c` and the reference to the point.
-pub(crate) fn pointradius(r: &mut Reader<'_>) -> Res<V> {
-    let dim = r.ptr(None)?;
-    let edge_at = r.p;
-    let edge = r.ptr(Some(&["moCompEdge_c"]))?;
-    r.note_edge_radius(RadiusForm::Between, edge_at, &edge);
-    r.expect_zeros(EDGE_PARAMS_ZEROS, "point radius zero bytes")?;
-    let point = r.ptr(Some(&["moPointRef_w"]))?;
-    Ok(V::map([
-        ("dim", V::from(dim)),
-        ("edge", V::from(edge)),
-        ("point", V::from(point)),
-    ]))
 }
 
 pub(crate) fn edgeradius(r: &mut Reader<'_>) -> Res<V> {

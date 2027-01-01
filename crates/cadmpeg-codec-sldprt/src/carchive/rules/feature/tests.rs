@@ -234,7 +234,7 @@ fn a_radius_between_the_ends_of_an_edge_is_kept_with_its_edge_and_its_point() {
             reader.open.push(("pointRadiusObject_c".into(), 0));
             reader.objs.insert(7, "moCompEdge_c".into());
             reader.objs.insert(8, "moPointRef_w".into());
-            let read = super::pointradius(reader).is_ok();
+            let read = super::fillet_tail::pointradius(reader).is_ok();
             let forms: Vec<_> = reader.edge_radii.iter().map(|size| size.form).collect();
             (read, reader.p, forms)
         })
