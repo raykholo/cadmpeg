@@ -183,6 +183,44 @@ fn a_seed_selects_the_angular_turn_of_an_ellipse_sweep() {
     );
 }
 
+/// The seed already lies within the tolerance of the chart.
+#[test]
+fn a_wide_tolerance_does_not_end_the_search_on_a_sweep_before_the_point() {
+    const WIDE_TOLERANCE: f64 = 0.5;
+    for (directrix, uv) in [
+        (ellipse(), Point2::new(2.2, -1.5)),
+        (cubic(), Point2::new(0.35, 2.5)),
+    ] {
+        let (ir, sweep, offset) = sweep_model(directrix);
+        for surface in [&sweep, &offset] {
+            let found = crate::test_support::with_decode_context(|ctx| {
+                let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+                let point = model_surface_point_by_id(
+                    EvaluationAdmission::Standard,
+                    &index,
+                    surface,
+                    uv.u,
+                    uv.v,
+                )
+                .expect("the surface evaluates")
+                .get();
+                let budget = GeometryWorkBudget::from_context(ctx, MAX_ADAPTIVE_GEOMETRY_WORK);
+                linear_sweep_surface_parameters_with_index_and_budget(
+                    &index,
+                    surface,
+                    point,
+                    Some(Point2::new(uv.u + 0.02, uv.v + 0.02)),
+                    WIDE_TOLERANCE,
+                    &budget,
+                )
+                .expect("evaluation stays within session limits")
+                .expect("the point inverts")
+            });
+            assert_parameters(found, uv);
+        }
+    }
+}
+
 #[test]
 fn another_surface_returns_no_parameters_without_work() {
     let (mut ir, sweep, _) = sweep_model(ellipse());
