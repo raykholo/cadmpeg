@@ -501,6 +501,52 @@ fn whole_regions(
 
 type RegionBucketKey = (usize, usize, Option<(String, bool)>);
 
+/// The profile of an extrude. Its queries can name regions of several sketches in one plane.
+pub(super) fn profiles(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
+    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
+    for source in queries {
+        let selection = region_query(source);
+        let mut named = BTreeSet::new();
+        if whole_sketch_region_query(&selection) {
+            named.insert(text(&selection, "featureId")?.to_owned());
+        } else {
+            for leaf in query::resolved_leaves(source)? {
+                named.insert(operation(&leaf, ".imprint")?.to_owned());
+            }
+        }
+        let (Some(sketch), true) = (named.pop_first(), named.is_empty()) else {
+            return profile(queries, inputs);
+        };
+        match groups.iter_mut().find(|(known, _)| *known == sketch) {
+            Some((_, group)) => group.push(source.clone()),
+            None => groups.push((sketch, vec![source.clone()])),
+        }
+    }
+    if groups.len() < 2 {
+        return profile(queries, inputs);
+    }
+    let parts = groups
+        .iter()
+        .map(|(_, group)| profile(group, inputs))
+        .collect::<Mapping<Vec<_>>>()?;
+    let sketches = inputs.sketches.borrow();
+    let mut frames = parts.iter().map(|part| {
+        part.sketch()
+            .and_then(|id| sketch::find(&sketches, id.as_str()))
+            .map(|solved| solved.frame)
+    });
+    let first = frames.next().flatten();
+    let one_plane = first.is_some_and(|first| {
+        frames.all(|frame| {
+            frame.is_some_and(|frame| super::planes::construction::one_side(&first, &frame))
+        })
+    });
+    if !one_plane {
+        return Err("regions from multiple sketches that do not face one way in one plane are not supported yet".into());
+    }
+    Ok(Profile::Several(parts))
+}
+
 pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
     let sketches = inputs.sketches.borrow();
     let mut recovery = inputs

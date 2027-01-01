@@ -365,7 +365,13 @@ pub(super) fn profile_queries(
             .and_then(Value::as_str)
             .is_some_and(super::query::is_expression)
     }) {
-        return Ok(super::regions::profile(query, inputs)?);
+        let extruded = key == "entities"
+            && feature.get("featureType").and_then(Value::as_str) == Some("extrude");
+        return Ok(if extruded {
+            super::regions::profiles(query, inputs)?
+        } else {
+            super::regions::profile(query, inputs)?
+        });
     }
     let [query] = query else {
         return Err("multiple profile queries are not supported yet".into());
@@ -1556,10 +1562,7 @@ pub(super) fn map(
             let profile = profile?;
             if value(feature, "endBound") == Some("SYMMETRIC") {
                 let frame = profile.as_ref().and_then(|profile| {
-                    let id = match profile {
-                        Profile::Sketch(id) | Profile::Regions { sketch: id, .. } => id,
-                        Profile::Entities(entities) => &entities.sketch,
-                    };
+                    let id = profile.sketch()?;
                     let sketches = inputs.sketches.borrow();
                     sketch::find(&sketches, id.as_str()).map(|sketch| sketch.frame)
                 });

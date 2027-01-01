@@ -59,6 +59,11 @@ pub(super) fn coplanar(frame: &SketchFrame, other: &SketchFrame) -> bool {
             <= COINCIDENT_TOLERANCE_MM
 }
 
+/// Whether the two frames lie in one plane and their normals point the same way.
+pub(in crate::reader) fn one_side(frame: &SketchFrame, other: &SketchFrame) -> bool {
+    coplanar(frame, other) && dot(frame.normal, other.normal) > 0.0
+}
+
 /// The planes that satisfy the construction `kind`: one plane, the two bisectors of two
 /// inclined planes, or the two planes through a line at `angle` (radians) to a plane. The sense
 /// of each normal and the in-plane origin and axis are not stored.

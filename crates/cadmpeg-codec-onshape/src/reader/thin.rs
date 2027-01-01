@@ -37,7 +37,9 @@ pub(super) fn profile(profile: Profile, sketches: &[SolvedSketch]) -> Mapping<En
             Ok(Entities { sketch, entities })
         }
         Profile::Entities(entities) => Ok(entities),
-        Profile::Regions { .. } => Err("thin construction needs explicit source curves".into()),
+        Profile::Regions { .. } | Profile::Several(_) => {
+            Err("thin construction needs explicit source curves".into())
+        }
     }
 }
 

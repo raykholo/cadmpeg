@@ -2321,8 +2321,12 @@ no non-construction sketch curve crosses the interior of a closing segment. A re
 is one face of the sketch arrangement. Where the closure would run around a further
 face, the region is the one face that lies beside every listed edge. The
 reader records `sketch.region-boundary-inferred`. More than one gap, no choice,
-several choices and a crossing curve refuse. Regions from more than one sketch
-stay unsupported.
+several choices and a crossing curve refuse.
+
+An extrude can take regions of several sketches. Each query names the regions of one
+sketch, and the sketches must lie in one plane and face the same way. The reader
+reads the queries of each sketch by themselves. Regions of sketches in different
+planes, and regions of several sketches in another feature, stay unsupported.
 
 A region query can list one whole, untrimmed edge of a closed source loop. When
 the directed side of the edge lies inside the loop, the region is that loop

@@ -726,6 +726,10 @@ pub(super) fn bodies<O: MemberOrder>(values: &[BooleanBody<'_>]) -> Mapping<Sele
 }
 
 pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<OrderedSelection> {
+    selection(profile_picks(profile, context)?)
+}
+
+fn profile_picks(profile: &Profile, context: &Context<'_, '_>) -> Mapping<Vec<Picked>> {
     let (sketch, picks) = match profile {
         Profile::Sketch(sketch) => (
             sketch,
@@ -768,9 +772,16 @@ pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<O
                 .collect::<Mapping<_>>()?;
             (sketch, picks)
         }
+        Profile::Several(parts) => {
+            let mut picks = Vec::new();
+            for part in parts {
+                picks.extend(profile_picks(part, context)?);
+            }
+            return Ok(picks);
+        }
     };
     stated_before(sketch.as_str(), context)?;
-    selection(picks)
+    Ok(picks)
 }
 
 pub(super) fn path(path: &Entities, context: &Context<'_, '_>) -> Mapping<OrderedSelection> {

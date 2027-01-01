@@ -12,7 +12,7 @@ use super::refusal::{Cause, Reading, Refusal};
 use super::{features, sketch, topology, Mapping, Report};
 use crate::loss::OnshapeLossCode;
 
-mod construction;
+pub(super) mod construction;
 mod references;
 pub(super) use references::Target;
 

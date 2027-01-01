@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::projection::replace_query;
 use crate::loss::OnshapeLossCode;
 use crate::reader::query;
-use crate::test_support::projection::{changed, selected};
+use crate::test_support::projection::{base_fixture, changed, selected, with_variables};
 use crate::test_support::review;
 
 #[test]
@@ -545,6 +545,60 @@ fn plate_face(response: &mut Value, listed: &Value, side: i64) -> Value {
     }
     face["disambiguationData"][0]["entities"] = json!([[edge, side]]);
     face
+}
+
+/// The plate sketch and a copy of it on `plane`, 50 mm aside. The extrude picks the plate of each.
+fn plates_of_two_sketches(plane: &str) -> Vec<u8> {
+    let mut first = json!(null);
+    let _ = changed(|response| {
+        plate_face(response, &json!("bottom"), 1);
+        first = response["features"][0].clone();
+    });
+    first["featureId"] = json!("first-profile");
+    first["name"] = json!("first-profile");
+    for entity in first["entities"].as_array_mut().unwrap() {
+        let geometry = &mut entity["geometry"];
+        for key in ["pntX", "xCenter"] {
+            if let Some(at) = geometry[key].as_f64() {
+                geometry[key] = json!(at + 0.05);
+            }
+        }
+    }
+    let query = &mut first["parameters"][0]["queries"][0]["queryString"];
+    let moved = query.as_str().unwrap().replace("S3.7$Topplane", plane);
+    *query = json!(moved);
+    with_variables(&base_fixture(), &[first], |response| {
+        response["rollbackIndex"] = json!(3);
+        let here = plate_face(response, &json!("bottom"), 1);
+        let mut aside = here.clone();
+        let edge = &mut aside["disambiguationData"][0]["entities"][0][0];
+        edge["operationId"] = json!(["first-profile.imprint"]);
+        edge["derivedFrom"]["operationId"] = json!(["first-profile.wireOp"]);
+        aside["operationId"] = json!(["first-profile.imprint"]);
+        plain_picks(response, &["here", "aside"], &[&here, &aside]);
+    })
+}
+
+#[test]
+fn an_extrude_takes_regions_of_two_sketches_in_one_plane() {
+    let result = review::decode(&plates_of_two_sketches("S3.7$Topplane"));
+    assert_region_picks(&result, &[4, 4]);
+    let pad = review::design_operation(result.ir(), "raised-plate");
+    let sketches: Vec<_> = pad["value"]["profile"]["picks"]["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pick| pick["target"]["value"]["sketch"].clone())
+        .collect();
+    assert_ne!(sketches[0], sketches[1]);
+    review::validate(result);
+    let result = review::decode(&plates_of_two_sketches("S5.7$Frontplane"));
+    assert!(
+        region_refused(&result, "regions from multiple sketches"),
+        "{:?}",
+        result.report().losses
+    );
+    review::validate(result);
 }
 
 fn region_refused(result: &DecodeResult, reason: &str) -> bool {

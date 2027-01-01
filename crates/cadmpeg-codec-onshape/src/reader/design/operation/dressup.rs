@@ -1018,7 +1018,7 @@ fn sketch_positions(
     let (id, picked) = match &profile {
         Profile::Entities(entities) => (&entities.sketch, Some(&entities.entities)),
         Profile::Sketch(id) => (id, None),
-        Profile::Regions { .. } => return None,
+        Profile::Regions { .. } | Profile::Several(_) => return None,
     };
     let sketch = crate::reader::sketch::find(&sketches, id.as_str())?;
     let local: Vec<Point2> = match picked {
