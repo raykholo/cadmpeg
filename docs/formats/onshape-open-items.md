@@ -596,6 +596,18 @@ Conflict: A wrong body changes another part.
 
 Note: The decoder reads the body where the named feature made one body, and charges `history.made-body-assumed`. With several bodies the query stays unread.
 
+## ONSHAPE-079 — Bodies of a union whose queries store no id
+
+Question: Which body does each `tools` query of a union select when it stores no deterministic id?
+
+Known: In a union whose queries store ids, the ids are those of the bodies that the union removes or changes.
+
+Need: A union of three bodies beside one body that it does not select, and a union at the last feature that selects two of three bodies, each saved so that its queries store no id.
+
+Conflict: At the last feature, two queries can select one body, and one body can stay out of the union.
+
+Note: The decoder reads the changed bodies, in no stated order, and charges `history.union-bodies-assumed`.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?

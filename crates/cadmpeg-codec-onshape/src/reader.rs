@@ -28,6 +28,7 @@ mod solved;
 mod sweep;
 mod thin;
 pub(super) mod topology;
+mod union_bodies;
 mod variables;
 
 use operation::Operation;
@@ -460,6 +461,7 @@ pub(super) fn read(
     configured_suppression::apply_to_bundle(&mut bundle, report)?;
     scope_body::apply_to_bundle(&mut bundle, report);
     made_body::apply_to_bundle(&mut bundle, report);
+    union_bodies::apply_to_bundle(&mut bundle, report);
     solved::apply_to_bundle(&mut bundle, report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;
@@ -994,8 +996,7 @@ fn studio_in(
                     }
                 }
             }
-        } else if has_derived
-            && feature.get("featureType").and_then(Value::as_str) == Some(derived::BOOLEAN_TYPE)
+        } else if feature.get("featureType").and_then(Value::as_str) == Some(derived::BOOLEAN_TYPE)
         {
             derived::boolean(feature, ordinal, &inputs, &history)
         } else if skipped_replay {

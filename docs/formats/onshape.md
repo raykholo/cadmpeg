@@ -1077,6 +1077,16 @@ the rollback index of the consumer, the decoder reads that body and charges
 `onshape/history.made-body-assumed` (ONSHAPE-078). Where the feature made no
 body or several bodies, the query stays unread.
 
+A `booleanBodies` feature with `operationType` `UNION` and `keepTools` false
+removes each tool body or changes its faces, and leaves every other body as it
+is. Where a `tools` query stores no id, the decoder compares the bodydetails
+states before and after the feature. The bodies that are absent after it or have
+other faces are its tools. At the last feature, no state follows. There the
+decoder reads every body as a tool if the number of bodies is equal to the
+number of stored ids and queries without an id. Each reading charges
+`onshape/history.union-bodies-assumed` (ONSHAPE-079). The queries stay unread
+where a stored id names an unchanged body, or fewer than two bodies change.
+
 `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
