@@ -2,22 +2,37 @@
 //! Where a line meets a stored cylinder face whose axis does not run along the line.
 
 use std::collections::BTreeMap;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use serde_json::Value;
 
 use super::super::{dot, gap, Plane, NEAR, SQUARE};
 use super::CLEAR;
-use crate::reader::topology::{sub, unit, vector};
+use crate::reader::topology::{cross, sub, unit, vector};
 use crate::reader::{number, rows, text, Mapping};
 
-/// A surface that shares an edge with a cylinder.
-enum Other {
+/// The pieces of a full turn that stand for a circle or a crossing edge.
+const PIECES: f64 = 256.0;
+/// The most points that one edge takes.
+const MOST: usize = 8192;
+/// How close, in millimetres, a traced point comes to both surfaces.
+const TRACED: f64 = 1e-9;
+/// Surfaces whose normals have a product this close to one touch and give no crossing.
+const TOUCHING: f64 = 1e-6;
+/// The paths along which a face counts its edges: how far each turns, in millimetres, for each
+/// millimetre along the axis. Another path serves where one runs through the end of an edge.
+const PATHS: [f64; 4] = [0.0, 0.31, -0.23, 0.47];
+/// A path this close to the end of an edge, in radians, runs through it.
+const THROUGH: f64 = 1e-6;
+const UNTRACED: &str = "an edge of a stored cylinder cannot be followed";
+
+/// A surface that a cylinder face can meet at an edge.
+enum Surface {
     Plane(Plane),
     Cylinder(Plane, f64),
 }
 
-impl Other {
+impl Surface {
     fn new(surface: &Value) -> Mapping<Self> {
         let across = |key: &str| -> Mapping<Plane> {
             let stored = |key: &str| {
@@ -40,22 +55,94 @@ impl Other {
         }
     }
 
-    /// The distances from `start` along the unit vector `run` at which the line meets the surface.
-    fn meets(&self, start: [f64; 3], run: [f64; 3]) -> Vec<f64> {
+    /// The distance of `point` from the surface, and the normal there.
+    fn off(&self, point: [f64; 3]) -> Mapping<(f64, [f64; 3])> {
         match self {
-            Self::Plane(plane) => {
-                let rate = dot(run, plane.normal);
-                if rate.abs() <= SQUARE {
-                    return Vec::new();
+            Self::Plane(plane) => Ok((plane.height(point), plane.normal)),
+            Self::Cylinder(across, radius) => {
+                let [x, y] = across.flat(point);
+                let out = gap([x, y], [0.0, 0.0]);
+                if out <= NEAR {
+                    return Err(UNTRACED.into());
                 }
-                vec![-plane.height(start) / rate]
+                let normal =
+                    std::array::from_fn(|axis| (x * across.u[axis] + y * across.v[axis]) / out);
+                Ok((out - radius, normal))
             }
-            Self::Cylinder(across, radius) => chord(across, *radius, start, run)
-                .map_or_else(Vec::new, |(middle, half)| {
-                    vec![middle - half, middle + half]
-                }),
         }
     }
+
+    /// The length of a step along an edge of the surface.
+    fn step(&self) -> f64 {
+        match self {
+            Self::Plane(_) => f64::INFINITY,
+            Self::Cylinder(_, radius) => radius * TAU / PIECES,
+        }
+    }
+}
+
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let way = sub(a, b);
+    dot(way, way).sqrt()
+}
+
+/// The point of both surfaces beside `point`, and the direction of their crossing there.
+fn settle(surfaces: [&Surface; 2], mut point: [f64; 3]) -> Mapping<([f64; 3], [f64; 3])> {
+    for _ in 0..16 {
+        let [(first, m), (second, n)] = [surfaces[0].off(point)?, surfaces[1].off(point)?];
+        let across = dot(m, n);
+        let rest = 1.0 - across * across;
+        if rest <= TOUCHING {
+            return Err(UNTRACED.into());
+        }
+        if first.abs().max(second.abs()) <= TRACED {
+            return Ok((point, unit(cross(m, n))?));
+        }
+        let a = (across * second - first) / rest;
+        let b = (across * first - second) / rest;
+        point = std::array::from_fn(|axis| point[axis] + a * m[axis] + b * n[axis]);
+    }
+    Err(UNTRACED.into())
+}
+
+/// Points along the crossing of two surfaces from `start` through `middle` to `end`.
+fn trace(surfaces: [&Surface; 2], [start, middle, end]: [[f64; 3]; 3]) -> Mapping<Vec<[f64; 3]>> {
+    for point in [start, middle, end] {
+        for surface in surfaces {
+            if surface.off(point)?.0.abs() > NEAR {
+                return Err(UNTRACED.into());
+            }
+        }
+    }
+    let step = surfaces[0].step().min(surfaces[1].step());
+    if apart(start, middle) <= step && apart(middle, end) <= step {
+        return Ok(vec![start, middle, end]);
+    }
+    let closed = apart(start, end) <= NEAR;
+    if !closed && apart(start, end) <= 2.0 * step {
+        return Err(UNTRACED.into());
+    }
+    for sense in [1.0, -1.0] {
+        let mut points = vec![start];
+        let (mut at, mut run) = settle(surfaces, start)?;
+        let mut halfway = false;
+        while points.len() < MOST {
+            let ahead = std::array::from_fn(|axis| at[axis] + sense * step * run[axis]);
+            (at, run) = settle(surfaces, ahead)?;
+            halfway |= apart(at, middle) <= step;
+            if apart(at, end) <= step {
+                if halfway {
+                    points.push(end);
+                    return Ok(points);
+                }
+                if !closed {
+                    break;
+                }
+            }
+            points.push(at);
+        }
+    }
+    Err(UNTRACED.into())
 }
 
 /// The middle and the half length of the part of a line inside a cylinder; none where it misses.
@@ -71,27 +158,17 @@ fn chord(across: &Plane, radius: f64, start: [f64; 3], run: [f64; 3]) -> Option<
     (off <= radius).then(|| (middle, ((radius * radius - off * off) / rate).sqrt()))
 }
 
-/// An edge of the face, by the angles about the axis that it covers and its place along it.
-enum Rim {
-    Along(f64),
-    Turn {
-        from: f64,
-        sweep: f64,
-        height: f64,
-    },
-    Curve {
-        from: f64,
-        sweep: f64,
-        reach: [f64; 2],
-        other: Other,
-    },
+/// An angle between minus half a turn and half a turn.
+fn short(angle: f64) -> f64 {
+    (angle + PI).rem_euclid(TAU) - PI
 }
 
 /// A cylinder face.
 pub(super) struct Round {
     across: Plane,
     radius: f64,
-    rims: Vec<Rim>,
+    /// Points along each edge: the angle about the axis and the place along it.
+    edges: Vec<Vec<[f64; 2]>>,
 }
 
 impl Round {
@@ -102,14 +179,8 @@ impl Round {
         beside: &BTreeMap<&str, Vec<&Value>>,
     ) -> Mapping<Self> {
         let surface = face.get("surface").ok_or("a face states no surface")?;
-        let Other::Cylinder(across, radius) = Other::new(surface)? else {
-            return Err("the face is no cylinder".into());
-        };
-        let mut read = Self {
-            across,
-            radius,
-            rims: Vec::new(),
-        };
+        let own = Surface::new(surface)?;
+        let mut chains = Vec::new();
         for ring in rows(face, "loops")? {
             for coedge in rows(ring, "coedges")? {
                 let id = text(coedge, "edgeId")?;
@@ -117,118 +188,78 @@ impl Round {
                     .get(id)
                     .ok_or("a face lists an edge that its body does not hold")?;
                 let others = beside.get(id).map_or(&[][..], Vec::as_slice);
-                read.rims.push(read.rim(edge, surface, others)?);
+                let mut others = others.iter().filter(|other| **other != surface);
+                let other = match (others.next(), others.next()) {
+                    (Some(other), None) => Some(*other),
+                    _ => None,
+                };
+                chains.push(chain(edge, &own, other)?);
             }
         }
-        Ok(read)
-    }
-
-    fn angle(&self, point: [f64; 3]) -> f64 {
-        let [x, y] = self.across.flat(point);
-        y.atan2(x)
-    }
-
-    fn rim(&self, edge: &Value, surface: &Value, beside: &[&Value]) -> Mapping<Rim> {
-        let at = |key: &str| -> Mapping<[f64; 3]> {
-            let stored = edge
-                .pointer(&format!("/geometry/{key}"))
-                .ok_or("an outline edge states no point")?;
-            vector(stored, 1000.0)
+        let Surface::Cylinder(across, radius) = own else {
+            return Err("the face is no cylinder".into());
         };
-        let [start, middle, end] = [at("startPoint")?, at("midPoint")?, at("endPoint")?];
-        let kind = edge
-            .pointer("/curve/type")
-            .and_then(Value::as_str)
-            .ok_or("an outline edge states no curve")?;
-        if kind == "LINE" {
-            return Ok(Rim::Along(self.angle(start)));
-        }
-        let heights = [start, middle, end].map(|point| self.across.height(point));
-        let low = heights.into_iter().fold(f64::INFINITY, f64::min);
-        let high = heights.into_iter().fold(f64::NEG_INFINITY, f64::max);
-        let level = kind == "CIRCLE" && high - low <= NEAR;
-        let apart = sub(start, end);
-        let closed = dot(apart, apart).sqrt() <= NEAR;
-        if closed && !level {
-            return Err("a closed edge does not run about the axis of its cylinder".into());
-        }
-        let turn = |from, to| (self.angle(to) - self.angle(from)).rem_euclid(TAU);
-        let (from, sweep) = if closed {
-            (self.angle(start), TAU)
-        } else if turn(start, middle) <= turn(start, end) {
-            (self.angle(start), turn(start, end))
-        } else {
-            (self.angle(end), turn(end, start))
-        };
-        if level {
-            return Ok(Rim::Turn {
-                from,
-                sweep,
-                height: heights[0],
-            });
-        }
-        let mut others = beside.iter().filter(|other| **other != surface);
-        let (Some(other), None) = (others.next(), others.next()) else {
-            return Err("an edge does not part two surfaces".into());
-        };
-        let slack = sweep * self.radius + high - low;
-        Ok(Rim::Curve {
-            from,
-            sweep,
-            reach: [low - slack, high + slack],
-            other: Other::new(other)?,
+        Ok(Self {
+            across,
+            radius,
+            edges: chains,
         })
     }
 
     /// Whether the face holds the point of its cylinder at `angle` and `height`; none where the
     /// point lies too near to an edge.
     fn holds(&self, angle: f64, height: f64) -> Option<bool> {
-        let slack = CLEAR / self.radius;
-        let mut inside = false;
-        for rim in &self.rims {
-            let (from, sweep) = match rim {
-                Rim::Along(at) => {
-                    let off = (angle - at).rem_euclid(TAU);
-                    if off.min(TAU - off) <= slack {
-                        return None;
-                    }
-                    continue;
-                }
-                Rim::Turn { from, sweep, .. } | Rim::Curve { from, sweep, .. } => (*from, *sweep),
+        for [from, to] in self.pieces() {
+            let a = [short(from[0] - angle) * self.radius, from[1] - height];
+            let run = [short(to[0] - from[0]) * self.radius, to[1] - from[1]];
+            let length = run[0] * run[0] + run[1] * run[1];
+            let at = if length > 0.0 {
+                (-(a[0] * run[0] + a[1] * run[1]) / length).clamp(0.0, 1.0)
+            } else {
+                0.0
             };
-            let over = (angle - from).rem_euclid(TAU);
-            if sweep < TAU {
-                if over <= slack || TAU - over <= slack || (over - sweep).abs() <= slack {
-                    return None;
-                }
-                if over > sweep {
-                    continue;
-                }
-            }
-            let places = match rim {
-                Rim::Along(_) => continue,
-                Rim::Turn { height, .. } => vec![*height],
-                Rim::Curve { reach, other, .. } => {
-                    let [x, y] = [angle.cos(), angle.sin()].map(|part| part * self.radius);
-                    let foot = std::array::from_fn(|axis| {
-                        self.across.origin[axis] + x * self.across.u[axis] + y * self.across.v[axis]
-                    });
-                    let mut places = other.meets(foot, self.across.normal);
-                    places.retain(|at| (reach[0]..=reach[1]).contains(at));
-                    places
-                }
-            };
-            if places.is_empty() || places.iter().any(|at| (at - height).abs() <= CLEAR) {
-                return None;
-            }
-            let above = places.iter().filter(|at| **at > height).count();
-            if above == places.len() {
-                inside = !inside;
-            } else if above > 0 {
+            if gap([a[0] + at * run[0], a[1] + at * run[1]], [0.0, 0.0]) <= CLEAR {
                 return None;
             }
         }
-        Some(inside)
+        PATHS
+            .into_iter()
+            .find_map(|path| self.count(angle, height, path / self.radius))
+            .map(|count| !count.is_multiple_of(2))
+    }
+
+    fn pieces(&self) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
+        self.edges.iter().flat_map(|edge| {
+            edge.iter()
+                .zip(edge.iter().skip(1))
+                .map(|(from, to)| [*from, *to])
+        })
+    }
+
+    /// The edges that the path from a point up the axis meets; none where it runs through the
+    /// end of one.
+    fn count(&self, angle: f64, height: f64, turn: f64) -> Option<usize> {
+        let mut count = 0;
+        for [from, to] in self.pieces() {
+            let start = short(from[0] - angle - turn * (from[1] - height));
+            let run = short(to[0] - from[0]) - turn * (to[1] - from[1]);
+            if [start, short(start + run)]
+                .iter()
+                .any(|end| end.abs() <= THROUGH)
+            {
+                return None;
+            }
+            let [low, high] = [start.min(start + run), start.max(start + run)];
+            let mut whole = (low / TAU).ceil() * TAU;
+            while whole < high {
+                let at = (whole - start) / run;
+                if from[1] + at * (to[1] - from[1]) > height {
+                    count += 1;
+                }
+                whole += TAU;
+            }
+        }
+        Some(count)
     }
 
     /// The distances from `start` along the unit vector `run` at which the line meets the face;
@@ -241,7 +272,8 @@ impl Round {
         };
         let held = |at: f64| {
             let point = std::array::from_fn(|axis| start[axis] + at * run[axis]);
-            self.holds(self.angle(point), self.across.height(point))
+            let [x, y] = self.across.flat(point);
+            self.holds(y.atan2(x), self.across.height(point))
         };
         let deep = chord(&self.across, (self.radius - CLEAR).max(0.0), start, run);
         if deep.is_none() {
@@ -255,6 +287,55 @@ impl Round {
             }
         }
         Some(hits)
+    }
+}
+
+/// Points along an edge of the cylinder `own`, where it meets the surface `other`.
+fn chain(edge: &Value, own: &Surface, other: Option<&Value>) -> Mapping<Vec<[f64; 2]>> {
+    let Surface::Cylinder(across, _) = own else {
+        return Err("the face is no cylinder".into());
+    };
+    let at = |key: &str| -> Mapping<[f64; 3]> {
+        let stored = edge
+            .pointer(&format!("/geometry/{key}"))
+            .ok_or("an outline edge states no point")?;
+        vector(stored, 1000.0)
+    };
+    let ends = [at("startPoint")?, at("midPoint")?, at("endPoint")?];
+    let place = |point: [f64; 3]| {
+        let [x, y] = across.flat(point);
+        [y.atan2(x), across.height(point)]
+    };
+    let [start, middle, end] = ends.map(place);
+    match edge.pointer("/curve/type").and_then(Value::as_str) {
+        Some("LINE") => Ok(vec![start, end]),
+        Some("CIRCLE") => {
+            if (middle[1] - start[1]).abs().max((end[1] - start[1]).abs()) > NEAR {
+                return Err("a circle of a stored cylinder does not run about its axis".into());
+            }
+            let turn = |from: f64, to: f64| (to - from).rem_euclid(TAU);
+            let whole = turn(start[0], end[0]);
+            let sweep = if apart(ends[0], ends[2]) <= NEAR {
+                TAU
+            } else if turn(start[0], middle[0]) <= whole {
+                whole
+            } else {
+                whole - TAU
+            };
+            let mut points = vec![start];
+            let mut done = TAU / PIECES;
+            while done < sweep.abs() {
+                points.push([start[0] + done * sweep.signum(), start[1]]);
+                done += TAU / PIECES;
+            }
+            points.push(end);
+            Ok(points)
+        }
+        Some(_) => {
+            let other = Surface::new(other.ok_or("an edge does not part two surfaces")?)?;
+            Ok(trace([own, &other], ends)?.into_iter().map(place).collect())
+        }
+        None => Err("an outline edge states no curve".into()),
     }
 }
 
@@ -344,7 +425,36 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_edge_that_does_not_run_about_the_axis_leaves_the_face_unread() {
+    fn a_hole_through_a_cylinder_is_followed_in_every_division_of_its_edge() {
+        let rim = |x| edge("CIRCLE", [[x, 5.0, 0.0], [x, -5.0, 0.0], [x, 5.0, 0.0]]);
+        // A hole of radius 2 about the z axis at x = 10, in the upper half only.
+        let hole = json!({"type": "CYLINDER", "radius": 0.002,
+            "origin": {"x": 0.01, "y": 0.0, "z": 0.0}, "axis": {"x": 0.0, "y": 0.0, "z": 1.0}});
+        let side = 21.0_f64.sqrt();
+        let [right, left] = [[12.0, 0.0, 5.0], [8.0, 0.0, 5.0]];
+        let [back, front] = [[10.0, 2.0, side], [10.0, -2.0, side]];
+        let cut = |points| edge("ICURVE", points);
+        for edges in [
+            vec![cut([right, left, right])],
+            vec![cut([right, back, left]), cut([left, front, right])],
+            vec![cut([back, left, front]), cut([front, right, back])],
+        ] {
+            let mut edges = edges;
+            edges.extend([rim(0.0), rim(20.0)]);
+            let tube = round(&edges, &hole).unwrap();
+            let rest = 24.0_f64.sqrt();
+            assert!(close(up(&tube, 10.0, 1.0), &[-rest]));
+            assert!(close(up(&tube, 13.0, 1.0), &[-rest, rest]));
+            // These lines run through the ends of the edges or along the middle of the hole.
+            assert!(close(up(&tube, 10.0, 0.0), &[-5.0]));
+            assert!(close(up(&tube, 13.0, 0.0), &[-5.0, 5.0]));
+            assert!(close(up(&tube, 7.0, 0.0), &[-5.0, 5.0]));
+            assert_eq!(up(&tube, 12.0, 0.0), None);
+        }
+    }
+
+    #[test]
+    fn an_edge_beside_the_surfaces_that_it_parts_leaves_the_face_unread() {
         let window = edge(
             "ICURVE",
             [[4.0, 0.0, 5.0], [6.0, 0.0, 5.0], [4.0, 0.0, 5.0]],
