@@ -1053,6 +1053,44 @@ fn a_piece_with_a_free_end_does_not_split_the_boundary() {
     }
 }
 
+#[test]
+fn a_line_that_joins_an_inner_loop_to_the_outer_loop_bounds_nothing() {
+    let whole = square_and(vec![("round", round(2.0))]);
+    for links in [
+        vec![("link", line([7.0, 5.0], [10.0, 5.0]))],
+        // The line starts inside the circle, as its free end.
+        vec![("link", line([5.0, 5.0], [10.0, 5.0]))],
+        vec![
+            ("link", line([7.0, 5.0], [8.0, 6.0])),
+            ("next", line([8.0, 6.0], [10.0, 6.0])),
+        ],
+    ] {
+        let mut curves = vec![("round", round(2.0))];
+        curves.extend(links);
+        let sketch = square_and(curves);
+        for (name, left) in [("bottom", true), ("round", false), ("round", true)] {
+            let region = picked(&sketch, name, left).unwrap();
+            let plain = picked(&whole, name, left).unwrap();
+            assert_eq!(names(&region.outer), names(&plain.outer), "{name} {left}");
+            assert_eq!(region.holes.len(), plain.holes.len(), "{name} {left}");
+        }
+        // Both sides of the line are one region, so a pick of the line names none.
+        assert!(picked(&sketch, "link", true).is_err());
+    }
+    // A second line cuts the ring in two.
+    let sketch = square_and(vec![
+        ("round", round(2.0)),
+        ("link", line([7.0, 5.0], [10.0, 5.0])),
+        ("other", line([0.0, 5.0], [3.0, 5.0])),
+    ]);
+    let lower = picked(&sketch, "bottom", true).unwrap();
+    assert!(lower.holes.is_empty());
+    assert_eq!(
+        names(&lower.outer),
+        ["bottom", "left", "link", "other", "right", "round"]
+    );
+}
+
 /// The line `again` runs against `across`, from the other end; `part` runs along its lower half.
 #[test]
 fn a_curve_drawn_twice_bounds_once_under_each_of_its_names() {

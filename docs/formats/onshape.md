@@ -2170,7 +2170,9 @@ sketch, as a boundary or as a trimming partner: the curve was changed after the
 pick. Such a curve no longer cuts the sketch, so the stored boundary does not
 state a present face. The reader arranges the present non-construction lines,
 circles and arcs, split where they cross, touch or end on one another. It drops
-each piece that has a free end, until no piece has one. It drops the
+each piece that has a free end, until no piece has one, and each piece that has
+one region on both sides, as a line that joins an inner loop to an outer loop.
+It drops the
 construction curves of the query.
 The pick names the one present region that borders, on the stated side, every
 other curve that the query lists as a boundary. The side is read against

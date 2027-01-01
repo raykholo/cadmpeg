@@ -1018,7 +1018,32 @@ impl Net {
             .collect())
     }
 
-    fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+    /// The boundary loops of the pieces. A piece with one region on both sides, as where a line
+    /// joins an inner loop to an outer loop, bounds nothing: it goes, and the loops close
+    /// without it.
+    fn cycles(&mut self, recovery: &mut Recovery) -> Mapping<Vec<Vec<usize>>> {
+        loop {
+            let cycles = self.walk(recovery)?;
+            recovery.budget.work(self.pieces.len())?;
+            let mut loops: Vec<Option<usize>> = (0..self.pieces.len() * 2).map(|_| None).collect();
+            for (index, cycle) in cycles.iter().enumerate() {
+                for &half in cycle {
+                    *loops.get_mut(half).ok_or(BUDGET_LOSS)? = Some(index);
+                }
+            }
+            let mut sides = loops.chunks_exact(2);
+            let before = self.pieces.len();
+            self.pieces.retain(|piece| {
+                let same = matches!(sides.next(), Some([left, right]) if left == right);
+                piece.ends.is_none() || !same
+            });
+            if self.pieces.len() == before {
+                return Ok(cycles);
+            }
+        }
+    }
+
+    fn walk(&self, recovery: &mut Recovery) -> Mapping<Vec<Vec<usize>>> {
         let stars = self.stars()?;
         let halves = self.pieces.len() * 2;
         let mut seen: Vec<bool> = (0..halves).map(|_| false).collect();
@@ -1047,6 +1072,12 @@ impl Net {
                 cycles.push(cycle);
             }
         }
+        Ok(cycles)
+    }
+
+    fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+        let cycles = self.cycles(recovery)?;
+        let halves = self.pieces.len() * 2;
         let parents = self.parents()?;
         let component = |cycle: &[usize]| self.component(&parents, cycle);
         let mut outers = Vec::new();
