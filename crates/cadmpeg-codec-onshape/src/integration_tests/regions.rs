@@ -916,7 +916,12 @@ fn a_region_query_that_lists_one_edge_of_no_closed_loop_refuses_with_its_reason(
 #[test]
 fn an_edge_between_several_regions_selects_as_many_as_it_has_ids() {
     // The divider splits the plate, so the bottom borders two regions and the left side one.
-    let cases: [(&[&str], &[&str], Option<&[usize]>); 5] = [
+    type Case = (
+        &'static [&'static str],
+        &'static [&'static str],
+        Option<&'static [usize]>,
+    );
+    let cases: [Case; 5] = [
         (&["one", "two"], &[], Some(&[4, 4])),
         (&["one", "two", "three"], &[], None),
         (&["one"], &[], None),
@@ -972,7 +977,15 @@ fn an_edge_between_several_regions_selects_as_many_as_it_has_ids() {
 #[test]
 fn a_whole_sketch_pick_beside_single_picks_selects_as_many_regions_as_ids() {
     // The divider and the circle make three regions; the disc lies in a hole of the right one.
-    let cases: [(bool, &[&str], &str, &str, bool, usize); 7] = [
+    type Case = (
+        bool,
+        &'static [&'static str],
+        &'static str,
+        &'static str,
+        bool,
+        usize,
+    );
+    let cases: [Case; 7] = [
         (true, &["left", "right"], "hole", "disc", true, 3),
         (true, &["left", "right"], "left", "left", true, 2),
         (true, &["left", "right"], "left", "other", false, 0),
