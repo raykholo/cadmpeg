@@ -283,6 +283,21 @@ pub(super) fn face(
     stated(solved, &listed, &net, *face, recovery).map(Some)
 }
 
+/// Whether a listed edge of the face query states one end of its part of the source curve.
+pub(super) fn has_one_end(resolved: &Value) -> bool {
+    resolved
+        .pointer("/disambiguationData/0/entities")
+        .and_then(Value::as_array)
+        .is_some_and(|boundaries| {
+            boundaries.iter().any(|stored| {
+                stored
+                    .pointer("/0/disambiguationData/0/entities")
+                    .and_then(Value::as_array)
+                    .is_some_and(|ends| ends.len() == 1)
+            })
+        })
+}
+
 /// Every region of a face query that borders each listed edge on its stated side.
 pub(super) fn beside(
     resolved: &Value,

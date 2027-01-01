@@ -1038,3 +1038,49 @@ fn a_whole_sketch_pick_beside_single_picks_selects_as_many_regions_as_ids() {
         }
     }
 }
+
+#[test]
+fn a_vertex_without_an_order_names_a_piece_of_a_circle_in_a_divided_loop() {
+    // The divider meets the circle once at each end, and the loop of the circle alone does not
+    // say which half the pick means.
+    for (tag, half) in [(-1_i64, 0), (1, 1)] {
+        let bytes = changed(|response| {
+            let mut face = plate_face(response, &json!("hole"), 1);
+            let native = response["features"][0]["featureId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let source = |name: &str| {
+                json!({"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+                    "operationId":[format!("{native}.wireOp")],"sketchEntityId":name})
+            };
+            let entities = response["features"][0]["entities"].as_array_mut().unwrap();
+            for (name, x) in [("first", 0.003), ("second", 0.005)] {
+                entities.push(json!({"btType":"BTMSketchCurveSegment-155","entityId":name,
+                    "startParam":0.0,"endParam":0.002,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":x,"pntY":0.005,
+                    "dirX":1.0,"dirY":0.0}}));
+            }
+            face["disambiguationData"][0]["entities"][0][0]["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":[[
+                    {"entityType":"VERTEX","historyType":"CREATION","queryType":"INTERSECT",
+                    "operationId":[format!("{native}.imprint")],
+                    "derivedFrom":[source("hole"),source("second")]},tag]]}]);
+            replace_query(selected(response), &face);
+        });
+        let result = review::decode(&bytes);
+        let pad = review::design_operation(result.ir(), "raised-plate");
+        let picks = &pad["value"]["profile"]["picks"]["value"];
+        assert_eq!(picks.as_array().map(Vec::len), Some(1), "{tag} {pad}");
+        let outer = &picks[0]["target"]["value"]["region"]["outer"];
+        let arc = outer
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|usage| usage["entity"].as_str().unwrap().ends_with("hole"))
+            .unwrap();
+        assert_eq!(arc["fragment"]["index"], half, "{tag} {arc}");
+        assert_eq!(arc["fragment"]["count"], 2, "{tag} {arc}");
+        assert_eq!(outer.as_array().unwrap().len(), 3, "{tag} {outer}");
+        review::validate(result);
+    }
+}

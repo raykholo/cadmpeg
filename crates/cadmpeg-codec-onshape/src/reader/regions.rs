@@ -633,14 +633,19 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                     face => face,
                 };
                 match face {
-                    Err(reason) if reason != BUDGET_LOSS && !ids_absent => {
+                    Err(reason) if reason != BUDGET_LOSS => {
                         match stretch::beside(&resolved, &sketches, &mut recovery) {
-                            Ok(beside) if beside.len() > 1 => {
-                                shared.push((id, beside, reason));
-                                continue;
-                            }
                             Err(over) if over == BUDGET_LOSS => Err(over),
-                            _ => Err(reason),
+                            Ok(mut beside) => match (beside.pop(), beside.is_empty()) {
+                                (Some(face), true) if stretch::has_one_end(&resolved) => Ok(face),
+                                (Some(face), false) if !ids_absent => {
+                                    beside.push(face);
+                                    shared.push((id, beside, reason));
+                                    continue;
+                                }
+                                _ => Err(reason),
+                            },
+                            Err(_) => Err(reason),
                         }
                     }
                     face => face,

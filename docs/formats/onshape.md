@@ -2306,7 +2306,10 @@ names one arc of a conic that other curves meet. The reader reads the face on
 the stated side of the whole source loop of that conic, by the rule above. An
 open curve that touches no other sketch curve is clear. An open line that does
 not enter that face is clear: it meets the loop only at its own ends and lies
-outside it, or it lies inside a hole. Any other open curve refuses.
+outside it, or it lies inside a hole. Any other open curve refuses. Where this
+reading gives no face, the vertex selects one piece of the conic as in the next
+paragraphs, and the region is the one face that borders that piece. A conic that
+the other curve meets twice stays refused, because the vertex has no order.
 
 A boundary edge of a whole circle can list one `VERTEX` of `queryType` `IMPRINT`,
 derived from that circle alone, with no `ORDER` data or an `ORDER` of 0. It is the
