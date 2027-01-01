@@ -1467,6 +1467,46 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
     assert!(refusal.contains("order is ambiguous"), "{refusal}");
 }
 
+// A duct joins the right side of a square between 3 and 7. The pick of the square lists the
+// right side below and above the duct only. The lines of the duct close that gap too, around
+// the square and the duct.
+#[test]
+fn a_gap_in_a_listed_boundary_closes_without_a_further_region() {
+    let sketch = trim_sketch(&[
+        ("bottom", line([0.0, 0.0], [10.0, 0.0])),
+        ("lower", line([10.0, 0.0], [10.0, 5.0])),
+        ("upper", line([10.0, 5.0], [10.0, 10.0])),
+        ("top", line([10.0, 10.0], [0.0, 10.0])),
+        ("left", line([0.0, 10.0], [0.0, 0.0])),
+        ("low", line([10.0, 3.0], [20.0, 3.0])),
+        ("end", line([20.0, 3.0], [20.0, 7.0])),
+        ("high", line([20.0, 7.0], [10.0, 7.0])),
+    ]);
+    let boundaries = [
+        bounded("bottom", &[], 1),
+        bounded(
+            "lower",
+            &[
+                (&["lower", "bottom"], None, 1),
+                (&["lower", "low"], None, -1),
+            ],
+            1,
+        ),
+        bounded(
+            "upper",
+            &[(&["upper", "high"], None, 1), (&["upper", "top"], None, -1)],
+            1,
+        ),
+        bounded("top", &[], 1),
+        bounded("left", &[], 1),
+    ];
+    let face = face_beside(sketch, &boundaries).unwrap();
+    assert!(face.boundary_inferred);
+    let mut outer = names(&face.region.outer);
+    outer.dedup();
+    assert_eq!(outer, ["bottom", "left", "lower", "top", "upper"]);
+}
+
 // The circle around (5, 5) starts at (8, 5).
 #[test]
 fn the_start_of_a_circle_names_the_piece_that_starts_or_ends_there() {

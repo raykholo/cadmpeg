@@ -327,7 +327,9 @@ fn face_region(
     }
     let mut arrangement_assumed = false;
     let mut boundary_inferred = false;
+    let mut looped = None;
     if !outside {
+        let listed = edges.clone();
         boundary_inferred = close_boundary(
             &mut edges,
             &joins,
@@ -336,9 +338,12 @@ fn face_region(
             &peers,
             &mut recovery.budget,
         )?;
+        if boundary_inferred {
+            // The curves that close the gap can run around a further region.
+            looped = closing::common(solved, &listed, recovery)?;
+        }
     }
-    let mut looped = None;
-    if !outside {
+    if !outside && looped.is_none() {
         let walkable = !boundary_inferred;
         match loop_face(&edges, &joins, &sketch_id, sketches, recovery) {
             Ok(Some(face)) => looped = Some(face),

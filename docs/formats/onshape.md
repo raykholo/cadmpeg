@@ -2313,7 +2313,9 @@ vertices there name the sketch curves through them. The boundary closes along
 one line that both vertices name, along the two named lines that meet between
 the vertices, or along the two named lines and one further sketch line that
 crosses both. The closure applies only when exactly one such choice exists and
-no non-construction sketch curve crosses the interior of a closing segment. The
+no non-construction sketch curve crosses the interior of a closing segment. A region
+is one face of the sketch arrangement. Where the closure would run around a further
+face, the region is the one face that lies beside every listed edge. The
 reader records `sketch.region-boundary-inferred`. More than one gap, no choice,
 several choices and a crossing curve refuse. Regions from more than one sketch
 stay unsupported.

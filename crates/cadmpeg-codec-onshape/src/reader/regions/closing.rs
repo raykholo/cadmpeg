@@ -91,6 +91,39 @@ pub(super) fn all_undivided(
     }
 }
 
+/// The one region that borders every part of `listed` on its stated side. None where the sketch
+/// has curves that the arrangement does not hold.
+pub(super) fn common(
+    solved: &SolvedSketch,
+    listed: &[Edge],
+    recovery: &mut Recovery,
+) -> Mapping<Option<TrimmedRegion>> {
+    let net = match Net::of(solved, &[], recovery) {
+        Ok(net) => net,
+        Err(reason) if reason == BUDGET_LOSS => return Err(reason),
+        Err(_) => return Ok(None),
+    };
+    let beside_all = |net: &Net| {
+        listed
+            .iter()
+            .map(|edge| net.bordering(edge))
+            .reduce(|all, faces| all.intersection(&faces).copied().collect())
+            .unwrap_or_default()
+    };
+    let faces: Vec<usize> = beside_all(&net).into_iter().collect();
+    let [face] = faces.as_slice() else {
+        return Err("the listed edges do not border one common region".into());
+    };
+    net.require_clear_ends(recovery)?;
+    undivided(
+        solved,
+        net.face_area(*face)?,
+        |faced, _| Ok(beside_all(faced).into_iter().collect()),
+        recovery,
+    )?;
+    net.region(*face, recovery).map(Some)
+}
+
 /// The one region that borders the part `listed` of a sketch curve on its stated side.
 pub(super) fn region(
     solved: &SolvedSketch,
