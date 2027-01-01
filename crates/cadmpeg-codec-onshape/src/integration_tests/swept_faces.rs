@@ -2,6 +2,7 @@
 //! Face queries without a deterministic id that name the sketch curve of a swept face.
 #![allow(clippy::indexing_slicing)]
 use cadmpeg_core::json;
+use cadmpeg_core::serde_erase::json;
 use serde_json::Value;
 
 use super::bundle::changed;
@@ -61,8 +62,14 @@ fn on_region(suppressed: bool) -> [Value; 2] {
             value["rollbackIndex"] = json!(count);
         }
     }));
-    ["Second sketch", "Base sketch"]
-        .map(|name| design_operation(result.ir(), name)["value"]["plane"].clone())
+    ["Second sketch", "Base sketch"].map(|name| {
+        let owner = crate::reader::id("feature", name);
+        let sketches = &result.ir().design.sketches;
+        let sketch = sketches
+            .iter()
+            .find(|sketch| sketch.owner.as_str() == owner);
+        json::to_value(&sketch.unwrap().plane).unwrap()
+    })
 }
 
 #[test]
