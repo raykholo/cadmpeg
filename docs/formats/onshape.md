@@ -1210,6 +1210,7 @@ fields and uppercase tags. A signed field can start with `-`.
 | Tag | Payload | Meaning |
 | --- | --- | --- |
 | `S` | `<size>[.<size>]*$<bytes>` | One string or up to 16 dotted fragments |
+| `E` | String dictionary index | The string at that index, as a new value |
 | `D` | Signed hexadecimal integer | Integer value |
 | `T`, `F` | Empty | Boolean value |
 | `A` | Count followed by values | Ordered array |

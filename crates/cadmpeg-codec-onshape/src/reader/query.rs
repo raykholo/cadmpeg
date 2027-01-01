@@ -352,6 +352,10 @@ impl Reader<'_> {
         let mut height = 0;
         let value = match tag {
             'S' => Value::String(self.string()?),
+            'E' => {
+                let index = self.count()?;
+                Value::String(self.strings.get(index).cloned().ok_or_else(refused)?)
+            }
             // A boolean takes no slot in the value dictionary. The size is its JSON length.
             'T' | 'F' => {
                 return Ok(Expanded {
