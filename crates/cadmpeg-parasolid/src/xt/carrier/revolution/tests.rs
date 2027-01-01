@@ -249,3 +249,73 @@ fn another_surface_returns_no_parameters_without_work() {
         assert_eq!(budget.consumed(), 0);
     });
 }
+
+#[test]
+fn a_step_beside_the_axis_keeps_the_angle_in_the_turn_of_its_seed() {
+    const ANGLE: f64 = 1.0;
+    let slant = LineCurve::try_new(
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(
+            std::f64::consts::FRAC_1_SQRT_2,
+            0.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+        ),
+    )
+    .expect("line");
+    let (ir, revolution, _) = revolution_model_with_profile(SolvedCurveGeometry::Line(slant));
+    let beside_axis = ANGLE.sin() / (4096.0 * std::f64::consts::TAU + ANGLE);
+    for turn in [0.0, 2.0 * std::f64::consts::TAU] {
+        crate::test_support::with_decode_context(|ctx| {
+            let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+            let point = model_surface_point_by_id(
+                EvaluationAdmission::Standard,
+                &index,
+                &revolution,
+                ANGLE,
+                1.0,
+            )
+            .expect("surface point")
+            .get();
+            let budget = GeometryWorkBudget::from_context(ctx, MAX_ADAPTIVE_GEOMETRY_WORK);
+            let found = super::refine_surface_parameters(
+                &index,
+                &revolution,
+                point,
+                Point2::new(turn, beside_axis),
+                FIT_TOLERANCE,
+                &budget,
+            )
+            .expect("evaluation")
+            .expect("the point inverts");
+            assert!(
+                (found.u - (turn + ANGLE)).abs() <= FIT_TOLERANCE,
+                "{found:?}"
+            );
+            assert!((found.v - 1.0).abs() <= FIT_TOLERANCE, "{found:?}");
+        });
+    }
+}
+
+#[test]
+fn a_search_keeps_a_parameter_without_a_period_free() {
+    const PARAMETER_TOLERANCE: f64 = 1.0e-10;
+    let line = LineCurve::try_new(
+        Point3::new(2.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+    )
+    .expect("line");
+    let (ir, revolution, offset) = revolution_model_with_profile(SolvedCurveGeometry::Line(line));
+    let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+    for surface in [&revolution, &offset] {
+        let periods = super::super::offset::surface_parameter_periods_with_index(&index, surface);
+        let seed = Point2::new(0.0, 0.0);
+        let mut parameters = Point2::new(4096.0 * std::f64::consts::TAU + 1.0, 100.0);
+        super::super::offset::keep_parameters_near_seed(&mut parameters, seed, None, periods);
+        assert!((parameters.u - 1.0).abs() <= PARAMETER_TOLERANCE);
+        assert!((parameters.v - 100.0).abs() <= PARAMETER_TOLERANCE);
+        let domain = Some([[0.0, 2.0], [0.0, 3.0]]);
+        let mut parameters = Point2::new(10.0, 100.0);
+        super::super::offset::keep_parameters_near_seed(&mut parameters, seed, domain, periods);
+        assert!((parameters.u - 10.0).abs() <= PARAMETER_TOLERANCE);
+    }
+}

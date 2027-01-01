@@ -1144,6 +1144,8 @@ pub(super) fn offset_surface_parameters_with_tolerance_with_index_and_budget(
     let mut best = None;
     let mut process_start =
         |mut parameters: Point2| -> Result<Option<Point2>, cadmpeg_core::decode::ResourceLimit> {
+            let start = parameters;
+            let periods = surface_parameter_periods_with_index(index, surface);
             for _ in 0..OFFSET_NEWTON_ITERATIONS {
                 if !geometry_budget.charge() {
                     return Ok(None);
@@ -1175,6 +1177,7 @@ pub(super) fn offset_surface_parameters_with_tolerance_with_index_and_budget(
                 let (step_u, step_v) = (step_u.get(), step_v.get());
                 parameters.u -= step_u;
                 parameters.v -= step_v;
+                keep_parameters_near_seed(&mut parameters, start, derivative_domain, periods);
                 if !linear_extension {
                     clamp_surface_parameters(&mut parameters, domain);
                 }
@@ -1311,6 +1314,7 @@ pub fn refine_offset_surface_parameters_with_index_and_budget(
         clamp_surface_parameters(&mut parameters, domain);
     }
 
+    let periods = surface_parameter_periods_with_index(index, surface);
     let distance = |position: Point3| Point3::distance(position, point);
     for _ in 0..OFFSET_NEWTON_ITERATIONS {
         let Some((position, du, dv)) = model_surface_point_and_derivatives(
@@ -1344,6 +1348,7 @@ pub fn refine_offset_surface_parameters_with_index_and_budget(
             }
             let mut candidate =
                 Point2::new(parameters.u - scale * step_u, parameters.v - scale * step_v);
+            keep_parameters_near_seed(&mut candidate, seed, derivative_domain, periods);
             if !linear_extension {
                 clamp_surface_parameters(&mut candidate, domain);
             }
@@ -1621,6 +1626,28 @@ pub(super) fn surface_parameter_domain_with_index(
             surface_parameter_domain_with_index(index, definition_payload.support(), ctx)
         }
         SurfaceGeometry::Solved(_) => Ok(None),
+    }
+}
+
+pub(super) fn keep_parameters_near_seed(
+    parameters: &mut Point2,
+    seed: Point2,
+    domain: Option<[[f64; 2]; 2]>,
+    periods: [Option<f64>; 2],
+) {
+    if domain.is_some() {
+        return;
+    }
+    for (value, start, period) in [
+        (&mut parameters.u, seed.u, periods[0]),
+        (&mut parameters.v, seed.v, periods[1]),
+    ] {
+        if let Some(period) = period {
+            let lower = start - 0.5 * period;
+            if *value < lower || *value > start + 0.5 * period {
+                *value = lower + (*value - lower).rem_euclid(period);
+            }
+        }
     }
 }
 
@@ -2088,6 +2115,44 @@ pub(crate) fn surface_parameter_periods_with_index(
         else {
             return [None, None];
         };
+        if let SurfaceGeometry::Procedural { construction, .. } = &carrier.geometry {
+            let definition = index
+                .procedural_surfaces(construction.as_str(), cadmpeg_ir::index::StandardIndex)
+                .map(cadmpeg_ir::geometry::ProceduralSurface::definition);
+            let (directrix, revolution) = match definition {
+                Some(ProceduralSurfaceDefinition::AxisRevolution(sweep)) => {
+                    (Some(sweep.directrix()), true)
+                }
+                Some(ProceduralSurfaceDefinition::LinearSweep(sweep)) => {
+                    (Some(sweep.directrix()), false)
+                }
+                _ => (None, false),
+            };
+            if let Some(directrix) = directrix {
+                let period = index
+                    .curves(directrix.as_str(), cadmpeg_ir::index::StandardIndex)
+                    .and_then(|curve| curve.geometry.solved())
+                    .and_then(|curve| match curve {
+                        cadmpeg_ir::geometry::SolvedCurveGeometry::Circle(_)
+                        | cadmpeg_ir::geometry::SolvedCurveGeometry::Ellipse(_) => {
+                            Some(std::f64::consts::TAU)
+                        }
+                        cadmpeg_ir::geometry::SolvedCurveGeometry::Nurbs(curve)
+                            if curve.periodic() =>
+                        {
+                            let domain = cadmpeg_ir::eval::nurbs_curve_parameter_domain(curve)?;
+                            let [start, end] = domain.endpoints();
+                            Some(end - start)
+                        }
+                        _ => None,
+                    });
+                return if revolution {
+                    [Some(std::f64::consts::TAU), period]
+                } else {
+                    [period, None]
+                };
+            }
+        }
         match period_step(&carrier.geometry, |construction| {
             index
                 .procedural_surfaces(construction.as_str(), cadmpeg_ir::index::StandardIndex)
@@ -2258,6 +2323,18 @@ fn correct_intersection_parameters(
         };
         for index in 0..4 {
             corrected[index] += step[index];
+        }
+        for side in 0..2 {
+            let mut pair = Point2::new(corrected[side * 2], corrected[side * 2 + 1]);
+            let seed = Point2::new(predictor[side * 2], predictor[side * 2 + 1]);
+            keep_parameters_near_seed(
+                &mut pair,
+                seed,
+                space.domains[side],
+                space.periods[side],
+            );
+            corrected[side * 2] = pair.u;
+            corrected[side * 2 + 1] = pair.v;
         }
         clamp_intersection_parameters(&mut corrected, space);
     }

@@ -2660,7 +2660,9 @@ fn exact_ball_contact_with_index_and_budget(
         }
         _ => None,
     };
+    let periods = super::offset::surface_parameter_periods_with_index(index, query.support);
     let clamp = |mut parameters: Point2| {
+        super::offset::keep_parameters_near_seed(&mut parameters, seed, domain, periods);
         if let Some([u_domain, v_domain]) = domain {
             parameters.u = parameters.u.clamp(u_domain[0], u_domain[1]);
             parameters.v = parameters.v.clamp(v_domain[0], v_domain[1]);

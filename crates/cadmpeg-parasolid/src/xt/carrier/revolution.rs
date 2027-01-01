@@ -305,6 +305,9 @@ pub(super) fn refine_surface_parameters(
         )?
         .map(cadmpeg_ir::units::FinitePoint3::get))
     };
+    let domain =
+        super::offset::surface_parameter_domain_with_index(index, surface, geometry_budget.ctx)?;
+    let periods = super::offset::surface_parameter_periods_with_index(index, surface);
     let mut parameters = seed;
     for _ in 0..REVOLUTION_NEWTON_ITERATIONS {
         if !geometry_budget.charge() {
@@ -347,8 +350,9 @@ pub(super) fn refine_surface_parameters(
         let mut scale = 1.0;
         let mut accepted = None;
         for _ in 0..REVOLUTION_LINE_SEARCH_STEPS {
-            let candidate =
+            let mut candidate =
                 Point2::new(parameters.u - scale * step_u, parameters.v - scale * step_v);
+            super::offset::keep_parameters_near_seed(&mut candidate, seed, domain, periods);
             if let Some(image) = evaluate(candidate)? {
                 let distance = Point3::distance(image, point);
                 if distance.is_finite() && distance < current {
