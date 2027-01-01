@@ -69,6 +69,8 @@ fn a_surface_identity_tail_after_a_null_mark_can_hold_two_identifiers() {
     assert_eq!(read(&differing, true), whole);
     assert_eq!(read(&tail([7, 1, 7]), true), whole);
     assert_eq!(read(&tail([7, 1, 7]), false), whole);
+    assert_eq!(read(&tail([0; 3]), true), whole);
+    assert_eq!(read(&tail([0; 3]), false), (false, 0, Vec::new()));
     assert_eq!(read(&differing, false), (false, 0, Vec::new()));
     for words in [[7, 1, 0], [0, 1, 9], [7, 2, 9]] {
         assert_eq!(

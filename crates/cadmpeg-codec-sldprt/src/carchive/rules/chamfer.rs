@@ -116,7 +116,7 @@ const CHAMFER_EDGE_ZEROS_MAX: usize = 64;
 
 /// Whether a chamfer's surface-identity lead stands at the read position: a u32, u32 `1` and the
 /// same u32, the zero run, the count of identity reps and the first rep's declaration. After a null
-/// mark record (`null_mark`) the second u32 can be another nonzero one.
+/// mark record (`null_mark`) the second u32 can be another nonzero one, or all three are `0`.
 fn identity_lead(r: &Reader<'_>, null_mark: bool) -> Option<u32> {
     let first = r.pu32(r.p.checked_add(identity::FIRST_WORD)?).ok()?;
     let second = r.pu32(r.p.checked_add(identity::SECOND_WORD)?).ok()?;
@@ -124,8 +124,12 @@ fn identity_lead(r: &Reader<'_>, null_mark: bool) -> Option<u32> {
     let one = r.pu32(r.p.checked_add(identity::ONE)?).ok()?;
     let zero_run = r.p.checked_add(identity::ZERO_RUN)?;
     let rep_at = r.p.checked_add(identity::LEN)?;
-    let lead = one == identity::ONE_VALUE
-        && (first == second || (null_mark && first != 0 && second != 0))
+    let words = if one == identity::ONE_VALUE {
+        first == second || (null_mark && first != 0 && second != 0)
+    } else {
+        null_mark && [first, one, second] == [0; 3]
+    };
+    let lead = words
         && r.zeros(zero_run, identity::REP_COUNT - identity::ZERO_RUN)
         && count > 0
         && super::feature::rep_declared_at(r, rep_at);
