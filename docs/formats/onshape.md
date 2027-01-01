@@ -881,8 +881,10 @@ Construction-plane parameter `cplaneType` also takes `PLANE_POINT`,
 `LINE_ANGLE`, `LINE_POINT`, `THREE_POINT`, `MID_PLANE`, `CURVE_POINT`,
 and `TANGENT_PLANE`. The common `entities` query list stores the
 construction references. `PLANE_POINT` defines a plane parallel to the
-selected plane through the selected point. `LINE_POINT` defines a plane
-perpendicular to the selected line through the selected point.
+selected plane through the selected point. `LINE_ANGLE` defines a plane through
+the selected line; `angle` counts about the line from the plane whose normal is
+the normal of the selected plane projected across the line. `LINE_POINT`
+defines a plane perpendicular to the selected line through the selected point.
 `THREE_POINT` defines incidence with three selected points.
 `MID_PLANE` defines the plane midway between two selected planes.
 `CURVE_POINT` defines a plane perpendicular to a selected curve at a
@@ -898,7 +900,7 @@ The stored attachment does not prove that axis is the datum plane's own
 in-plane axis, so the decoder charges `onshape/plane.in-plane-axis-assumed`.
 Otherwise the datum has no resolved plane value.
 
-The other forms of these five types take the plane from the stored data. A
+The other forms of these types take the plane from the stored data. A
 reference is a default plane, an earlier construction plane, the model origin, a
 point, curve end or curve of an earlier sketch, or a face, edge or vertex of the
 rollback state before the feature. A face gives its outward normal (ONSHAPE-040).
@@ -908,6 +910,8 @@ The references determine the plane as follows:
 | `cplaneType` | Plane |
 |---|---|
 | `PLANE_POINT` | Through the point, normal along the normal of the plane |
+| `LINE_ANGLE`, `angle` a multiple of 180 degrees | Through the line, normal along the projection of the plane normal across the line |
+| `LINE_ANGLE`, another `angle` | One of the two planes through the line that are turned by `angle` from the plane above |
 | `LINE_POINT` | Through the point, normal along the line |
 | `CURVE_POINT` | Through the point, normal along the line or the stored curve tangent at the end that the point lies on |
 | `THREE_POINT` | Through the points `a`, `b`, `c`, normal along `(b - a) x (c - a)` |
@@ -915,8 +919,8 @@ The references determine the plane as follows:
 | `MID_PLANE`, inclined planes | One of the two planes through the intersection line that bisect the angle between the planes |
 
 When a sketch on the plane stores an attachment frame that is coplanar with this
-plane, the plane value is that frame. The frame decides the normal sense and the
-bisector of two inclined planes. The decoder charges
+plane, the plane value is that frame. The frame decides the normal sense, the
+bisector of two inclined planes, and the sense of `angle`. The decoder charges
 `plane.in-plane-axis-assumed`, because the in-plane origin and axis belong to the
 sketch (ONSHAPE-009). The stored frame alone states the plane when the stored
 data does not give the geometry of a reference. Without a stored frame, the

@@ -430,7 +430,7 @@ Note: The decoder uses the face edges when `disableImprinting` is `false` or abs
 
 ## ONSHAPE-046 — Frame of a construction plane on selected references
 
-Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, and which bisector does a `MID_PLANE` of two inclined planes take?
+Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_ANGLE`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, which bisector does a `MID_PLANE` of two inclined planes take, and in which sense about the line does the `angle` of a `LINE_ANGLE` count?
 
 Known: The selected references determine the position and the normal line of the plane, except for two inclined planes, which have two bisector planes. A sketch on the plane stores an attachment frame that is coplanar with the plane.
 

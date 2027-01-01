@@ -313,6 +313,91 @@ fn a_plane_through_a_point_is_normal_to_the_selected_line() {
     review::validate(result);
 }
 
+/// The plane through the line along x at height 2, and a level face.
+fn about_rail(angle: &str, order: &[&str], rail: Vector, stored: Option<&Value>) -> DecodeResult {
+    let body = json!({
+        "faces": [face("level", [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], true)],
+        "edges": [line("rail", [0.0, 0.0, 2.0], rail)]});
+    review::decode(&bundle(&body, |features| {
+        let mut plane = plane_row("LINE_ANGLE", &ids(order));
+        plane["parameters"].as_array_mut().unwrap().push(
+            json!({"btType": "BTMParameterQuantity-147", "parameterId": "angle",
+                "expression": angle}),
+        );
+        let mut rows = vec![plane];
+        if stored.is_some() {
+            rows.push(sketch_on("built", features, stored));
+        }
+        rows
+    }))
+}
+
+#[test]
+fn a_plane_through_a_line_without_an_angle_follows_the_selected_plane() {
+    for order in [["rail", "level"], ["level", "rail"]] {
+        let result = about_rail("0 deg", &order, [1.0, 0.0, 0.0], None);
+        assert_plane(
+            &resolved(&result, "built"),
+            [0.0, 0.0, 2.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+        );
+        assert!(charged(&result, OnshapeLossCode::PlaneFrameAssumed, ""));
+        review::validate(result);
+    }
+    // A line that rises out of the selected plane stays in the plane.
+    let result = about_rail("0 deg", &["rail", "level"], [0.8, 0.0, 0.6], None);
+    assert_plane(
+        &resolved(&result, "built"),
+        [0.0, 0.0, 2.0],
+        [-0.6, 0.0, 0.8],
+        [0.8, 0.0, 0.6],
+    );
+    let result = about_rail("0 deg", &["rail", "level"], [0.0, 0.0, 1.0], None);
+    assert!(resolved(&result, "built").is_null());
+    assert!(charged(
+        &result,
+        OnshapeLossCode::PlaneFrameUnresolved,
+        "perpendicular to the selected plane"
+    ));
+}
+
+#[test]
+fn a_stored_sketch_frame_selects_the_side_of_a_plane_at_an_angle() {
+    for side in [1.0, -1.0] {
+        let normal = [0.0, -side * SIN_60, 0.5];
+        let stored = attachment([7.0, 0.0, 2.0], normal, [1.0, 0.0, 0.0]);
+        let result = about_rail("60 deg", &["rail", "level"], [1.0, 0.0, 0.0], Some(&stored));
+        let plane = resolved(&result, "built");
+        assert_vector(&plane["normal"], normal);
+        let operation = review::design_operation(result.ir(), "built");
+        let relations: Vec<_> = operation["value"]["element"]["value"]["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|input| {
+                input["role"]["relation"]["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(relations, ["coincident", "angle"]);
+        review::validate(result);
+    }
+    let result = about_rail("60 deg", &["rail", "level"], [1.0, 0.0, 0.0], None);
+    assert!(resolved(&result, "built").is_null());
+    assert!(charged(
+        &result,
+        OnshapeLossCode::PlaneFrameUnresolved,
+        "two planes through the line"
+    ));
+    // A frame at another angle contradicts the references.
+    let stored = attachment([7.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let result = about_rail("60 deg", &["rail", "level"], [1.0, 0.0, 0.0], Some(&stored));
+    assert!(resolved(&result, "built").is_null());
+}
+
 #[test]
 fn a_curve_point_plane_takes_the_stored_tangent_at_the_selected_end() {
     // A quarter circle about the origin from (5, 0, 0) to (0, 5, 0).

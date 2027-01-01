@@ -485,7 +485,10 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("pitch", "TwistPitch", Length),
             ("scaleFactor", "ScaleFactor", Scalar),
         ],
-        Some("cPlane") => &[("offset", "OffsetDistance", Length)],
+        Some("cPlane") => &[
+            ("offset", "OffsetDistance", Length),
+            ("angle", "Angle", Angle),
+        ],
         Some("loft") => &[
             ("startMagnitude", "StartMagnitude", Scalar),
             ("endMagnitude", "EndMagnitude", Scalar),
@@ -607,6 +610,7 @@ impl Source<'_> {
                         }
             }
             (Some("cPlane"), "offset") => tag("cplaneType") == Some("OFFSET"),
+            (Some("cPlane"), "angle") => tag("cplaneType") == Some("LINE_ANGLE"),
             (Some("loft"), "startMagnitude") => tag("startCondition") == Some("NORMAL_TO_PROFILE"),
             (Some("loft"), "endMagnitude") => tag("endCondition") == Some("NORMAL_TO_PROFILE"),
             _ => true,

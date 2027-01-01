@@ -144,7 +144,7 @@ fn display_extent_is_a_datum_setting_and_not_a_loss() {
 
 #[test]
 fn unsupported_plane_type_keeps_native_with_named_loss() {
-    for kind in ["LINE_ANGLE", "TANGENT_PLANE", "SYNTHETIC_UNKNOWN"] {
+    for kind in ["TANGENT_PLANE", "SYNTHETIC_UNKNOWN"] {
         let (model, report) = read(&offset_bundle(false, kind)).unwrap();
         let datum = review::design_operation(&model.ir, "raised-datum");
         assert_eq!(datum["kind"], "unresolved");
