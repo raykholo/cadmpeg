@@ -2557,7 +2557,25 @@ pub(crate) fn object_after_zeros(r: &Reader<'_>, at: usize, most: usize) -> Opti
     (at..=at.checked_add(r.zero_run(at, most))?).find(|&q| objat(r, q))
 }
 
+const CYLINDER_REFERENCE_VALUES: usize = 11;
 const CONE_REFERENCE_VALUES: usize = 12;
+
+/// Steps over the last four of the twelve zero bytes that a two-handle block can write behind its
+/// version, where the `values` f64 of a reference, u16 `0` and the next object stand only behind them.
+fn skip_wide_version_gap(r: &mut Reader<'_>, values: usize) {
+    const MORE: usize = 4;
+    let ends_behind = |lead: usize| {
+        values
+            .checked_mul(8)
+            .and_then(|len| r.p.checked_add(lead)?.checked_add(len))
+            .is_some_and(|end| {
+                r.zeros(end, 2) && end.checked_add(2).is_some_and(|next| objat(r, next))
+            })
+    };
+    if r.zeros(r.p, MORE) && !ends_behind(0) && ends_behind(MORE) {
+        r.skip(MORE);
+    }
+}
 
 pub(crate) fn refgeo(r: &mut Reader<'_>, kind: &str) -> Res<()> {
     if objat(r, r.p) {
@@ -2566,11 +2584,13 @@ pub(crate) fn refgeo(r: &mut Reader<'_>, kind: &str) -> Res<()> {
     }
     refblock(r)?;
     if kind == "moCylinderRef_w" {
-        for _ in 0..11 {
+        skip_wide_version_gap(r, CYLINDER_REFERENCE_VALUES);
+        for _ in 0..CYLINDER_REFERENCE_VALUES {
             r.f64()?;
         }
         r.expect_bytes(&[0, 0], "cylinder u16 0")?;
     } else if kind == "moConeRef_w" {
+        skip_wide_version_gap(r, CONE_REFERENCE_VALUES);
         for _ in 0..CONE_REFERENCE_VALUES {
             r.f64()?;
         }

@@ -279,3 +279,27 @@ fn a_zero_byte_before_a_component_is_no_part_of_its_class_tag() {
         assert_eq!(next_object_within(reader, 0, 30), Ok(Some(12)));
     });
 }
+
+/// The values of a cylinder reference can follow twelve zero bytes behind the version of a
+/// two-handle block, of which the block's own reading takes eight.
+#[test]
+fn a_reference_steps_over_four_more_zero_bytes_only_before_its_whole_values() {
+    const VALUES: usize = 11;
+    let stepped = |lead: usize, values: usize, first: f64| {
+        let mut bytes = vec![0; lead];
+        bytes.extend(first.to_le_bytes());
+        bytes.extend((1..values).flat_map(|_| 0.25_f64.to_le_bytes()));
+        bytes.extend([0, 0]);
+        bytes.extend(b"\xff\xff\x01\x00\x06\x00moFR_c");
+        bytes.extend([0; 8]);
+        crate::test_support::carchive::read_with(&bytes, None, |reader| {
+            super::skip_wide_version_gap(reader, VALUES);
+            reader.p
+        })
+    };
+    assert_eq!(stepped(4, VALUES, 0.5), 4);
+    assert_eq!(stepped(0, VALUES, 0.5), 0);
+    // A first value of zero is no gap, and neither are four zero bytes before other values.
+    assert_eq!(stepped(0, VALUES, 0.0), 0);
+    assert_eq!(stepped(4, VALUES - 1, 0.5), 0);
+}
