@@ -8,7 +8,9 @@
 //! so the same meridian search seeds it.
 
 use super::geometry_work::GeometryWorkBudget;
-use super::offset::refine_offset_surface_parameters_with_index_and_budget;
+use super::offset::{
+    refine_offset_surface_parameters_with_index_and_budget, surface_parameter_periods_with_index,
+};
 use cadmpeg_core::decode::ResourceLimit;
 use cadmpeg_ir::eval::admission::EvaluationAdmission;
 use cadmpeg_ir::eval::{
@@ -43,6 +45,9 @@ const REVOLUTION_NEWTON_ITERATIONS: usize = 32;
 
 /// Step halvings of one Newton line search.
 const REVOLUTION_LINE_SEARCH_STEPS: usize = 8;
+
+/// Relative parameter step at which a refinement has converged.
+const EPS_REVOLUTION_CONVERGED_STEP: f64 = 1e-12;
 
 /// Offset-chain links followed from a surface to its axis revolution.
 // resource-cap: MAX_REVOLUTION_OFFSET_DEPTH = 2
@@ -284,8 +289,28 @@ fn revolution_angle(
     Some(angle + turns * std::f64::consts::TAU)
 }
 
-/// Refine `seed` by damped Gauss-Newton steps on `surface` and return
-/// it when its image lies within `fit_tolerance` of `point`.
+/// `parameters` with each one that repeats in the one period around `seed`. A
+/// step near a place without a partial can go any number of turns, and each
+/// turn costs the parameter digits.
+fn in_period_around(seed: Point2, periods: [Option<f64>; 2], parameters: Point2) -> Point2 {
+    let around = |value: f64, seed: f64, period: Option<f64>| match period {
+        Some(period) if (value - seed).abs() > 0.5 * period => {
+            let start = seed - 0.5 * period;
+            start + (value - start).rem_euclid(period)
+        }
+        _ => value,
+    };
+    let [u_period, v_period] = periods;
+    Point2::new(
+        around(parameters.u, seed.u, u_period),
+        around(parameters.v, seed.v, v_period),
+    )
+}
+
+/// Refine `seed` by damped Gauss-Newton steps on `surface` until they converge,
+/// and return the result when its image lies within `fit_tolerance` of `point`.
+/// The tolerance admits the result. It does not end the search, because a chart
+/// can state a tolerance much larger than the distance that remains.
 pub(super) fn refine_surface_parameters(
     index: &ModelIndex<'_>,
     surface: &SurfaceId,
@@ -305,10 +330,13 @@ pub(super) fn refine_surface_parameters(
         )?
         .map(cadmpeg_ir::units::FinitePoint3::get))
     };
+    let periods = surface_parameter_periods_with_index(index, surface);
     let mut parameters = seed;
+    // The last parameters whose image lies within the tolerance.
+    let mut admitted = None;
     for _ in 0..REVOLUTION_NEWTON_ITERATIONS {
         if !geometry_budget.charge() {
-            return Ok(None);
+            return Ok(admitted);
         }
         let Some(partials) = finite_or_refusal(
             EvaluationAdmission::Decode(geometry_budget.ctx).within_work_slice(
@@ -325,7 +353,7 @@ pub(super) fn refine_surface_parameters(
             ),
         )?
         else {
-            return Ok(None);
+            return Ok(admitted);
         };
         let partials = partials.into_raw();
         let residual = Vector3::new(
@@ -335,20 +363,28 @@ pub(super) fn refine_surface_parameters(
         );
         let current = residual.norm();
         if current <= fit_tolerance {
-            return Ok(Some(parameters));
+            admitted = Some(parameters);
         }
         let Some((step_u, step_v)) = cadmpeg_ir::units::FiniteVector3::new(partials.du)
             .zip(cadmpeg_ir::units::FiniteVector3::new(partials.dv))
             .and_then(|(du, dv)| least_squares_step(du, dv, residual))
         else {
-            return Ok(None);
+            return Ok(admitted);
         };
         let (step_u, step_v) = (step_u.get(), step_v.get());
+        if step_u.abs() <= EPS_REVOLUTION_CONVERGED_STEP * (1.0 + parameters.u.abs())
+            && step_v.abs() <= EPS_REVOLUTION_CONVERGED_STEP * (1.0 + parameters.v.abs())
+        {
+            return Ok(admitted);
+        }
         let mut scale = 1.0;
         let mut accepted = None;
         for _ in 0..REVOLUTION_LINE_SEARCH_STEPS {
-            let candidate =
-                Point2::new(parameters.u - scale * step_u, parameters.v - scale * step_v);
+            let candidate = in_period_around(
+                seed,
+                periods,
+                Point2::new(parameters.u - scale * step_u, parameters.v - scale * step_v),
+            );
             if let Some(image) = evaluate(candidate)? {
                 let distance = Point3::distance(image, point);
                 if distance.is_finite() && distance < current {
@@ -357,18 +393,22 @@ pub(super) fn refine_surface_parameters(
                 }
             }
             if geometry_budget.exhausted() {
-                return Ok(None);
+                return Ok(admitted);
             }
             scale *= 0.5;
         }
         let Some(candidate) = accepted else {
-            return Ok(None);
+            return Ok(admitted);
         };
         parameters = candidate;
     }
-    Ok(evaluate(parameters)?
-        .is_some_and(|image| Point3::distance(image, point) <= fit_tolerance)
-        .then_some(parameters))
+    let ends_within =
+        evaluate(parameters)?.is_some_and(|image| Point3::distance(image, point) <= fit_tolerance);
+    Ok(if ends_within {
+        Some(parameters)
+    } else {
+        admitted
+    })
 }
 
 /// Surface parameters of `point` on an axis revolution, or on an offset of
