@@ -983,3 +983,39 @@ fn a_circle_drawn_twice_inside_the_arranged_region_is_one_hole() {
     );
     review::validate(result);
 }
+
+// The line y = 3 mm touches the circle `bore` of radius 3 mm and crosses the circle `rim` of
+// radius 4 mm. Below the line the region between the circles meets itself where the line touches.
+#[test]
+fn a_region_that_meets_itself_at_a_point_is_one_walk() {
+    let circle = |name: &str, radius: f64| {
+        json!({"btType":"BTMSketchCurve-4","entityId":name,"geometry":{
+            "btType":"BTCurveGeometryCircle-115","xCenter":0.0,"yCenter":0.0,
+            "radius":radius / 1000.0,"xDir":1.0,"yDir":0.0}})
+    };
+    let entities = json!([
+        circle("rim", 4.0),
+        circle("bore", 3.0),
+        line("cut", [-10.0, 3.0], [10.0, 3.0]),
+    ]);
+    let edge = listed("drawn-profile", "rim", &[("cut", 0, -1)]);
+    let result = picked(&entities, &edge, 1);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named(
+            "drawn-profile",
+            &[("bore", false), ("cut", true), ("cut", true), ("rim", true)]
+        )
+    );
+    let pad = review::design_operation(result.ir(), "raised-plate");
+    let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert!(region["holes"].as_array().is_none_or(Vec::is_empty));
+    review::validate(result);
+    // The inside of the circle is a region of its own.
+    let result = picked(&entities, &listed("drawn-profile", "bore", &[]), 1);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named("drawn-profile", &[("bore", false)])
+    );
+    review::validate(result);
+}

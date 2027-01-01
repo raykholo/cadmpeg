@@ -1169,14 +1169,18 @@ impl Net {
         Ok(())
     }
 
-    /// The curve uses of one loop. Consecutive pieces of one curve are one use.
+    /// The curve uses of one loop. Consecutive pieces of one curve are one use. Where the loop
+    /// meets itself at a vertex, the vertex divides the uses.
     fn ring(&self, cycle: &[usize], recovery: &mut Recovery) -> Mapping<Vec<RingUse>> {
         let mut met = BTreeSet::new();
+        let mut pinched = false;
+        let halves: BTreeSet<usize> = cycle.iter().copied().collect();
         let mut runs: Vec<(usize, bool, [f64; 2])> = Vec::new();
         for &half in cycle {
-            if self.tail(half).is_some_and(|at| !met.insert(at)) {
-                return Err("the present region touches itself".into());
+            if halves.contains(&(half ^ 1)) {
+                return Err("the present region lies on both sides of a curve".into());
             }
+            pinched |= self.tail(half).is_some_and(|at| !met.insert(at));
             let (piece, _) = self.piece(half)?;
             let next = (piece.edge, half % 2 == 1, piece.range);
             match runs.last_mut() {
@@ -1199,7 +1203,8 @@ impl Net {
                 let interval = if circle(edge).is_none() {
                     [from, to]
                 } else if edge.closed && to - from >= TAU - TANGENT {
-                    [0.0, TAU]
+                    let start = if pinched { from.rem_euclid(TAU) } else { 0.0 };
+                    [start, start + TAU]
                 } else if edge.closed {
                     let start = from.rem_euclid(TAU);
                     [start, start + (to - from)]

@@ -2264,6 +2264,8 @@ each piece that has a free end, until no piece has one, and each piece that has
 one region on both sides, as a line that joins an inner loop to an outer loop.
 It drops the
 construction curves of the query.
+A region whose boundary meets itself at a vertex, as where a line touches an inner
+circle, stays one region. Its outer boundary is one walk that the vertex divides.
 The pick names the one present region that borders, on the stated side, every
 other curve that the query lists as a boundary. The side is read against
 `clockwise` as for a stored boundary. Trim vertices are not used. Edges of a face
@@ -2287,7 +2289,7 @@ The pick stays refused in these cases:
   them.
 - Two vertices, or a free end and a curve, are closer than 0.001 mm and do not
   meet.
-- A region has no area, or the named region touches itself.
+- A region has no area, or the named region lies on both sides of one of its curves.
 - An edge of the sketched face divides the named region, or such an edge is not
   read and can divide it. The reading with a missing curve below has the same
   condition.
