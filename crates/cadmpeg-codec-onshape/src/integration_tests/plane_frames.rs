@@ -94,6 +94,66 @@ fn built(kind: &str, queries: &Value, body: &Value, stored: Option<&Value>) -> D
     }))
 }
 
+#[test]
+fn a_sketch_on_a_mirrored_plane_keeps_its_stored_frame() {
+    let normal = [-1.0, 0.0, 0.0];
+    let stored = attachment([-12.0, 0.0, 0.0], normal, [0.0, 1.0, 0.0]);
+    let decode = |plane: &str, seed: &str, stored: Option<&Value>| {
+        review::decode(&bundle(&json!({}), |features| {
+            let mut offset = plane_row(
+                "OFFSET",
+                &json!([{"queryString": "query=dummyQuery(id+\"Right.planeOp\",EntityType.FACE);"}]),
+            );
+            offset["parameters"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"parameterId": "offset", "expression": "12 mm"}));
+            let mirror = json!({"btType": "BTMFeature-134", "featureId": "Mirrored",
+                "name": "Mirrored", "featureType": "mirror", "parameters": [
+                    {"parameterId": "patternType", "value": "FEATURE"},
+                    {"parameterId": "operationType", "value": "NEW"},
+                    {"parameterId": "instanceFunction", "featureIds": [seed]},
+                    {"parameterId": "mirrorPlane", "queries": [{
+                        "queryString": "query=dummyQuery(id+\"Right.planeOp\",EntityType.FACE);"}]}]});
+            let mut sketch = sketch_on(plane, features, stored);
+            sketch["parameters"][0]["queries"][0]["deterministicIds"] = json!([]);
+            vec![offset, mirror, sketch]
+        }))
+    };
+    let result = decode("Mirrored.1.built", "built", Some(&stored));
+    let operation = review::design_operation(result.ir(), "upper-sketch");
+    assert_eq!(operation["kind"], "sketch", "{:?}", result.report().losses);
+    let id = crate::reader::id("sketch", "upper-sketch");
+    let sketch = result
+        .ir()
+        .design
+        .sketches
+        .iter()
+        .find(|sketch| sketch.id.as_str() == id)
+        .unwrap();
+    let cadmpeg_ir::design::ops::sketch::SketchPlane::Placed(plane) = &sketch.plane else {
+        panic!("a placed sketch");
+    };
+    let frame =
+        cadmpeg_core::serde_erase::json::to_value(plane.resolved.as_ref().unwrap()).unwrap();
+    assert_vector(&frame["origin"], [-12.0, 0.0, 0.0]);
+    assert_vector(&frame["normal"], normal);
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| OnshapeLossCode::SketchFaceProducerUnresolved.matches(loss)));
+    for (plane, seed, stored) in [
+        ("Mirrored.1.built", "built", None),
+        ("Mirrored.1.built", "other", Some(&stored)),
+        ("Missing.1.built", "built", Some(&stored)),
+    ] {
+        let result = decode(plane, seed, stored);
+        let operation = review::design_operation(result.ir(), "upper-sketch");
+        assert_ne!(operation["kind"], "sketch", "{plane} of {seed}");
+    }
+}
+
 fn resolved(result: &DecodeResult, native: &str) -> Value {
     let operation = review::design_operation(result.ir(), native);
     assert_eq!(operation["kind"], "datum", "{:?}", result.report().losses);

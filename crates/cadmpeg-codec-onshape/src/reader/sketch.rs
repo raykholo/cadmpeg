@@ -245,6 +245,54 @@ pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
     stored_frame(&json!({"plane": plane}))
 }
 
+/// The mirror and its seed plane, when `native` names the copy of a plane:
+/// `<mirror>.<instance>.<seed>`.
+fn copied_plane(native: &str) -> Option<(&str, &str)> {
+    let mut parts = native.split('.');
+    let (mirror, _, seed) = (parts.next()?, parts.next()?, parts.next()?);
+    parts.next().is_none().then_some((mirror, seed))
+}
+
+/// Whether the queries select the copy of a construction plane.
+pub(super) fn names_copied_plane(queries: &[Value]) -> bool {
+    matches!(plane_pick(queries, &|_| false), Ok(PlanePick::Plane(name)) if copied_plane(&name).is_some())
+}
+
+/// The stored frame of a sketch on the copy that a mirror makes of a construction plane. The
+/// source states no frame for the copy itself. `None` when `native` names no copy.
+fn copied_plane_frame(
+    native: &str,
+    sketch: &Value,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Reading<Option<Value>> {
+    let Some((mirror, seed)) = copied_plane(native) else {
+        return Ok(None);
+    };
+    let (position, source) = inputs
+        .feature_record(mirror)
+        .ok_or("the sketch plane query names an unknown feature")?;
+    if position >= ordinal || super::suppression(source)? {
+        return Err("the copied plane is later or suppressed".into());
+    }
+    let copies = source.get("featureType").and_then(Value::as_str) == Some("mirror")
+        && rows(
+            super::features::parameter(source, "instanceFunction")?,
+            "featureIds",
+        )?
+        .iter()
+        .any(|id| id.as_str() == Some(seed));
+    if !copies {
+        return Err("the sketch plane is a copy that no mirror of a plane makes".into());
+    }
+    let stored = match sketch.get("plane") {
+        Some(plane) => Some(plane.clone()),
+        None => inputs.sketch_plane(text(sketch, "featureId")?)?,
+    };
+    let stored = stored.ok_or("the sketch on a copied plane stores no attachment frame")?;
+    Ok(Some(stored_attachment(&stored)?))
+}
+
 pub(super) fn names_default_plane(queries: &[Value]) -> bool {
     matches!(plane_pick(queries, &|_| false), Ok(PlanePick::Plane(name)) if default_plane(&name).is_some())
 }
@@ -624,6 +672,7 @@ pub(super) fn map(
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let on_copied_plane = std::cell::Cell::new(false);
     let imprinted = matches!(
         super::features::enabled(feature, "disableImprinting"),
         Ok(false)
@@ -646,12 +695,23 @@ pub(super) fn map(
             };
             Ok(attachment_frame(&json!({"plane":stored}), &support)?)
         },
-        &|native| {
-            let frame = history.plane(native)?;
+        &|selected| {
+            if let Some(frame) = copied_plane_frame(selected, feature, ordinal, inputs)? {
+                on_copied_plane.set(true);
+                return Ok(frame);
+            }
+            let frame = history.plane(selected)?;
             created_plane.set(true);
             Ok(frame.json())
         },
     )?;
+    if on_copied_plane.get() {
+        report.push_coded(
+            native,
+            crate::loss::OnshapeLossCode::SketchFaceProducerUnresolved,
+            "the sketch lies on a mirrored construction plane; kept the stored sketch plane; placement does not follow edits of the mirror",
+        );
+    }
     if feature.get("plane").is_none() && created_plane.get() {
         let attachment = inputs.sketch_plane(native).and_then(|stored| {
             let stored = stored.ok_or("the sketch attachment matrix is missing")?;

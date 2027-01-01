@@ -794,6 +794,10 @@ keeps the sketch at its stored placement. The reader accepts `sketchMatrix`
 or a FeatureScript plane with origin, normal and x axis. It leaves the face
 dependency unresolved and charges `onshape/history.sketch-face-producer-unresolved`
 once for the sketch. This placement does not follow edits of the support face.
+A plane query whose operation is `<mirror>.<instance>.<seed>.planeOp` selects
+the copy that a `mirror` with `patternType` `FEATURE` makes of the plane `<seed>`.
+The reader keeps the stored sketch plane, depends on the mirror, and charges the
+same loss.
 Without a stated plane, the reader keeps the existing refusal.
 A sketch without a `plane` object on a created datum plane takes its frame
 from its `sketchMatrix` row, which is coplanar with that datum plane.

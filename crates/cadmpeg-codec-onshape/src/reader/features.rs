@@ -1168,6 +1168,8 @@ pub(super) fn validate_dependencies(
                         .iter()
                         .any(|operand| operand.get("deterministicIds").is_some()))
                     && !explicit.iter().any(|native| history.plane(native).is_ok())
+                    && !(matches!((operation, key), (Operation::Sketch, "sketchPlane"))
+                        && sketch::names_copied_plane(std::slice::from_ref(source)))
             }) {
                 let created = source.get("historyType").and_then(Value::as_str) == Some("CREATION")
                     || named.iter().any(|operand| {
