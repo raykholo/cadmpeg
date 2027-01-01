@@ -702,8 +702,7 @@ fn read_regions(sources: &Sources<'_>, inputs: &topology::Inputs<'_>) {
             && features::value(source.record, "bodyType") == Some("SOLID")
             && features::body_face_profile(source.record, "entities") == Ok(false)
         {
-            // discarded-value: the operation of the feature reads the stored profile or its refusal.
-            let _ = features::profile(source.record, "entities", inputs);
+            drop(features::profile(source.record, "entities", inputs));
         }
     }
 }

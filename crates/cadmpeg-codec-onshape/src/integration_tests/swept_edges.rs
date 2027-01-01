@@ -27,6 +27,7 @@ fn compact(value: &Value) -> String {
                 out.push_str(&compact(field));
             }
         }
+        Value::Bool(value) => out.push(if *value { 'T' } else { 'F' }),
         other => panic!("{other}"),
     }
     out
