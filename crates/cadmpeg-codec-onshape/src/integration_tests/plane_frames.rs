@@ -137,7 +137,7 @@ fn a_sketch_on_a_mirrored_plane_keeps_its_stored_frame() {
     let frame =
         cadmpeg_core::serde_erase::json::to_value(plane.resolved.as_ref().unwrap()).unwrap();
     assert_vector(&frame["origin"], [-12.0, 0.0, 0.0]);
-    assert_vector(&frame["normal"], normal);
+    assert_vector(&frame["z_axis"], normal);
     assert!(result
         .report()
         .losses
