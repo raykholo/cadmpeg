@@ -450,21 +450,23 @@ enum Pick {
 const ONE_DESCRIPTION: &str =
     "a sketch-region query needs one boundary description per deterministic region";
 
-/// The sketch and the regions of a query of a whole sketch that stands beside other region
-/// queries.
+const WHOLE_COUNTED: &str = "the sketch-region query selects the regions whose count equals the count of its stored ids; no id is matched to a region";
+
+/// The regions of a whole sketch, or those outside the holes of the others, where as many ids
+/// name them.
 fn whole_regions(
-    query: &Value,
+    sketch: &str,
+    outermost: bool,
     ids: usize,
     sketches: &[SolvedSketch],
     recovery: &mut Recovery,
 ) -> Mapping<(SketchId, Vec<TrimmedRegion>)> {
     recovery.budget.work(sketches.len())?;
-    let solved = sketch::find(sketches, &id("sketch", text(query, "featureId")?))
+    let solved = sketch::find(sketches, sketch)
         .ok_or("the selected sketch has no resolved geometry and plane")?;
     if solved.has_native_geometry() {
         return Err("the selected sketch contains unresolved geometry".into());
     }
-    let outermost = super::boolean_field(query, "filterInnerLoops")?;
     let net = construction::Net::of(solved, &[], recovery)?;
     net.require_clear_ends(recovery)?;
     let faces = net.whole(outermost, recovery)?;
@@ -540,7 +542,13 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         let selection = region_query(source);
         if !ids.is_empty() && whole_sketch_region_query(&selection) {
-            let all = whole_regions(&selection, ids.len(), &sketches, &mut recovery)?;
+            let all = whole_regions(
+                &id("sketch", text(&selection, "featureId")?),
+                super::boolean_field(&selection, "filterInnerLoops")?,
+                ids.len(),
+                &sketches,
+                &mut recovery,
+            )?;
             if sketch.as_ref().is_some_and(|known| *known != all.0) {
                 return Err("regions from multiple sketches are not supported yet".into());
             }
@@ -737,7 +745,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionBoundaryInferred,
-            "the sketch-region query selects the regions whose count equals the count of its stored ids; no id is matched to a region",
+            WHOLE_COUNTED,
         );
     }
     if ids_absent {
@@ -928,6 +936,42 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
 }
 
 pub(super) fn filtered_profile(
+    sketch: &SketchId,
+    stored: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Profile> {
+    let reason = match nested_profile(sketch, stored, inputs) {
+        Err(reason) if reason != BUDGET_LOSS && stored > 0 => reason,
+        read => return read,
+    };
+    let counted = {
+        let sketches = inputs.sketches.borrow();
+        let mut recovery = inputs
+            .regions
+            .try_borrow_mut()
+            .map_err(|_| "the sketch-region recovery state is already in use")?;
+        whole_regions(sketch.as_str(), true, stored, &sketches, &mut recovery)
+    };
+    match counted {
+        Ok((sketch, regions)) => {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionBoundaryInferred,
+                WHOLE_COUNTED,
+            );
+            Ok(Profile::Regions {
+                sketch,
+                regions,
+                every_curve: false,
+            })
+        }
+        Err(over) if over == BUDGET_LOSS => Err(over),
+        Err(_) => Err(reason),
+    }
+}
+
+/// The regions of a filtered sketch whose source loops lie apart or inside one another.
+fn nested_profile(
     sketch: &SketchId,
     stored: usize,
     inputs: &topology::Inputs<'_>,

@@ -2390,9 +2390,15 @@ can join an inner loop to an outer loop. No face may lie inside another,
 because the filter removes the inner one. The query selects the whole sketch
 when the count of stored ids equals the count of bounded faces. A different
 count, a curve that is not solved, a piece that bounds no face, a face inside
-another, or no stored ids keep the feature native. The count is the only check of
+another, or no stored ids refuse this reading. The count is the only check of
 the reading, so the decoder charges `sketch.region-tied-loops-assumed`. The
 decoder does not map a single id to a face.
+
+Where the source loops of a filtered query give no selection by these rules, the
+decoder leaves out each curve piece that bounds no region and counts the regions
+outside the holes of other regions. It selects them when their count equals the
+count of stored ids, and records `sketch.region-boundary-inferred`. Any other
+count, or no stored ids, keeps the feature native with the first reason.
 
 The selection is the union of the bounded faces. The decoder states it as the
 regions inside the walk around the outside of the net: one region without holes

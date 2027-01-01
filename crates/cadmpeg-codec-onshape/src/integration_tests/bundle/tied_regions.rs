@@ -185,7 +185,7 @@ fn tied_source_loops_with_another_id_count_keep_the_extrude_native() {
 }
 
 #[test]
-fn tied_source_loops_with_a_dangling_line_keep_the_extrude_native() {
+fn a_dangling_line_bounds_no_region_of_tied_source_loops() {
     let dangling = filtered_region_bytes(|value| {
         tied_strip(value, 3, false, |entities| {
             entities.push(
@@ -195,12 +195,17 @@ fn tied_source_loops_with_a_dangling_line_keep_the_extrude_native() {
             );
         });
     });
-    let (_, report) = read(&dangling).unwrap();
-    assert!(
-        filtered_refusal(&report, "no other curve meets"),
-        "{:?}",
-        report.losses()
-    );
+    let (model, report) = read(&dangling).unwrap();
+    let operation = review::design_operation(&model.ir, "raised-plate");
+    assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
+    let picks = &operation["value"]["profile"]["picks"]["value"];
+    assert_eq!(picks.as_array().unwrap().len(), 3);
+    let line = crate::reader::id("entity", "drawn-profile/dangling");
+    assert!(!picks.to_string().contains(&line), "{picks}");
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/sketch.region-boundary-inferred")));
 }
 
 #[test]
