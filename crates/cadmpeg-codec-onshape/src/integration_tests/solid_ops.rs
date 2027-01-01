@@ -309,7 +309,14 @@ fn expression_rotation_encodes_reverse_once() {
 #[test]
 fn feature_mirror_seeds_plane_refusals_and_replay() {
     for mode in [
-        "typed", "later", "plane", "boolean", "scope", "reapply", "unread",
+        "typed",
+        "unused scope",
+        "later",
+        "plane",
+        "boolean",
+        "scope",
+        "reapply",
+        "unread",
     ] {
         let mut seed_id = Value::Null;
         let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
@@ -342,6 +349,12 @@ fn feature_mirror_seeds_plane_refusals_and_replay() {
                     .unwrap()
                     .push(selected("booleanScope"));
             }
+            if mode == "unused scope" {
+                parameters.as_array_mut().unwrap().extend([
+                    json!({"parameterId":"defaultScope","value":false}),
+                    json!({"parameterId":"booleanScope","queries":[]}),
+                ]);
+            }
             if mode == "unread" {
                 parameters.as_array_mut().unwrap().push(json!({"parameterId":"featurePatternScope","queries":[{"deterministicIds":["selected"]}]}));
             }
@@ -355,7 +368,7 @@ fn feature_mirror_seeds_plane_refusals_and_replay() {
             .losses
             .iter()
             .any(|loss| loss.code.to_string() == "onshape/history.not-supported"));
-        if mode == "typed" || mode == "unread" {
+        if matches!(mode, "typed" | "unused scope" | "unread") {
             assert_eq!(op["kind"], "pattern");
             assert_eq!(op["value"]["seeds"]["kind"], "features");
             assert!(op["value"]["seeds"]

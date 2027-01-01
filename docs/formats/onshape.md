@@ -1913,7 +1913,9 @@ that the rollback states prove for those bodies and that face, so that a later
 selection of a mirrored copy has a producer that is read. Every other mirror
 charges `history.not-supported`. FEATURE mirrors select preceding typed, unsuppressed features through
 `instanceFunction` and create one reflected instance about `mirrorPlane`.
-The feature seeds use the identical pattern method. `reapplyFeatures=true`
+The feature seeds use the identical pattern method. Each reflected seed keeps its
+own Boolean operation and target, so `defaultScope` has no effect with an empty
+`booleanScope`. `reapplyFeatures=true`
 requires an instance evaluation order and remains unresolved. A `patternType`
 other than `PART`, `FACE` or `FEATURE`, or a part or feature mirror with
 another `operationType`, charges `mirror.form-unsupported`.
