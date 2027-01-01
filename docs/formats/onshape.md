@@ -2339,9 +2339,11 @@ shows its regions in that material. A line along the sketch normal through a
 region meets the bodies before and after the step. The step selects the region
 when the material on the line differs. Three lines through a region must agree.
 On each, the step must change all the free part, or all the solid part, of one
-reach that the selected regions share. Only planar faces decide a line. A line
-through the extent of another face that does not run along the normal decides
-nothing. The pick refuses when no line decides a region that borders a curve of
+reach that the selected regions share. Planar faces and cylinders decide a line.
+A line meets a cylinder that does not run along the normal at two points at most,
+and the edges of the face, each on the surface of the face beside it, tell which
+of them the face holds. A line near an edge decides nothing, and so does a line
+through the extent of a face of another kind. The pick refuses when no line decides a region that borders a curve of
 the queries. The edges of the sketched face are part of the arrangement when a
 query lists an edge that is no sketch curve, or when the sketch curves alone give
 no selection.

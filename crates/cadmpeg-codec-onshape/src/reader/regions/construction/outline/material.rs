@@ -9,6 +9,8 @@ use std::f64::consts::TAU;
 
 use serde_json::Value;
 
+mod round;
+
 use super::{along, circle, Net, Plane, Side, NEAR};
 use crate::reader::regions::{Recovery, BUDGET_LOSS};
 use crate::reader::topology::{unit, vector};
@@ -37,6 +39,7 @@ type Shadow = [[f64; 2]; 2];
 /// The faces of one body.
 struct Body {
     walls: Vec<Wall>,
+    rounds: Vec<round::Round>,
     shadows: Vec<Shadow>,
 }
 
@@ -69,8 +72,21 @@ impl Body {
         for edge in rows(body, "edges")? {
             edges.insert(text(edge, "id")?, edge);
         }
+        let mut beside: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+        for face in rows(body, "faces")? {
+            let surface = face.get("surface").ok_or("a face states no surface")?;
+            for ring in rows(face, "loops")? {
+                for coedge in rows(ring, "coedges")? {
+                    beside
+                        .entry(text(coedge, "edgeId")?)
+                        .or_default()
+                        .push(surface);
+                }
+            }
+        }
         let mut read = Self {
             walls: Vec::new(),
+            rounds: Vec::new(),
             shadows: Vec::new(),
         };
         for face in rows(body, "faces")? {
@@ -110,6 +126,10 @@ impl Body {
                 }
                 "CYLINDER"
                     if 1.0 - super::dot(axis("axis")?, sketch.normal).abs() <= super::SQUARE => {}
+                "CYLINDER" => match round::Round::new(face, &edges, &beside) {
+                    Ok(round) => read.rounds.push(round),
+                    Err(_) => read.shadows.push(shadow(face, sketch)?),
+                },
                 _ => read.shadows.push(shadow(face, sketch)?),
             }
         }
@@ -136,6 +156,9 @@ impl Body {
             if encloses(&wall.sides, wall.plane.flat(hit))? {
                 hits.push(at);
             }
+        }
+        for round in &self.rounds {
+            hits.extend(round.hits(start, sketch.normal)?);
         }
         hits.sort_by(f64::total_cmp);
         if !hits.len().is_multiple_of(2) {
@@ -333,7 +356,7 @@ pub(super) fn selected(
     let faces = before
         .iter()
         .chain(&after)
-        .map(|body| body.walls.len() + body.shadows.len())
+        .map(|body| body.walls.len() + body.rounds.len() + body.shadows.len())
         .sum::<usize>();
     let on = |bodies: &[Body], point| -> Option<Spans> {
         let mut spans = Vec::new();
