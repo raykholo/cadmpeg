@@ -664,6 +664,29 @@ fn a_revolve_with_a_second_end_turns_forward_from_its_start_to_its_end() {
 }
 
 #[test]
+fn a_symmetric_revolve_turns_its_whole_angle_about_the_profile() {
+    for reversed in [false, true] {
+        let bytes = part_studio("revolve", |document| {
+            let revolve = &mut document["features"][1];
+            parameter(revolve, "revolveType")["value"] = json!("SYMMETRIC");
+            rows(revolve).retain(|row| row["parameterId"] != "oppositeDirection");
+            rows(revolve).extend([
+                json!({"parameterId":"oppositeDirection","value":reversed}),
+                json!({"parameterId":"angle","expression":"290 deg"}),
+                json!({"parameterId":"angleBack","expression":"330 deg"}),
+            ]);
+        });
+        let result = decode(&bytes);
+        let span = &design_operation(result.ir(), "Ring")["value"]["span"];
+        assert_eq!(span["kind"], "symmetric");
+        assert_eq!(span["measure"], "total");
+        let turn = amount(&json!({"kind":"amount","value":span["amount"]})).to_degrees();
+        assert!((turn - 290.0).abs() < 1e-9, "{reversed}: {turn}");
+        validate(result);
+    }
+}
+
+#[test]
 fn an_up_to_face_extrude_extends_and_translates_its_limit() {
     for flip in [false, true] {
         let bytes = part_studio("plate-fillet", |document| {

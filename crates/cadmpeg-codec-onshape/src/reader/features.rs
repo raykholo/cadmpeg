@@ -1681,7 +1681,9 @@ pub(super) fn map(
             };
             let angle = match value(feature, "revolveType") {
                 Some("FULL") => std::f64::consts::TAU,
-                Some("ONE_DIRECTION") => quantity(parameter(feature, "angle")?, true, history)?,
+                Some("ONE_DIRECTION" | "SYMMETRIC") => {
+                    quantity(parameter(feature, "angle")?, true, history)?
+                }
                 None if enabled(feature, "fullRevolve")? => std::f64::consts::TAU,
                 None if parameter(feature, "fullRevolve")
                     .ok()

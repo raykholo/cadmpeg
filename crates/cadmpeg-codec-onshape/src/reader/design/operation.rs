@@ -1180,13 +1180,14 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
     };
     let axis = axis_construction(&axis)?;
     source.usage.account(&["axis"]);
-    let reverse = source.peek_flag("oppositeDirection")?;
+    let revolve_type = source.peek_tag("revolveType");
+    let centered = revolve_type == Some("SYMMETRIC");
+    let reverse = source.peek_flag("oppositeDirection")? && !centered;
     let angle =
         |key, role, reverse| signed_angle(source, key, context.owned(source, role), reverse);
-    let revolve_type = source.peek_tag("revolveType");
     let full = revolve_type == Some("FULL") || source.flag("fullRevolve")?;
     let end_bound = source.peek_tag("endBound");
-    let blind = revolve_type == Some("ONE_DIRECTION")
+    let blind = matches!(revolve_type, Some("ONE_DIRECTION" | "SYMMETRIC"))
         || end_bound == Some("BLIND")
         || end_bound.is_none() && features::parameter(source.record, "fullRevolve").is_ok();
     if !full
@@ -1214,7 +1215,7 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         }
         Limit::ThroughAll
     } else if blind {
-        if revolve_type == Some("ONE_DIRECTION") {
+        if matches!(revolve_type, Some("ONE_DIRECTION" | "SYMMETRIC")) {
             source.usage.account(&["revolveType"]);
         }
         if end_bound == Some("BLIND") {
@@ -1233,7 +1234,7 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         return Err("endBound does not name a full or blind revolve".into());
     };
     let span = match end {
-        Limit::Amount(total) if source.flag("symmetric")? => {
+        Limit::Amount(total) if centered || source.flag("symmetric")? => {
             source
                 .usage
                 .account(&["hasStartBound", "startBound", "angleBack"]);
