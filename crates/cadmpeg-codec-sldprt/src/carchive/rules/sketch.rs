@@ -3064,6 +3064,17 @@ fn support_tail(r: &Reader<'_>, at: usize) -> Option<usize> {
     }
 }
 
+/// Whether the four f64 of a face support stand at `at`, the first of them not zero. Before
+/// `swVersion` 9000 they can follow the version at once.
+fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
+    let value = |index: usize| {
+        let at = index.checked_mul(8).and_then(|len| at.checked_add(len))?;
+        r.pf64(at).ok()
+    };
+    let plain = |v: f64| v == 0.0 || (1e-30..=1e12).contains(&v.abs());
+    value(0).is_some_and(|v| v != 0.0) && (0..4).all(|index| value(index).is_some_and(plain))
+}
+
 /// The bytes up to the four f64, when the block at the read position has the two-sentinel face
 /// form (EV-55), or its narrow form with a version number or a handle-block version when `narrow`.
 fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
@@ -3097,7 +3108,10 @@ fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
         && r.zeros(p.checked_add(reserved)?, version.checked_sub(reserved)?)
         && versioned
     {
-        support_tail(r, p.checked_add(end)?).and_then(|tail| end.checked_add(tail))
+        let box_at = p.checked_add(end)?;
+        support_tail(r, box_at)
+            .or_else(|| (narrow && before_handle_gap(r) && support_box_at(r, box_at)).then_some(0))
+            .and_then(|tail| end.checked_add(tail))
     } else {
         None
     }

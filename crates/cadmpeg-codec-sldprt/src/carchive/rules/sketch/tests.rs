@@ -121,3 +121,26 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
     assert!(read(4, &[7, 0x80]).is_err());
     assert!(read(4, &[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
 }
+
+#[test]
+fn the_box_of_a_face_support_can_follow_the_version_at_once_before_9000() {
+    let len = |file: u32, zeros: usize, first: f64| {
+        // u32 0, a word, twelve zero bytes, the -12345 pair, u32 0 and the version.
+        let mut bytes = vec![0; 4];
+        bytes.extend(77_u32.to_le_bytes());
+        bytes.extend([0; 12]);
+        bytes.extend([(-12345_i32).to_le_bytes(); 2].concat());
+        bytes.extend([0; 4]);
+        bytes.extend(8000_u32.to_le_bytes());
+        bytes.extend(vec![0; zeros]);
+        bytes.extend([first, 0.5, 0.25, -0.5].map(f64::to_le_bytes).concat());
+        bytes.extend([0; 8]);
+        crate::test_support::carchive::read_with(&bytes, Some(file), |reader| {
+            super::two_sentinel_support_len(reader, true)
+        })
+    };
+    assert_eq!(len(8000, 0, -0.25), Some(36));
+    assert_eq!(len(8000, 8, -0.25), Some(44));
+    assert_eq!(len(9500, 0, -0.25), None);
+    assert_eq!(len(8000, 0, f64::NAN), None);
+}
