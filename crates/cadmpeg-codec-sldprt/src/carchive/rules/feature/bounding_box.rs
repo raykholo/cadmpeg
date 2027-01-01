@@ -303,6 +303,15 @@ pub(crate) fn bbox(r: &mut Reader<'_>) -> Res<V> {
             tail_last = vals.last().copied();
             break;
         }
+        // Before a face move's empty mark record.
+        if l == 8
+            && vals.iter().all(|&x| x <= 1)
+            && super::move_face::empty_mark_end(r, w_at).is_some()
+        {
+            r.skip(l);
+            tail_last = vals.last().copied();
+            break;
+        }
         // Before an extrusion's zero block in place of its mark record.
         if l == 20 && vals.iter().all(|&x| x <= 1) && zrun_to(r, w_at, "moEndSpec_c")? >= 40 {
             r.skip(20);

@@ -4568,6 +4568,15 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             r.skip(44);
             return Ok(V::List(vec![V::None, entname(r)?]));
         }
+        if two
+            && off(p, 32).is_some_and(|q| handle_version(r, q))
+            && off(p, 36).is_some_and(|q| r.zeros(q, 4))
+            && off(p, 40).is_some_and(|q| objat(r, q))
+        {
+            // Four zero bytes after the version, then the next object.
+            r.skip(40);
+            return Ok(V::List(vec![V::None, V::None]));
+        }
         if let Some(start) = isver(r, p)
             .then(|| {
                 p.checked_add(4)

@@ -47,6 +47,7 @@ mod knit;
 mod mark_word_guid;
 mod mirror_faces;
 pub(crate) mod mirror_stock;
+mod move_face;
 mod offset_block;
 mod own_bytes;
 pub(crate) mod pattern;
@@ -9362,7 +9363,11 @@ pub(crate) fn moveface(reader: &mut Reader<'_>) -> Res<V> {
     if hd_x_is_1(&hd) {
         units(reader)?;
     }
-    reader.ptr(Some(PMARK))?;
+    if let Some(values) = move_face::empty_mark_end(reader, reader.p) {
+        reader.p = values;
+    } else {
+        reader.ptr(Some(PMARK))?;
+    }
     let first = reader.f64()?;
     let second = reader.f64()?;
     reader.skip(14);
