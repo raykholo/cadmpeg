@@ -20,12 +20,15 @@ const REFUSED: &str = "the sketch-region intersection trimming is not supported 
 const LINE_ORDER: &str =
     "the order of two crossings on a sketch line is not supported yet for one stored end";
 
+const START: &str = "no other sketch curve meets the listed circle at its start";
+
 /// An angle, in radians, this close below a full turn is the start of the turn.
 const SEAM: f64 = 1e-9;
 
 /// A stored vertex at an end of the listed part of a curve.
 struct End {
-    /// The curves that meet the listed one at the vertex.
+    /// The curves that meet the listed one at the vertex; none where the vertex is the start of
+    /// the listed circle.
     partners: Vec<SketchEntityId>,
     /// Which of two common points the vertex is: counted along the curve where the piece ends
     /// at it, and against the curve where the piece starts at it.
@@ -51,6 +54,18 @@ impl Listed<'_> {
         self.ends
             .iter()
             .map(|end| {
+                if end.partners.is_empty() {
+                    let frame = self.curve.conic.ok_or(REFUSED)?;
+                    let start = net
+                        .circle_start(&self.curve.id, frame.angle, recovery)?
+                        .ok_or(START)?;
+                    return Ok(net.at_vertex(
+                        &self.curve.id,
+                        start,
+                        end.start != self.clockwise,
+                        self.left,
+                    ));
+                }
                 let mut shared = net.shared(&self.curve.id, &end.partners, recovery)?;
                 if let (Some(frame), true) = (self.curve.conic, shared.len() > 1) {
                     let turn = |at: f64| {
@@ -122,8 +137,21 @@ fn one_ended(stored: &Value, native: &str, solved: &SolvedSketch) -> bool {
             .entity(&id("entity", &format!("{native}/{source}")))
             .is_some_and(|entity| {
                 matches!(entity.geometry, SolvedGeometry::Line { .. })
+                    || own_start(edge, source)
                     || matches!(whole_conic_edge(edge, native), Ok(false))
             })
+}
+
+/// Whether the one stored vertex of `edge` is a vertex of the source curve alone.
+fn own_start(edge: &Value, source: &str) -> bool {
+    edge.pointer("/disambiguationData/0/entities/0/0")
+        .is_some_and(|vertex| {
+            vertex.get("queryType").and_then(Value::as_str) == Some("IMPRINT")
+                && vertex
+                    .pointer("/derivedFrom/sketchEntityId")
+                    .and_then(Value::as_str)
+                    == Some(source)
+        })
 }
 
 fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapping<Vec<End>> {
@@ -142,6 +170,20 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
         let [vertex, side] = pair.as_array().map(Vec::as_slice).ok_or(REFUSED)? else {
             return Err(REFUSED.into());
         };
+        let start = match side.as_i64() {
+            Some(-1) => true,
+            Some(1) => false,
+            _ => return Err(REFUSED.into()),
+        };
+        if vertex.get("queryType").and_then(Value::as_str) == Some("IMPRINT") {
+            own_vertex(vertex, native, source, solved)?;
+            ends.push(End {
+                partners: Vec::new(),
+                order: None,
+                start,
+            });
+            continue;
+        }
         kind(vertex, "VERTEX", "INTERSECT")?;
         if operation(vertex, ".imprint")? != native {
             return Err(REFUSED.into());
@@ -172,11 +214,7 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
         ends.push(End {
             partners,
             order: vertex_order(vertex)?,
-            start: match side.as_i64() {
-                Some(-1) => true,
-                Some(1) => false,
-                _ => return Err(REFUSED.into()),
-            },
+            start,
         });
     }
     match ends.as_slice() {
@@ -186,6 +224,25 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
         }
         _ => Err(REFUSED.into()),
     }
+}
+
+/// Refuses a vertex of one curve alone unless it is the start of the whole circle `source`.
+fn own_vertex(vertex: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapping<()> {
+    kind(vertex, "VERTEX", "IMPRINT")?;
+    let curve = vertex.get("derivedFrom").ok_or(REFUSED)?;
+    kind(curve, "EDGE", "SKETCH_ENTITY")?;
+    let circle = solved
+        .entity(&id("entity", &format!("{native}/{source}")))
+        .is_some_and(|entity| matches!(entity.geometry, SolvedGeometry::Circle { .. }));
+    if operation(vertex, ".imprint")? != native
+        || operation(curve, ".wireOp")? != native
+        || text(curve, "sketchEntityId")? != source
+        || !circle
+        || !matches!(vertex_order(vertex)?, None | Some(0))
+    {
+        return Err(REFUSED.into());
+    }
+    Ok(())
 }
 
 /// The region of a face query of the sketch `native` in which a boundary states one end of its

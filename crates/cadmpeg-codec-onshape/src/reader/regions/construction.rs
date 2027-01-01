@@ -796,6 +796,31 @@ impl Net {
             .collect())
     }
 
+    /// The vertex at the start of the whole circle `id`, whose reference direction is at `angle`.
+    pub(super) fn circle_start(
+        &self,
+        id: &SketchEntityId,
+        angle: f64,
+        recovery: &mut Recovery,
+    ) -> Mapping<Option<usize>> {
+        recovery.budget.work(
+            self.edges
+                .len()
+                .checked_add(self.vertices.len())
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let own = self
+            .edges
+            .iter()
+            .find(|edge| edge.id == *id)
+            .ok_or("a sketch-region trimming curve is not in the arrangement")?;
+        let start = along(own, angle);
+        Ok(self
+            .vertices
+            .iter()
+            .position(|point| gap(*point, start) <= MEET && parameter(own, *point).is_some()))
+    }
+
     /// Whether a part of `listed` bounds a region on either side.
     pub(super) fn bounds(&self, listed: &Edge) -> bool {
         !self

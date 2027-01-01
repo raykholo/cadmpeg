@@ -1428,3 +1428,60 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
         .unwrap();
     assert!(refusal.contains("order is ambiguous"), "{refusal}");
 }
+
+// The circle around (5, 5) starts at (8, 5).
+#[test]
+fn the_start_of_a_circle_names_the_piece_that_starts_or_ends_there() {
+    use super::super::sketch::ConicFrame;
+    let sketch = |cut: Value, clockwise: bool| {
+        let mut sketch = trim_sketch(&[("round", round(3.0)), ("cut", cut)]);
+        sketch.entities[0].conic = Some(ConicFrame {
+            angle: 0.0,
+            clockwise,
+            swapped: false,
+            open_side: false,
+        });
+        sketch
+    };
+    let start = |end: i64, order: Option<u64>, side: i64| {
+        let mut boundary = bounded("round", &[(&["round", "cut"], order, end)], side);
+        let vertex = &mut boundary[0]["disambiguationData"][0]["entities"][0][0];
+        vertex["queryType"] = json!("IMPRINT");
+        vertex["derivedFrom"] = source_edge("round");
+        boundary
+    };
+    let across = || line([0.0, 5.0], [8.0, 5.0]);
+    for (clockwise, end, order, upper) in [
+        (false, -1, None, true),
+        (false, 1, None, false),
+        (false, -1, Some(0), true),
+        (true, -1, None, false),
+        (true, 1, Some(0), true),
+    ] {
+        let side = if clockwise { -1 } else { 1 };
+        let label = format!("{clockwise} {end} {order:?}");
+        let face = face_beside(sketch(across(), clockwise), &[start(end, order, side)])
+            .unwrap_or_else(|reason| panic!("{label}: {reason}"));
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]).rem_euclid(TAU);
+        assert_eq!(middle < PI, upper, "{label}: {:?}", arc.interval);
+        assert!(!face.crossing_order_assumed, "{label}");
+    }
+    let touching = line([8.0, 5.0], [12.0, 5.0]);
+    for end in [-1, 1] {
+        let face = face_beside(sketch(touching.clone(), false), &[start(end, None, 1)]).unwrap();
+        assert_eq!(names(&face.region.outer), ["round"]);
+    }
+    let elsewhere = line([5.0, 0.0], [5.0, 10.0]);
+    let refusal = face_beside(sketch(elsewhere, false), &[start(-1, None, 1)])
+        .err()
+        .unwrap();
+    assert!(refusal.contains("at its start"), "{refusal}");
+    let second = face_beside(sketch(across(), false), &[start(-1, Some(1), 1)]);
+    assert!(second.is_err_and(|refusal| refusal.contains("trimming is not supported")));
+}
