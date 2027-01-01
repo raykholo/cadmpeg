@@ -666,19 +666,26 @@ fn a_step_that_creates_a_body_reads_no_boolean_scope() {
 }
 
 #[test]
-fn a_boolean_scope_that_repeats_or_misses_a_body_stays_refused() {
-    for scope in [vec!["body", "body"], vec!["body", "elsewhere"]] {
-        let bytes = two_body_scope("REMOVE", &scope);
-        let (_, report) = read(&bytes).unwrap();
-        assert!(
-            report.losses().iter().any(|loss| {
-                loss.code.as_deref() == Some("onshape/history.not-supported")
-                    && (loss.detail.contains("Boolean scope"))
-            }),
-            "{scope:?}: {:?}",
-            report.losses()
-        );
-    }
+fn a_boolean_scope_that_misses_a_body_stays_refused() {
+    let (_, report) = read(&two_body_scope("REMOVE", &["body", "elsewhere"])).unwrap();
+    assert!(
+        report.losses().iter().any(|loss| {
+            loss.code.as_deref() == Some("onshape/history.not-supported")
+                && loss.detail.contains("Boolean scope")
+        }),
+        "{:?}",
+        report.losses()
+    );
+}
+
+#[test]
+fn a_boolean_scope_that_repeats_a_body_selects_it_once() {
+    let (model, _) = read(&two_body_scope("REMOVE", &["body", "body"])).unwrap();
+    let feature = review::design_operation(&model.ir, "scoped");
+    let boolean = &feature["value"]["output"]["boolean"];
+    assert_eq!(boolean["kind"], "apply", "{boolean}");
+    let picks = boolean["targets"]["picks"]["value"].as_array().unwrap();
+    assert_eq!(picks.len(), 1, "{boolean}");
 }
 
 #[test]

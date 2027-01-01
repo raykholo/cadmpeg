@@ -317,7 +317,7 @@ fn face_region(
         let turned = closing::runs_against_face_edge(solved, solved_entity);
         side_of_face_edge |= turned;
         resolved.side = side.as_i64().ok_or("boundary side is missing")?
-            * if clockwise != turned { -1 } else { 1 };
+            * if clockwise == turned { 1 } else { -1 };
         outside &= resolved.side == -1;
         let key = (entity_id, resolved.range.map(f64::to_bits));
         if !selected.insert(key) {

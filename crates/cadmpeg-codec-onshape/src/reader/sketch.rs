@@ -343,9 +343,9 @@ fn moved_frame(stored: &Value, support: &Value) -> Mapping<Option<Value>> {
         .zip(normal)
         .map(|((face, origin), normal)| (face - origin) * normal)
         .sum();
-    let [x, y, z] = origin;
-    let [u, v, w] = normal;
-    frame["origin"] = topology::point([x + distance * u, y + distance * v, z + distance * w]);
+    frame["origin"] = topology::point(std::array::from_fn(|axis| {
+        origin[axis] + distance * normal[axis]
+    }));
     Ok(on_support(&frame, support, 0.0)?.then_some(frame))
 }
 
