@@ -20,8 +20,6 @@ const REFUSED: &str = "the sketch-region intersection trimming is not supported 
 const LINE_ORDER: &str =
     "the order of two crossings on a sketch line is not supported yet for one stored end";
 
-const START: &str = "no other sketch curve meets the listed circle at its start";
-
 /// An angle, in radians, this close below a full turn is the start of the turn.
 const SEAM: f64 = 1e-9;
 
@@ -56,9 +54,11 @@ impl Listed<'_> {
             .map(|end| {
                 if end.partners.is_empty() {
                     let frame = self.curve.conic.ok_or(REFUSED)?;
-                    let start = net
-                        .circle_start(&self.curve.id, frame.angle, recovery)?
-                        .ok_or(START)?;
+                    let Some(start) = net.circle_start(&self.curve.id, frame.angle, recovery)?
+                    else {
+                        // Nothing divides the circle here, so one piece runs through the start.
+                        return Ok(net.at_angle(&self.curve.id, frame.angle, self.left));
+                    };
                     return Ok(net.at_vertex(
                         &self.curve.id,
                         start,

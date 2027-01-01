@@ -1515,11 +1515,21 @@ fn the_start_of_a_circle_names_the_piece_that_starts_or_ends_there() {
         let face = face_beside(sketch(touching.clone(), false), &[start(end, None, 1)]).unwrap();
         assert_eq!(names(&face.region.outer), ["round"]);
     }
+    // A line that meets the circle elsewhere leaves one piece on both sides of the start.
     let elsewhere = line([5.0, 0.0], [5.0, 10.0]);
-    let refusal = face_beside(sketch(elsewhere, false), &[start(-1, None, 1)])
-        .err()
-        .unwrap();
-    assert!(refusal.contains("at its start"), "{refusal}");
+    for end in [-1, 1] {
+        let face =
+            face_beside(sketch(elsewhere.clone(), false), &[start(end, Some(0), 1)]).unwrap();
+        assert_eq!(names(&face.region.outer), ["cut", "round"]);
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]);
+        assert!(middle.cos() > 1.0 - 1e-9, "{:?}", arc.interval);
+    }
     let second = face_beside(sketch(across(), false), &[start(-1, Some(1), 1)]);
     assert!(second.is_err_and(|refusal| refusal.contains("trimming is not supported")));
 }

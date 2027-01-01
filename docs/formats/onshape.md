@@ -2392,9 +2392,9 @@ the other curve meets twice stays refused, because the vertex has no order.
 A boundary edge of a whole circle can list one `VERTEX` of `queryType` `IMPRINT`,
 derived from that circle alone, with no `ORDER` data or an `ORDER` of 0. It is the
 start of the circle, at its reference direction. The tag selects the piece as below:
-`-1` the piece that starts there, `1` the one that ends there. The reading refuses
-where no other curve meets the circle at that point, on any other curve, and with
-another `ORDER`.
+`-1` the piece that starts there, `1` the one that ends there. Where no other curve
+meets the circle at that point, one piece runs through it, and both tags select that
+piece. The reading refuses on any other curve, and with another `ORDER`.
 
 A line boundary edge can list one `INTERSECT` vertex, and so can a conic boundary
 edge whose vertex stores order data. Every sketch curve splits where another one

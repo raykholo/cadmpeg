@@ -766,6 +766,14 @@ impl Net {
         })
     }
 
+    /// The faces on one side of the piece of the circle `id` that holds the point at `angle`.
+    pub(super) fn at_angle(&self, id: &SketchEntityId, angle: f64, left: bool) -> BTreeSet<usize> {
+        self.beside(left, |edge, piece| {
+            let [from, to] = piece.range;
+            edge.id == *id && (angle - from).rem_euclid(TAU) <= to - from
+        })
+    }
+
     /// The vertices that lie on the curve `id` and on each of `partners`, with the parameter on
     /// the curve: the fraction of a line, or the angle on a circle.
     pub(super) fn shared(
