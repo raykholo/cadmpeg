@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::closing::{all_undivided, undivided, with_face};
+use super::closing::{all_undivided, one_part, with_face};
 use super::construction::{self, Net};
 use super::{
     id, kind, operation, rows, sketch, text, vertex_order, whole_conic_edge, ArcSense, FaceRegion,
@@ -348,7 +348,9 @@ pub(super) fn face(
     };
     net.require_clear_ends(recovery)?;
     if !faced {
-        undivided(solved, net.face_area(*face)?, find, recovery)?;
+        if let Some((net, face)) = one_part(solved, net.face_area(*face)?, find, recovery)? {
+            return stated(solved, &listed, &net, face, recovery).map(Some);
+        }
     }
     stated(solved, &listed, &net, *face, recovery).map(Some)
 }

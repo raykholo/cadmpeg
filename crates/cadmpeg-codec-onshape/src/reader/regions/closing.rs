@@ -136,15 +136,30 @@ fn part(
     listed: &[Edge],
     recovery: &mut Recovery,
 ) -> Mapping<Option<TrimmedRegion>> {
+    match one_part(solved, area, |net, _| Ok(beside_all(net, listed)), recovery)? {
+        Some((faced, face)) => faced.region(face, recovery).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The one part, in the arrangement with the edges of the sketched face, of a region of `area`
+/// that these edges divide. `find` gives the faces that the pick names there. None where the
+/// edges do not divide the region.
+pub(super) fn one_part(
+    solved: &SolvedSketch,
+    area: f64,
+    find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
+    recovery: &mut Recovery,
+) -> Mapping<Option<(Rc<Net>, usize)>> {
     let Some(faced) = with_face(solved, recovery)? else {
         return Ok(None);
     };
-    let found = beside_all(&faced, listed);
+    let found = find(&faced, recovery)?;
     if same_areas(&faced, &found, vec![area])? {
         return Ok(None);
     }
     match found.as_slice() {
-        [face] => faced.region(*face, recovery).map(Some),
+        [face] => Ok(Some((faced, *face))),
         _ => Err(DIVIDED.into()),
     }
 }

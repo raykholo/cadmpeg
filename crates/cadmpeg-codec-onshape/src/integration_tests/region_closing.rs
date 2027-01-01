@@ -611,6 +611,32 @@ fn a_face_edge_divides_the_region_around_a_circle() {
     }
 }
 
+/// The lower line of the rectangle states one end. The right edge of the face divides the line, so
+/// the end tells on which side of that edge the region lies.
+#[test]
+fn a_stated_end_names_the_part_that_a_face_edge_divides() {
+    for (end, side) in [("left", -1), ("right", 1)] {
+        let mut edge = listed("side-sketch", "bottom", &[(end, 0, side)]);
+        edge["disambiguationData"][0]["entities"][0][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("disambiguationData");
+        let result = on_face_with(OnFace::Overhang, &region("side-sketch", &edge, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("bottom", true),
+                ("top", true),
+                (end, false),
+                ("face-edge/rim1", true),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{end}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        review::validate(result);
+    }
+}
+
 /// The line runs up through a ring and the disc inside it, and meets the inner circle at y = 0 and
 /// y = 10 mm. The order counts the two points along the line for both ends of a part.
 #[test]
