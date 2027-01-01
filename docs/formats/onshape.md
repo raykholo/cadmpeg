@@ -2565,6 +2565,10 @@ the sign relation remains open in ONSHAPE-040. The native face profile keeps
 this orientation under rebuild. Missing ids, non-planar faces, and faces
 outside one plane refuse with `extrude.body-face-unsupported`. A face without
 its stored face orientation also refuses. `UP_TO_NEXT` from a body face still refuses.
+The queries can also select such faces beside regions of a sketch. The extrude then
+sweeps the regions from the sketch plane and the faces from their own plane, and the
+profile states the regions first. Each face must face the way of the sketch normal,
+because the extrude has one direction; another face refuses.
 When `hasExtrudeDirection` is true, the direction stays unresolved and the
 reader records a parameter loss. Thin extrudes use `wallShape`; an empty
 inactive `entities` query list does not select a body-face profile.

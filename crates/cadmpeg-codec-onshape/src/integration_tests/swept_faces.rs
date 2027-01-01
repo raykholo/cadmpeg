@@ -164,6 +164,50 @@ fn a_compressed_query_of_a_body_face_gives_an_extrude_its_face_profile() {
     }
 }
 
+/// An extrude that picks a body face beside a sketch takes both, where they face one way.
+#[test]
+fn a_body_face_beside_a_sketch_gives_an_extrude_both_profiles() {
+    let cap = json!({"entityType":"FACE","historyType":"CREATION","queryType":"CAP_FACE",
+        "operationId":["Plate.opExtrude"]});
+    for (up, reason) in [(1.0, None), (-1.0, Some("do not face the same way"))] {
+        let bytes = super::source_operands::body_face_extrude("PLANE", "profile-face", false);
+        let bytes = crate::test_support::review::edit(&bytes, |path, document| {
+            if path.ends_with("/features.json") {
+                let picked = crate::test_support::review::parameter(
+                    &mut document["features"][2],
+                    "entities",
+                );
+                super::projection::replace_query(&mut picked["queries"][0], &cap);
+                picked["queries"].as_array_mut().unwrap().push(json!({
+                    "btType":"BTMIndividualSketchRegionQuery-140","featureId":"Base sketch"}));
+            }
+            if path.ends_with("bodydetails/2.json") {
+                document["bodies"][0]["faces"][0]["surface"]["normal"]["z"] = json!(up);
+            }
+        });
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Face cut");
+        let losses = &result.report().losses;
+        if let Some(reason) = reason {
+            assert_ne!(operation["kind"], "extrude", "{losses:?}");
+            assert!(
+                losses.iter().any(|loss| loss.message.contains(reason)),
+                "{losses:?}"
+            );
+            continue;
+        }
+        assert_eq!(operation["kind"], "extrude", "{losses:?}");
+        let picks = operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap();
+        let kinds: Vec<&Value> = picks.iter().map(|pick| &pick["target"]["kind"]).collect();
+        assert_eq!(kinds, ["sketch", "native"], "{operation}");
+        assert_eq!(picks[1]["native"]["value"]["value"], "profile-face");
+        assert!(!picks[1]["witness"].is_null(), "{operation}");
+        validate(result);
+    }
+}
+
 /// The plate as a loft, with a shell that removes the loft end at the section `sketch`.
 fn lofted(sketch: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::DecodeResult {
     let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"CAP_FACE",

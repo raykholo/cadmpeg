@@ -573,7 +573,23 @@ fn source_profile(
         return picks::face_profile(source, context);
     }
     let profile = features::profile(source.record, key, context.topology)?;
-    let picks = picks::profile(&profile, context)?;
+    let mixed = if key == "entities" {
+        features::mixed_profile(source.record)?
+    } else {
+        None
+    };
+    let picks = if let Some([_, faces]) = mixed {
+        if source.tag("endBound") == Some("UP_TO_NEXT") {
+            return Err(Refusal::new(
+                Cause::BodyFaceProfile,
+                "UP_TO_NEXT from a body face is not supported yet",
+            ));
+        }
+        let faces = features::mixed_faces(&faces, &profile, source.ordinal, context.topology)?;
+        picks::mixed_profile(source, &profile, &faces, context)?
+    } else {
+        picks::profile(&profile, context)?
+    };
     source.usage.account(&[key]);
     Ok(picks)
 }

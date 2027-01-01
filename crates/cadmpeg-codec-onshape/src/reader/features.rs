@@ -14,6 +14,9 @@ use super::selection::{Axis, Entities, Profile};
 use super::Report;
 use super::{id, rows, sketch, text, topology};
 
+/// How far the unit normals of a picked face and of the sketch beside it can differ.
+const PROFILE_NORMAL_TOLERANCE: f64 = 1e-9;
+
 pub(super) fn parameter<'a>(feature: &'a Value, key: &str) -> Reading<&'a Value> {
     let refuse = |reason| Refusal::new(Cause::Parameter(key.to_owned()), reason);
     let mut found = rows(feature, "parameters")
@@ -72,7 +75,11 @@ fn extrude_profile(
         return Ok(None);
     }
     if !thin {
-        return profile(feature, "entities", inputs).map(Some);
+        let regions = profile(feature, "entities", inputs)?;
+        if let Some([_, faces]) = mixed_profile(feature)? {
+            mixed_faces(&faces, &regions, ordinal, inputs)?;
+        }
+        return Ok(Some(regions));
     }
     let wall = profile(feature, "wallShape", inputs)?;
     Ok(Some(Profile::Entities(super::thin::profile(
@@ -287,6 +294,86 @@ pub(super) fn body_face_profile(feature: &Value, key: &str) -> Reading<bool> {
         }))
 }
 
+/// A solid extrude that picks faces of a body beside sketch regions: the feature with its region
+/// queries alone, and the feature with its face queries alone. None for another profile.
+pub(super) fn mixed_profile(feature: &Value) -> Reading<Option<[Value; 2]>> {
+    const KEY: &str = "entities";
+    if feature.get("featureType").and_then(Value::as_str) != Some("extrude")
+        || value(feature, "bodyType") != Some("SOLID")
+    {
+        return Ok(None);
+    }
+    let Ok(picked) = parameter(feature, KEY) else {
+        return Ok(None);
+    };
+    let (faces, regions): (Vec<Value>, Vec<Value>) = rows(picked, "queries")?
+        .iter()
+        .cloned()
+        .partition(super::query::names_body_face);
+    if faces.is_empty() || regions.is_empty() {
+        return Ok(None);
+    }
+    let with = |queries: Vec<Value>| -> Reading<Value> {
+        let mut part = feature.clone();
+        let parameter = part
+            .get_mut("parameters")
+            .and_then(Value::as_array_mut)
+            .and_then(|list| {
+                list.iter_mut().find(|parameter| {
+                    parameter.get("parameterId").and_then(Value::as_str) == Some(KEY)
+                })
+            })
+            .and_then(|parameter| parameter.get_mut("queries"))
+            .ok_or("the profile parameter states no queries")?;
+        *parameter = Value::Array(queries);
+        Ok(part)
+    };
+    Ok(Some([with(regions)?, with(faces)?]))
+}
+
+/// The ids of the faces that `faces`, a part of [`mixed_profile`], selects. Each must face the
+/// way of `profile`, the other part, because the extrude has one direction.
+pub(super) fn mixed_faces(
+    faces: &Value,
+    profile: &Profile,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Reading<Vec<String>> {
+    face_profile(faces, ordinal, inputs)?;
+    let refuse = |reason: &str| Refusal::new(Cause::BodyFaceProfile, reason);
+    let sketches = inputs.sketches.borrow();
+    let normal = profile
+        .sketch()
+        .and_then(|id| sketch::find(&sketches, id.as_str()))
+        .map(|solved| solved.frame.normal)
+        .ok_or_else(|| refuse("the sketch beside the picked faces has no resolved plane"))?;
+    let normal = topology::unit(normal)?;
+    let state = load(inputs, ordinal, faces)?;
+    let mut ids = Vec::new();
+    for query in queries(faces, "entities")? {
+        for stored in rows(query, "deterministicIds")? {
+            let face = stored
+                .as_str()
+                .ok_or_else(|| refuse("a selected id is not a string"))?;
+            let frame = state.profile_face_frame(face)?;
+            let own = topology::unit(topology::vector(
+                frame.get("normal").ok_or("a face states no normal")?,
+                1.0,
+            )?)?;
+            if topology::sub(own, normal)
+                .iter()
+                .any(|part| part.abs() > PROFILE_NORMAL_TOLERANCE)
+            {
+                return Err(refuse(
+                    "a picked face and the sketch beside it do not face the same way",
+                ));
+            }
+            ids.push(face.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
 pub(super) fn face_profile(
     feature: &Value,
     ordinal: usize,
@@ -311,6 +398,12 @@ pub(super) fn profile(
     if let Some(profile) = inputs.profiles.borrow().get(&selection) {
         return profile.clone();
     }
+    let mixed = if key == "entities" {
+        mixed_profile(feature)?
+    } else {
+        None
+    };
+    let feature = mixed.as_ref().map_or(feature, |[regions, _]| regions);
     let profile = decode_profile(feature, key, inputs)
         .and_then(|profile| {
             super::regions::admit_whole(&profile, inputs)?;
@@ -909,6 +1002,7 @@ pub(super) fn validate_dependencies(
     let body_faces = matches!(operation, Operation::Extrude { .. })
         && value(source, "bodyType") != Some("THIN")
         && body_face_profile(source, "entities")?;
+    let mixed = matches!(operation, Operation::Extrude { .. }) && mixed_profile(source)?.is_some();
     let source_feature = source;
     let mut superseded = 0usize;
     let mut later = 0usize;
@@ -1137,7 +1231,9 @@ pub(super) fn validate_dependencies(
                 (Operation::Fillet { .. } | Operation::Chamfer { .. }, "entities") => {
                     Some(topology::OperandKind::Edge)
                 }
-                (Operation::Extrude { .. }, "entities") if body_faces => {
+                (Operation::Extrude { .. }, "entities")
+                    if body_faces || mixed && super::query::names_body_face(source) =>
+                {
                     Some(topology::OperandKind::Face)
                 }
                 (Operation::Shell, "entities") => Some(topology::OperandKind::Face),
@@ -1309,7 +1405,7 @@ pub(super) fn validate_dependencies(
             "the sketch face's producing feature is not resolved; kept the stored sketch plane; placement does not follow edits of that face",
         );
     }
-    if body_faces {
+    if body_faces || mixed {
         report.push_coded(
             name,
             crate::loss::OnshapeLossCode::ExtrudeFaceOrientationAssumed,
