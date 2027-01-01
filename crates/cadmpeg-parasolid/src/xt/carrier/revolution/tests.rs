@@ -250,6 +250,34 @@ fn another_surface_returns_no_parameters_without_work() {
     });
 }
 
+/// The parameters that the refinement gives for the surface point at `target`.
+fn refined(
+    ir: &CadIr,
+    surface: &SurfaceId,
+    target: Point2,
+    seed: Point2,
+    fit_tolerance: f64,
+) -> Point2 {
+    crate::test_support::with_decode_context(|ctx| {
+        let index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
+        let point = model_surface_point_by_id(
+            EvaluationAdmission::Standard,
+            &index,
+            surface,
+            target.u,
+            target.v,
+        )
+        .expect("surface point")
+        .get();
+        let budget = GeometryWorkBudget::from_context(ctx, MAX_ADAPTIVE_GEOMETRY_WORK);
+        super::refine_surface_parameters(&index, surface, point, seed, fit_tolerance, &budget)
+            .expect("evaluation")
+            .expect("the point inverts")
+    })
+}
+
+/// At the seed the radius is so small that the first step goes 4096 turns past
+/// the angle of the point.
 #[test]
 fn a_step_beside_the_axis_keeps_the_angle_in_the_turn_of_its_seed() {
     const ANGLE: f64 = 1.0;
@@ -265,57 +293,46 @@ fn a_step_beside_the_axis_keeps_the_angle_in_the_turn_of_its_seed() {
     let (ir, revolution, _) = revolution_model_with_profile(SolvedCurveGeometry::Line(slant));
     let beside_axis = ANGLE.sin() / (4096.0 * std::f64::consts::TAU + ANGLE);
     for turn in [0.0, 2.0 * std::f64::consts::TAU] {
-        crate::test_support::with_decode_context(|ctx| {
-            let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
-            let point = model_surface_point_by_id(
-                EvaluationAdmission::Standard,
-                &index,
-                &revolution,
-                ANGLE,
-                1.0,
-            )
-            .expect("surface point")
-            .get();
-            let budget = GeometryWorkBudget::from_context(ctx, MAX_ADAPTIVE_GEOMETRY_WORK);
-            let found = super::refine_surface_parameters(
-                &index,
-                &revolution,
-                point,
-                Point2::new(turn, beside_axis),
-                FIT_TOLERANCE,
-                &budget,
-            )
-            .expect("evaluation")
-            .expect("the point inverts");
-            assert!(
-                (found.u - (turn + ANGLE)).abs() <= FIT_TOLERANCE,
-                "{found:?}"
-            );
-            assert!((found.v - 1.0).abs() <= FIT_TOLERANCE, "{found:?}");
-        });
+        let found = refined(
+            &ir,
+            &revolution,
+            Point2::new(ANGLE, 1.0),
+            Point2::new(turn, beside_axis),
+            FIT_TOLERANCE,
+        );
+        assert!(
+            (found.u - (turn + ANGLE)).abs() <= FIT_TOLERANCE,
+            "{found:?}"
+        );
+        assert!((found.v - 1.0).abs() <= FIT_TOLERANCE, "{found:?}");
+    }
+}
+
+/// The seed already lies within the tolerance of the chart.
+#[test]
+fn a_wide_tolerance_does_not_end_the_search_before_the_point() {
+    const WIDE_TOLERANCE: f64 = 0.5;
+    let (ir, revolution, offset) = revolution_model();
+    let target = Point2::new(0.7, 0.4);
+    for surface in [&revolution, &offset] {
+        let found = refined(
+            &ir,
+            surface,
+            target,
+            Point2::new(target.u + 0.05, target.v + 0.02),
+            WIDE_TOLERANCE,
+        );
+        assert!((found.u - target.u).abs() <= FIT_TOLERANCE, "{found:?}");
+        assert!((found.v - target.v).abs() <= FIT_TOLERANCE, "{found:?}");
     }
 }
 
 #[test]
-fn a_search_keeps_a_parameter_without_a_period_free() {
-    const PARAMETER_TOLERANCE: f64 = 1.0e-10;
-    let line = LineCurve::try_new(
-        Point3::new(2.0, 0.0, 0.0),
-        Vector3::new(0.0, 0.0, 1.0),
-    )
-    .expect("line");
-    let (ir, revolution, offset) = revolution_model_with_profile(SolvedCurveGeometry::Line(line));
-    let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
-    for surface in [&revolution, &offset] {
-        let periods = super::super::offset::surface_parameter_periods_with_index(&index, surface);
-        let seed = Point2::new(0.0, 0.0);
-        let mut parameters = Point2::new(4096.0 * std::f64::consts::TAU + 1.0, 100.0);
-        super::super::offset::keep_parameters_near_seed(&mut parameters, seed, None, periods);
-        assert!((parameters.u - 1.0).abs() <= PARAMETER_TOLERANCE);
-        assert!((parameters.v - 100.0).abs() <= PARAMETER_TOLERANCE);
-        let domain = Some([[0.0, 2.0], [0.0, 3.0]]);
-        let mut parameters = Point2::new(10.0, 100.0);
-        super::super::offset::keep_parameters_near_seed(&mut parameters, seed, domain, periods);
-        assert!((parameters.u - 10.0).abs() <= PARAMETER_TOLERANCE);
-    }
+fn only_a_parameter_with_a_period_returns_to_the_period_around_its_seed() {
+    let turn = std::f64::consts::TAU;
+    let seed = Point2::new(2.0 * turn, 0.0);
+    let far = Point2::new(9.0 * turn + 1.0, 100.0);
+    let near = super::in_period_around(seed, [Some(turn), None], far);
+    assert!((near.u - (2.0 * turn + 1.0)).abs() <= FIT_TOLERANCE);
+    assert_eq!(near.v.to_bits(), far.v.to_bits());
 }
