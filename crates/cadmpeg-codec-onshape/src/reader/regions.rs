@@ -579,7 +579,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             // that no other pick names.
             recovery
                 .budget
-                .work(regions.len().saturating_mul(beside.len()))?;
+                .work(regions.len().checked_mul(beside.len()).ok_or(BUDGET_LOSS)?)?;
             let none = BTreeSet::new();
             let conic = conic_entities.as_ref().unwrap_or(&none);
             let mut free = beside.into_iter().filter(|face| {
@@ -708,9 +708,13 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     }
     if let (Some(sketch), false) = (&sketch, whole_ids.is_empty()) {
         let conic = conic_ids(&sketches, sketch);
-        recovery
-            .budget
-            .work(whole.len().saturating_mul(regions.len() + whole.len()))?;
+        recovery.budget.work(
+            regions
+                .len()
+                .checked_add(whole.len())
+                .and_then(|known| known.checked_mul(whole.len()))
+                .ok_or(BUDGET_LOSS)?,
+        )?;
         for region in whole {
             if !regions
                 .iter()

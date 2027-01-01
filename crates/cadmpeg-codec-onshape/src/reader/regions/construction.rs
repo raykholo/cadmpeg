@@ -969,9 +969,12 @@ impl Net {
 
     /// The faces of the connected parts that lie in no hole of another face, or every face.
     pub(super) fn whole(&self, outermost: bool, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
-        recovery
-            .budget
-            .work(self.pieces.len().saturating_add(self.faces.len()))?;
+        recovery.budget.work(
+            self.pieces
+                .len()
+                .checked_add(self.faces.len())
+                .ok_or(BUDGET_LOSS)?,
+        )?;
         let parents = self.parents()?;
         let enclosed: BTreeSet<_> = self
             .faces
