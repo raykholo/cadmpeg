@@ -31,12 +31,7 @@ pub(super) const CLOSE_ABSENT_ASSUMED: &str =
 /// u32 `1` (EV-150). Returns whether the form stood there.
 pub(super) fn read_face_form(reader: &mut Reader<'_>) -> Res<bool> {
     const SECOND_DEPTH_SKIP: usize = second::DEPTH - second::FIRST_IDENTIFIER;
-    let Some(ref_at) = reader.p.checked_add(face_lead::LEN) else {
-        return Ok(false);
-    };
-    if !matches!(reader.pu32(reader.p), Ok(0 | 1))
-        || !super::isclass(reader, ref_at, &["moSingleFaceRef_w"])?
-    {
+    if !face_form_at(reader, reader.p) {
         return Ok(false);
     }
     reader.skip(face_lead::LEN);
@@ -414,10 +409,10 @@ const EMPTY_RANGE_LEAD: usize = 28;
 const EMPTY_RANGE_TAIL: usize = 30;
 const EMPTY_RANGE_LEN: usize = EMPTY_RANGE_LEAD + 4 + EMPTY_RANGE_TAIL;
 
-/// Whether the face form of a data record stands at `at`: a little-endian u32 from `0` to `9` and a
+/// Whether the face form of a data record stands at `at`: a little-endian u32 `0` or `1` and a
 /// `moSingleFaceRef_w` object.
 fn face_form_at(reader: &Reader<'_>, at: usize) -> bool {
-    matches!(reader.pu32(at), Ok(0..=FACE_FORM_WORD_MAX))
+    matches!(reader.pu32(at), Ok(0 | 1))
         && super::at_class_ok(reader, at, face_lead::LEN, &["moSingleFaceRef_w"])
 }
 
