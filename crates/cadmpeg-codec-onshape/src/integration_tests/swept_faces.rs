@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Face queries without a deterministic id that name the sketch curve of a swept face.
+#![allow(clippy::indexing_slicing)]
+use cadmpeg_core::json;
+use serde_json::Value;
+
+use super::bundle::changed;
+use crate::loss::OnshapeLossCode;
+use crate::test_support::fixture;
+use crate::test_support::regions::query_string;
+use crate::test_support::review::{decode, design_operation, validate};
+
+/// A level or upright face at `origin`, in millimetres.
+fn flat(id: &str, origin: [f64; 3], normal: [f64; 3]) -> Value {
+    let [x, y, z] = origin.map(|part| part / 1000.0);
+    let [nx, ny, nz] = normal;
+    json!({"id":id,"orientation":true,"loops":[],"surface":{"type":"PLANE",
+        "origin":{"x":x,"y":y,"z":z},"normal":{"x":nx,"y":ny,"z":nz}}})
+}
+
+/// The plate with a shell that removes the face that the plate extrude swept from `curve`.
+fn shelled(curve: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::DecodeResult {
+    let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"SWEPT_FACE",
+        "operationId":[operation],"disambiguationData":[{
+            "disambiguationType":"ORIGINAL_DEPENDENCY","originals":[{"entityType":"EDGE",
+                "historyType":"CREATION","queryType":"SKETCH_ENTITY",
+                "operationId":["Base sketch.wireOp"],"sketchEntityId":curve}]}]});
+    decode(&changed(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["faces"] = json!(faces);
+        }
+        if path.ends_with("features.json") {
+            value["features"][2] = json!({"btType":"BTMFeature-134","featureId":"Wall",
+                "featureType":"shell","name":"Wall","parameters":[
+                    {"parameterId":"entities","queries":[{"btType":"BTMIndividualQuery-138",
+                        "deterministicIds":[],"queryString":query_string(&query)}]},
+                    {"parameterId":"thickness","expression":"2 mm"}]});
+        }
+    }))
+}
+
+#[test]
+fn a_sketch_curve_selects_the_face_that_it_sweeps_to() {
+    let top = flat("top", [0.0, 0.0, 2.0], [0.0, 0.0, 1.0]);
+    let bottom = flat("bottom", [0.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+    let front = flat("front", [7.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+    let right = flat("right", [20.0, 3.0, 1.0], [1.0, 0.0, 0.0]);
+    let twin = flat("twin", [2.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let whole = [top.clone(), bottom.clone(), front.clone(), right.clone()];
+    let cases: [(&str, &str, &[Value], Option<&str>); 5] = [
+        ("line0", "Plate.opExtrude", &whole, Some("front")),
+        ("line1", "Plate.opExtrude", &whole, Some("right")),
+        // No face lies over the curve, two do, or the named feature is no revolve.
+        ("line2", "Plate.opExtrude", &whole, None),
+        ("line0", "Plate.opExtrude", &[front, twin, bottom], None),
+        ("line0", "Plate.opRevolve", &whole, None),
+    ];
+    for (curve, operation, faces, expected) in cases {
+        let result = shelled(curve, operation, faces);
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::SweptFaceAssumed.matches(loss));
+        assert_eq!(
+            charged,
+            expected.is_some(),
+            "{curve} {operation}: {losses:?}"
+        );
+        let wall = design_operation(result.ir(), "Wall");
+        let picks = &wall["value"]["removed"]["picks"]["value"];
+        assert_eq!(
+            picks[0]["native"]["value"]["value"].as_str(),
+            expected,
+            "{curve} {operation}: {wall}"
+        );
+        validate(result);
+    }
+}

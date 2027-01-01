@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The stored edge that a query names by the sketch curves it was swept from.
+//! The stored edge or face that a query names by the sketch curves it was swept from.
 use std::collections::BTreeSet;
 
 use cadmpeg_core::json;
 use cadmpeg_ir::math::Point2;
 use serde_json::Value;
 
-use super::{cross, sub, vector, Inputs, OperandKind};
-use crate::reader::query::{self, SweptEdge};
+use super::{carrier_gap, carrier_normal, cross, dot, sub, unit, vector, Inputs, OperandKind};
+use crate::reader::query::{self, SweptEdge, SweptFace};
 use crate::reader::sketch::{self, SolvedGeometry};
 use crate::reader::{features, id, microversion, optional_rows, rows, text, Mapping};
 
@@ -16,15 +16,23 @@ const CORNER_TOLERANCE_MM: f64 = 1e-6;
 /// How far the ends of a swept edge can lie from the line through the corner, in millimetres.
 const SWEPT_LINE_TOLERANCE_MM: f64 = 1e-6;
 
-/// A feature record whose swept-edge queries state the ids of their stored edges.
+/// How far a swept curve can lie from the carrier of its face, in millimetres.
+const SWEPT_FACE_TOLERANCE_MM: f64 = 1e-5;
+/// The largest product of the unit normal of a side face and the unit sweep direction.
+const SIDE_TOLERANCE: f64 = 1e-9;
+
+/// A feature record whose swept queries state the ids of their stored edges and faces.
 pub(in crate::reader) struct Resolved {
     pub(in crate::reader) record: Value,
-    /// The parameters that hold those queries.
-    pub(in crate::reader) keys: BTreeSet<String>,
+    /// The parameters that hold the queries of edges.
+    pub(in crate::reader) edges: BTreeSet<String>,
+    /// The parameters that hold the queries of faces.
+    pub(in crate::reader) faces: BTreeSet<String>,
 }
 
 impl Inputs<'_> {
-    /// `feature` with the id of each edge that a query without one names by its sketch curves.
+    /// `feature` with the id of each edge or face that a query without one names by its sketch
+    /// curves.
     /// `None` when no query resolves. The reason of each refused query stays with the inputs.
     pub(in crate::reader) fn resolve_swept_edges(
         &self,
@@ -48,11 +56,18 @@ impl Inputs<'_> {
                 if !query::needs_deterministic_ids(query) {
                     continue;
                 }
-                let edge = query::swept_edge(query)
-                    .map_err(String::from)
-                    .and_then(|swept| self.swept_edge(ordinal, &swept));
+                let (edge, face) = match query::swept_face(query) {
+                    Ok(Some(swept)) => (self.swept_face(ordinal, &swept), true),
+                    Err(reason) => (Err(reason.into()), true),
+                    Ok(None) => (
+                        query::swept_edge(query)
+                            .map_err(String::from)
+                            .and_then(|swept| self.swept_edge(ordinal, &swept)),
+                        false,
+                    ),
+                };
                 match (edge, query.get("queryString").and_then(Value::as_str)) {
-                    (Ok(edge), _) => found.push((row, at, edge)),
+                    (Ok(edge), _) => found.push((row, at, edge, face)),
                     (Err(reason), Some(source)) => {
                         self.refused_queries
                             .borrow_mut()
@@ -68,10 +83,11 @@ impl Inputs<'_> {
             return None;
         }
         let mut record = feature.clone();
-        let mut keys = BTreeSet::new();
-        for (row, at, edge) in found {
+        let [mut edges, mut faces] = [BTreeSet::new(), BTreeSet::new()];
+        for (row, at, edge, face) in found {
             let parameter = record.get_mut("parameters")?.get_mut(row)?;
             if let Some(key) = parameter.get("parameterId").and_then(Value::as_str) {
+                let keys = if face { &mut faces } else { &mut edges };
                 keys.insert(key.to_owned());
             }
             parameter
@@ -80,7 +96,11 @@ impl Inputs<'_> {
                 .as_object_mut()?
                 .insert("deterministicIds".to_owned(), json!([edge]));
         }
-        Some(Resolved { record, keys })
+        Some(Resolved {
+            record,
+            edges,
+            faces,
+        })
     }
 
     /// The one straight edge of the stored state before `ordinal` that lies on the line through
@@ -153,6 +173,145 @@ impl Inputs<'_> {
         Ok(edge.to_owned())
     }
 
+    /// The one face of the stored state before `ordinal` that the named feature swept from the
+    /// named sketch curve.
+    fn swept_face(&self, ordinal: usize, swept: &SweptFace) -> Mapping<String> {
+        self.unique_feature(&swept.feature, ordinal)
+            .map_err(|_| "the SWEPT_FACE query names a feature that is not one earlier feature")?;
+        let (creator, record) = self
+            .feature_record(&swept.feature)
+            .ok_or("the feature of the SWEPT_FACE query is missing")?;
+        let kind = if swept.turned { "revolve" } else { "extrude" };
+        if text(record, "featureType")? != kind || features::is_custom(record) {
+            return Err(format!(
+                "the SWEPT_FACE query names a feature that is not a standard {kind}"
+            ));
+        }
+        let drawn = self.drawn_curve(swept)?;
+        let along = if swept.turned {
+            None
+        } else if features::enabled(record, "hasDraft")?
+            || features::enabled(record, "hasExtrudeDirection")?
+        {
+            return Err("the extrude of the SWEPT_FACE query turns its side faces".into());
+        } else {
+            Some(drawn.normal)
+        };
+        if !self.indices.contains(&ordinal) {
+            return Err(format!(
+                "bodydetails for rollback index {ordinal} is missing"
+            ));
+        }
+        let response = self
+            .bundle
+            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
+            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
+        microversion(response, "microversionId", self.mid)?;
+        let mut candidates = Vec::new();
+        for body in rows(response, "bodies")? {
+            for face in optional_rows(body, "faces")? {
+                let fits = drawn.points.iter().all(|point| {
+                    carrier_gap(face, *point).is_ok_and(|gap| gap <= SWEPT_FACE_TOLERANCE_MM)
+                        && along.is_none_or(|along| {
+                            carrier_normal(face, *point)
+                                .is_ok_and(|normal| dot(normal, along).abs() <= SIDE_TOLERANCE)
+                        })
+                });
+                if fits {
+                    candidates.push(text(face, "id")?);
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return Err(
+                "no input face lies where the SWEPT_FACE query's sketch curve sweeps".into(),
+            );
+        }
+        let made = |face: &str, at: usize| {
+            self.producer(at, face, OperandKind::Face)
+                .is_ok_and(|producer| producer == swept.feature)
+        };
+        candidates.retain(|face| made(face, creator + 1) || made(face, ordinal));
+        match candidates.as_slice() {
+            [face] => Ok((*face).to_owned()),
+            [] => Err(
+                "the stored states do not prove that the feature of the SWEPT_FACE query made the face at its sketch curve"
+                    .into(),
+            ),
+            several => Err(format!(
+                "{} input faces lie where the SWEPT_FACE query's sketch curve sweeps",
+                several.len()
+            )),
+        }
+    }
+
+    /// Points of the sketch curve of `swept` that fix its face, and the normal of the sketch.
+    fn drawn_curve(&self, swept: &SweptFace) -> Mapping<DrawnCurve> {
+        let sketches = self.sketches.borrow();
+        let sketch_id = id("sketch", &swept.sketch);
+        let sketch = sketch::find(&sketches, &sketch_id)
+            .ok_or("the sketch of the SWEPT_FACE query has no resolved geometry and plane")?;
+        if self.assumed_sketch_frames.borrow().contains(&sketch_id) {
+            return Err(
+                "the sketch of the SWEPT_FACE query has an assumed in-plane frame, which does not place its curve"
+                    .into(),
+            );
+        }
+        let geometry = &sketch
+            .entity(&id("entity", &format!("{}/{}", swept.sketch, swept.curve)))
+            .ok_or("the sketch curve of the SWEPT_FACE query is missing")?
+            .geometry;
+        let round = |center: &Point2, radius: f64, angles: [f64; 3]| {
+            angles
+                .map(|angle| {
+                    [
+                        center.u + radius * angle.cos(),
+                        center.v + radius * angle.sin(),
+                    ]
+                })
+                .to_vec()
+        };
+        let flat = match geometry {
+            SolvedGeometry::Line { start, end } => vec![[start.u, start.v], [end.u, end.v]],
+            SolvedGeometry::Circle { center, radius } => round(center, *radius, [0.0, 2.0, 4.0]),
+            SolvedGeometry::Arc {
+                center,
+                radius,
+                start_angle,
+                end_angle,
+            } => round(
+                center,
+                *radius,
+                [
+                    *start_angle,
+                    f64::midpoint(*start_angle, *end_angle),
+                    *end_angle,
+                ],
+            ),
+            other => {
+                return Err(format!(
+                    "the SWEPT_FACE query names a sketch curve of kind {}, whose face is not read",
+                    other.kind()
+                ))
+            }
+        };
+        let frame = sketch.frame;
+        let across = cross(frame.normal, frame.u_axis);
+        Ok(DrawnCurve {
+            points: flat
+                .into_iter()
+                .map(|[u, v]| {
+                    let mut point = frame.origin;
+                    for ((at, along), across) in point.iter_mut().zip(frame.u_axis).zip(across) {
+                        *at += u * along + v * across;
+                    }
+                    point
+                })
+                .collect(),
+            normal: unit(frame.normal)?,
+        })
+    }
+
     /// The line normal to the sketch through the one common end of the two curves.
     fn corner_line(&self, swept: &SweptEdge) -> Mapping<CornerLine> {
         let sketches = self.sketches.borrow();
@@ -215,6 +374,12 @@ impl Inputs<'_> {
             ),
         }
     }
+}
+
+/// Points of a sketch curve, in model coordinates, and the unit normal of its sketch.
+struct DrawnCurve {
+    points: Vec<[f64; 3]>,
+    normal: [f64; 3],
 }
 
 /// The line that a sketch corner sweeps along the unit normal of its sketch.

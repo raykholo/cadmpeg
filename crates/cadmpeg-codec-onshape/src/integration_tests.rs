@@ -53,6 +53,7 @@ mod surface;
 mod surface_extrude;
 mod sweep;
 mod swept_edges;
+mod swept_faces;
 mod tangent_chain;
 mod thin_scope;
 mod thin_wall;

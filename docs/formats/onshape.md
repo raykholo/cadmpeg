@@ -354,6 +354,15 @@ made that edge. The query then takes the id of the edge, and the reader charges
 `history.swept-edge-assumed`. A suppressed feature reads in the same way, so
 its resolved query is not a native pick named by the query text.
 
+The same form with `queryType` `SWEPT_FACE` and `entityType` `FACE` names a side
+face. Its `operationId` is `<extrude>.opExtrude` or `<revolve>.opRevolve`, and
+its `originals` are one line, arc or circle of a sketch. Exactly one face of the
+rollback state before the consuming feature must have a plane, cylinder, cone or
+torus carrier that holds the sketch curve, and the stored states must prove that
+the named feature made that face. The carrier of a face from an extrude must run
+along the sketch normal, so an extrude with a draft or a direction of its own
+refuses. The reader charges `history.swept-face-assumed`.
+
 The reader refuses the query where no edge or more than one edge lies on the
 line, where the curves have no common end or two common ends, where a curve is
 of another kind, where the sketch has an assumed in-plane frame
