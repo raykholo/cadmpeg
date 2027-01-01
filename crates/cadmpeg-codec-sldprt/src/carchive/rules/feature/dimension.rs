@@ -733,7 +733,7 @@ pub(crate) fn dimtol(r: &mut Reader<'_>) -> Res<V> {
         for _ in 0..3 {
             r.cstring()?;
         }
-        r.expect_zeros(4, "tolerance u32 0")?;
+        r.u32()?;
     }
     Ok(V::map([
         ("kind", V::from(kind)),
@@ -847,9 +847,29 @@ pub(crate) fn displays(r: &mut Reader<'_>, dims: &mut Vec<Ptr>) -> Res<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dimhandle_tail, placement_with, skdimhandle, DIM_HANDLE_BARE_ZEROS};
+    use super::{dimhandle_tail, dimtol, placement_with, skdimhandle, DIM_HANDLE_BARE_ZEROS};
     use crate::test_support::carchive::read_with;
     use cadmpeg_core::mfc_string::MARKER as STRING_MARKER;
+    use cadmpeg_test_support::bytes::push_fields;
+
+    /// `docs/formats/sldprt.md` §2.3: the u32 behind the three last strings of a tolerance.
+    #[test]
+    fn a_tolerance_ends_with_a_word_of_any_value() {
+        for word in [0, 32] {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "u32:0 u32:0 f64:0 f64:0 01 f64:1 f64:1 f64:0.5");
+            push_fields(&mut bytes, "ff fe ff 00 ff fe ff 00 00 u32:2 01");
+            push_fields(&mut bytes, "f64:1 f64:1 f64:0.5 00*6");
+            push_fields(&mut bytes, "ff fe ff 00 ff fe ff 00 ff fe ff 00");
+            push_fields(&mut bytes, &format!("u32:{word}"));
+            let end = bytes.len();
+            push_fields(&mut bytes, "u32:50");
+            let read = read_with(&bytes, Some(12_000), |reader| {
+                dimtol(reader).map(|_| reader.p)
+            });
+            assert_eq!(read, Ok(end), "{word}");
+        }
+    }
 
     #[test]
     fn placement_with_preserves_234_vs_262_when_both_markers_match() {

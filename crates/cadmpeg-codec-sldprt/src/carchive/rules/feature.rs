@@ -5917,6 +5917,16 @@ fn pmark_faces(r: &mut Reader<'_>) -> Res<()> {
 const FILLET_BEFORE_FF_GAP: usize = 1024;
 const FILLET_BEFORE_FF_REACH: usize = 1 << 20;
 
+/// Where the next object or the eight `ff` bytes of a fillet start in `within`. The last zero byte
+/// before an edge or a face can read as the first byte of another class tag.
+fn next_fillet_object(r: &Reader<'_>, mut within: std::ops::Range<usize>) -> Option<usize> {
+    let next = within.find(|&q| objat(r, q) || r.ffs(q, 8))?;
+    let behind = next
+        .checked_add(1)
+        .filter(|&q| r.zeros(next, 1) && at_class_ok(r, q, 0, EF));
+    Some(behind.unwrap_or(next))
+}
+
 /// Reads a fillet's values and objects up to its eight `ff` bytes: each object through its rule, the
 /// bytes between them as they stand.
 fn fillet_values_before_ff(r: &mut Reader<'_>) -> Res<V> {
@@ -5936,7 +5946,7 @@ fn fillet_values_before_ff(r: &mut Reader<'_>) -> Res<V> {
             r.p.checked_add(FILLET_BEFORE_FF_GAP)
                 .map_or(limit, |end| end.min(limit));
         let start = add_or(r.p, 1, "fillet ff offset")?;
-        let Some(next) = (start..gap_end).find(|&q| objat(r, q) || r.ffs(q, 8)) else {
+        let Some(next) = next_fillet_object(r, start..gap_end) else {
             return Err(bad(format!("fillet ff block at +{}", r.p)));
         };
         let len = next

@@ -220,3 +220,22 @@ fn scale_tail_records_nothing_for_an_unstated_factor() {
         });
     }
 }
+
+/// `docs/formats/sldprt.md` §2.3: the objects between the lists and the `ff` block of a fillet. The
+/// class tag of the face has `81` as its first byte; with the zero byte before it, it reads as the
+/// tag of another class.
+#[test]
+fn a_zero_byte_before_the_face_of_a_fillet_is_no_part_of_its_class_tag() {
+    use super::next_fillet_object;
+    use std::collections::HashMap;
+    let next = |tag: [u8; 2]| {
+        let bytes = [&[0; 12][..], &tag, &[0; 20][..], &[0xff; 8][..]].concat();
+        let known = HashMap::from([(0x181, "moCompFace_c".into()), (0x100, "moFR_c".into())]);
+        crate::test_support::carchive::read_with_classes(&bytes, known, 0x200, None, |reader| {
+            next_fillet_object(reader, 1..bytes.len())
+        })
+    };
+    assert_eq!(next([0x81, 0x81]), Some(12));
+    assert_eq!(next([0x00, 0x81]), Some(12));
+    assert_eq!(next([0x00, 0x00]), Some(34));
+}

@@ -985,6 +985,21 @@ fn plane_geom_values_at(r: &Reader<'_>, at: usize) -> bool {
         || plane_geom_blob_offset(r, at).is_some()
 }
 
+/// The zero bytes between the version of a plane geometry's two-handle block and its values from
+/// `swVersion` 9000: eight, or twelve where a box and its plane stand only behind twelve.
+fn plane_version_gap(r: &Reader<'_>) -> usize {
+    const WIDE_GAP: usize = PLANE_GEOM_VERSION_GAP + 4;
+    let plane_behind = |gap: usize| {
+        r.p.checked_add(gap)
+            .is_some_and(|at| sketch::box_plane_at(r, at).unwrap_or(false))
+    };
+    if r.zeros(r.p, WIDE_GAP) && !plane_behind(PLANE_GEOM_VERSION_GAP) && plane_behind(WIDE_GAP) {
+        WIDE_GAP
+    } else {
+        PLANE_GEOM_VERSION_GAP
+    }
+}
+
 fn skip_context_geo_frame(
     r: &mut Reader<'_>,
     reach: usize,
@@ -1099,7 +1114,10 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
             r.skip(TWO_HANDLE_RUN);
             r.u32()?;
             if !sketch::before_handle_gap(r) {
-                r.expect_zeros(8, "plane geom 8 zero after the version")?;
+                r.expect_zeros(
+                    plane_version_gap(r),
+                    "plane geom zero bytes after the version",
+                )?;
             } else if r.zeros(r.p, PLANE_GEOM_VERSION_GAP)
                 && r.p
                     .checked_add(PLANE_GEOM_VERSION_GAP)
@@ -1427,7 +1445,7 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{byref_refs, refplndata, BLOB_MARK};
+    use super::{byref_refs, plane_version_gap, refplndata, BLOB_MARK};
     use crate::carchive::reader::{Stop, Trace};
     use crate::test_support::carchive::{read_with_classes, reader_over};
     use cadmpeg_test_support::bytes::push_fields;
@@ -1450,6 +1468,22 @@ mod tests {
             });
             refplndata(reader).map(|_| bytes.len() - reader.p)
         })
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the zero bytes before the box and the plane of a geometry
+    /// object.
+    #[test]
+    fn a_plane_geometry_can_write_twelve_zero_bytes_behind_its_version() {
+        const PLANE: &str = "f64:-1 f64:1 f64:1 f64:-1 f64:0.5 f64:0 f64:0.25 f64:1 f64:0 f64:0";
+        for (gap, zeros) in [(8, 8), (12, 12)] {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &format!("00*{zeros} {PLANE}"));
+            push_fields(&mut bytes, "00 f64:0 f64:0 f64:0 f64:1 00*64");
+            let read = read_with_classes(&bytes, HashMap::new(), 2, Some(12_000), |reader| {
+                plane_version_gap(reader)
+            });
+            assert_eq!(read, gap);
+        }
     }
 
     #[test]
