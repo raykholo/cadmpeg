@@ -12,6 +12,7 @@ mod features;
 mod helix;
 mod history;
 mod intersection;
+mod made_body;
 mod operation;
 mod parameter;
 mod parameter_usage;
@@ -458,6 +459,7 @@ pub(super) fn read(
     bundle.admit_topology(ctx, &mut report.notes, &mut report.parts)?;
     configured_suppression::apply_to_bundle(&mut bundle, report)?;
     scope_body::apply_to_bundle(&mut bundle, report);
+    made_body::apply_to_bundle(&mut bundle, report);
     solved::apply_to_bundle(&mut bundle, report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;

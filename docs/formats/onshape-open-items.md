@@ -582,6 +582,18 @@ Conflict: A later change of the sketch can add or remove a region that only the 
 
 Note: The decoder reads the regions that the stored bodies show as the selection and charges `sketch.region-result-assumed`.
 
+## ONSHAPE-078 — Body of a query that names its maker
+
+Question: Which body does a `SWEPT_BODY` or `COPY` query without a deterministic id select when the feature that it names made several bodies?
+
+Known: A query with an id that names a feature that made one body selects that body. A `COPY` query with an id selects one of the bodies that the pattern made.
+
+Need: An extrude of two separate regions and a pattern with three instances, each followed by a Boolean on one of the new bodies, saved so that its query stores no id.
+
+Conflict: A wrong body changes another part.
+
+Note: The decoder reads the body where the named feature made one body, and charges `history.made-body-assumed`. With several bodies the query stays unread.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?

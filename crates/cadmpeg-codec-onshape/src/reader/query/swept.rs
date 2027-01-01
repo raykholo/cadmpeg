@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The queries of an edge that an extrude sweeps from the corner of two sketch curves, and of a
-//! face that an extrude or a revolve sweeps from one sketch curve.
+//! face that an extrude or a revolve sweeps from one sketch curve, and of a body by its maker.
 use serde_json::Value;
 
 use crate::reader::refusal::{Reading, Refusal};
@@ -143,6 +143,34 @@ pub(in crate::reader) fn region_sketch(query: &Value) -> Reading<Option<String>>
         return Ok(None);
     }
     operation(&face, "IMPRINT", ".imprint").map(Some)
+}
+
+/// The feature whose operation made the body that `query` names: a body swept from sketch curves,
+/// or a copy of a body by a pattern. `None` where the query is of another form.
+pub(in crate::reader) fn body_maker(query: &Value) -> Reading<Option<String>> {
+    if !super::is_expression(text(query, "queryString")?) {
+        return Ok(None);
+    }
+    let body = super::resolved(query)?;
+    let states = |key: &str, value: &str| body.get(key).and_then(Value::as_str) == Some(value);
+    if !states("entityType", "BODY") || !states("historyType", "CREATION") {
+        return Ok(None);
+    }
+    if states("queryType", "COPY") {
+        return operation(&body, "COPY", ".opPattern").map(Some);
+    }
+    if !states("queryType", "SWEPT_BODY") {
+        return Ok(None);
+    }
+    let [origin] = rows(&body, "disambiguationData")? else {
+        return Ok(None);
+    };
+    if text(origin, "disambiguationType")? != "ORIGINAL_DEPENDENCY" {
+        return Ok(None);
+    }
+    operation(&body, "SWEPT_BODY", ".opExtrude")
+        .or_else(|_| operation(&body, "SWEPT_BODY", ".opRevolve"))
+        .map(Some)
 }
 
 /// The sketch and the curve that `original` names.

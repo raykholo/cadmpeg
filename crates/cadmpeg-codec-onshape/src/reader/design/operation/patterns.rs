@@ -37,12 +37,15 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
         let equal = source.required_flag("equalSpace")?;
         let full_turn =
             equal && (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD;
-        let state = features::load(context.topology, source.ordinal, source.record)?;
-        let axis = if full_turn {
-            state.full_turn_axis(source.record, "axis")?
-        } else {
-            state.axis(source.record, "axis")?
-        };
+        let drawn = features::sketch_axis(source.record, &context.topology.sketches.borrow());
+        let axis = drawn.or_else(|_| {
+            let state = features::load(context.topology, source.ordinal, source.record)?;
+            if full_turn {
+                state.full_turn_axis(source.record, "axis")
+            } else {
+                state.axis(source.record, "axis")
+            }
+        })?;
         source.usage.account(&["axis"]);
         source.usage.ignore_false(&["skipInstances"]);
         let count = count(source, "instanceCount")?;
@@ -61,8 +64,11 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 pitch: angle,
             }
         };
+        let in_sketch = axis.line.is_some();
         let mut axis = axis_construction(&axis)?;
-        axis.inputs = inputs(source, "axis")?;
+        if !in_sketch {
+            axis.inputs = inputs(source, "axis")?;
+        }
         if source.flag("oppositeDirection")? {
             axis = axis.flipped(Dimension::Literal(true));
         }

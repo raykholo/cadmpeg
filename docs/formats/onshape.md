@@ -1043,7 +1043,19 @@ feature to the history loss `onshape/history.not-supported`. A feature can
 change its target although its one `booleanScope` query stores no id. Where
 the state before the feature holds one body, and the stored state after it is
 absent or holds a changed body, the decoder reads that body as the target and
-charges `onshape/history.scope-body-assumed` (ONSHAPE-076). `endStyle` selects
+charges `onshape/history.scope-body-assumed` (ONSHAPE-076).
+
+A body query can store no id and name the operation that made the body. The
+query has `entityType` `BODY`, `historyType` `CREATION` and one `operationId`.
+With `queryType` `SWEPT_BODY` and one `ORIGINAL_DEPENDENCY` disambiguation, the
+operation is the `opExtrude` or `opRevolve` of a feature. With `queryType`
+`COPY` it is the `opPattern` of a pattern. Where the bodydetails states before
+and after that feature show that it made one body, and that body is present at
+the rollback index of the consumer, the decoder reads that body and charges
+`onshape/history.made-body-assumed` (ONSHAPE-078). Where the feature made no
+body or several bodies, the query stays unread.
+
+`endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
 `showTappedDepth` shows a dialog row. On a tapped hole it changes no geometry.
@@ -1656,6 +1668,9 @@ circular edge: the axis passes through the stored curve `origin` along its
 `normal`. The sense of that axis does not change the turned positions. On a
 partial turn and on a revolve, a circular edge stays unresolved
 ([ONSHAPE-045](onshape-open-items.md#onshape-045--sense-of-an-axis-from-a-circular-edge)).
+The `axis` query of a circular pattern can also name one sketch line with a
+`SKETCH_ENTITY` query, as the axis of a revolve does. The axis then runs from the
+start to the end of that line.
 A linear or circular `PART` pattern with
 `operationType` `ADD`, a stored `defaultScope` row with the value false and an
 empty `booleanScope` merges into no body, so its instances stay new bodies, as
