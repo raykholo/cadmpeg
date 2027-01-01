@@ -2194,6 +2194,14 @@ The pick stays refused in these cases:
 
 Descriptions of one deterministic id that give one region select it once.
 
+Each deterministic id of a selection names a region of its own. A query can store
+several ids and one boundary description. It selects every region that borders
+each listed edge on the stated side when the count of these regions is the count
+of the ids. Any other count refuses. A description with one id can also leave
+several regions free. The reader takes the one that no other id of the selection
+names, and refuses when none or more than one stays. Both readings record
+`sketch.region-shared-edge-assumed` once for the selection.
+
 A region query can name a boundary curve that neither the sketch in
 `features.json` nor its entry in `sketches.json` holds (ONSHAPE-054). The reader
 takes the pick as a present region only when exactly one boundary names such a
@@ -2290,7 +2298,7 @@ names one arc of a conic that other curves meet. The reader reads the face on
 the stated side of the whole source loop of that conic, by the rule above. An
 open curve that touches no other sketch curve is clear. An open line that does
 not enter that face is clear: it meets the loop only at its own ends and lies
-outside it, or it lies inside a hole. Any other outside it, or it lies inside a hole. Any other open curve refuses.
+outside it, or it lies inside a hole. Any other open curve refuses.
 
 A line boundary edge can list one `INTERSECT` vertex, and so can a conic boundary
 edge whose vertex stores order data. Every sketch curve splits where another one

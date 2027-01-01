@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::closing::undivided;
+use super::closing::{all_undivided, undivided};
 use super::construction::{self, Net};
 use super::{
-    id, kind, operation, rows, text, vertex_order, whole_conic_edge, ArcSense, FaceRegion, Mapping,
-    Recovery, SketchEntityId, SolvedEntity, SolvedGeometry, SolvedSketch, NO_SOURCE_CURVE,
+    id, kind, operation, rows, sketch, text, vertex_order, whole_conic_edge, ArcSense, FaceRegion,
+    Mapping, Recovery, SketchEntityId, SolvedEntity, SolvedGeometry, SolvedSketch, NO_SOURCE_CURVE,
 };
 
 const REFUSED: &str = "the sketch-region intersection trimming is not supported yet";
@@ -203,46 +203,15 @@ pub(super) fn face(
         return Ok(None);
     }
     let boundaries = rows(disambiguation, "entities")?;
-    let lookups = boundaries
-        .len()
-        .checked_mul(solved.all_entities().count())
-        .ok_or(super::BUDGET_LOSS)?;
-    recovery.budget.work(lookups)?;
+    recovery.budget.work(lookups(boundaries, solved)?)?;
     if !boundaries
         .iter()
         .any(|stored| one_ended(stored, native, solved))
     {
         return Ok(None);
     }
-    let mut listed = Vec::with_capacity(boundaries.len());
-    for stored in boundaries {
-        let (side, source) = construction::boundary(stored, native)?;
-        let curve = solved
-            .entity(&id("entity", &format!("{native}/{source}")))
-            .ok_or(NO_SOURCE_CURVE)?;
-        if curve.construction {
-            return Err(construction::REFUSAL.into());
-        }
-        let clockwise = curve.side_clockwise()?;
-        listed.push(Listed {
-            curve,
-            clockwise,
-            left: (side == 1) != clockwise,
-            ends: ends(stored.get(0).ok_or(REFUSED)?, native, source, solved)?,
-        });
-    }
-    let find = |net: &Net, recovery: &mut Recovery| -> Mapping<Vec<usize>> {
-        let mut candidates: Option<BTreeSet<usize>> = None;
-        for listed in &listed {
-            for faces in listed.faces(net, recovery)? {
-                candidates = Some(match candidates {
-                    Some(known) => known.intersection(&faces).copied().collect(),
-                    None => faces,
-                });
-            }
-        }
-        Ok(candidates.into_iter().flatten().collect())
-    };
+    let listed = listed(boundaries, native, solved)?;
+    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, net, recovery);
     let net = Net::of(solved, &[], recovery)?;
     let candidates = find(&net, recovery)?;
     let [face] = candidates.as_slice() else {
@@ -254,10 +223,102 @@ pub(super) fn face(
     };
     net.require_clear_ends(recovery)?;
     undivided(solved, net.face_area(*face)?, find, recovery)?;
+    stated(solved, &listed, &net, *face, recovery).map(Some)
+}
+
+/// Every region of a face query that borders each listed edge on its stated side.
+pub(super) fn beside(
+    resolved: &Value,
+    sketches: &[SolvedSketch],
+    recovery: &mut Recovery,
+) -> Mapping<Vec<FaceRegion>> {
+    kind(resolved, "FACE", "IMPRINT")?;
+    let native = operation(resolved, ".imprint")?;
+    recovery.budget.work(sketches.len())?;
+    let solved = sketch::find(sketches, &id("sketch", native))
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    let [disambiguation] = rows(resolved, "disambiguationData")? else {
+        return Err("the sketch region has no unique boundary disambiguation".into());
+    };
+    if text(disambiguation, "disambiguationType")? != "TOPOLOGY" {
+        return Err("the sketch region has no topology boundary disambiguation".into());
+    }
+    let boundaries = rows(disambiguation, "entities")?;
+    recovery.budget.work(lookups(boundaries, solved)?)?;
+    let listed = listed(boundaries, native, solved)?;
+    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, net, recovery);
+    let net = Net::of(solved, &[], recovery)?;
+    let faces = find(&net, recovery)?;
+    net.require_clear_ends(recovery)?;
+    let areas = faces
+        .iter()
+        .map(|face| net.face_area(*face))
+        .collect::<Mapping<Vec<_>>>()?;
+    all_undivided(solved, areas, find, recovery)?;
+    faces
+        .into_iter()
+        .map(|face| stated(solved, &listed, &net, face, recovery))
+        .collect()
+}
+
+fn lookups(boundaries: &[Value], solved: &SolvedSketch) -> Mapping<usize> {
+    boundaries
+        .len()
+        .checked_mul(solved.all_entities().count())
+        .ok_or_else(|| super::BUDGET_LOSS.into())
+}
+
+fn listed<'a>(
+    boundaries: &[Value],
+    native: &str,
+    solved: &'a SolvedSketch,
+) -> Mapping<Vec<Listed<'a>>> {
+    boundaries
+        .iter()
+        .map(|stored| {
+            let (side, source) = construction::boundary(stored, native)?;
+            let curve = solved
+                .entity(&id("entity", &format!("{native}/{source}")))
+                .ok_or(NO_SOURCE_CURVE)?;
+            if curve.construction {
+                return Err(construction::REFUSAL.into());
+            }
+            let clockwise = curve.side_clockwise()?;
+            Ok(Listed {
+                curve,
+                clockwise,
+                left: (side == 1) != clockwise,
+                ends: ends(stored.get(0).ok_or(REFUSED)?, native, source, solved)?,
+            })
+        })
+        .collect()
+}
+
+/// The faces of `net` that border every listed edge.
+fn bordering(listed: &[Listed<'_>], net: &Net, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
+    let mut candidates: Option<BTreeSet<usize>> = None;
+    for listed in listed {
+        for faces in listed.faces(net, recovery)? {
+            candidates = Some(match candidates {
+                Some(known) => known.intersection(&faces).copied().collect(),
+                None => faces,
+            });
+        }
+    }
+    Ok(candidates.into_iter().flatten().collect())
+}
+
+fn stated(
+    solved: &SolvedSketch,
+    listed: &[Listed<'_>],
+    net: &Net,
+    face: usize,
+    recovery: &mut Recovery,
+) -> Mapping<FaceRegion> {
     let trimmed = || listed.iter().filter(|listed| !listed.ends.is_empty());
-    Ok(Some(FaceRegion {
+    Ok(FaceRegion {
         sketch: solved.id.clone(),
-        region: net.region(*face, recovery)?,
+        region: net.region(face, recovery)?,
         crossing_order_assumed: trimmed()
             .flat_map(|listed| &listed.ends)
             .any(|end| end.order.is_some()),
@@ -268,5 +329,5 @@ pub(super) fn face(
         },
         boundary_inferred: false,
         arrangement_assumed: true,
-    }))
+    })
 }

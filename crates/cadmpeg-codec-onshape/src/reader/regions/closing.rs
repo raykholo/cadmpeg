@@ -45,6 +45,17 @@ pub(super) fn undivided(
     find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
     recovery: &mut Recovery,
 ) -> Mapping<()> {
+    all_undivided(solved, vec![area], find, recovery)
+}
+
+/// Refuses the regions of `areas` when an edge of the sketched face divides or can divide one.
+/// `find` gives the faces that the same pick names in the net with the face edges.
+pub(super) fn all_undivided(
+    solved: &SolvedSketch,
+    mut areas: Vec<f64>,
+    find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
+    recovery: &mut Recovery,
+) -> Mapping<()> {
     let faced = match &solved.face {
         Ok(edges) if edges.is_empty() => return Ok(()),
         Ok(edges) => Net::of(solved, edges, recovery).and_then(|net| {
@@ -62,10 +73,17 @@ pub(super) fn undivided(
             )
         }
     })?;
-    let whole = match find(&faced, recovery)?.as_slice() {
-        [face] => (faced.face_area(*face)? - area).abs() <= EPS_SAME_AREA * area,
-        _ => false,
-    };
+    let mut found = find(&faced, recovery)?
+        .into_iter()
+        .map(|face| faced.face_area(face))
+        .collect::<Mapping<Vec<_>>>()?;
+    found.sort_by(f64::total_cmp);
+    areas.sort_by(f64::total_cmp);
+    let whole = found.len() == areas.len()
+        && found
+            .iter()
+            .zip(&areas)
+            .all(|(found, area)| (found - area).abs() <= EPS_SAME_AREA * area);
     if whole {
         Ok(())
     } else {

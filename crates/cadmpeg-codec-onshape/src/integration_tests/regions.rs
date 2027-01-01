@@ -912,3 +912,59 @@ fn a_region_query_that_lists_one_edge_of_no_closed_loop_refuses_with_its_reason(
         result.report().losses
     );
 }
+
+#[test]
+fn an_edge_between_several_regions_selects_as_many_as_it_has_ids() {
+    // The divider splits the plate, so the bottom borders two regions and the left side one.
+    let cases: [(&[&str], &[&str], Option<&[usize]>); 5] = [
+        (&["one", "two"], &[], Some(&[4, 4])),
+        (&["one", "two", "three"], &[], None),
+        (&["one"], &[], None),
+        (&["one"], &["left"], Some(&[4, 4])),
+        (&["one"], &["left", "right"], None),
+    ];
+    for (ids, others, expected) in cases {
+        let bytes = changed(|response| {
+            let named: Vec<_> = others
+                .iter()
+                .map(|name| plate_face(response, &json!(name), 1))
+                .collect();
+            let bottom = plate_face(response, &json!("bottom"), 1);
+            response["features"][0]["entities"]
+                .as_array_mut()
+                .unwrap()
+                .push(
+                    json!({"btType":"BTMSketchCurveSegment-155","entityId":"divider",
+                    "startParam":0.0,"endParam":0.01,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":0.002,"pntY":0.0,
+                    "dirX":0.0,"dirY":1.0}}),
+                );
+            let first = selected(response);
+            replace_query(first, &bottom);
+            first["deterministicIds"] = json!(ids);
+            let template = first.clone();
+            let queries = response["features"][1]["parameters"][2]["queries"]
+                .as_array_mut()
+                .unwrap();
+            for (name, face) in others.iter().zip(&named) {
+                let mut query = template.clone();
+                replace_query(&mut query, face);
+                query["deterministicIds"] = json!([name]);
+                queries.push(query);
+            }
+        });
+        let result = review::decode(&bytes);
+        assert_eq!(
+            has_loss(&result, OnshapeLossCode::RegionSharedEdgeAssumed),
+            expected.is_some(),
+            "{ids:?} {others:?} {:?}",
+            result.report().losses
+        );
+        if let Some(lengths) = expected {
+            assert_region_picks(&result, lengths);
+            review::validate(result);
+        } else {
+            assert!(region_refused(&result, ""), "{ids:?} {others:?}");
+        }
+    }
+}

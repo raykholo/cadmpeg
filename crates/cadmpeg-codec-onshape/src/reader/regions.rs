@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[cfg(test)]
 use cadmpeg_core::json;
@@ -436,6 +436,19 @@ fn bordered_region(
     })
 }
 
+/// What one deterministic id of a region selection names.
+enum Pick {
+    /// The boundary description to read.
+    Query(Value),
+    /// A region that the query of several ids states.
+    Read(FaceRegion),
+    /// A description that leaves more than one region free, with the reason of its refusal.
+    Unread(String),
+}
+
+const ONE_DESCRIPTION: &str =
+    "a sketch-region query needs one boundary description per deterministic region";
+
 type RegionBucketKey = (usize, usize, Option<(String, bool)>);
 
 pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
@@ -464,6 +477,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     }
     let mut construction_read = false;
     let mut missing_read = false;
+    let mut shared_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -481,38 +495,95 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             empty_queries.push(operation(leaf, ".imprint")?.to_owned());
             continue;
         }
-        if ids.is_empty() || ids.len() != leaves.len() {
-            return Err(
-                "a sketch-region query needs one boundary description per deterministic region"
-                    .into(),
-            );
+        if let ([_, _, ..], [leaf]) = (ids, leaves.as_slice()) {
+            let beside = match stretch::beside(leaf, &sketches, &mut recovery) {
+                Err(reason) if reason == BUDGET_LOSS => return Err(reason),
+                Ok(beside) if beside.len() == ids.len() => beside,
+                _ => return Err(ONE_DESCRIPTION.into()),
+            };
+            shared_read = true;
+            faces.extend(ids.iter().zip(beside.into_iter().map(Pick::Read)));
+            continue;
         }
-        faces.extend(ids.iter().zip(leaves));
+        if ids.is_empty() || ids.len() != leaves.len() {
+            return Err(ONE_DESCRIPTION.into());
+        }
+        faces.extend(ids.iter().zip(leaves.into_iter().map(Pick::Query)));
     }
-    faces.extend(unnamed.iter().map(|(name, leaf)| (name, leaf.clone())));
-    for (pick, resolved) in faces {
+    faces.extend(
+        unnamed
+            .iter()
+            .map(|(name, leaf)| (name, Pick::Query(leaf.clone()))),
+    );
+    let mut shared: Vec<(&Value, Vec<FaceRegion>, String)> = Vec::new();
+    let mut faces = VecDeque::from(faces);
+    loop {
+        let (id, read) = if let Some(next) = faces.pop_front() {
+            next
+        } else if let Some((id, beside, reason)) = shared.pop() {
+            // Each id is a region of its own, so an edge between several regions names the one
+            // that no other pick names.
+            recovery
+                .budget
+                .work(regions.len().saturating_mul(beside.len()))?;
+            let none = BTreeSet::new();
+            let conic = conic_entities.as_ref().unwrap_or(&none);
+            let mut free = beside.into_iter().filter(|face| {
+                !regions
+                    .iter()
+                    .any(|known| same_region(known, &face.region, conic))
+            });
+            match (free.next(), free.next()) {
+                (Some(face), None) => {
+                    shared_read = true;
+                    (id, Pick::Read(face))
+                }
+                _ => (id, Pick::Unread(reason)),
+            }
+        } else {
+            break;
+        };
         recovery.budget.work(1)?;
-        let pick = pick
+        let pick = id
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or("a sketch-region id is missing")?;
-        let face = match face_region(&resolved, &sketches, &mut recovery) {
-            Err(reason) if reason == construction::REFUSAL => {
-                construction::face(&resolved, &sketches, &mut recovery)
-                    .inspect(|_| construction_read = true)
-            }
-            Err(reason) if reason == NO_SOURCE_CURVE => {
-                missing::face(&resolved, inputs, &sketches, &mut recovery)
-                    .inspect(|_| missing_read = true)
-                    .map_err(|failed| {
-                        if failed == BUDGET_LOSS {
-                            failed
-                        } else {
-                            reason
+        let face = match read {
+            Pick::Read(face) => Ok(face),
+            Pick::Unread(reason) => Err(reason),
+            Pick::Query(resolved) => {
+                let face = match face_region(&resolved, &sketches, &mut recovery) {
+                    Err(reason) if reason == construction::REFUSAL => {
+                        construction::face(&resolved, &sketches, &mut recovery)
+                            .inspect(|_| construction_read = true)
+                    }
+                    Err(reason) if reason == NO_SOURCE_CURVE => {
+                        missing::face(&resolved, inputs, &sketches, &mut recovery)
+                            .inspect(|_| missing_read = true)
+                            .map_err(|failed| {
+                                if failed == BUDGET_LOSS {
+                                    failed
+                                } else {
+                                    reason
+                                }
+                            })
+                    }
+                    face => face,
+                };
+                match face {
+                    Err(reason) if reason != BUDGET_LOSS && !ids_absent => {
+                        match stretch::beside(&resolved, &sketches, &mut recovery) {
+                            Ok(beside) if beside.len() > 1 => {
+                                shared.push((id, beside, reason));
+                                continue;
+                            }
+                            Err(over) if over == BUDGET_LOSS => Err(over),
+                            _ => Err(reason),
                         }
-                    })
+                    }
+                    face => face,
+                }
             }
-            face => face,
         };
         let face = match face {
             Ok(face) => face,
@@ -596,6 +667,15 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                 sketch.as_str(),
                 crate::loss::OnshapeLossCode::RegionConstructionAssumed,
                 "a sketch-region query names a curve that is construction geometry now; it is read as the present region that borders its other curves on the stated sides",
+            );
+        }
+    }
+    if shared_read {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionSharedEdgeAssumed,
+                "a sketch-region query lists an edge that borders several regions; the count of its deterministic ids and the other queries select its regions",
             );
         }
     }
