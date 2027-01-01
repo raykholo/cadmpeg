@@ -1126,20 +1126,30 @@ impl Net {
             })
             .collect();
         for (of, cycle) in inners {
-            let half = *cycle.first().ok_or(BUDGET_LOSS)?;
-            let [from, to] = self.piece(half)?.0.range;
-            let witness = self.point(half, from + (to - from) / 2.0)?;
-            let mut holder: Option<(f64, usize)> = None;
-            for (index, (area, other, ring, _)) in outers.iter().enumerate() {
-                recovery.budget.work(ring.edges.len())?;
-                if *other != of
-                    && holder.is_none_or(|(least, _)| *area < least)
-                    && ring.contains(witness)
-                {
-                    holder = Some((*area, index));
+            let mut held = Vec::new();
+            for (half, share) in [(cycle.first(), 0.5), (cycle.get(cycle.len() / 2), 0.2)] {
+                let half = *half.ok_or(BUDGET_LOSS)?;
+                let [from, to] = self.piece(half)?.0.range;
+                let witness = self.point(half, from + (to - from) * share)?;
+                let mut holder: Option<(f64, usize)> = None;
+                for (index, (area, other, ring, _)) in outers.iter().enumerate() {
+                    recovery.budget.work(ring.edges.len())?;
+                    if *other != of
+                        && holder.is_none_or(|(least, _)| *area < least)
+                        && ring.contains(witness)
+                    {
+                        holder = Some((*area, index));
+                    }
                 }
+                held.push(holder.map(|(_, index)| index));
             }
-            if let Some((_, index)) = holder {
+            let [holder, second] = held.as_slice() else {
+                return Err(BUDGET_LOSS.into());
+            };
+            if holder != second {
+                return Err("the region around an inner loop of the sketch is not certain".into());
+            }
+            if let Some(index) = *holder {
                 faces.get_mut(index).ok_or(BUDGET_LOSS)?.holes.push(cycle);
             }
         }
