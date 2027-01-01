@@ -33,8 +33,56 @@ struct Wall {
     sides: Vec<Side>,
 }
 
-/// A face that a line along the sketch normal must miss: its extent in the sketch.
-type Shadow = [[f64; 2]; 2];
+/// A face with no reading: its extent in the sketch and along the sketch normal.
+type Shadow = [[f64; 3]; 2];
+
+/// What a line along the sketch normal meets in a body.
+#[derive(Default)]
+struct Line {
+    hits: Vec<f64>,
+    /// The parts of the line where the stored faces do not decide that.
+    blind: Spans,
+}
+
+impl Line {
+    /// The parts of the line in the body, outside one part that holds every blind part.
+    fn spans(mut self) -> Option<(Spans, Option<[f64; 2]>)> {
+        self.hits.sort_by(f64::total_cmp);
+        let hull = self
+            .blind
+            .into_iter()
+            .reduce(|known, part| [known[0].min(part[0]), known[1].max(part[1])])
+            .map(|[low, high]| [low - CLEAR, high + CLEAR]);
+        let Some([low, high]) = hull else {
+            return self
+                .hits
+                .len()
+                .is_multiple_of(2)
+                .then(|| (pairs(&self.hits), None));
+        };
+        // Each end of the line lies outside the body.
+        let mut below: Vec<f64> = self.hits.iter().copied().filter(|at| *at < low).collect();
+        if !below.len().is_multiple_of(2) {
+            below.push(low);
+        }
+        let mut above: Vec<f64> = self.hits.iter().copied().filter(|at| *at > high).collect();
+        if !above.len().is_multiple_of(2) {
+            above.insert(0, high);
+        }
+        let mut spans = pairs(&below);
+        spans.extend(pairs(&above));
+        Some((spans, Some([low, high])))
+    }
+}
+
+fn pairs(ends: &[f64]) -> Spans {
+    ends.chunks_exact(2)
+        .filter_map(|pair| match pair {
+            [from, to] => Some([*from, *to]),
+            _ => None,
+        })
+        .collect()
+}
 
 /// The faces of one body.
 struct Body {
@@ -52,11 +100,13 @@ fn shadow(face: &Value, sketch: &Plane) -> Mapping<Shadow> {
         )
     };
     let [low, high] = [corner("minCorner")?, corner("maxCorner")?];
-    let mut extent = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
+    let mut extent = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
     for x in [low[0], high[0]] {
         for y in [low[1], high[1]] {
             for z in [low[2], high[2]] {
-                for (axis, at) in sketch.flat([x, y, z]).into_iter().enumerate() {
+                let [u, v] = sketch.flat([x, y, z]);
+                let corner = [u, v, sketch.height([x, y, z])];
+                for (axis, at) in corner.into_iter().enumerate() {
                     extent[0][axis] = extent[0][axis].min(at);
                     extent[1][axis] = extent[1][axis].max(at);
                 }
@@ -136,16 +186,18 @@ impl Body {
         Ok(read)
     }
 
-    /// The parts of the sketch normal through `point` that lie in the body; none where the
-    /// stored faces do not decide them.
-    fn spans(&self, sketch: &Plane, point: [f64; 2]) -> Option<Spans> {
-        if self.shadows.iter().any(|[low, high]| {
-            (0..2).all(|axis| point[axis] >= low[axis] - CLEAR && point[axis] <= high[axis] + CLEAR)
-        }) {
-            return None;
+    /// The parts of the sketch normal through `point` that lie in the body, and the part where the
+    /// stored faces do not decide them; none where they contradict one another.
+    fn spans(&self, sketch: &Plane, point: [f64; 2]) -> Option<(Spans, Option<[f64; 2]>)> {
+        let mut line = Line::default();
+        for [low, high] in &self.shadows {
+            if (0..2)
+                .all(|axis| point[axis] >= low[axis] - CLEAR && point[axis] <= high[axis] + CLEAR)
+            {
+                line.blind.push([low[2], high[2]]);
+            }
         }
         let start = sketch.lift(point);
-        let mut hits = Vec::new();
         for wall in &self.walls {
             let rate = super::dot(sketch.normal, wall.plane.normal);
             let at = -wall.plane.height(start) / rate;
@@ -153,25 +205,16 @@ impl Body {
             for (part, normal) in hit.iter_mut().zip(sketch.normal) {
                 *part += at * normal;
             }
-            if encloses(&wall.sides, wall.plane.flat(hit))? {
-                hits.push(at);
+            match encloses(&wall.sides, wall.plane.flat(hit)) {
+                Some(true) => line.hits.push(at),
+                Some(false) => {}
+                None => line.blind.push([at, at]),
             }
         }
         for round in &self.rounds {
-            hits.extend(round.hits(start, sketch.normal)?);
+            round.meet(start, sketch.normal, &mut line);
         }
-        hits.sort_by(f64::total_cmp);
-        if !hits.len().is_multiple_of(2) {
-            return None;
-        }
-        Some(
-            hits.chunks_exact(2)
-                .filter_map(|pair| match pair {
-                    [from, to] => Some([*from, *to]),
-                    _ => None,
-                })
-                .collect(),
-        )
+        line.spans()
     }
 }
 
@@ -334,6 +377,8 @@ fn points(net: &Net, face: usize) -> Mapping<[Vec<[f64; 2]>; 2]> {
 struct Sample {
     before: Spans,
     changed: Spans,
+    /// The parts of the line that the stored faces do not decide.
+    blind: Spans,
 }
 
 /// The regions whose material the step changes: it adds to `before`, or removes from it.
@@ -358,10 +403,12 @@ pub(super) fn selected(
         .chain(&after)
         .map(|body| body.walls.len() + body.rounds.len() + body.shadows.len())
         .sum::<usize>();
-    let on = |bodies: &[Body], point| -> Option<Spans> {
+    let on = |bodies: &[Body], point, blind: &mut Spans| -> Option<Spans> {
         let mut spans = Vec::new();
         for body in bodies {
-            spans.extend(body.spans(sketch, point)?);
+            let (inside, hidden) = body.spans(sketch, point)?;
+            spans.extend(inside);
+            blind.extend(hidden);
         }
         Some(union(spans))
     };
@@ -370,15 +417,23 @@ pub(super) fn selected(
         let mut samples = Vec::new();
         let [interior, rim] = points(net, face)?;
         let inner = interior.len();
+        let mut clear = 0;
         for (index, point) in interior.into_iter().chain(rim).enumerate() {
-            if index < inner && samples.len() == SAMPLES {
+            if index < inner && clear == SAMPLES {
                 continue;
             }
             recovery.budget.work(faces)?;
-            let (Some(before), Some(after)) = (on(&before, point), on(&after, point)) else {
+            let mut blind = Vec::new();
+            let (Some(before), Some(after)) = (
+                on(&before, point, &mut blind),
+                on(&after, point, &mut blind),
+            ) else {
                 continue;
             };
-            let [changed, other] = [without(&after, &before), without(&before, &after)];
+            let blind = union(blind);
+            clear += usize::from(blind.is_empty());
+            let [changed, other] = [without(&after, &before), without(&before, &after)]
+                .map(|parts| without(&parts, &blind));
             let (changed, other) = if adds {
                 (changed, other)
             } else {
@@ -387,7 +442,11 @@ pub(super) fn selected(
             if !other.is_empty() {
                 return Err("the step changes material against its operation".into());
             }
-            samples.push(Sample { before, changed });
+            samples.push(Sample {
+                before,
+                changed,
+                blind,
+            });
         }
         read.push(samples);
     }
@@ -404,6 +463,14 @@ pub(super) fn selected(
         // The step can change only the free part, or the solid part, of its reach.
         let mut shown = None;
         for sample in samples {
+            // A part that is not decided matters only where the step can reach.
+            if sample
+                .blind
+                .iter()
+                .any(|[from, to]| *from < reach[1] && *to > reach[0])
+            {
+                continue;
+            }
             let solid = without(&vec![reach], &without(&vec![reach], &sample.before));
             let open = if adds {
                 without(&vec![reach], &sample.before)
@@ -427,4 +494,34 @@ pub(super) fn selected(
         }
     }
     Ok(selected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_keeps_what_it_meets_outside_the_part_that_no_face_decides() {
+        let line = |hits: &[f64], blind: &[[f64; 2]]| {
+            Line {
+                hits: hits.to_vec(),
+                blind: blind.to_vec(),
+            }
+            .spans()
+        };
+        assert_eq!(
+            line(&[8.0, 1.0, 3.0, 5.0], &[]),
+            Some((vec![[1.0, 3.0], [5.0, 8.0]], None))
+        );
+        assert_eq!(line(&[1.0, 3.0, 5.0], &[]), None);
+        // The body runs from 5 into the undecided part, and from there to 30.
+        let hull = [20.0 - CLEAR, 22.0 + CLEAR];
+        assert_eq!(
+            line(&[30.0, 1.0, 3.0, 5.0, 21.5], &[[20.0, 20.0], [21.0, 22.0]]),
+            Some((
+                vec![[1.0, 3.0], [5.0, hull[0]], [hull[1], 30.0]],
+                Some(hull)
+            ))
+        );
+    }
 }

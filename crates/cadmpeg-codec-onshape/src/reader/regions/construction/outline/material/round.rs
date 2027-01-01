@@ -7,7 +7,7 @@ use std::f64::consts::{PI, TAU};
 use serde_json::Value;
 
 use super::super::{dot, gap, Plane, NEAR, SQUARE};
-use super::CLEAR;
+use super::{Line, CLEAR};
 use crate::reader::topology::{cross, sub, unit, vector};
 use crate::reader::{number, rows, text, Mapping};
 
@@ -22,8 +22,9 @@ const TOUCHING: f64 = 1e-6;
 /// The paths along which a face counts its edges: how far each turns, in millimetres, for each
 /// millimetre along the axis. Another path serves where one runs through the end of an edge.
 const PATHS: [f64; 4] = [0.0, 0.31, -0.23, 0.47];
-/// A path this close to the end of an edge, in radians, runs through it.
-const THROUGH: f64 = 1e-6;
+/// A path this close to the end of an edge, in radians, runs through it. The stored ends of the
+/// edges at one corner can lie this far apart.
+const THROUGH: f64 = 1e-4;
 const UNTRACED: &str = "an edge of a stored cylinder cannot be followed";
 
 /// A surface that a cylinder face can meet at an edge.
@@ -105,7 +106,8 @@ fn settle(surfaces: [&Surface; 2], mut point: [f64; 3]) -> Mapping<([f64; 3], [f
     Err(UNTRACED.into())
 }
 
-/// Points along the crossing of two surfaces from `start` through `middle` to `end`.
+/// Points along the crossing of two surfaces from `start` through `middle` to `end`. The surfaces
+/// can touch at the ends, so the way starts in the middle.
 fn trace(surfaces: [&Surface; 2], [start, middle, end]: [[f64; 3]; 3]) -> Mapping<Vec<[f64; 3]>> {
     for point in [start, middle, end] {
         for surface in surfaces {
@@ -115,34 +117,41 @@ fn trace(surfaces: [&Surface; 2], [start, middle, end]: [[f64; 3]; 3]) -> Mappin
         }
     }
     let step = surfaces[0].step().min(surfaces[1].step());
-    if apart(start, middle) <= step && apart(middle, end) <= step {
+    let near = [start, end].map(|point| apart(point, middle) <= step);
+    if near == [true, true] {
         return Ok(vec![start, middle, end]);
     }
     let closed = apart(start, end) <= NEAR;
-    if !closed && apart(start, end) <= 2.0 * step {
+    if near != [false, false] || !closed && apart(start, end) <= 2.0 * step {
         return Err(UNTRACED.into());
     }
-    for sense in [1.0, -1.0] {
-        let mut points = vec![start];
-        let (mut at, mut run) = settle(surfaces, start)?;
-        let mut halfway = false;
+    let leg = |sense: f64| -> Mapping<(bool, Vec<[f64; 3]>)> {
+        let mut points = Vec::new();
+        let (mut at, mut run) = settle(surfaces, middle)?;
         while points.len() < MOST {
             let ahead = std::array::from_fn(|axis| at[axis] + sense * step * run[axis]);
             (at, run) = settle(surfaces, ahead)?;
-            halfway |= apart(at, middle) <= step;
-            if apart(at, end) <= step {
-                if halfway {
-                    points.push(end);
-                    return Ok(points);
-                }
-                if !closed {
-                    break;
-                }
-            }
             points.push(at);
+            if apart(at, start) <= step {
+                return Ok((true, points));
+            }
+            if apart(at, end) <= step {
+                return Ok((false, points));
+            }
         }
+        Err(UNTRACED.into())
+    };
+    let [(first, back), (second, ahead)] = [leg(-1.0)?, leg(1.0)?];
+    if first == second && !closed {
+        return Err(UNTRACED.into());
     }
-    Err(UNTRACED.into())
+    let [from, to] = if first { [start, end] } else { [end, start] };
+    Ok(std::iter::once(from)
+        .chain(back.into_iter().rev())
+        .chain(std::iter::once(middle))
+        .chain(ahead)
+        .chain(std::iter::once(to))
+        .collect())
 }
 
 /// The middle and the half length of the part of a line inside a cylinder; none where it misses.
@@ -262,13 +271,13 @@ impl Round {
         Some(count)
     }
 
-    /// The distances from `start` along the unit vector `run` at which the line meets the face;
-    /// none where the face does not decide them.
-    pub(super) fn hits(&self, start: [f64; 3], run: [f64; 3]) -> Option<Vec<f64>> {
+    /// Adds to `line` the distances from `start` along the unit vector `run` at which it meets the
+    /// face, and the parts where the face does not decide that.
+    pub(super) fn meet(&self, start: [f64; 3], run: [f64; 3], line: &mut Line) {
         // A line that grazes the cylinder can count as a miss or as two hits.
         let wide = chord(&self.across, self.radius + CLEAR, start, run);
-        let Some((middle, _)) = wide else {
-            return Some(Vec::new());
+        let Some((middle, wide)) = wide else {
+            return;
         };
         let held = |at: f64| {
             let point = std::array::from_fn(|axis| start[axis] + at * run[axis]);
@@ -276,17 +285,20 @@ impl Round {
             self.holds(y.atan2(x), self.across.height(point))
         };
         let deep = chord(&self.across, (self.radius - CLEAR).max(0.0), start, run);
-        if deep.is_none() {
-            return (held(middle) == Some(false)).then(Vec::new);
-        }
-        let (middle, half) = chord(&self.across, self.radius, start, run)?;
-        let mut hits = Vec::new();
+        let exact = chord(&self.across, self.radius, start, run).filter(|_| deep.is_some());
+        let Some((middle, half)) = exact else {
+            if held(middle) != Some(false) {
+                line.blind.push([middle - wide, middle + wide]);
+            }
+            return;
+        };
         for at in [middle - half, middle + half] {
-            if held(at)? {
-                hits.push(at);
+            match held(at) {
+                Some(true) => line.hits.push(at),
+                Some(false) => {}
+                None => line.blind.push([at, at]),
             }
         }
-        Some(hits)
     }
 }
 
@@ -372,7 +384,9 @@ mod tests {
     }
 
     fn up(round: &Round, x: f64, y: f64) -> Option<Vec<f64>> {
-        round.hits([x, y, 0.0], [0.0, 0.0, 1.0])
+        let mut line = Line::default();
+        round.meet([x, y, 0.0], [0.0, 0.0, 1.0], &mut line);
+        line.blind.is_empty().then_some(line.hits)
     }
 
     fn close(hits: Option<Vec<f64>>, expected: &[f64]) -> bool {
