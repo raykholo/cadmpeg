@@ -97,6 +97,47 @@ fn rotated_ellipse_endpoints_near_extrema_keep_crossing_parity() {
 }
 
 #[test]
+fn a_point_level_with_a_tangent_arc_end_stays_inside() {
+    // A column of half width 2 with a rounded arm on its right between the heights -r and r.
+    let radius = 3.4875_f64;
+    let nudged =
+        |value: f64, steps: i64| f64::from_bits(value.to_bits().wrapping_add_signed(steps));
+    let line = |name: &str, [a, b]: [f64; 2], [c, d]: [f64; 2]| {
+        edge(
+            name,
+            &json!({"kind":"line","start":{"u":a,"v":b},"end":{"u":c,"v":d}}),
+        )
+    };
+    for turn in -4..=4 {
+        for lift in -4..=4 {
+            let arc = edge(
+                "arc",
+                &json!({"kind":"arc","center":{"u":7.75,"v":0.0},"radius":radius,
+                    "start_angle":nudged(-FRAC_PI_2, turn),"end_angle":nudged(FRAC_PI_2, turn)}),
+            );
+            let ring = Ring {
+                edges: vec![
+                    (line("low", [2.0, -9.0], [2.0, -radius]), false),
+                    (line("under", [2.0, -radius], arc.a), false),
+                    (line("over", arc.b, [2.0, radius]), false),
+                    (line("high", [2.0, radius], [2.0, 9.0]), false),
+                    (line("top", [2.0, 9.0], [-2.0, 9.0]), false),
+                    (line("left", [-2.0, 9.0], [-2.0, -9.0]), false),
+                    (line("bottom", [-2.0, -9.0], [2.0, -9.0]), false),
+                    (arc, false),
+                ],
+            };
+            for level in [-radius, radius] {
+                let v = nudged(level, lift);
+                assert!(ring.contains([0.0, v]), "turn {turn}, height {v:e}");
+                assert!(!ring.contains([-3.0, v]), "turn {turn}, height {v:e}");
+                assert!(!ring.contains([12.0, v]), "turn {turn}, height {v:e}");
+            }
+        }
+    }
+}
+
+#[test]
 fn isolation_projections_keep_roundoff_near_translated_contacts_unproven() {
     let origin = 1_000_000_000.0;
     let arc = edge(

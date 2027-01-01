@@ -3710,9 +3710,13 @@ impl Ring {
             let ([ax, ay], [bx, by]) = conic.vectors();
             let radius = ay.hypot(by);
             let level = (point_y - cy) / radius;
-            if level.abs() > 1.0 || edge.closed && level.abs() == 1.0 {
+            let extreme = cy + radius.copysign(level);
+            if level.abs() > 1.0 && ray_heights(point_y, extreme, extreme).0 != 0.0
+                || edge.closed && level.abs() == 1.0
+            {
                 continue;
             }
+            let level = level.clamp(-1.0, 1.0);
             let phase = by.atan2(ay);
             let [from, to] = edge.range;
             let mut stops = vec![from];
@@ -3725,22 +3729,31 @@ impl Ring {
                 }
             }
             stops.push(to);
+            let [_, start_y] = edge.a;
+            let [_, end_y] = edge.b;
+            let height = |at: f64| {
+                if at == from {
+                    start_y
+                } else if at == to {
+                    end_y
+                } else {
+                    cy + ay * at.cos() + by * at.sin()
+                }
+            };
+            // An arc that starts or ends at its highest or lowest point turns there only once.
+            let flat =
+                |at: f64, end: f64| ray_heights(point_y, height(at), height(end)) == (0.0, 0.0);
+            if matches!(stops.as_slice(), [start, turn, _, ..] if flat(*start, *turn)) {
+                stops.remove(1);
+            }
+            if matches!(stops.as_slice(), [.., _, turn, end] if flat(*turn, *end)) {
+                stops.remove(stops.len() - 2);
+            }
             for pair in stops.windows(2) {
                 let [lo, hi] = pair else {
                     continue;
                 };
-                let [_, start_y] = edge.a;
-                let [_, end_y] = edge.b;
-                let ya = if *lo == from {
-                    start_y
-                } else {
-                    cy + ay * lo.cos() + by * lo.sin()
-                };
-                let yb = if *hi == to {
-                    end_y
-                } else {
-                    cy + ay * hi.cos() + by * hi.sin()
-                };
+                let [ya, yb] = [height(*lo), height(*hi)];
                 let (da, db) = ray_heights(point_y, ya, yb);
                 if (da > 0.0) == (db > 0.0) || da == 0.0 && *lo != from || db == 0.0 && *hi != to {
                     continue;
