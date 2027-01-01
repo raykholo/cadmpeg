@@ -998,6 +998,8 @@ fn word_before_handle_run(r: &Reader<'_>) -> bool {
 /// Whether the values of a curved reference stand at `at`: its box, point and unit normal (ten f64),
 /// an f64, u16 `0`, five f64 and a flag byte before the next object.
 fn curved_reference_at(r: &Reader<'_>, at: usize) -> bool {
+    /// How far the length of a stored unit normal can be from one.
+    const UNIT_NORMAL_TOLERANCE: f64 = 1e-9;
     const PLANE: usize = 8 * 10;
     const NORMAL: usize = 8 * 7;
     const GAP: usize = PLANE + 8;
@@ -1013,7 +1015,7 @@ fn curved_reference_at(r: &Reader<'_>, at: usize) -> bool {
     ) else {
         return false;
     };
-    (x.hypot(y).hypot(z) - 1.0).abs() < 1e-9
+    (x.hypot(y).hypot(z) - 1.0).abs() < UNIT_NORMAL_TOLERANCE
         && value(PLANE).is_some_and(f64::is_normal)
         && r.zeros(gap_at, 2)
         && r.byte(flag_at).is_ok_and(|flag| flag <= 1)
