@@ -330,10 +330,18 @@ fn records(
             .flat_map(|ends| [ends.start.as_str(), ends.end.as_str()])
             .map(str::to_owned)
             .collect();
+        let loose: Vec<(&str, [f64; 3])> = vertices
+            .iter()
+            .filter(|(native, _)| !used.contains(&id("vertex", native)))
+            .filter_map(|(native, place)| Some((*native, (*place)?)))
+            .collect();
+        let faces = optional_rows(body, "faces")?;
+        let tips = boundaries::cone_tips(faces, &loose);
+        let tipped: BTreeSet<&str> = tips.values().copied().collect();
         for vertex in optional_rows(body, "vertices")? {
             let native = text(vertex, "id")?;
             let vertex_id = id("vertex", native);
-            if !used.contains(&vertex_id) {
+            if !used.contains(&vertex_id) && !tipped.contains(native) {
                 members.push(json!({"kind":"free_vertex","id":vertex_id}));
                 if body.get("type").and_then(Value::as_str) != Some("POINT") {
                     report.push_coded(
@@ -366,7 +374,7 @@ fn records(
             &mut topology.shells,
             json!({"id":shell,"region":region,"members":members,"unstated":"members"}),
         )?;
-        for face in optional_rows(body, "faces")? {
+        for face in faces {
             let face_native = text(face, "id")?;
             let face_id = id("face", face_native);
             name(
@@ -379,7 +387,14 @@ fn records(
                 &mut topology.surfaces,
                 json!({"id":surface_id,"geometry":retained_carrier(surface, face_native, true, report, assumed)}),
             )?;
-            let loops = boundaries::face_loops(face, &mut topology, &edges, report, assumed)?;
+            let loops = boundaries::face_loops(
+                face,
+                &mut topology,
+                &edges,
+                tips.get(face_native).copied(),
+                report,
+                assumed,
+            )?;
             add(
                 &mut topology.faces,
                 json!({"id":face_id,"shell":shell,"surface":surface_id,

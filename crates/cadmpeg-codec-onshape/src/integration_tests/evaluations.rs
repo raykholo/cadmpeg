@@ -300,6 +300,50 @@ fn rollback_missing_edge_keeps_only_the_proven_loops() {
 }
 
 #[test]
+fn a_loop_without_edges_on_a_cone_is_its_tip() {
+    // The cone has radius 2 mm at height 2 mm and a half angle of 45 degrees.
+    let cone = |vertices: Value| {
+        json!([{"id":"spike","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"side","orientation":true,
+                "surface":{"type":"CONE","origin":[0.0,0.0,0.002],"axis":[0.0,0.0,1.0],
+                    "radius":0.002,"halfAngle":std::f64::consts::FRAC_PI_4},
+                "loops":[{"isOuter":false,"coedges":[]},
+                    {"isOuter":true,"coedges":[{"edgeId":"rim","orientation":true}]}]}]}])
+    };
+    for (vertices, whole) in [
+        (json!([{"id":"tip","point":[0.0,0.0,0.0]}]), true),
+        (json!([{"id":"tip","point":[0.0,0.0,0.001]}]), false),
+        (json!([]), false),
+    ] {
+        let result = decode(&bundle(&[cone(vertices.clone())]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{vertices}");
+        let loops: Vec<Value> = records
+            .loops
+            .iter()
+            .map(|row| json::to_value(row).unwrap()["boundary"]["kind"].clone())
+            .collect();
+        assert_eq!(loops.contains(&json!("vertex")), whole, "{vertices}");
+        assert_eq!(loops.len(), 1 + usize::from(whole), "{vertices}");
+        let shell = json::to_value(&records.shells[0]).unwrap();
+        let free = shell["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|member| member["kind"] == "free_vertex");
+        assert_eq!(free, vertices.as_array().unwrap().len() == 1 && !whole);
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
 fn rollback_point_body_has_a_free_vertex_shell() {
     let state =
         json!([{"id":"point-body","type":"POINT","vertices":[{"id":"tip","point":[0.0,0.0,0.0]}]}]);

@@ -2613,6 +2613,11 @@ decode, with the subject `Part Studio rollback states`, when a state uses it:
 - A cone takes its stored `axis` as the cone axis, `radius` at `origin`, and
   `halfAngle` as the angle at which the section radius grows along `axis`
   (ONSHAPE-032). Loss: `onshape/history.evaluation-cone-axis-assumed`.
+- A cone face that reaches the tip of the cone stores one loop with an empty
+  `coedges` list. The body stores the tip as a vertex that no edge names. The
+  reader takes that vertex as the boundary of the loop where it is the only such
+  vertex within 1e-6 mm of the point where the radius is zero. Without that
+  vertex, the face boundary stays partial.
 - A torus takes its stored `axis` as the axis of revolution and `origin` as the
   center (ONSHAPE-032). Loss: `onshape/history.evaluation-torus-axis-assumed`.
 
