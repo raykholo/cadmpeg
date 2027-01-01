@@ -218,49 +218,62 @@ impl Body {
     }
 }
 
-/// Whether the loops `sides` enclose `point`; none where it lies too near to one of them.
+/// The directions, in radians, in which a face counts its edges. Another direction serves where one
+/// runs through a corner.
+const RAYS: [f64; 4] = [0.0, 0.7, 1.9, 2.6];
+
+/// Whether the loops `sides` enclose `point`; none where it lies too near to one.
 fn encloses(sides: &[Side], point: [f64; 2]) -> Option<bool> {
+    if sides.iter().any(|side| side.distance(point) <= CLEAR) {
+        return None;
+    }
+    RAYS.into_iter().find_map(|ray| crosses(sides, point, ray))
+}
+
+/// Whether the ray from `point` in the direction `ray` meets the loops an odd number of times; none
+/// where it runs through a corner.
+fn crosses(sides: &[Side], point: [f64; 2], ray: f64) -> Option<bool> {
+    let (sin, cos) = ray.sin_cos();
+    // The ray is the first axis.
+    let turned = |at: [f64; 2]| {
+        let [x, y] = [at[0] - point[0], at[1] - point[1]];
+        [x * cos + y * sin, y * cos - x * sin]
+    };
     let mut inside = false;
     for side in sides {
-        if side.distance(point) <= CLEAR {
-            return None;
-        }
-        match side {
-            Side::Line([a, b]) => {
-                if (a[1] > point[1]) != (b[1] > point[1])
-                    && a[0] + (point[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > point[0]
-                {
-                    inside = !inside;
-                }
-            }
+        let ends = match side {
+            Side::Line(ends) => *ends,
             Side::Arc {
                 center,
                 radius,
                 from,
                 sweep,
             } => {
-                // The chord of the arc, then the part between the chord and the arc.
-                let end = |angle: f64| {
-                    [
-                        center[0] + radius * angle.cos(),
-                        center[1] + radius * angle.sin(),
-                    ]
-                };
-                let [a, b] = [end(*from), end(from + sweep)];
                 let round = super::gap(*center, point) < *radius;
                 if *sweep >= TAU {
                     inside ^= round;
                     continue;
                 }
-                if (a[1] > point[1]) != (b[1] > point[1])
-                    && a[0] + (point[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > point[0]
-                {
-                    inside = !inside;
-                }
+                // The chord of the arc, then the part between the chord and the arc.
+                let ends = [*from, from + sweep].map(|angle| {
+                    [
+                        center[0] + radius * angle.cos(),
+                        center[1] + radius * angle.sin(),
+                    ]
+                });
+                let [a, b] = ends;
                 // A counterclockwise arc runs on the right of its chord.
                 let left = (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
                 inside ^= round && left < 0.0;
+                ends
             }
+        };
+        let [a, b] = ends.map(turned);
+        if a[1].abs().min(b[1].abs()) <= NEAR {
+            return None;
+        }
+        if (a[1] > 0.0) != (b[1] > 0.0) && a[0] - a[1] / (b[1] - a[1]) * (b[0] - a[0]) > 0.0 {
+            inside = !inside;
         }
     }
     Some(inside)
@@ -523,5 +536,40 @@ mod tests {
                 Some(hull)
             ))
         );
+    }
+
+    #[test]
+    fn a_face_counts_its_edges_in_a_direction_that_meets_no_corner() {
+        // A square with corners on both axes. Each edge states its own copy of a corner.
+        let off = 1e-15;
+        let sides = [
+            Side::Line([[2.0, off], [0.0, 2.0]]),
+            Side::Line([[0.0, 2.0], [-2.0, off]]),
+            Side::Line([[-2.0, -off], [0.0, -2.0]]),
+            Side::Line([[0.0, -2.0], [2.0, -off]]),
+        ];
+        assert_eq!(crosses(&sides, [0.5, 0.0], 0.0), None);
+        assert_eq!(encloses(&sides, [0.5, 0.0]), Some(true));
+        assert_eq!(encloses(&sides, [-3.0, 0.0]), Some(false));
+        assert_eq!(encloses(&sides, [1.0, 1.0]), None);
+    }
+
+    #[test]
+    fn a_chord_under_the_point_does_not_hide_it_from_its_arc() {
+        // The upper half disc of radius 2, with its chord in two pieces.
+        let sides = [
+            Side::Arc {
+                center: [0.0, 0.0],
+                radius: 2.0,
+                from: 0.0,
+                sweep: std::f64::consts::PI,
+            },
+            Side::Line([[-2.0, 0.0], [0.5, 0.0]]),
+            Side::Line([[0.5, 0.0], [2.0, 0.0]]),
+        ];
+        assert_eq!(encloses(&sides, [0.0, 1.0]), Some(true));
+        assert_eq!(encloses(&sides, [0.0, -1.0]), Some(false));
+        assert_eq!(encloses(&sides, [-3.0, 0.0]), Some(false));
+        assert_eq!(encloses(&sides, [1.8, 1.8]), Some(false));
     }
 }
