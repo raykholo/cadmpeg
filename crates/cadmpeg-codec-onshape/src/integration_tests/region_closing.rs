@@ -674,6 +674,68 @@ fn a_vertex_on_a_face_edge_names_a_part_of_a_circle() {
     }
 }
 
+/// The line at x = 8 mm divides the face. The query names one side of it by the end edge of the
+/// outline that the face keeps. The stored face edges run counterclockwise.
+#[test]
+fn an_edge_of_the_sketched_face_names_the_region_beside_it() {
+    let beside = |curve: &str, trim: bool, side: i64| {
+        let mut edge = listed("side-sketch", "divider", &[]);
+        if trim {
+            edge["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":[]}]);
+        }
+        edge["derivedFrom"] = json!({"entityType":"EDGE","historyType":"CREATION",
+            "queryType":"CAP_EDGE","isStart":false,"operationId":["raised-plate.opExtrude"],
+            "disambiguationData":[{"disambiguationType":"ORIGINAL_DEPENDENCY","originals":[
+                {"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+                    "operationId":["drawn-profile.wireOp"],"sketchEntityId":curve}]}]});
+        region("side-sketch", &edge, side)
+    };
+    for (curve, edge) in [("outline.side1", "rim1"), ("outline.side3", "rim3")] {
+        let result = on_face_with(OnFace::Divider, &beside(curve, false, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("divider", false),
+                ("face-edge/rim0", true),
+                ("face-edge/rim2", true),
+                (&format!("face-edge/{edge}"), false),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{curve}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        assert!(has(&result, OnshapeLossCode::RegionArrangementAssumed));
+        review::validate(result);
+    }
+    let part = "a part of an edge of the sketched face";
+    for (form, query, reason) in [
+        (
+            OnFace::Divider,
+            beside("outline.side1", false, -1),
+            "no bounded region lies on the stated side of the face edge",
+        ),
+        (OnFace::Divider, beside("outline.side0", false, 1), part),
+        (OnFace::Divider, beside("outline.side1", true, 1), part),
+        (
+            OnFace::Divider,
+            beside("outline.gone", false, 1),
+            "has no resolved geometry",
+        ),
+        (
+            OnFace::Traced,
+            beside("outline.side0", false, 1),
+            "a sketch curve covers the face edge",
+        ),
+        (
+            OnFace::NotImprinted,
+            beside("outline.side1", false, 1),
+            "no edge of the sketched face runs along",
+        ),
+    ] {
+        let result = on_face_with(form, &query);
+        assert!(refused(&result, reason), "{:?}", result.report().losses);
+    }
+}
+
 /// The side of a listed line that covers a face edge counts along the edge.
 #[test]
 fn a_line_on_a_face_edge_takes_its_side_from_the_edge() {

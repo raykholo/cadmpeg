@@ -24,6 +24,7 @@ use super::{id, query, rows, text, topology, Mapping};
 
 mod closing;
 mod construction;
+mod face_edge;
 mod line_net;
 mod missing;
 mod stretch;
@@ -203,6 +204,9 @@ fn face_region(
     let Some(solved) = sketch::find(sketches, &sketch_id) else {
         return Err("the selected sketch has no resolved geometry and plane".into());
     };
+    if let Some(face) = face_edge::face(resolved, native, solved, sketches, recovery)? {
+        return Ok(face);
+    }
     if let Some(face) = stretch::face(resolved, native, solved, recovery)? {
         return Ok(face);
     }
