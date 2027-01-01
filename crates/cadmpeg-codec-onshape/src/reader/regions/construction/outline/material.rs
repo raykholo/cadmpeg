@@ -16,8 +16,10 @@ use crate::reader::{rows, text, Mapping};
 
 /// A line this close to the edge of a stored face, in millimetres, does not decide its side.
 const CLEAR: f64 = 1e-2;
-/// The samples of a region that must agree.
+/// The samples in the interior of a region; all samples must agree.
 const SAMPLES: usize = 3;
+/// The distance, in millimetres, of a sample from the boundary piece that it stands for.
+const RIM: f64 = 5e-2;
 const UNCLEAR: &str = "the material before and after the step does not decide a sketch region";
 
 /// The parts of a line inside a body, in order along it.
@@ -273,10 +275,11 @@ fn reach(net: &Net, from: [f64; 2], run: [f64; 2]) -> Option<f64> {
     nearest
 }
 
-/// Points inside a region, from the middles of its boundary pieces inwards.
-fn points(net: &Net, face: usize) -> Mapping<Vec<[f64; 2]>> {
+/// Points inside a region, from the middles of its boundary pieces inwards: some in its
+/// interior, and one beside each piece.
+fn points(net: &Net, face: usize) -> Mapping<[Vec<[f64; 2]>; 2]> {
     let face = net.faces.get(face).ok_or(BUDGET_LOSS)?;
-    let mut found = Vec::new();
+    let [mut interior, mut rim] = [Vec::new(), Vec::new()];
     for &half in std::iter::once(&face.outer).chain(&face.holes).flatten() {
         let (piece, edge) = net.piece(half)?;
         let middle = f64::midpoint(piece.range[0], piece.range[1]);
@@ -294,15 +297,14 @@ fn points(net: &Net, face: usize) -> Mapping<Vec<[f64; 2]>> {
         let sense = if half.is_multiple_of(2) { 1.0 } else { -1.0 };
         let inward = [-run[1] * sense, run[0] * sense];
         if let Some(reach) = reach(net, from, inward) {
-            for part in [0.5, 0.25, 0.75] {
-                found.push([
-                    from[0] + part * reach * inward[0],
-                    from[1] + part * reach * inward[1],
-                ]);
+            let at = |depth: f64| [from[0] + depth * inward[0], from[1] + depth * inward[1]];
+            interior.extend([0.5, 0.25, 0.75].map(|part| at(part * reach)));
+            if reach > 2.0 * RIM {
+                rim.push(at(RIM));
             }
         }
     }
-    Ok(found)
+    Ok([interior, rim])
 }
 
 /// The material on the sketch normal through each sample of a region.
@@ -343,7 +345,12 @@ pub(super) fn selected(
     let mut read: Vec<Vec<Sample>> = Vec::new();
     for face in 0..net.faces.len() {
         let mut samples = Vec::new();
-        for point in points(net, face)? {
+        let [interior, rim] = points(net, face)?;
+        let inner = interior.len();
+        for (index, point) in interior.into_iter().chain(rim).enumerate() {
+            if index < inner && samples.len() == SAMPLES {
+                continue;
+            }
             recovery.budget.work(faces)?;
             let (Some(before), Some(after)) = (on(&before, point), on(&after, point)) else {
                 continue;
@@ -358,9 +365,6 @@ pub(super) fn selected(
                 return Err("the step changes material against its operation".into());
             }
             samples.push(Sample { before, changed });
-            if samples.len() == SAMPLES {
-                break;
-            }
         }
         read.push(samples);
     }

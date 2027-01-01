@@ -327,6 +327,11 @@ feature, because the bundle does not state the sign of the offset relative to th
 plane normal. Other operands pick the plane as a whole `Datum`. Neither route
 selects an arbitrary edge or face from a neighbouring state.
 
+A sketch-plane query can select a region of an earlier sketch: `queryType`
+`IMPRINT`, `entityType` `FACE`, and one `operationId` `<sketch>.imprint`. A
+region lies in the plane of its sketch, so the reader takes the plane query of
+that sketch. A suppressed or later host sketch refuses the query.
+
 A sole plain `qCreatedBy(makeId(X), EntityType.FACE)` sketch-plane
 query uses the frame of an earlier, unsuppressed, resolved construction
 plane or a default plane. For body faces it requires exactly one face

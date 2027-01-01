@@ -39,6 +39,41 @@ fn shelled(curve: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::
     }))
 }
 
+/// The plane of a second sketch on a region of the base sketch, and the plane of the base sketch.
+fn on_region(suppressed: bool) -> [Value; 2] {
+    let region = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":["Base sketch.imprint"]});
+    let result = decode(&changed(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("features.json") {
+            let features = value["features"].as_array_mut().unwrap();
+            let mut second = features[0].clone();
+            features[0]["suppressed"] = json!(suppressed);
+            second["featureId"] = json!("Second sketch");
+            second["name"] = json!("Second sketch");
+            for parameter in second["parameters"].as_array_mut().unwrap() {
+                if parameter["parameterId"] == "sketchPlane" {
+                    parameter["queries"] = json!([{"btType":"BTMIndividualQuery-138",
+                        "deterministicIds":["region"],"queryString":query_string(&region)}]);
+                }
+            }
+            features.push(second);
+            let count = features.len();
+            value["rollbackIndex"] = json!(count);
+        }
+    }));
+    ["Second sketch", "Base sketch"]
+        .map(|name| design_operation(result.ir(), name)["value"]["plane"].clone())
+}
+
+#[test]
+fn a_sketch_on_a_region_lies_on_the_plane_of_its_host() {
+    let [second, base] = on_region(false);
+    assert!(base.is_object(), "{base}");
+    assert_eq!(second, base);
+    let [second, _] = on_region(true);
+    assert_ne!(second, base);
+}
+
 #[test]
 fn a_sketch_curve_selects_the_face_that_it_sweeps_to() {
     let top = flat("top", [0.0, 0.0, 2.0], [0.0, 0.0, 1.0]);

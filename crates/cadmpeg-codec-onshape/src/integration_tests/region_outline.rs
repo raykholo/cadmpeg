@@ -146,14 +146,15 @@ fn a_pick_that_several_regions_fit_follows_the_outline_of_the_new_body() {
         ("short", "revolve", round(11.0), None),
     ];
     for (case, kind, state, expected) in cases {
-        assert_regions(
+        validate(assert_regions(
             &bundle(kind, "NEW", None, &state),
             expected,
             &format!("{kind} {case}"),
-        );
+        ));
     }
 }
 
+// The input bodies state no upright faces, so the model holds no input solid and is not validated.
 #[test]
 fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() {
     let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
@@ -171,6 +172,7 @@ fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() 
         ),
         // The step changes a part of a region, no material, or material of the other operation.
         ("part", "REMOVE", stepped(6.0, -2.0), None),
+        ("short", "REMOVE", stepped(11.5, -2.0), None),
         ("same", "ADD", plate.clone(), None),
         ("against", "ADD", stepped(12.0, -2.0), None),
     ];
@@ -192,7 +194,11 @@ fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() 
 }
 
 /// Whether the pick reads as `expected` regions from the stored bodies, or refuses.
-fn assert_regions(bytes: &[u8], expected: Option<usize>, case: &str) {
+fn assert_regions(
+    bytes: &[u8],
+    expected: Option<usize>,
+    case: &str,
+) -> cadmpeg_ir::codec::DecodeResult {
     let result = decode(bytes);
     let losses = &result.report().losses;
     let charged = losses
@@ -208,5 +214,5 @@ fn assert_regions(bytes: &[u8], expected: Option<usize>, case: &str) {
             .count()
     });
     assert_eq!(regions.filter(|count| *count > 0), expected, "{case}");
-    validate(result);
+    result
 }

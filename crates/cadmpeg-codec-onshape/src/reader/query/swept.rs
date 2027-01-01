@@ -129,6 +129,22 @@ pub(in crate::reader) fn swept_face(query: &Value) -> Reading<Option<SweptFace>>
     }))
 }
 
+/// The sketch whose region `query` selects; `None` where the query is of another form.
+pub(in crate::reader) fn region_sketch(query: &Value) -> Reading<Option<String>> {
+    if !super::is_expression(text(query, "queryString")?) {
+        return Ok(None);
+    }
+    let face = super::resolved(query)?;
+    let states = |key: &str, value: &str| face.get(key).and_then(Value::as_str) == Some(value);
+    if !(states("queryType", "IMPRINT")
+        && states("entityType", "FACE")
+        && states("historyType", "CREATION"))
+    {
+        return Ok(None);
+    }
+    operation(&face, "IMPRINT", ".imprint").map(Some)
+}
+
 /// The sketch and the curve that `original` names.
 fn drawn(original: &Value, kind: &str) -> Reading<(String, String)> {
     if text(original, "queryType")? != "SKETCH_ENTITY" {

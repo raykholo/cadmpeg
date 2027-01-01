@@ -31,8 +31,43 @@ pub(in crate::reader) struct Resolved {
 }
 
 impl Inputs<'_> {
+    /// `feature` with the plane query of the host sketch where it is a sketch on a region of
+    /// that sketch. A region lies in the plane of its sketch.
+    fn on_host_plane(&self, mut ordinal: usize, feature: &Value) -> Option<Value> {
+        if text(feature, "featureType").ok()? != "newSketch" {
+            return None;
+        }
+        let mut host = None;
+        loop {
+            let [query] = features::queries(host.unwrap_or(feature), "sketchPlane").ok()? else {
+                return None;
+            };
+            let Some(native) = query::region_sketch(query).ok().flatten() else {
+                break;
+            };
+            self.unique_feature(&native, ordinal).ok()?;
+            let (at, record) = self.feature_record(&native)?;
+            if at >= ordinal
+                || text(record, "featureType").ok()? != "newSketch"
+                || crate::reader::suppression(record) != Ok(false)
+            {
+                return None;
+            }
+            ordinal = at;
+            host = Some(record);
+        }
+        let plane = features::queries(host?, "sketchPlane").ok()?;
+        let mut record = feature.clone();
+        for parameter in record.get_mut("parameters")?.as_array_mut()? {
+            if parameter.get("parameterId").and_then(Value::as_str) == Some("sketchPlane") {
+                parameter["queries"] = json!(plane);
+            }
+        }
+        Some(record)
+    }
+
     /// `feature` with the id of each edge or face that a query without one names by its sketch
-    /// curves.
+    /// curves, and with the plane query of the host sketch for a sketch on a region.
     /// `None` when no query resolves. The reason of each refused query stays with the inputs.
     pub(in crate::reader) fn resolve_swept_edges(
         &self,
@@ -42,6 +77,8 @@ impl Inputs<'_> {
         if features::is_custom(feature) {
             return None;
         }
+        let hosted = self.on_host_plane(ordinal, feature);
+        let feature = hosted.as_ref().unwrap_or(feature);
         let mut found = Vec::new();
         for (row, parameter) in optional_rows(feature, "parameters")
             .unwrap_or_default()
@@ -79,7 +116,7 @@ impl Inputs<'_> {
                 }
             }
         }
-        if found.is_empty() {
+        if found.is_empty() && hosted.is_none() {
             return None;
         }
         let mut record = feature.clone();
