@@ -8,7 +8,10 @@
 use std::rc::Rc;
 
 use super::construction::{Net, MEET};
-use super::{Edge, Mapping, Recovery, SolvedSketch, TrimmedRegion, BUDGET_LOSS};
+use super::{
+    Edge, Mapping, Point2, Recovery, SolvedEntity, SolvedGeometry, SolvedSketch, TrimmedRegion,
+    BUDGET_LOSS,
+};
 
 /// Two readings of one region are the same where their areas differ by no more than this part of
 /// the area.
@@ -16,6 +19,20 @@ const EPS_SAME_AREA: f64 = 1e-9;
 
 const DIVIDED: &str =
     "the edges of the sketched face divide the region that the sketch curves close";
+
+/// Whether `curve` is a line that covers one edge of the sketched face and runs the other way.
+pub(super) fn runs_against_face_edge(solved: &SolvedSketch, curve: &SolvedEntity) -> bool {
+    let SolvedGeometry::Line { start, end } = &curve.geometry else {
+        return false;
+    };
+    let meet = |a: &Point2, b: &Point2| (a.u - b.u).hypot(a.v - b.v) <= MEET;
+    solved.face.as_ref().is_ok_and(|edges| {
+        edges.iter().any(|edge| {
+            matches!(&edge.curve.geometry, SolvedGeometry::Line { start: from, end: to }
+                if meet(start, to) && meet(end, from))
+        })
+    })
+}
 
 /// The face of `net` that borders `listed`; none where no face does.
 fn bordered(net: &Net, listed: &Edge) -> Mapping<Option<usize>> {

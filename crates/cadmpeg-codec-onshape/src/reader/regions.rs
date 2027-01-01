@@ -219,6 +219,7 @@ fn face_region(
     let mut outside = true;
     let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
+    let mut side_of_face_edge = false;
     let mut arc_sense = ArcSense::Stated;
     let boundaries = rows(disambiguation, "entities")?;
     let single_boundary = boundaries.len() == 1;
@@ -312,8 +313,11 @@ fn face_region(
         if conic_trim.is_some() && (is_ellipse || clockwise) {
             arc_sense = ArcSense::Assumed;
         }
-        resolved.side =
-            side.as_i64().ok_or("boundary side is missing")? * if clockwise { -1 } else { 1 };
+        // Where the line lies on an edge of the sketched face, the query names that edge.
+        let turned = closing::runs_against_face_edge(solved, solved_entity);
+        side_of_face_edge |= turned;
+        resolved.side = side.as_i64().ok_or("boundary side is missing")?
+            * if clockwise != turned { -1 } else { 1 };
         outside &= resolved.side == -1;
         let key = (entity_id, resolved.range.map(f64::to_bits));
         if !selected.insert(key) {
@@ -325,7 +329,7 @@ fn face_region(
     if edges.is_empty() {
         return Err("the sketch region has no resolved boundary edges".into());
     }
-    let mut arrangement_assumed = false;
+    let mut arrangement_assumed = side_of_face_edge;
     let mut boundary_inferred = false;
     let mut looped = None;
     let listed = edges.clone();

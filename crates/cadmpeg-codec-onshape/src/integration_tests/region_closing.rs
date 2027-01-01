@@ -331,6 +331,10 @@ enum OnFace {
     /// A rectangle from x = 2 mm to x = 30 mm with the circles `near` at x = 6 mm on the face and
     /// `far` at x = 26 mm beside it.
     Overhang,
+    /// A trapezoid whose line `bottom` covers the lower face edge and runs the way of the edge.
+    Seated,
+    /// `Seated` with `bottom` from the end of the face edge to its start.
+    SeatedAgainst,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -381,6 +385,19 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
                 line("left", [2.0, 8.0], [2.0, 2.0]),
                 circle("near", 6.0),
                 circle("far", 26.0),
+            ]
+        } else if matches!(form, OnFace::Seated | OnFace::SeatedAgainst) {
+            let ends = [[0.0, 0.0], [20.0, 0.0]];
+            let [from, to] = if form == OnFace::Seated {
+                ends
+            } else {
+                [ends[1], ends[0]]
+            };
+            vec![
+                line("bottom", from, to),
+                line("right", [20.0, 0.0], [16.0, 4.0]),
+                line("top", [16.0, 4.0], [4.0, 4.0]),
+                line("left", [4.0, 4.0], [0.0, 0.0]),
             ]
         } else {
             vec![line("divider", [8.0, 0.0], [8.0, 10.0])]
@@ -583,6 +600,24 @@ fn a_face_edge_divides_the_region_around_a_circle() {
         assert_eq!(outer(&result, "boss"), expected, "{circle}");
         assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
         assert_eq!(projected(&result).len(), 1, "{circle}");
+        review::validate(result);
+    }
+}
+
+/// The side of a listed line that covers a face edge counts along the edge.
+#[test]
+fn a_line_on_a_face_edge_takes_its_side_from_the_edge() {
+    for (form, assumed) in [(OnFace::Seated, false), (OnFace::SeatedAgainst, true)] {
+        let query = region("side-sketch", &listed("side-sketch", "bottom", &[]), 1);
+        let result = on_face_with(form, &query);
+        let sides = ["bottom", "left", "right", "top"].map(|name| (name, false));
+        assert_eq!(outer(&result, "boss"), named("side-sketch", &sides));
+        assert_eq!(
+            has(&result, OnshapeLossCode::RegionArrangementAssumed),
+            assumed,
+            "{:?}",
+            result.report().losses
+        );
         review::validate(result);
     }
 }

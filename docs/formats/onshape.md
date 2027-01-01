@@ -2414,7 +2414,8 @@ is `false` or absent. The edges are those of the loops of the face in the
 rollback state before the sketch. When the sketch curves leave the region of
 the paragraph above open, the line and circle edges of the face join the
 arrangement. A face edge that runs along a sketch curve gives way to that
-curve. Each face edge on the region boundary becomes a non-construction sketch
+curve. Where a listed line covers a face edge from end to end and runs the other
+way, the stated side counts along the face edge (ONSHAPE-049). Each face edge on the region boundary becomes a non-construction sketch
 entity, defined as the projection of the stored body edge, with its solved
 curve; the region names it as it names a drawn curve. Other face edges are not
 stated. The stored query does not name the face edges, so the reader records
