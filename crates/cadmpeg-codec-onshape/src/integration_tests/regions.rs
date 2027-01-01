@@ -1040,6 +1040,50 @@ fn a_whole_sketch_pick_beside_single_picks_selects_as_many_regions_as_ids() {
 }
 
 #[test]
+fn a_filtered_whole_sketch_takes_the_regions_that_touch_its_outside() {
+    // Three rows of three squares. The middle square touches the outside nowhere.
+    let ids = |count: usize| (0..count).map(|id| format!("r{id}")).collect::<Vec<_>>();
+    for (stored, filter, count) in [(8, true, 8), (0, true, 8), (9, true, 0), (9, false, 9)] {
+        let bytes = changed(|response| {
+            let mut lines = Vec::new();
+            for at in 0..4 {
+                for (name, along) in [("column", false), ("row", true)] {
+                    let place = 0.01 * f64::from(at);
+                    let (x, y) = if along { (0.0, place) } else { (place, 0.0) };
+                    let (dx, dy) = if along { (1.0, 0.0) } else { (0.0, 1.0) };
+                    lines.push(json!({"btType":"BTMSketchCurveSegment-155",
+                        "entityId":format!("{name}{at}"),"startParam":0.0,"endParam":0.03,
+                        "geometry":{"btType":"BTCurveGeometryLine-117",
+                        "pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}));
+                }
+            }
+            response["features"][0]["entities"] = json!(lines);
+            let sketch = response["features"][0]["featureId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            response["features"][1]["parameters"][2]["queries"] = json!([{"btType":"BTMIndividualSketchRegionQuery-140",
+                    "featureId":sketch,"filterInnerLoops":filter,"deterministicIds":ids(stored),
+                    "queryString":format!("query=qSketchRegion(id+\"{sketch}\",{filter});")}]);
+        });
+        let result = review::decode(&bytes);
+        let pad = review::design_operation(result.ir(), "raised-plate");
+        let case = format!("{stored} {filter} {pad} {:?}", result.report().losses);
+        if filter && count > 0 {
+            let picks = &pad["value"]["profile"]["picks"]["value"];
+            assert_eq!(picks.as_array().unwrap().len(), count, "{case}");
+            assert!(
+                has_loss(&result, OnshapeLossCode::RegionBoundaryInferred),
+                "{case}"
+            );
+        } else {
+            assert_eq!(pad["kind"] == "extrude", !filter, "{case}");
+        }
+        review::validate(result);
+    }
+}
+
+#[test]
 fn a_vertex_without_an_order_names_a_piece_of_a_circle_in_a_divided_loop() {
     // The divider meets the circle once at each end, and the loop of the circle alone does not
     // say which half the pick means.

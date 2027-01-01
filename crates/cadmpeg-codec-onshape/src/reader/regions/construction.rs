@@ -996,7 +996,7 @@ impl Net {
         }
     }
 
-    /// The faces of the connected parts that lie in no hole of another face, or every face.
+    /// The faces that touch the outside of the sketch along an edge or at a vertex, or every face.
     pub(super) fn whole(&self, outermost: bool, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
         recovery.budget.work(
             self.pieces
@@ -1011,12 +1011,24 @@ impl Net {
             .flat_map(|face| &face.holes)
             .map(|hole| self.component(&parents, hole))
             .collect();
+        let outside: BTreeSet<usize> = self
+            .owner
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| face.is_none())
+            .filter_map(|(half, _)| self.tail(half))
+            .collect();
         Ok(self
             .faces
             .iter()
             .enumerate()
             .filter(|(_, face)| {
-                !outermost || !enclosed.contains(&self.component(&parents, &face.outer))
+                !outermost
+                    || (!enclosed.contains(&self.component(&parents, &face.outer))
+                        && face.outer.iter().any(|&half| {
+                            self.owner.get(half ^ 1) == Some(&None)
+                                || self.tail(half).is_some_and(|at| outside.contains(&at))
+                        }))
             })
             .map(|(index, _)| index)
             .collect())

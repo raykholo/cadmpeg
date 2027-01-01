@@ -765,6 +765,10 @@ count of regions, and the count of `deterministicIds` decides between them. The
 reader records `sketch.region-boundary-inferred`. A count that agrees with
 neither refuses.
 
+Where curves of a filtered sketch touch or cross, the selection holds each region
+that touches the outside of the sketch along an edge or at a vertex. A region that
+only other regions surround is not part of it, and neither is a region in a hole.
+
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
 `BTMIndividualSketchRegionQuery-140` of that feature with that
@@ -2274,7 +2278,8 @@ step used, but no single query is matched to a region. The reader records
 A `BTMIndividualSketchRegionQuery-140` can stand beside region queries of the same
 sketch. It selects every region of the sketch. With `filterInnerLoops` equal to
 `true` it leaves out the regions of each connected group of curves that lies in a
-hole of another region. The count of its regions is the count of its ids, and the
+hole of another region, and each region that does not touch the outside of the
+sketch. The count of its regions is the count of its ids, and the
 count of all selected regions is the count of all distinct ids of the selection.
 Any other count refuses. No id is matched to a region, and the reader records
 `sketch.region-boundary-inferred`.
@@ -2475,9 +2480,10 @@ decoder does not map a single id to a face.
 
 Where the source loops of a filtered query give no selection by these rules, the
 decoder leaves out each curve piece that bounds no region and counts the regions
-outside the holes of other regions. It selects them when their count equals the
-count of stored ids, and records `sketch.region-boundary-inferred`. Any other
-count, or no stored ids, keeps the feature native with the first reason.
+that touch the outside of the sketch. It selects them when their count equals the
+count of stored ids, or when the query stores no ids, and records
+`sketch.region-boundary-inferred`. Any other count keeps the feature native with
+the first reason.
 
 The selection is the union of the bounded faces. The decoder states it as the
 regions inside the walk around the outside of the net: one region without holes

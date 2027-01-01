@@ -452,12 +452,14 @@ const ONE_DESCRIPTION: &str =
 
 const WHOLE_COUNTED: &str = "the sketch-region query selects the regions whose count equals the count of its stored ids; no id is matched to a region";
 
-/// The regions of a whole sketch, or those outside the holes of the others, where as many ids
-/// name them.
+const WHOLE_UNCOUNTED: &str = "the sketch-region query stores no ids; it is read as the regions that touch the outside of the sketch";
+
+/// The regions of a whole sketch, or those that touch its outside. Where the query stores ids,
+/// their count must be the count of the regions.
 fn whole_regions(
     sketch: &str,
     outermost: bool,
-    ids: usize,
+    ids: Option<usize>,
     sketches: &[SolvedSketch],
     recovery: &mut Recovery,
 ) -> Mapping<(SketchId, Vec<TrimmedRegion>)> {
@@ -470,7 +472,7 @@ fn whole_regions(
     let net = construction::Net::of(solved, &[], recovery)?;
     net.require_clear_ends(recovery)?;
     let faces = net.whole(outermost, recovery)?;
-    if faces.len() != ids {
+    if ids.is_some_and(|ids| faces.len() != ids) {
         return Err(
             "the stored ids of a whole-sketch query do not match the count of its regions".into(),
         );
@@ -545,7 +547,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             let all = whole_regions(
                 &id("sketch", text(&selection, "featureId")?),
                 super::boolean_field(&selection, "filterInnerLoops")?,
-                ids.len(),
+                Some(ids.len()),
                 &sketches,
                 &mut recovery,
             )?;
@@ -951,7 +953,7 @@ pub(super) fn filtered_profile(
     inputs: &topology::Inputs<'_>,
 ) -> Mapping<Profile> {
     let reason = match nested_profile(sketch, stored, inputs) {
-        Err(reason) if reason != BUDGET_LOSS && stored > 0 => reason,
+        Err(reason) if reason != BUDGET_LOSS => reason,
         read => return read,
     };
     let counted = {
@@ -960,14 +962,19 @@ pub(super) fn filtered_profile(
             .regions
             .try_borrow_mut()
             .map_err(|_| "the sketch-region recovery state is already in use")?;
-        whole_regions(sketch.as_str(), true, stored, &sketches, &mut recovery)
+        let ids = (stored > 0).then_some(stored);
+        whole_regions(sketch.as_str(), true, ids, &sketches, &mut recovery)
     };
     match counted {
         Ok((sketch, regions)) => {
             inputs.sampling_report.borrow_mut().push_coded(
                 sketch.as_str(),
                 crate::loss::OnshapeLossCode::RegionBoundaryInferred,
-                WHOLE_COUNTED,
+                if stored > 0 {
+                    WHOLE_COUNTED
+                } else {
+                    WHOLE_UNCOUNTED
+                },
             );
             Ok(Profile::Regions {
                 sketch,
