@@ -78,8 +78,8 @@ fn a_sketch_on_a_region_lies_on_the_plane_of_its_host() {
     let [second, base] = on_region(false);
     assert!(base.is_object(), "{base}");
     assert_eq!(second, base);
-    let [second, absent] = on_region(true);
-    assert_eq!(absent, Value::Null);
+    let [second, base] = on_region(true);
+    assert!(base.is_object(), "{base}");
     assert_ne!(second, base);
 }
 

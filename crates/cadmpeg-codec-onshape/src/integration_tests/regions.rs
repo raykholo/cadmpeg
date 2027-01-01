@@ -1043,7 +1043,15 @@ fn a_whole_sketch_pick_beside_single_picks_selects_as_many_regions_as_ids() {
 fn a_filtered_whole_sketch_takes_the_regions_that_touch_its_outside() {
     // Three rows of three squares. The middle square touches the outside nowhere.
     let ids = |count: usize| (0..count).map(|id| format!("r{id}")).collect::<Vec<_>>();
-    for (stored, filter, count) in [(8, true, 8), (0, true, 8), (9, true, 0), (9, false, 9)] {
+    // Nine ids name every region, and seven ids match neither reading.
+    let cases = [
+        (8, true, Some(8)),
+        (0, true, Some(8)),
+        (9, true, None),
+        (7, true, Some(0)),
+        (9, false, None),
+    ];
+    for (stored, filter, regions) in cases {
         let bytes = changed(|response| {
             let mut lines = Vec::new();
             for at in 0..4 {
@@ -1069,15 +1077,18 @@ fn a_filtered_whole_sketch_takes_the_regions_that_touch_its_outside() {
         let result = review::decode(&bytes);
         let pad = review::design_operation(result.ir(), "raised-plate");
         let case = format!("{stored} {filter} {pad} {:?}", result.report().losses);
-        if filter && count > 0 {
-            let picks = &pad["value"]["profile"]["picks"]["value"];
-            assert_eq!(picks.as_array().unwrap().len(), count, "{case}");
-            assert!(
-                has_loss(&result, OnshapeLossCode::RegionBoundaryInferred),
-                "{case}"
-            );
-        } else {
-            assert_eq!(pad["kind"] == "extrude", !filter, "{case}");
+        let picks = &pad["value"]["profile"]["picks"]["value"];
+        let inferred = has_loss(&result, OnshapeLossCode::RegionBoundaryInferred);
+        match regions {
+            Some(0) => assert_ne!(pad["kind"], "extrude", "{case}"),
+            Some(count) => {
+                assert_eq!(picks.as_array().unwrap().len(), count, "{case}");
+                assert!(inferred, "{case}");
+            }
+            None => {
+                assert_eq!(pad["kind"], "extrude", "{case}");
+                assert!(!inferred, "{case}");
+            }
         }
         review::validate(result);
     }

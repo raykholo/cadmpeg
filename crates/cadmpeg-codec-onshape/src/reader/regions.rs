@@ -953,7 +953,8 @@ pub(super) fn filtered_profile(
     inputs: &topology::Inputs<'_>,
 ) -> Mapping<Profile> {
     let reason = match nested_profile(sketch, stored, inputs) {
-        Err(reason) if reason != BUDGET_LOSS => reason,
+        Err(reason) if reason != BUDGET_LOSS => Some(reason),
+        Ok(Profile::Sketch(_)) if surrounds_region(sketch, stored, inputs)? => None,
         read => return read,
     };
     let counted = {
@@ -983,7 +984,43 @@ pub(super) fn filtered_profile(
             })
         }
         Err(over) if over == BUDGET_LOSS => Err(over),
-        Err(_) => Err(reason),
+        Err(counted) => Err(reason.unwrap_or(counted)),
+    }
+}
+
+/// Whether curves inside the loops of a filtered sketch close a region that does not touch its
+/// outside, and the count of the stored ids is not the count of all regions.
+fn surrounds_region(
+    sketch: &SketchId,
+    stored: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<bool> {
+    let sketches = inputs.sketches.borrow();
+    let mut recovery = inputs
+        .regions
+        .try_borrow_mut()
+        .map_err(|_| "the sketch-region recovery state is already in use")?;
+    let divided = recovery
+        .loops
+        .get(sketch.as_str())
+        .is_some_and(|loops| loops.as_ref().is_ok_and(|loops| !loops.open.is_empty()));
+    if !divided {
+        return Ok(false);
+    }
+    let solved = sketch::find(&sketches, sketch.as_str())
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    let count = |recovery: &mut Recovery| -> Mapping<[usize; 2]> {
+        let net = construction::Net::of(solved, &[], recovery)?;
+        net.require_clear_ends(recovery)?;
+        Ok([
+            net.whole(true, recovery)?.len(),
+            net.whole(false, recovery)?.len(),
+        ])
+    };
+    match count(&mut recovery) {
+        Ok([outside, all]) => Ok(outside != all && all != stored),
+        Err(over) if over == BUDGET_LOSS => Err(over),
+        Err(_) => Ok(false),
     }
 }
 
