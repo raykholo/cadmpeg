@@ -697,6 +697,15 @@ fn a_frame_of_the_default_configuration_moves_onto_the_face_of_the_current_one()
         .any(|loss| loss.code.as_deref() == Some("onshape/sketch.plane-assumed")));
     let off = "contradicts its planar face";
     assert_native(&bundle("High", &matrix), off);
+    // The stored frame is that of the lower face of the default option.
+    let below = json!([
+        1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, -0.006, 0.0, 0.0, 0.0, 1.0
+    ]);
+    let (model, _) = read(&bundle("Low", &below)).unwrap();
+    let frame = sketch_frame(&model);
+    assert_eq!(frame["x_axis"], json!({"x":1.0,"y":0.0,"z":0.0}));
+    assert_eq!(frame["z_axis"]["z"], json!(1.0));
+    assert_eq!(frame["origin"]["z"], json!(5.0));
     let inclined =
         json!([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.005, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
     assert_native(&bundle("Low", &inclined), off);

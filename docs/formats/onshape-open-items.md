@@ -616,7 +616,7 @@ Need: A Part Studio with a list parameter that changes the height of a block and
 
 Conflict: The solved geometry of a sketch can be that of the default configuration also where its frame lies on the face.
 
-Note: The decoder moves the frame onto the face along its normal, takes the solved geometry as it is, and charges `sketch.plane-assumed`.
+Note: The decoder moves the frame onto the face along its normal, turns a frame that looks into the material to the outward normal, takes the solved geometry as it is, and charges `sketch.plane-assumed`.
 
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 

@@ -894,7 +894,12 @@ a parameter is not its default option, and the stored frame is parallel to the
 sketched face and not on it, the reader moves the frame along its normal onto
 the face and charges `sketch.plane-assumed` (ONSHAPE-080). In each stored frame
 on a face, the origin is the foot of the perpendicular from the world origin,
-so the move keeps that property.
+so the move keeps that property. The normal of each stored frame on a face leads
+out of the material. The x axis is world x on a face normal to world z, and the
+cross product of world z and the normal on a face parallel to world z. Where the
+current option is not the default one and the normal leads into the material, the
+face lies on the other side of the part, and the reader turns the frame to the
+outward normal and its x axis.
 
 A `cPlane` feature with `cplaneType` equal to `OFFSET` selects its support
 through `entities`. A single default plane or created datum plane defines

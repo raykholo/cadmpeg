@@ -96,6 +96,25 @@ impl Inputs<'_> {
             .face_frame(face)
     }
 
+    /// The direction out of the material at the face `face` that carries the sketch at `ordinal`;
+    /// none where the stored face states no side.
+    pub(in crate::reader) fn sketched_face_outward(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+        face: &str,
+    ) -> Option<[f64; 3]> {
+        let host = self.region_hosts.borrow().get(&ordinal).copied();
+        let state = self.load(host.unwrap_or(ordinal), feature).ok()?;
+        let sense = state.face_sense(face)?;
+        let normal = vector(state.face_frame(face).ok()?.get("normal")?, 1.0).ok()?;
+        Some(if sense {
+            normal
+        } else {
+            normal.map(|part| -part)
+        })
+    }
+
     /// `feature` with the id of each edge or face that a query without one names by its sketch
     /// curves, and with the plane query of the host sketch for a sketch on a region.
     /// `None` when no query resolves. The reason of each refused query stays with the inputs.

@@ -349,6 +349,38 @@ fn moved_frame(stored: &Value, support: &Value) -> Mapping<Option<Value>> {
     Ok(on_support(&frame, support, 0.0)?.then_some(frame))
 }
 
+/// The x axis that a sketch on a face with the normal `normal` takes: world x on a level face, and
+/// the level axis that leaves world z upwards on an upright face.
+fn face_x_axis([x, y, z]: [f64; 3]) -> Option<[f64; 3]> {
+    if x.hypot(y) <= ROUNDOFF {
+        Some([1.0, 0.0, 0.0])
+    } else if z.abs() <= ROUNDOFF {
+        Some([-y, x, 0.0])
+    } else {
+        None
+    }
+}
+
+/// `frame` with its normal along `outward`. A sketch on a face looks out of the material, so a
+/// stored frame that looks into it belongs to a configuration where the face lies on the other
+/// side of the part.
+fn turned_frame(mut frame: Value, outward: Option<[f64; 3]>) -> Mapping<(Value, bool)> {
+    let read = |key| topology::vector(frame.get(key).ok_or("an attachment datum is missing")?, 1.0);
+    let (normal, x) = (read("normal")?, read("u_axis")?);
+    let along = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    if outward.is_none_or(|outward| along(outward, normal) > 0.0) {
+        return Ok((frame, false));
+    }
+    let back = normal.map(|part| -part);
+    let turned = face_x_axis(normal)
+        .filter(|known| along(*known, x) >= 1.0 - ROUNDOFF)
+        .and_then(|_| face_x_axis(back))
+        .ok_or("the stored sketch frame looks into the material of its face, and its x axis states no rotation")?;
+    frame["normal"] = topology::point(back);
+    frame["u_axis"] = topology::point(turned);
+    Ok((frame, true))
+}
+
 fn attachment_frame(feature: &Value, support: &Value) -> Mapping<Value> {
     let frame = stored_frame(feature)?;
     if !on_support(&frame, support, 0.0)? {
@@ -729,14 +761,18 @@ pub(super) fn map(
             let Some(stored) = inputs.sketch_plane(native)? else {
                 return Ok(support);
             };
-            match attachment_frame(&json!({"plane":stored}), &support) {
-                Err(reason) if inputs.is_not_default() => {
-                    let moved = moved_frame(&stored, &support)?.ok_or(reason)?;
-                    of_default.set(true);
-                    Ok(moved)
-                }
-                frame => Ok(frame?),
+            let attached = attachment_frame(&json!({"plane":stored}), &support);
+            if !inputs.is_not_default() {
+                return Ok(attached?);
             }
+            let (frame, moved) = match attached {
+                Ok(frame) => (frame, false),
+                Err(reason) => (moved_frame(&stored, &support)?.ok_or(reason)?, true),
+            };
+            let outward = inputs.sketched_face_outward(ordinal, feature, face);
+            let (frame, turned) = turned_frame(frame, outward)?;
+            of_default.set(moved || turned);
+            Ok(frame)
         },
         &|selected| {
             if let Some(frame) = copied_plane_frame(selected, feature, ordinal, inputs)? {
@@ -752,7 +788,7 @@ pub(super) fn map(
         report.push_coded(
             native,
             crate::loss::OnshapeLossCode::SketchPlaneAssumed,
-            "the stored sketch frame is parallel to the sketched face and not on it, and the studio is stored in another configuration than its default one; the frame is moved along its normal onto the face (ONSHAPE-080)",
+            "the stored sketch frame does not fit the sketched face, and the studio is stored in another configuration than its default one; the frame is moved along its normal onto the face and looks out of the material (ONSHAPE-080)",
         );
     }
     if on_copied_plane.get() {
