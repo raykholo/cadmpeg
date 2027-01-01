@@ -74,10 +74,6 @@ fn temp_axis_values_at_uses_one_billionth_unit_direction_tolerance() {
 #[test]
 fn a_contour_chooser_of_a_profile_can_follow_eight_ff_bytes() {
     use super::{comp_profile_chooser_head, ChooserHead};
-    let classes = [
-        (1, "moContourChooser_c".into()),
-        (2, "moWireContact_c".into()),
-    ];
     for (fields, head) in [
         ("ff*8 01 80 01 00", Some(ChooserHead::Bare)),
         ("ff*8 02 80 01 00", None),
@@ -93,7 +89,10 @@ fn a_contour_chooser_of_a_profile_can_follow_eight_ff_bytes() {
         bytes.extend([0; 16]);
         let read = crate::test_support::carchive::read_with_classes(
             &bytes,
-            classes.clone().into(),
+            std::collections::HashMap::from([
+                (1, "moContourChooser_c".into()),
+                (2, "moWireContact_c".into()),
+            ]),
             3,
             Some(9000),
             |reader| comp_profile_chooser_head(reader),
