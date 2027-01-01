@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! CC0 Fusion saves of component copies and mirrors, with the state bytes of
-//! the creating steps set as a rollback marker before those steps sets them.
+//! the creating steps set as a rollback marker before those steps sets them,
+//! and saves with the marker before the item that creates a component.
 
 use std::collections::BTreeSet;
 
@@ -156,4 +157,38 @@ fn copied_and_mirrored_components_after_the_marker_are_not_placed() {
     let created = BTreeSet::from([627, 867, 874, 881]);
     assert_eq!(kept, all.difference(&created).copied().collect());
     assert!(kept.len() < all.len());
+}
+
+/// Checks that the root holds the occurrence `current` alone, with the one
+/// body of the design, and that no loss names an unproven rollback state.
+fn holds_one_component(archive: &[u8], current: &str) {
+    let (local, unproven) = placed(archive);
+    assert_eq!((local.len(), unproven), (1, 0));
+    let result = decode(archive.to_vec());
+    let model = &result.ir().model;
+    let [occurrence] = model.occurrences.as_slice() else {
+        panic!("one placed occurrence, not {}", model.occurrences.len())
+    };
+    assert!(occurrence.id.as_str().ends_with(current));
+    let chain = cadmpeg_test_support::assembly::chain(result.ir(), &occurrence.id);
+    assert_eq!(chain.expect("an owner"), [&occurrence.id]);
+    assert_eq!(result.ir().geometry.bodies.len(), 1);
+}
+
+/// The component after the marker holds a cube of its own.
+#[test]
+fn a_new_component_after_the_marker_is_not_placed() {
+    holds_one_component(
+        include_bytes!("../../../../corpus/f3d/component_step_rolled_back.f3d"),
+        "bfbd1c12-499a-4536-a6fb-4d219a0b30ec",
+    );
+}
+
+/// A later item moves the current component into the one after the marker.
+#[test]
+fn a_component_stays_in_the_root_when_the_one_it_moves_into_is_after_the_marker() {
+    holds_one_component(
+        include_bytes!("../../../../corpus/f3d/component_and_cut_paste_rolled_back.f3d"),
+        "c30f00c0-1ec9-4a9d-b4e8-da1bb25e54c8",
+    );
 }

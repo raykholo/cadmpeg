@@ -69,6 +69,8 @@ Built through the Fusion API in Fusion `2706.1.17` with the root component activ
 | `timeline_rolled_after_edit.f3d` | 4 of 6 | `Combine1` and `Fillet1` are rolled back; `Extrude1` was edited from `10 mm` to `12 mm` while rolled back |
 | `timeline_suppressed_rolled.f3d` | 4 of 6 | `Combine1` is rolled back; `Fillet1` is suppressed and rolled back |
 | `timeline_combine_suppressed.f3d` | 6 of 7 | `Combine1` is suppressed, `Fillet1` is active, and `Fillet2` is suppressed and rolled back |
+| `component_step_rolled_back.f3d` | 3 of 6 | Components `A` and `B`; the marker stands before the item that creates `B`. The API lists occurrence `A:1` and its body alone |
+| `component_and_cut_paste_rolled_back.f3d` | 3 of 8 | Component `A` holds a `40 × 30 × 10 mm` box and component `X` a `10 mm` cube, and a later item cuts and pastes `A:1` into `X:1`; the marker stands before the item that creates `X`. The API lists occurrence `A:1` at the origin of the root and its body alone |
 | `timeline_marker_after_occurrence.f3d` | 3 of 5 | Timeline contains `Sketch1`, `Extrude1`, an occurrence of a new empty component, `Sketch2`, and `Extrude2`, with the marker directly after the occurrence |
 | `timeline_group_suppressed.f3d` | — | `Sketch3` and `Extrude3` cut a `5 mm` hole at `(15, 15) mm` through `T` inside suppressed timeline group `HoleGroup`; the API reports both items suppressed |
 

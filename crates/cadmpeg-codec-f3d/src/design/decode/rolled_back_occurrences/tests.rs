@@ -164,14 +164,18 @@ fn a_current_creation_keeps_an_occurrence() {
 
 #[test]
 fn a_rolled_back_new_component_group_names_its_creation_relation() {
-    let group = |named| {
+    let group = |state, named| {
         let mut bytes = Vec::new();
-        push_relation(&mut bytes, 20, 10, ROLLED_BACK, STEP);
+        push_relation(&mut bytes, 20, 10, state, STEP);
         push_group(&mut bytes, STEP, named);
         states(&created(&bytes, &[20], &[]), &[10])[0]
     };
-    assert_eq!(group(20), Creation::RolledBack);
-    assert_eq!(group(21), Creation::Unproven);
+    // The no-result byte states nothing for a step without a shape result.
+    for state in [ROLLED_BACK, [0, 1]] {
+        assert_eq!(group(state, 20), Creation::RolledBack);
+        assert_eq!(group(state, 21), Creation::Unproven);
+    }
+    assert_eq!(group([1, 0], 20), Creation::Current);
 }
 
 /// An occurrence with no creation relation is unproven only where a step

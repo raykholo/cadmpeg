@@ -176,9 +176,9 @@ fn creations<'a>(
                 continue;
             }
             Some(scopes) => scope_creation(scopes, index, relation.state),
-            None if relation.state == [true; 2]
-                && group_names_step(bytes, records, relation.step, index) =>
-            {
+            // The step of a new component has no shape result to lack, so the
+            // no-result byte states nothing here.
+            None if relation.state[1] && group_names_step(bytes, records, relation.step, index) => {
                 Creation::RolledBack
             }
             None if relation.state[1] => Creation::Unproven,
