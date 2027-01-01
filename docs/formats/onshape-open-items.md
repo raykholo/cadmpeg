@@ -560,7 +560,7 @@ Note: The decoder takes the row of the current option, or `suppressed` where the
 
 ## ONSHAPE-076 — Boolean scope query without a deterministic id
 
-Question: Which bodies does a `booleanScope` query select when it stores a query text and no deterministic id?
+Question: Which bodies do the `booleanScope` queries select when they store query texts and no deterministic id?
 
 Known: A feature with such a query can change the only body of the state before it. A state with several bodies does not show which of them the query names.
 

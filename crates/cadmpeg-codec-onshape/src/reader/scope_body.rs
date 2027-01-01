@@ -12,8 +12,8 @@ use crate::loss::OnshapeLossCode;
 
 const SCOPE: &str = "booleanScope";
 
-/// Writes the id of the only body that exists before a feature into its scope query where
-/// the query stores none.
+/// Writes the id of the only body that exists before a feature into its scope where no query
+/// of the scope stores one.
 pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
     let members = bundle.json_mut();
     let found: Vec<(String, usize, String)> = members
@@ -43,13 +43,17 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
             .or_else(|_| text(feature, "featureId"))
             .unwrap_or("feature")
             .to_owned();
-        let query = feature
+        let queries = feature
             .get_mut("parameters")
             .and_then(Value::as_array_mut)
             .into_iter()
             .flatten()
             .find(|row| is_scope(row))
-            .and_then(|row| row.get_mut("queries")?.get_mut(0)?.as_object_mut());
+            .and_then(|row| row.get_mut("queries")?.as_array_mut());
+        let query = queries.and_then(|queries| {
+            queries.truncate(1);
+            queries.first_mut()?.as_object_mut()
+        });
         if let Some(query) = query {
             query.insert("deterministicIds".to_owned(), json!([body]));
             report.push_coded(
@@ -65,7 +69,7 @@ fn is_scope(row: &Value) -> bool {
     row.get("parameterId").and_then(Value::as_str) == Some(SCOPE)
 }
 
-/// Whether the feature acts on a scope of one query that stores no id.
+/// Whether the feature acts on a scope whose queries store no id.
 fn names_no_body(feature: &Value) -> bool {
     if feature.get("suppressed").and_then(Value::as_bool) == Some(true) {
         return false;
@@ -77,8 +81,13 @@ fn names_no_body(feature: &Value) -> bool {
     let (Some(scope), None) = (scopes.next(), scopes.next()) else {
         return false;
     };
-    matches!(rows(scope, "queries"), Ok([only])
-        if query::needs_deterministic_ids(only) && sketch::created_by(only, "BODY").is_none())
+    rows(scope, "queries").is_ok_and(|queries| {
+        !queries.is_empty()
+            && queries.iter().all(|stored| {
+                query::needs_deterministic_ids(stored)
+                    && sketch::created_by(stored, "BODY").is_none()
+            })
+    })
 }
 
 /// The only body of the state before the feature. A stored state after the feature that holds

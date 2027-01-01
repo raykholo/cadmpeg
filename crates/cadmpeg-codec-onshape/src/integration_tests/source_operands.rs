@@ -169,9 +169,9 @@ fn an_empty_or_unread_explicit_scope_never_selects_all_bodies() {
     }
 }
 
-/// The plate, and a cut whose scope query stores no id. The state before the cut holds the
+/// The plate, and a cut with the scope queries `scope`. The state before the cut holds the
 /// plate body and the bodies `others`. The state after it is `after` the state before.
-fn scope_without_an_id(others: &[&str], after: Option<fn(&mut Value)>) -> Vec<u8> {
+fn scope_without_an_id(others: &[&str], after: Option<fn(&mut Value)>, scope: &Value) -> Vec<u8> {
     members(&fixture("plate-fillet"), |members| {
         let mut change = |path: &str, edit: &mut dyn FnMut(&mut Value)| {
             let bytes = members.get_mut(path).unwrap();
@@ -187,8 +187,7 @@ fn scope_without_an_id(others: &[&str], after: Option<fn(&mut Value)>) -> Vec<u8
             parameter(&mut cut, "operationType")["value"] = json!("REMOVE");
             rows(&mut cut).extend([
                 json!({"parameterId":"defaultScope","value":false}),
-                json!({"parameterId":"booleanScope","queries":[
-                    {"deterministicIds":[],"queryString":"query=stored;"}]}),
+                json!({"parameterId":"booleanScope","queries":scope}),
             ]);
             history["features"][2] = cut;
         });
@@ -220,13 +219,26 @@ fn a_scope_without_an_id_takes_the_only_body_that_the_feature_changes() {
     };
     let same: fn(&mut Value) = |_| {};
     let none: &[&str] = &[];
-    for (case, others, after, read) in [
-        ("changed", none, Some(changed), true),
-        ("no later state", none, None, true),
-        ("same", none, Some(same), false),
-        ("two bodies", &["other"], Some(changed), false),
+    let query = |text: &str| json!({"deterministicIds":[],"queryString":text});
+    let one = json!([query("query=stored;")]);
+    let two = json!([query("query=stored;"), query("query=other;")]);
+    let mixed = json!([query("query=stored;"), {"deterministicIds":["absent"]}]);
+    for (case, others, after, scope, read) in [
+        ("changed", none, Some(changed), &one, true),
+        ("no later state", none, None, &one, true),
+        ("same", none, Some(same), &one, false),
+        ("two bodies", &["other"], Some(changed), &one, false),
+        ("two queries", none, Some(changed), &two, true),
+        (
+            "two queries and bodies",
+            &["other"],
+            Some(changed),
+            &two,
+            false,
+        ),
+        ("one query with an id", none, Some(changed), &mixed, false),
     ] {
-        let result = decode(&scope_without_an_id(others, after));
+        let result = decode(&scope_without_an_id(others, after, scope));
         let operation = design_operation(result.ir(), "Cut");
         let picks = &operation["value"]["output"]["boolean"]["targets"]["picks"];
         let charged = result
