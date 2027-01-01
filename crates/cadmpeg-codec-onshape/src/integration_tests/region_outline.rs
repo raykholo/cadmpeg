@@ -263,7 +263,7 @@ fn a_stored_state_states_the_area_of_its_solids_and_sheets() {
     let areas = |state: &Value| {
         // The state before the extrude; the one after it is the design as it ends.
         decode(&bundle("extrude", "ADD", Some(state), &block(0.0, 20.0)))
-            .ir
+            .ir()
             .model
             .declared_measures
             .iter()
