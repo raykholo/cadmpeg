@@ -1054,7 +1054,11 @@ rollback index. The decoder projects the bodies as
 that is empty or names an id absent from that state refuses the
 feature to the history loss `onshape/history.not-supported`. An `extrude`,
 `revolve`, `sweep`, or `loft` with `operationType` `NEW` merges into no body, so
-its `booleanScope` has no effect and its ids are not checked. A feature can
+its `booleanScope` has no effect and its ids are not checked. A scope is a set:
+an id that several queries name selects its body once. A query can name a step
+after the consuming feature, because the source stored it after a later edit. The
+body with the stored id before the feature is then the selection, and the decoder
+charges `onshape/history.producer-assumed`. A feature can
 change its target although no `booleanScope` query stores an id. Where
 the state before the feature holds one body, and the stored state after it is
 absent or holds a changed body, the decoder reads that body as the target and

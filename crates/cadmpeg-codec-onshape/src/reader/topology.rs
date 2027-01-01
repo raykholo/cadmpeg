@@ -2005,9 +2005,7 @@ impl State {
                 let native = native
                     .as_str()
                     .ok_or("a Boolean scope id is not a string")?;
-                if !selected.insert(native) {
-                    return Err("a Boolean scope repeats a deterministic id".into());
-                }
+                selected.insert(native);
             }
         }
         if selected.is_empty() || !selected.is_subset(&bodies) {

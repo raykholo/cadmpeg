@@ -902,6 +902,7 @@ pub(super) fn validate_dependencies(
         && body_face_profile(source, "entities")?;
     let source_feature = source;
     let mut superseded = 0usize;
+    let mut later = 0usize;
     let mut stored_sketch_plane = false;
     let mut dependencies =
         std::collections::BTreeMap::<String, std::collections::BTreeMap<String, String>>::new();
@@ -1162,6 +1163,16 @@ pub(super) fn validate_dependencies(
                     }
                 }
             }
+            // A query that was stored after a later step names that step beside the id.
+            if matches!(historical, Some(topology::OperandKind::Body)) && !leaf_ids.is_empty() {
+                let known = explicit.len();
+                explicit.retain(|native| {
+                    inputs
+                        .feature_record(native)
+                        .is_none_or(|(position, _)| position < ordinal)
+                });
+                later += known - explicit.len();
+            }
             let mut producers = Vec::new();
             if let Some(kind) = historical.filter(|_| {
                 (!leaf_ids.is_empty()
@@ -1301,6 +1312,13 @@ pub(super) fn validate_dependencies(
             name,
             crate::loss::OnshapeLossCode::ProducerAssumed,
             "a selection names an earlier body feature without a creation history type; kept as a dependency together with the later feature that the rollback states prove produced the stored topology id, since the stored query does not say whether it names the creating or the modifying feature",
+        );
+    }
+    if later > 0 {
+        report.push_coded(
+            name,
+            crate::loss::OnshapeLossCode::ProducerAssumed,
+            "a body selection names a step that comes after this feature; the body with the stored id before this feature is read as the selection",
         );
     }
     Ok(ValidatedDependencies {
