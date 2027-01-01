@@ -1680,7 +1680,7 @@ fn versioned_hole_refuses_an_additional_dimension() {
     validate(result);
 }
 
-fn body_face_extrude(surface: &str, selected: &str, reversed: bool) -> Vec<u8> {
+pub(super) fn body_face_extrude(surface: &str, selected: &str, reversed: bool) -> Vec<u8> {
     edit(&fixture("plate-fillet"), |path, document| {
         if path == "partstudios/studio/features.json" {
             let mut extrude = document["features"][1].clone();

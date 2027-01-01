@@ -34,6 +34,32 @@ pub(super) fn is_plain_dummy(query: &Value) -> bool {
             .is_ok_and(|query| query.get("queryType").and_then(Value::as_str) == Some("DUMMY"))
 }
 
+/// Whether the compressed query names a face of a body, and not a region of a sketch.
+pub(super) fn names_body_face(query: &Value) -> bool {
+    let word = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_default()
+    };
+    resolved(query).is_ok_and(|face| {
+        word(&face, "entityType") == "FACE"
+            && match word(&face, "queryType").as_str() {
+                "CAP_FACE" | "SWEPT_FACE" => true,
+                // A piece, a union or a copy of a face has a source of its own.
+                "SPLIT" | "MERGE" | "COPY" => match face.get("derivedFrom") {
+                    Some(Value::Array(sources)) => sources
+                        .iter()
+                        .all(|source| word(source, "queryType") != "IMPRINT"),
+                    Some(source) => word(source, "queryType") != "IMPRINT",
+                    None => false,
+                },
+                _ => false,
+            }
+    })
+}
+
 pub(super) fn needs_deterministic_ids(query: &Value) -> bool {
     let has_expression = query.get("queryString").is_some_and(|value| {
         !value.is_null() && value.as_str().is_none_or(|text| !text.trim().is_empty())

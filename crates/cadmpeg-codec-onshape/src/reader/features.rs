@@ -275,6 +275,9 @@ pub(super) fn body_face_profile(feature: &Value, key: &str) -> Reading<bool> {
                 .get("queryString")
                 .and_then(Value::as_str)
                 .is_some_and(|script| {
+                    if script.contains("qCompressed(") {
+                        return super::query::names_body_face(query);
+                    }
                     ["CAP_FACE", "SWEPT_FACE", "SPLIT"]
                         .iter()
                         .any(|form| script.contains(form))

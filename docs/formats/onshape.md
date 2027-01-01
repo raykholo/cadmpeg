@@ -2512,7 +2512,9 @@ decoder assumes that the first stored id gives the start plane and records
 
 A solid extrude can select planar faces of an earlier body. `makeQuery`
 scripts with `CAP_FACE`, `SWEPT_FACE`, or `SPLIT` select the stored
-`deterministicIds` in the rollback state before the extrude. Each face pick
+`deterministicIds` in the rollback state before the extrude. So do compressed
+queries of these types with `entityType` `FACE`, and `MERGE` and `COPY`, which
+name the faces that they join or repeat under `derivedFrom`. Each face pick
 keeps the rollback producer as its dependency. The positive direction is the
 oriented face normal, not the sketch normal. `oppositeDirection` reverses it.
 The decoder assumes that face-level `orientation: true` keeps the surface

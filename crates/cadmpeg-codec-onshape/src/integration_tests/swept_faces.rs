@@ -120,3 +120,46 @@ fn a_sketch_curve_selects_the_face_that_it_sweeps_to() {
         validate(result);
     }
 }
+
+/// A compressed query of a cap, and of the pieces or the union of body faces, is a face profile.
+#[test]
+fn a_compressed_query_of_a_body_face_gives_an_extrude_its_face_profile() {
+    let cap = json!({"entityType":"FACE","historyType":"CREATION","queryType":"CAP_FACE",
+        "operationId":["Plate.opExtrude"]});
+    let derived = |kind: &str, source: Value| {
+        json!({"entityType":"FACE","historyType":"CREATION","queryType":kind,
+            "operationId":["Plate.boolean.opBoolean"],"derivedFrom":source})
+    };
+    let region = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":["Plate.imprint"]});
+    for (query, is_face) in [
+        (cap.clone(), true),
+        (derived("SPLIT", cap.clone()), true),
+        (derived("MERGE", json!([cap.clone(), cap])), true),
+        (derived("COPY", region), false),
+    ] {
+        let bytes = super::source_operands::body_face_extrude("PLANE", "profile-face", true);
+        let bytes = crate::test_support::review::edit(&bytes, |path, document| {
+            if path.ends_with("/features.json") {
+                let picked = crate::test_support::review::parameter(
+                    &mut document["features"][2],
+                    "entities",
+                );
+                super::projection::replace_query(&mut picked["queries"][0], &query);
+            }
+        });
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Face cut");
+        let losses = &result.report().losses;
+        assert_eq!(
+            operation["kind"] == "extrude",
+            is_face,
+            "{query}: {losses:?}"
+        );
+        if is_face {
+            let profile = operation["value"]["profile"].to_string();
+            assert!(profile.contains("profile-face"), "{query}: {profile}");
+            validate(result);
+        }
+    }
+}
