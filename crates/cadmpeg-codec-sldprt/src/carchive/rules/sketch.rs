@@ -4571,9 +4571,10 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
         if two
             && off(p, 32).is_some_and(|q| handle_version(r, q))
             && off(p, 36).is_some_and(|q| r.zeros(q, 4))
-            && off(p, 40).is_some_and(|q| objat(r, q))
+            && off(p, 40).is_some_and(|q| objat(r, q) || r.eq(q, &[1, 0, 0, 0, 2, 0, 0, 0]))
         {
-            // Four zero bytes after the version, then the next object.
+            // Four zero bytes after the version, then the next object or the sketch's list of
+            // ascending numbers.
             r.skip(40);
             return Ok(V::List(vec![V::None, V::None]));
         }
