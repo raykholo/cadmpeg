@@ -33,10 +33,11 @@ pub(in crate::reader) struct Resolved {
 impl Inputs<'_> {
     /// `feature` with the plane query of the host sketch where it is a sketch on a region of
     /// that sketch. A region lies in the plane of its sketch.
-    fn on_host_plane(&self, mut ordinal: usize, feature: &Value) -> Option<Value> {
+    fn on_host_plane(&self, sketch: usize, feature: &Value) -> Option<Value> {
         if text(feature, "featureType").ok()? != "newSketch" {
             return None;
         }
+        let mut ordinal = sketch;
         let mut host = None;
         loop {
             let [query] = features::queries(host.unwrap_or(feature), "sketchPlane").ok()? else {
@@ -63,7 +64,21 @@ impl Inputs<'_> {
                 parameter["queries"] = json!(plane);
             }
         }
+        self.region_hosts.borrow_mut().insert(sketch, ordinal);
         Some(record)
+    }
+
+    /// The stored frame of the face `face` that carries the sketch at `ordinal`. The face of a
+    /// sketch on a region carries the host sketch, and a later step can change it.
+    pub(in crate::reader) fn sketched_face_frame(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+        face: &str,
+    ) -> Mapping<Value> {
+        let host = self.region_hosts.borrow().get(&ordinal).copied();
+        self.load(host.unwrap_or(ordinal), feature)?
+            .face_frame(face)
     }
 
     /// `feature` with the id of each edge or face that a query without one names by its sketch

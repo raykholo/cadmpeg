@@ -632,10 +632,11 @@ pub(super) fn map(
     let mut plane = frame(
         feature,
         &|face| {
-            let state = inputs.load(ordinal, feature)?;
-            let support = state.face_frame(face)?;
+            let support = inputs.sketched_face_frame(ordinal, feature, face)?;
             if imprinted {
-                *face_edges.borrow_mut() = state.face_edges(face);
+                *face_edges.borrow_mut() = inputs
+                    .load(ordinal, feature)
+                    .and_then(|state| state.face_edges(face));
             }
             if feature.get("plane").is_some() {
                 return Ok(support);

@@ -246,6 +246,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) plane_references: std::cell::RefCell<BTreeMap<usize, super::planes::References>>,
     /// The reason of each refused query text, by the position of its feature.
     refused_queries: std::cell::RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
+    /// For each sketch on a region of another sketch, the rollback index of that sketch.
+    region_hosts: std::cell::RefCell<BTreeMap<usize, usize>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -384,6 +386,7 @@ impl<'a> Inputs<'a> {
             assumed_sketch_frames: std::cell::RefCell::default(),
             plane_references: std::cell::RefCell::default(),
             refused_queries: std::cell::RefCell::default(),
+            region_hosts: std::cell::RefCell::default(),
         }
     }
 

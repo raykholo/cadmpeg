@@ -100,6 +100,59 @@ fn a_sketch_states_the_input_face_that_supports_it() {
     );
 }
 
+// The step before the second sketch replaces the face that carries the host sketch.
+#[test]
+fn a_sketch_on_a_region_keeps_the_plane_of_a_face_that_a_later_step_replaces() {
+    use crate::test_support::regions::query_string;
+    use crate::test_support::review::{edit, members};
+    let bytes = edit(&face_sketch_bundle([0.0, 0.0, 1.0], true), |path, value| {
+        if path.ends_with("bodydetails/index.json") {
+            *value = json!([0, 1, 2, 3]);
+        }
+        if path.ends_with("/features.json") {
+            let features = value["features"].as_array_mut().unwrap();
+            let mut second = features[2].clone();
+            second["featureId"] = json!("on-region");
+            second["parameters"][0]["queries"] = json!([{"btType":"BTMIndividualQuery-138",
+                "deterministicIds":["region"],"queryString":query_string(&json!({
+                    "entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+                    "operationId":["side-sketch.imprint"]}))}]);
+            features.push(second);
+            value["rollbackIndex"] = json!(4);
+        }
+    });
+    let bytes = members(&bytes, |members| {
+        let path = |at: usize| format!("partstudios/studio/bodydetails/{at}.json");
+        let mut later: Value = json::from_slice(&members[&path(2)]).unwrap();
+        later["bodies"][0]["faces"][0]["id"] = json!("other");
+        members.insert(path(3), json::to_vec(&later).unwrap());
+    });
+    let rows = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":IDENTITY},
+        {"featureId":"on-region","sketchMatrix":IDENTITY}]});
+    let bytes = with_sketches_bytes(bytes, &json::to_vec(&rows).unwrap());
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude", "sketch", "sketch"],
+        "{:?}",
+        report.losses()
+    );
+    let frames: Vec<_> = ["side-sketch", "on-region"]
+        .map(|name| {
+            let sketch = model
+                .ir
+                .design
+                .sketches
+                .iter()
+                .find(|sketch| sketch.id.as_str() == id("sketch", name))
+                .unwrap();
+            json::to_value(sketch).unwrap()["plane"]["resolved"].clone()
+        })
+        .into();
+    assert!(frames[0].is_object(), "{frames:?}");
+    assert_eq!(frames[0], frames[1]);
+}
+
 fn with_sketches_bytes(bytes: Vec<u8>, member: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new_append(Cursor::new(bytes)).unwrap();
     zip.start_file(
