@@ -17,9 +17,6 @@ use super::{
 
 const REFUSED: &str = "the sketch-region intersection trimming is not supported yet";
 
-const LINE_ORDER: &str =
-    "the order of two crossings on a sketch line is not supported yet for one stored end";
-
 /// An angle, in radians, this close below a full turn is the start of the turn.
 const SEAM: f64 = 1e-9;
 
@@ -27,7 +24,8 @@ const SEAM: f64 = 1e-9;
 struct End {
     /// The curves that meet the listed one at the vertex.
     partners: Vec<SketchEntityId>,
-    /// Which of two common points the vertex is, in the direction of the curve.
+    /// Which of two common points the vertex is: counted along the curve where the piece ends
+    /// at it, and against the curve where the piece starts at it.
     order: Option<usize>,
     /// Whether the directed curve starts here.
     start: bool,
@@ -75,13 +73,14 @@ impl Listed<'_> {
                         )
                     }
                     ([(_, only)], None) => *only,
-                    ([_, _], Some(_))
-                        if matches!(self.curve.geometry, SolvedGeometry::Line { .. }) =>
-                    {
-                        return Err(LINE_ORDER.into())
+                    ([first, second], Some(order)) => {
+                        // The start of a piece counts against the curve, the end along it.
+                        if (order == 0) == end.start {
+                            second.1
+                        } else {
+                            first.1
+                        }
                     }
-                    ([(_, first), _], Some(0)) => *first,
-                    ([_, (_, second)], Some(1)) => *second,
                     ([_, _, ..], None) => {
                         return Err("the sketch-region intersection order is ambiguous".into())
                     }
@@ -174,7 +173,9 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
     }
     match ends.as_slice() {
         [_] => Ok(ends),
-        [one, two] if one.start != two.start => Ok(ends),
+        [one, two] if one.start != two.start && one.order.is_none() && two.order.is_none() => {
+            Ok(ends)
+        }
         _ => Err(REFUSED.into()),
     }
 }

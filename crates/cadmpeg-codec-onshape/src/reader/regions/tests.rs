@@ -1365,7 +1365,8 @@ fn listed_edges_that_border_no_common_region_refuse() {
 }
 
 // The line crosses the circle at the angles 0 and pi. A counterclockwise circle whose angles
-// count from 0 meets the point at 0 first.
+// count from 0 meets the point at 0 first. A piece that ends at the vertex counts along the
+// circle, and one that starts there counts against it.
 #[test]
 fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
     use super::super::sketch::ConicFrame;
@@ -1385,12 +1386,12 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
     let upper = [0.0, PI];
     let lower = [PI, TAU];
     for (clockwise, order, end, expected) in [
-        (false, 0, -1, upper),
+        (false, 0, -1, lower),
         (false, 0, 1, lower),
-        (false, 1, -1, lower),
+        (false, 1, -1, upper),
         (false, 1, 1, upper),
-        (true, 0, -1, lower),
-        (true, 1, -1, upper),
+        (true, 0, -1, upper),
+        (true, 1, -1, lower),
     ] {
         // The inside is to the left of a counterclockwise circle and to the right of a
         // clockwise one, and the arc is a part of the border of its half in both cases.
@@ -1415,10 +1416,14 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
         assert!(face.crossing_order_assumed, "{label}");
         assert_eq!(face.arc_sense == ArcSense::Assumed, clockwise, "{label}");
     }
-    for order in [0, 1] {
-        let part = bounded("cut", &[(&["cut", "round"], Some(order), -1)], 1);
-        let refusal = face_beside(sketch(false), &[part]).err().unwrap();
-        assert!(refusal.contains("on a sketch line"), "{refusal}");
+    // The part of the line inside the circle starts at its first crossing and ends at its second.
+    for end in [-1, 1] {
+        let part = bounded("cut", &[(&["cut", "round"], Some(1), end)], 1);
+        let face = face_beside(sketch(false), &[part]).unwrap();
+        assert_eq!(names(&face.region.outer), ["cut", "round"], "{end}");
+        assert!(face.crossing_order_assumed, "{end}");
+        let outside = bounded("cut", &[(&["cut", "round"], Some(0), end)], 1);
+        assert!(face_beside(sketch(false), &[outside]).is_err(), "{end}");
     }
     let unordered = bounded("round", &[(&["round", "cut"], None, -1)], 1);
     let line_part = bounded("cut", &[(&["cut", "round"], None, -1)], 1);

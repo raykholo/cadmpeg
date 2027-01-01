@@ -386,11 +386,11 @@ Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the in
 
 **Unknown.** Which present face the stored query resolves to after the curve became construction geometry, whether the stored trim vertices constrain it, and, for a sketch on a face, whether edges of that face also divide the region.
 
-## ONSHAPE-075 — Order of two crossings on a line edge
+## ONSHAPE-075 — Order of two crossings on an edge with one stored end
 
-**Known.** A line boundary edge can list one `INTERSECT` vertex with a circle that crosses the line twice, and an `ORDER` of 0 or 1. The decoder refuses such an edge.
+**Known.** A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along the directed curve where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`.
 
-**Unknown.** Whether the `ORDER` counts along the line or along the circle, and which curve it counts along when two conics meet.
+**Unknown.** Whether the count follows the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`.
 
 ## ONSHAPE-4065F — Extrude termination on a selected face
 
