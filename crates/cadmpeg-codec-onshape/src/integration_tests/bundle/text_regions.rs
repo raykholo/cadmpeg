@@ -41,6 +41,32 @@ fn every_region_of_a_text_with_counters_keeps_the_extrude_native() {
 }
 
 #[test]
+fn outer_regions_of_a_text_select_the_whole_sketch_where_each_character_has_an_id() {
+    for (content, ids, expected) in [
+        ("60", 2, "extrude"),
+        ("6 B", 2, "extrude"),
+        // A character of two outlines, and a count that the characters do not have.
+        ("6i", 2, "unresolved"),
+        ("60", 3, "unresolved"),
+    ] {
+        let (model, report) = every_region(content, |value| {
+            let query = &mut value["features"][1]["parameters"][2]["queries"][0];
+            query["filterInnerLoops"] = json!(true);
+            query["queryString"] = json!("query = qSketchRegion(id + \"drawn-profile\", true);");
+            let stored: Vec<_> = (0..ids).map(|at| format!("region{at}")).collect();
+            query["deterministicIds"] = json!(stored);
+        });
+        let operation = review::design_operation(&model.ir, "raised-plate");
+        assert_eq!(
+            operation["kind"],
+            expected,
+            "{content} {ids}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
 fn a_construction_text_or_a_thin_wall_fills_no_counter() {
     let construction: fn(&mut Value) =
         |value| value["features"][0]["entities"][0]["isConstruction"] = json!(true);

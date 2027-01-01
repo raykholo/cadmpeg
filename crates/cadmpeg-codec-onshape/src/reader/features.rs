@@ -410,6 +410,7 @@ pub(super) fn profile_queries(
             && matches!(&entity.geometry, sketch::SolvedGeometry::Text { content, .. }
                 if !content.content.as_str().chars().all(counter_free))
     });
+    let characters = text_characters(solved);
     drop(sketches);
     if super::boolean_field(query, "filterInnerLoops")? {
         if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
@@ -420,6 +421,10 @@ pub(super) fn profile_queries(
             .get("deterministicIds")
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
+        // Each character is a region of its own, with its counters open, as in a text profile.
+        if stored > 0 && characters == Some(stored) {
+            return Ok(Profile::Sketch(sketch));
+        }
         return Ok(super::regions::filtered_profile(&sketch, stored, inputs)?);
     }
     if counters && takes_faces(feature, key) {
@@ -450,6 +455,31 @@ fn counter_free(character: char) -> bool {
             'C' | 'E'..='N' | 'S'..='Z' | 'c' | 'f' | 'h'..='n' | 'r'..='z'
                 | '1'..='3' | '5' | '7' | '.' | ',' | ':' | ';' | '-' | '+' | '/' | '\''
         )
+}
+
+/// The count of the characters that `solved` draws, where it draws only texts and each character
+/// has one outer outline in an upright Latin text font.
+fn text_characters(solved: &sketch::SolvedSketch) -> Option<usize> {
+    let mut count: usize = 0;
+    for entity in &solved.entities {
+        if entity.construction || entity.geometry.kind() == "point" {
+            continue;
+        }
+        let sketch::SolvedGeometry::Text { content, .. } = &entity.geometry else {
+            return None;
+        };
+        for character in content.content.as_str().chars() {
+            match character {
+                ' ' => {}
+                'i' | 'j' => return None,
+                'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | ',' | '-' | '+' | '/' | '\'' => {
+                    count = count.checked_add(1)?;
+                }
+                _ => return None,
+            }
+        }
+    }
+    Some(count)
 }
 
 fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading<Profile> {

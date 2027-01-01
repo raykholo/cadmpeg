@@ -330,7 +330,9 @@ selects an arbitrary edge or face from a neighbouring state.
 A sketch-plane query can select a region of an earlier sketch: `queryType`
 `IMPRINT`, `entityType` `FACE`, and one `operationId` `<sketch>.imprint`. A
 region lies in the plane of its sketch, so the reader takes the plane query of
-that sketch. A suppressed or later host sketch refuses the query.
+that sketch. A face in that plane query is a face of the input state of the host
+sketch, since a later step can replace it. A suppressed or later host sketch
+refuses the query.
 
 A sole plain `qCreatedBy(makeId(X), EntityType.FACE)` sketch-plane
 query uses the frame of an earlier, unsuppressed, resolved construction
@@ -763,7 +765,10 @@ Where a loop lies two or more levels inside another, a region inside a hole is
 or is not part of the filtered selection. The two selections differ in their
 count of regions, and the count of `deterministicIds` decides between them. The
 reader records `sketch.region-boundary-inferred`. A count that agrees with
-neither refuses.
+neither refuses. In a sketch that holds texts only, each character with one outer
+outline is one such region. When the count of ids is the count of these
+characters, the selection is the text profile. A text with another character, for
+example `i`, refuses.
 
 Where curves of a filtered sketch touch or cross, the selection holds each region
 that touches the outside of the sketch along an edge or at a vertex. A region that
