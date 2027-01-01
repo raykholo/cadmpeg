@@ -317,7 +317,13 @@ pub(super) fn profile(
             Ok(profile)
         })
         .or_else(|refusal| match key {
-            "entities" => super::regions::outline(feature, inputs).map_err(|_| refusal),
+            "entities" => super::regions::outline(feature, inputs)
+                .or_else(|_| -> Reading<Profile> {
+                    let profile = super::regions::every_region(queries(feature, key)?, inputs)?;
+                    super::regions::admit_whole(&profile, inputs)?;
+                    Ok(profile)
+                })
+                .map_err(|_| refusal),
             _ => Err(refusal),
         })
         .map_err(|refusal| Refusal::new(Cause::Profile, refusal));

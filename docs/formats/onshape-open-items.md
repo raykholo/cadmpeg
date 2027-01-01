@@ -582,7 +582,7 @@ Need: A sketch with several regions along one line, and one region query of each
 
 Conflict: A later change of the sketch can add or remove a region that only the query tells apart.
 
-Note: The decoder reads the regions that the stored bodies show as the selection and charges `sketch.region-result-assumed`.
+Note: The decoder reads the regions that the stored bodies show as the selection and charges `sketch.region-result-assumed`. Where the bodies do not show them and no listed edge states an end, the decoder takes every region that borders each listed edge on the stated side, and charges `sketch.region-shared-edge-assumed`.
 
 ## ONSHAPE-078 — Body of a query that names its maker
 

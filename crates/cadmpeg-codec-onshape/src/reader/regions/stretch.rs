@@ -368,6 +368,18 @@ pub(super) fn has_one_end(resolved: &Value) -> bool {
         })
 }
 
+/// Whether the face query states no end of a listed edge.
+pub(super) fn lists_whole_edges(resolved: &Value) -> bool {
+    resolved
+        .pointer("/disambiguationData/0/entities")
+        .and_then(Value::as_array)
+        .is_some_and(|boundaries| {
+            boundaries
+                .iter()
+                .all(|stored| stored.pointer("/0/disambiguationData").is_none())
+        })
+}
+
 /// Every region of a face query that borders each listed edge on its stated side.
 pub(super) fn beside(
     resolved: &Value,

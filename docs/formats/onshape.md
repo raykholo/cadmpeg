@@ -2299,7 +2299,7 @@ several ids and one boundary description. It selects every region that borders
 each listed edge on the stated side when the count of these regions is the count
 of the ids. Any other count refuses. A description with one id can also leave
 several regions free. The reader takes the one that no other id of the selection
-names, and refuses when none or more than one stays. Both readings record
+names, and refuses when none or more than one stays. These readings record
 `sketch.region-shared-edge-assumed` once for the selection.
 
 The pick of a step that makes a solid body can have no reading by these rules.

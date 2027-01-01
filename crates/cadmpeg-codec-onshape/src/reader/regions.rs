@@ -571,6 +571,19 @@ pub(super) fn profiles(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapp
 }
 
 pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
+    read_profile(queries, false, inputs)
+}
+
+/// The profile where a query without an id takes each region that borders its whole edges.
+pub(super) fn every_region(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
+    read_profile(queries, true, inputs)
+}
+
+fn read_profile(
+    queries: &[Value],
+    every_region: bool,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Profile> {
     let sketches = inputs.sketches.borrow();
     let mut recovery = inputs
         .regions
@@ -581,6 +594,8 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut regions: Vec<TrimmedRegion> = Vec::new();
     let mut region_buckets: BTreeMap<RegionBucketKey, Vec<usize>> = BTreeMap::new();
     let mut resolved_picks: BTreeMap<&str, TrimmedRegion> = BTreeMap::new();
+    // The queries without an id that name more than one region.
+    let mut several: BTreeSet<Option<&str>> = BTreeSet::new();
     let mut assumed_crossing_picks = Vec::new();
     let mut assumed_sense_picks = Vec::new();
     let mut inferred_boundary_picks = Vec::new();
@@ -719,6 +734,17 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                                     shared.push((id, beside, reason));
                                     continue;
                                 }
+                                (Some(face), false)
+                                    if every_region && stretch::lists_whole_edges(&resolved) =>
+                                {
+                                    beside.push(face);
+                                    several.insert(id.as_str());
+                                    shared_read = true;
+                                    faces.extend(
+                                        beside.into_iter().map(|face| (id, Pick::Read(face))),
+                                    );
+                                    continue;
+                                }
                                 _ => Err(reason),
                             },
                             Err(_) => Err(reason),
@@ -749,7 +775,10 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             arrangement_assumed,
             ..
         } = face;
-        if let Some(existing) = resolved_picks.get(pick) {
+        if let Some(existing) = resolved_picks
+            .get(pick)
+            .filter(|_| !several.contains(&Some(pick)))
+        {
             if !same_region(existing, &region, conic) {
                 return Err(
                     "the sketch-region selection repeats a deterministic id with conflicting boundaries"
@@ -873,6 +902,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         || !arrangement_picks.is_empty()
     {
         let mut sampling = inputs.sampling_report.borrow_mut();
+        arrangement_picks.dedup();
         for pick in arrangement_picks {
             sampling.push_coded(&pick, crate::loss::OnshapeLossCode::RegionArrangementAssumed,
                 "sketch boundary curves split at their crossings and interval endpoints; interior trees with at most one boundary attachment are read as non-partitioning geometry");

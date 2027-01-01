@@ -674,6 +674,62 @@ fn a_vertex_on_a_face_edge_names_a_part_of_a_circle() {
     }
 }
 
+/// The line `wall` divides a rectangle, so the whole lower line borders two regions. A query
+/// without an id takes both, and one id can name only one of them.
+#[test]
+fn a_whole_line_without_an_id_names_each_region_beside_it() {
+    let entities = json!([
+        line("bottom", [0.0, 0.0], [20.0, 0.0]),
+        line("right", [20.0, 0.0], [20.0, 10.0]),
+        line("top", [20.0, 10.0], [0.0, 10.0]),
+        line("left", [0.0, 10.0], [0.0, 0.0]),
+        line("wall", [8.0, 0.0], [8.0, 10.0]),
+    ]);
+    let query = region("drawn-profile", &listed("drawn-profile", "bottom", &[]), 1);
+    let decode = |ids: &Value| {
+        review::decode(&changed(
+            &fixture("default-plane-regions"),
+            |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["constraints"] = json!([]);
+                    value["features"][0]["entities"] = entities.clone();
+                    let pick = &mut value["features"][1]["parameters"][2]["queries"][0];
+                    pick["queryString"] = query.clone();
+                    pick["deterministicIds"] = ids.clone();
+                }
+            },
+        ))
+    };
+    let result = decode(&json!([]));
+    let operation = review::design_operation(result.ir(), "raised-plate");
+    assert_eq!(operation["kind"], "extrude", "{:?}", result.report().losses);
+    let picks = operation["value"]["profile"]["picks"]["value"]
+        .as_array()
+        .unwrap();
+    let mut outlines: Vec<String> = picks
+        .iter()
+        .map(|pick| pick["target"]["value"]["region"]["outer"].to_string())
+        .collect();
+    outlines.sort();
+    outlines.dedup();
+    assert_eq!(outlines.len(), 2);
+    for (side, count) in [("/left", 1), ("/right", 1), ("/wall", 2), ("/bottom", 2)] {
+        let held = outlines
+            .iter()
+            .filter(|outer| outer.contains(&format!("{side}\"")))
+            .count();
+        assert_eq!(held, count, "{side}");
+    }
+    assert!(has(&result, OnshapeLossCode::RegionSharedEdgeAssumed));
+    review::validate(result);
+    let result = decode(&json!(["region-pick"]));
+    assert!(!has(&result, OnshapeLossCode::RegionSharedEdgeAssumed));
+    assert_ne!(
+        review::design_operation(result.ir(), "raised-plate")["kind"],
+        "extrude"
+    );
+}
+
 /// The line at x = 8 mm divides the face. The query names one side of it by the end edge of the
 /// outline that the face keeps. The stored face edges run counterclockwise.
 #[test]

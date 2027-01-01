@@ -130,12 +130,11 @@ pub(super) fn face(
     let named = face_edge(solved, line)?;
     let net = with_face(solved, recovery)?
         .ok_or("the region names an edge of the sketched face, and the sketch takes none")?;
-    if !net.holds(&named) {
-        return Err("a sketch curve covers the face edge that the region names".into());
-    }
     let found: Vec<usize> = net.along(&named, left).into_iter().collect();
     let [face] = found.as_slice() else {
-        return Err(if found.is_empty() {
+        return Err(if found.is_empty() && net.along(&named, !left).is_empty() {
+            "a sketch curve covers the face edge that the region names".into()
+        } else if found.is_empty() {
             "no bounded region lies on the stated side of the face edge".into()
         } else {
             TRIMMED.into()
