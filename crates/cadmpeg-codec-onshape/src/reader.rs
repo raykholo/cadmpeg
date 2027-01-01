@@ -874,7 +874,7 @@ fn studio_in(
                     report.push_coded(
                         name,
                         OnshapeLossCode::SweptFaceAssumed,
-                        format!("{key} names a face by the sketch curve it was swept from and stores no face id; the reader takes the one stored face that the curve sweeps to"),
+                        format!("{key} names a face by the sketch curve or the loft section that made it and stores no face id; the reader takes the one stored face that lies there"),
                     );
                 }
                 for key in &resolved.edges {

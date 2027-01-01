@@ -163,3 +163,68 @@ fn a_compressed_query_of_a_body_face_gives_an_extrude_its_face_profile() {
         }
     }
 }
+
+/// The plate as a loft, with a shell that removes the loft end at the section `sketch`.
+fn lofted(sketch: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::DecodeResult {
+    let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"CAP_FACE",
+        "operationId":[operation],"disambiguationData":[{
+            "disambiguationType":"ORIGINAL_DEPENDENCY","originals":[{"entityType":"FACE",
+                "historyType":"CREATION","queryType":"IMPRINT",
+                "operationId":[format!("{sketch}.imprint")]}]}]});
+    decode(&changed(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["faces"] = json!(faces);
+        }
+        if path.ends_with("features.json") {
+            let section = json!({"parameters":[{"parameterId":"sheetProfileEntities","queries":[
+                {"btType":"BTMIndividualSketchRegionQuery-140","featureId":"Base sketch"}]}]});
+            value["features"][1]["featureType"] = json!("loft");
+            value["features"][1]["parameters"] = json!([
+                {"parameterId":"bodyType","value":"SOLID"},
+                {"parameterId":"operationType","value":"NEW"},
+                {"parameterId":"sheetProfilesArray","items":[section.clone(), section]}]);
+            value["features"][2] = json!({"btType":"BTMFeature-134","featureId":"Wall",
+                "featureType":"shell","name":"Wall","parameters":[
+                    {"parameterId":"entities","queries":[{"btType":"BTMIndividualQuery-138",
+                        "deterministicIds":[],"queryString":query_string(&query)}]},
+                    {"parameterId":"thickness","expression":"2 mm"}]});
+        }
+    }))
+}
+
+#[test]
+fn a_loft_section_selects_the_end_face_in_its_plane() {
+    let top = flat("top", [0.0, 0.0, 2.0], [0.0, 0.0, 1.0]);
+    let bottom = flat("bottom", [5.0, 3.0, 0.0], [0.0, 0.0, -1.0]);
+    let twin = flat("twin", [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let side = flat("side", [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    let whole = [top.clone(), bottom.clone(), side.clone()];
+    let cases: [(&str, &str, &[Value], Option<&str>); 5] = [
+        ("Base sketch", "Plate.opLoft", &whole, Some("bottom")),
+        // Two faces or none lie in the plane, or the query names no loft or no sketch.
+        ("Base sketch", "Plate.opLoft", &[bottom, twin], None),
+        ("Base sketch", "Plate.opLoft", &[top, side], None),
+        ("Base sketch", "Plate.opExtrude", &whole, None),
+        ("Absent", "Plate.opLoft", &whole, None),
+    ];
+    for (sketch, operation, faces, expected) in cases {
+        let result = lofted(sketch, operation, faces);
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::SweptFaceAssumed.matches(loss));
+        assert_eq!(
+            charged,
+            expected.is_some(),
+            "{sketch} {operation}: {losses:?}"
+        );
+        let wall = design_operation(result.ir(), "Wall");
+        let picks = &wall["value"]["removed"]["picks"]["value"];
+        assert_eq!(
+            picks[0]["native"]["value"]["value"].as_str(),
+            expected,
+            "{sketch} {operation}: {wall}"
+        );
+        validate(result);
+    }
+}

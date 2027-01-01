@@ -370,6 +370,12 @@ the named feature made that face. The carrier of a face from an extrude must run
 along the sketch normal, so an extrude with a draft or a direction of its own
 refuses. The reader charges `history.swept-face-assumed`.
 
+A `CAP_FACE` query with the `operationId` `<loft>.opLoft` names an end face of a
+loft. Its `originals` are one `IMPRINT` face query of a section sketch,
+`<sketch>.imprint`, and the end lies in the plane of that sketch. Exactly one
+planar face of the rollback state must lie in this plane, and the stored states
+must prove that the loft made it. The reader charges `history.swept-face-assumed`.
+
 The reader refuses the query where no edge or more than one edge lies on the
 line, where the curves have no common end or two common ends, where a curve is
 of another kind, where the sketch has an assumed in-plane frame

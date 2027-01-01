@@ -8,6 +8,7 @@ use crate::reader::{rows, text};
 
 const EDGE: &str = "SWEPT_EDGE";
 const FACE: &str = "SWEPT_FACE";
+const CAP: &str = "CAP_FACE";
 
 /// The edge that the extrude `feature` sweeps from the corner where `curves` of `sketch` meet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +127,61 @@ pub(in crate::reader) fn swept_face(query: &Value) -> Reading<Option<SweptFace>>
         turned,
         sketch,
         curve,
+    }))
+}
+
+/// The end face of the loft `feature` at its section `sketch`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::reader) struct CapFace {
+    pub(in crate::reader) feature: String,
+    pub(in crate::reader) sketch: String,
+}
+
+/// The loft end that the text of `query` states; `None` where the text is of another form.
+pub(in crate::reader) fn cap_face(query: &Value) -> Reading<Option<CapFace>> {
+    if !super::is_expression(text(query, "queryString")?) {
+        return Ok(None);
+    }
+    let face = super::resolved(query)?;
+    let states = |record: &Value, key: &str, value: &str| {
+        record.get(key).and_then(Value::as_str) == Some(value)
+    };
+    if !states(&face, "queryType", CAP) {
+        return Ok(None);
+    }
+    let Ok(feature) = operation(&face, CAP, ".opLoft") else {
+        return Ok(None);
+    };
+    only(
+        &face,
+        CAP,
+        &[
+            "disambiguationData",
+            "entityType",
+            "historyType",
+            "isStart",
+            "operationId",
+            "queryType",
+        ],
+    )?;
+    let [origin] = rows(&face, "disambiguationData")? else {
+        return Err(form(CAP, "does not state one disambiguation"));
+    };
+    only(origin, CAP, &["disambiguationType", "originals"])?;
+    let [region] = rows(origin, "originals")? else {
+        return Err(form(CAP, "does not name one section"));
+    };
+    if !states(origin, "disambiguationType", "ORIGINAL_DEPENDENCY")
+        || [&face, region].iter().any(|record| {
+            !states(record, "entityType", "FACE") || !states(record, "historyType", "CREATION")
+        })
+        || !states(region, "queryType", "IMPRINT")
+    {
+        return Err(form(CAP, "does not name the region of its section"));
+    }
+    Ok(Some(CapFace {
+        feature,
+        sketch: operation(region, CAP, ".imprint")?,
     }))
 }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use cadmpeg_core::serde_erase::json;
+use cadmpeg_core::json;
 
 use super::source_operands::scope_without_an_id;
 use crate::loss::OnshapeLossCode;

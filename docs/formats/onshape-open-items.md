@@ -344,7 +344,7 @@ Need: Save one body with a fillet on a swept edge and one on each cap edge, acti
 
 Conflict: A cap edge query must also select the start or the end cap. No settled field states that choice for an edge.
 
-Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. It reads a `SWEPT_FACE` query of one sketch curve where exactly one face matches and charges `history.swept-face-assumed`. Each other form is refused.
+Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. It reads a `SWEPT_FACE` query of one sketch curve where exactly one face matches and charges `history.swept-face-assumed`. It reads a `CAP_FACE` query of a loft by the plane of the section that it names, with the same charge. Each other form is refused.
 
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 

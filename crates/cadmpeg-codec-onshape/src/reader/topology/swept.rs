@@ -7,7 +7,7 @@ use cadmpeg_ir::math::Point2;
 use serde_json::Value;
 
 use super::{carrier_gap, carrier_normal, cross, dot, sub, unit, vector, Inputs, OperandKind};
-use crate::reader::query::{self, SweptEdge, SweptFace};
+use crate::reader::query::{self, CapFace, SweptEdge, SweptFace};
 use crate::reader::sketch::{self, SolvedGeometry};
 use crate::reader::{features, id, microversion, optional_rows, rows, text, Mapping};
 
@@ -108,8 +108,14 @@ impl Inputs<'_> {
                 if !query::needs_deterministic_ids(query) {
                     continue;
                 }
-                let (edge, face) = match query::swept_face(query) {
-                    Ok(Some(swept)) => (self.swept_face(ordinal, &swept), true),
+                let named = match query::cap_face(query) {
+                    Ok(Some(cap)) => Ok(Some(self.cap_face(ordinal, &cap))),
+                    Ok(None) => query::swept_face(query)
+                        .map(|swept| swept.map(|swept| self.swept_face(ordinal, &swept))),
+                    Err(reason) => Err(reason),
+                };
+                let (edge, face) = match named {
+                    Ok(Some(face)) => (face, true),
                     Err(reason) => (Err(reason.into()), true),
                     Ok(None) => (
                         query::swept_edge(query)
@@ -292,6 +298,62 @@ impl Inputs<'_> {
             ),
             several => Err(format!(
                 "{} input faces lie where the SWEPT_FACE query's sketch curve sweeps",
+                several.len()
+            )),
+        }
+    }
+
+    /// The one planar face of the stored state before `ordinal` that the named loft made in the
+    /// plane of the named section.
+    fn cap_face(&self, ordinal: usize, cap: &CapFace) -> Mapping<String> {
+        self.unique_feature(&cap.feature, ordinal)
+            .map_err(|_| "the CAP_FACE query names a loft that is not one earlier feature")?;
+        let (creator, record) = self
+            .feature_record(&cap.feature)
+            .ok_or("the loft of the CAP_FACE query is missing")?;
+        if text(record, "featureType")? != "loft" || features::is_custom(record) {
+            return Err("the CAP_FACE query names a feature that is not a standard loft".into());
+        }
+        let (origin, normal) = {
+            let sketches = self.sketches.borrow();
+            let sketch = sketch::find(&sketches, &id("sketch", &cap.sketch))
+                .ok_or("the section of the CAP_FACE query has no resolved plane")?;
+            (sketch.frame.origin, unit(sketch.frame.normal)?)
+        };
+        if !self.indices.contains(&ordinal) {
+            return Err(format!(
+                "bodydetails for rollback index {ordinal} is missing"
+            ));
+        }
+        let response = self
+            .bundle
+            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
+            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
+        microversion(response, "microversionId", self.mid)?;
+        let made = |face: &str, at: usize| {
+            self.producer(at, face, OperandKind::Face)
+                .is_ok_and(|producer| producer == cap.feature)
+        };
+        let mut candidates = Vec::new();
+        for body in rows(response, "bodies")? {
+            for face in optional_rows(body, "faces")? {
+                let in_plane = face.pointer("/surface/type").and_then(Value::as_str)
+                    == Some("PLANE")
+                    && carrier_gap(face, origin).is_ok_and(|gap| gap <= SWEPT_FACE_TOLERANCE_MM)
+                    && carrier_normal(face, origin).is_ok_and(|of_face| {
+                        let across = cross(of_face, normal);
+                        dot(across, across).sqrt() <= SIDE_TOLERANCE
+                    });
+                let name = text(face, "id")?;
+                if in_plane && (made(name, creator + 1) || made(name, ordinal)) {
+                    candidates.push(name);
+                }
+            }
+        }
+        match candidates.as_slice() {
+            [face] => Ok((*face).to_owned()),
+            several => Err(format!(
+                "{} input faces of the loft lie in the plane of the CAP_FACE query's section",
                 several.len()
             )),
         }
