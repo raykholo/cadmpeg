@@ -501,20 +501,26 @@ fn whole_regions(
 
 type RegionBucketKey = (usize, usize, Option<(String, bool)>);
 
+/// The sketch whose regions `source` names, when it is one sketch.
+fn named_sketch(source: &Value) -> Mapping<Option<String>> {
+    let selection = region_query(source);
+    if whole_sketch_region_query(&selection) {
+        return Ok(Some(text(&selection, "featureId")?.to_owned()));
+    }
+    let mut named = BTreeSet::new();
+    for leaf in query::resolved_leaves(source)? {
+        named.insert(operation(&leaf, ".imprint")?.to_owned());
+    }
+    let first = named.pop_first();
+    Ok(first.filter(|_| named.is_empty()))
+}
+
 /// The profile of an extrude. Its queries can name regions of several sketches in one plane.
 pub(super) fn profiles(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
     for source in queries {
-        let selection = region_query(source);
-        let mut named = BTreeSet::new();
-        if whole_sketch_region_query(&selection) {
-            named.insert(text(&selection, "featureId")?.to_owned());
-        } else {
-            for leaf in query::resolved_leaves(source)? {
-                named.insert(operation(&leaf, ".imprint")?.to_owned());
-            }
-        }
-        let (Some(sketch), true) = (named.pop_first(), named.is_empty()) else {
+        // A query that names no one sketch can be the second description of a region.
+        let Ok(Some(sketch)) = named_sketch(source) else {
             return profile(queries, inputs);
         };
         match groups.iter_mut().find(|(known, _)| *known == sketch) {

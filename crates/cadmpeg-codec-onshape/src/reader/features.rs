@@ -1080,7 +1080,9 @@ pub(super) fn validate_dependencies(
                     .and_then(sketch::dummy_plane_operation)
                 {
                     push_unique(&mut identities.operation_ids, &format!("{native}.planeOp"));
-                    push_unique(&mut explicit, &native);
+                    // The mirror makes the copy of a plane.
+                    let producer = sketch::copied_plane(&native).map(|(mirror, _)| mirror);
+                    push_unique(&mut explicit, producer.unwrap_or(&native));
                 }
                 if operand.get("operationId").is_some() {
                     for operation in rows(operand, "operationId")? {

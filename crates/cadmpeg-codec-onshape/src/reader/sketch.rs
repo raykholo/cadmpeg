@@ -247,7 +247,7 @@ pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
 
 /// The mirror and its seed plane, when `native` names the copy of a plane:
 /// `<mirror>.<instance>.<seed>`.
-fn copied_plane(native: &str) -> Option<(&str, &str)> {
+pub(super) fn copied_plane(native: &str) -> Option<(&str, &str)> {
     let mut parts = native.split('.');
     let (mirror, _, seed) = (parts.next()?, parts.next()?, parts.next()?);
     parts.next().is_none().then_some((mirror, seed))
