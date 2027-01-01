@@ -810,7 +810,9 @@ pub(crate) enum F3dLossCode {
     /// A scope takes the unique history whose blob agrees with its edge recipe faces.
     HistoricalEdgeRecipeHistoryInferred,
     /// A body-recipe operand whose state pair several histories hold takes the
-    /// unique history whose BREP holds every candidate face of the operand.
+    /// unique history whose BREP holds every candidate face of the operand, or
+    /// a scope takes the unique history with states between its state pair whose
+    /// BREP holds every candidate face of its body recipes.
     HistoricalBodyRecipeHistoryInferred,
     /// A `Fillet` edge is the best-ranked deleted one of several geometric candidates.
     HistoricalFilletEdgeAmbiguous,

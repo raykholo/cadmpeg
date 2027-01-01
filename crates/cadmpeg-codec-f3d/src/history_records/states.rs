@@ -109,6 +109,17 @@ impl<'a> StateLookup<'a> {
         false
     }
 
+    /// Each history that stores both states, with any number of states between them.
+    pub(crate) fn reaching(&self, id: i64, previous: i64) -> Vec<usize> {
+        self.holders
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&h| self.reaches(h, id, previous))
+            .collect()
+    }
+
     pub(crate) fn candidates(&self, id: i64, previous: Option<i64>) -> Vec<usize> {
         let Some(holders) = self.holders.get(&id) else {
             return Vec::new();
@@ -125,11 +136,7 @@ impl<'a> StateLookup<'a> {
             })
             .collect::<Vec<_>>();
         if direct.is_empty() {
-            holders
-                .iter()
-                .copied()
-                .filter(|&h| self.reaches(h, id, previous))
-                .collect()
+            self.reaching(id, previous)
         } else {
             direct
         }

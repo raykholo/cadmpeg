@@ -11,6 +11,7 @@
 )]
 
 mod base_feature_history;
+mod body_recipe_faces;
 mod edge_recipe_faces;
 mod treatment;
 

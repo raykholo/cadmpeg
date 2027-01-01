@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Scope history binding.
 
-use super::face_resolution::{active_brep_face_matches_source, historical_brep_source};
+use super::face_resolution::{
+    active_brep_face_matches_source, entity_in_brep_source, historical_brep_source,
+};
 use crate::history_records::fast_map::FastMap;
 use crate::history_records::states::{insert_scope_history_binding, StateLookup};
 use crate::history_records::AsmHistory;
@@ -77,18 +79,8 @@ pub(crate) fn bind_scope_histories(
     let mut resolved = HashMap::<String, String>::new();
     let mut inferred_scopes = HashSet::<String>::new();
     for (scope, candidates) in &candidates {
-        if candidates.len() == 1 {
-            insert_scope_history_binding(&mut resolved, &scope.id, &candidates[0].id);
-            continue;
-        }
         let occurrence = crate::ids::member_key(&scope.id);
         let group = bindings.get(&occurrence).map_or(&[][..], Vec::as_slice);
-        if let Some(history_id) = stored_result_history(scope, group, candidates)
-            .or_else(|| combine_body_node_history(scope, group, candidates))
-        {
-            insert_scope_history_binding(&mut resolved, &scope.id, history_id);
-            continue;
-        }
         let indices = &by_occurrence[&occurrence];
         let next = indices.get(indices.partition_point(|&id| id <= scope.record_index));
         let start =
@@ -100,7 +92,38 @@ pub(crate) fn bind_scope_histories(
                 stored_results
                     .get(&(crate::ids::member_key(binding.id()), binding.entity_suffix))
                     .is_none_or(|&owner| owner == scope.id)
-            });
+            })
+            .peekable();
+        let candidate_faces = recipes
+            .get(&(occurrence, scope.record_index))
+            .into_iter()
+            .flatten()
+            .copied()
+            .flat_map(crate::records::topology::body_recipe::DesignBodyRecipeOperand::references)
+            .flat_map(|reference| &reference.candidate_faces);
+        let stepped = output_bindings.peek().is_none().then(|| {
+            let faces = candidate_faces.clone().collect::<Vec<_>>();
+            history_past_direct_pairs(scope, &faces, candidates, &lookup, histories)
+        });
+        if let Some(history) = stepped.flatten() {
+            insert_scope_history_binding(&mut resolved, &scope.id, &history.id);
+            inferred_scopes.insert(scope.id.clone());
+            losses.push(crate::loss::F3dLossCode::HistoricalBodyRecipeHistoryInferred.note(format!(
+                "scope {}: it reads {}, which stores states between the two states of the scope and whose BREP holds every candidate face of its body recipes; no history that links the two states directly holds one of them.",
+                scope.id, history.id
+            )));
+            continue;
+        }
+        if candidates.len() == 1 {
+            insert_scope_history_binding(&mut resolved, &scope.id, &candidates[0].id);
+            continue;
+        }
+        if let Some(history_id) = stored_result_history(scope, group, candidates)
+            .or_else(|| combine_body_node_history(scope, group, candidates))
+        {
+            insert_scope_history_binding(&mut resolved, &scope.id, history_id);
+            continue;
+        }
         if let Some(binding) = output_bindings.next() {
             if output_bindings.next().is_none() {
                 let mut matching = candidates.iter().filter(|history| {
@@ -114,13 +137,6 @@ pub(crate) fn bind_scope_histories(
                 }
             }
         }
-        let candidate_faces = recipes
-            .get(&(occurrence, scope.record_index))
-            .into_iter()
-            .flatten()
-            .copied()
-            .flat_map(crate::records::topology::body_recipe::DesignBodyRecipeOperand::references)
-            .flat_map(|reference| &reference.candidate_faces);
         if candidate_faces.clone().next().is_some() {
             let mut matching = candidates.iter().filter(|history| {
                 historical_brep_source(&history.id).is_some_and(|source| {
@@ -201,7 +217,7 @@ pub(crate) fn bind_scope_histories(
                     if rests_on_inference {
                         inferred_scopes.insert(scope.id.clone());
                         losses.push(crate::loss::F3dLossCode::HistoricalEdgeRecipeHistoryInferred.note(format!(
-                            "scope {}: it reads {}, the only candidate history that no other scope with its state pair holds, and one of those scopes reads its history through edge-recipe face candidates.",
+                            "scope {}: it reads {}, the only candidate history that no other scope with its state pair holds, and one of those scopes reads its history through recipe face candidates.",
                             scope.id, history.id
                         )));
                     }
@@ -214,6 +230,45 @@ pub(crate) fn bind_scope_histories(
         }
     }
     resolved
+}
+
+/// The one history that reaches the state pair of `scope` through states
+/// between them and whose BREP holds every face in `faces`, where no history
+/// of `direct`, which link the pair without such states, holds one of them.
+fn history_past_direct_pairs<'h>(
+    scope: &crate::records::feature::scope::DesignParameterScope,
+    faces: &[&cadmpeg_ir::ids::FaceId],
+    direct: &[&AsmHistory],
+    lookup: &StateLookup<'_>,
+    histories: &'h [AsmHistory],
+) -> Option<&'h AsmHistory> {
+    faces.first()?;
+    let holds_one = |history: &&AsmHistory| {
+        historical_brep_source(&history.id).is_none_or(|source| {
+            faces
+                .iter()
+                .any(|face| active_brep_face_matches_source(face, source))
+        })
+    };
+    if direct.iter().any(holds_one) {
+        return None;
+    }
+    let reaching = lookup.reaching(
+        scope.history_state_id()?,
+        scope.previous_history_state_id()?,
+    );
+    let mut matching = reaching
+        .into_iter()
+        .map(|index| &histories[index])
+        .filter(|history| {
+            historical_brep_source(&history.id).is_some_and(|source| {
+                faces
+                    .iter()
+                    .all(|face| entity_in_brep_source(face.as_str(), source))
+            })
+        });
+    let history = matching.next()?;
+    matching.next().is_none().then_some(history)
 }
 
 /// The one candidate history whose BREP blob holds a body suffix binding.
