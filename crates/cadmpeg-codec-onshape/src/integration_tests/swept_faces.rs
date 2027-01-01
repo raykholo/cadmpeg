@@ -41,6 +41,7 @@ fn shelled(curve: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::
 }
 
 /// The plane of a second sketch on a region of the base sketch, and the plane of the base sketch.
+/// A sketch that the model does not hold gives null.
 fn on_region(suppressed: bool) -> [Value; 2] {
     let region = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
         "operationId":["Base sketch.imprint"]});
@@ -68,7 +69,7 @@ fn on_region(suppressed: bool) -> [Value; 2] {
         let sketch = sketches
             .iter()
             .find(|sketch| sketch.owner.as_str() == owner);
-        json::to_value(&sketch.unwrap().plane).unwrap()
+        sketch.map_or(Value::Null, |sketch| json::to_value(&sketch.plane).unwrap())
     })
 }
 
@@ -77,7 +78,8 @@ fn a_sketch_on_a_region_lies_on_the_plane_of_its_host() {
     let [second, base] = on_region(false);
     assert!(base.is_object(), "{base}");
     assert_eq!(second, base);
-    let [second, _] = on_region(true);
+    let [second, absent] = on_region(true);
+    assert_eq!(absent, Value::Null);
     assert_ne!(second, base);
 }
 

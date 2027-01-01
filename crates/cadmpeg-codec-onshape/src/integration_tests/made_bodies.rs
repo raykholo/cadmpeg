@@ -127,7 +127,7 @@ fn a_query_takes_the_one_body_that_the_feature_it_names_made() {
         let operation = design_operation(result.ir(), "Pattern");
         assert_eq!(operation["kind"] == "pattern", expected.is_some(), "{case}");
         if let Some(expected) = expected {
-            let bodies = &operation["value"]["seeds"]["value"]["bodies"]["picks"]["value"];
+            let bodies = &operation["value"]["seeds"]["bodies"]["picks"]["value"];
             assert_eq!(
                 bodies[0]["native"]["value"]["value"], expected,
                 "{case}: {operation}"
