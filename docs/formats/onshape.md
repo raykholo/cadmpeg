@@ -1624,6 +1624,10 @@ magnitudes. `addGuides` enables `guidesArray.items`; each item contains
 `guideEntities`, `guideDerivativeType` and `guideDerivativeMagnitude`.
 `trimGuidesByProfiles` trims guides at the profiles.
 
+A `startMagnitude` or `endMagnitude` has an effect only with the condition
+`NORMAL_TO_PROFILE`. `sectionCount` and `spine` have one only with `addSections`, and
+`connections` only with `matchConnections`.
+
 The `cplaneType` values are `OFFSET`, `PLANE_POINT`, `LINE_ANGLE`, `LINE_POINT`,
 `THREE_POINT`, `MID_PLANE`, `CURVE_POINT` and `TANGENT_PLANE`. `entities` stores
 the construction selections. `offset` stores a length and `angle` stores an

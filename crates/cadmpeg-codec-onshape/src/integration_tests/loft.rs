@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::loss::OnshapeLossCode;
 use crate::test_support::{fixture, review};
 use cadmpeg_core::json;
 
@@ -272,4 +273,57 @@ fn loft_sketch_curve_guide_projects_to_loft_guide() {
     let loft = review::design_operation(result.ir(), "Corner round");
     assert_eq!(loft["kind"], "loft", "{:?}", result.report().losses);
     assert_eq!(loft["value"]["guides"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn rows_that_a_loft_does_not_use_leave_nothing_unstated() {
+    for condition in ["DEFAULT", "NORMAL_TO_PROFILE"] {
+        let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
+            if !path.ends_with("/features.json") {
+                return;
+            }
+            let profile =
+                review::parameter(&mut value["features"][1], "entities")["queries"].clone();
+            let item =
+                json!({"parameters":[{"parameterId":"sheetProfileEntities","queries":profile}]});
+            let feature = &mut value["features"][2];
+            feature["featureType"] = json!("loft");
+            feature["parameters"] = json!([
+                {"parameterId":"bodyType","value":"SOLID"},
+                {"parameterId":"operationType","value":"NEW"},
+                {"parameterId":"sheetProfilesArray","items":[item.clone(),item]},
+                {"parameterId":"wireProfilesArray","items":[]},
+                {"parameterId":"surfaceOperationType","value":"NEW"},
+                {"parameterId":"defaultSurfaceScope","value":true},
+                {"parameterId":"booleanSurfaceScope","queries":[]},
+                {"parameterId":"addSections","value":false},
+                {"parameterId":"spine","queries":[]},
+                {"parameterId":"sectionCount","value":5.0,"units":""},
+                {"parameterId":"matchConnections","value":false},
+                {"parameterId":"connections","items":[]},
+                {"parameterId":"startCondition","value":"DEFAULT"},
+                {"parameterId":"startMagnitude","value":1.0,"units":""},
+                {"parameterId":"endCondition","value":condition},
+                {"parameterId":"endMagnitude","value":2.0,"units":""}
+            ]);
+        });
+        let result = review::decode(&bytes);
+        let loft = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(loft["kind"], "loft", "{condition}");
+        let settings = loft["value"]["source_settings"].as_object();
+        assert!(
+            settings.is_none_or(serde_json::Map::is_empty),
+            "{condition} {loft}"
+        );
+        let unprojected = OnshapeLossCode::DesignParameterUnprojected;
+        assert!(
+            !result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| unprojected.matches(loss)),
+            "{condition}"
+        );
+        review::validate(result);
+    }
 }

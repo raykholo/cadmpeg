@@ -1792,6 +1792,19 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
     source
         .usage
         .account(&[array, "bodyType", "startCondition", "endCondition"]);
+    source.account_inactive_quantities();
+    // `addSections` and `matchConnections` are false here, and a solid loft uses no surface row.
+    source
+        .usage
+        .account(&["sectionCount", "spine", "connections"]);
+    if body == BodyForm::Solid {
+        source.usage.account(&[
+            "wireProfilesArray",
+            "surfaceOperationType",
+            "defaultSurfaceScope",
+            "booleanSurfaceScope",
+        ]);
+    }
     Ok(FeatureOperation::Loft(Box::new(Loft {
         sections,
         guides,
