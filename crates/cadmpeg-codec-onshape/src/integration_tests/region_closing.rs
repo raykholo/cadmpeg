@@ -318,6 +318,8 @@ enum OnFace {
     AlsoLoft,
     /// `Divider`, where only the sections of a loft take the region.
     OnlyLoft,
+    /// `Divider` with an extrude to both sides of the sketch.
+    TwoSided,
     /// Lines that close a region inside the face and run past its corners.
     Closed,
     /// `Closed` on a face with one edge whose curve is not read.
@@ -432,6 +434,15 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         boss["featureId"] = json!("boss");
         boss["name"] = json!("boss");
         boss["parameters"][2]["queries"][0]["queryString"] = query.clone();
+        if form == OnFace::TwoSided {
+            boss["parameters"].as_array_mut().unwrap().extend([
+                json!({"parameterId":"hasSecondDirection","value":true}),
+                json!({"parameterId":"secondDirectionBound","value":"BLIND"}),
+                json!({"parameterId":"secondDirectionDepth","expression":"3 mm"}),
+                json!({"parameterId":"secondDirectionOppositeDirection","value":true}),
+                json!({"parameterId":"secondDirectionOppositeExtrudeDirection","value":true}),
+            ]);
+        }
         let mut whole = boss.clone();
         whole["featureId"] = json!("whole");
         whole["name"] = json!("whole");
@@ -555,6 +566,16 @@ fn a_loft_section_takes_only_the_face_edges_that_the_sketch_states() {
     let result = on_face(OnFace::OnlyLoft, 1);
     assert!(late(&result), "{:?}", result.report().losses);
     assert!(projected(&result).is_empty());
+    review::validate(result);
+}
+
+// The history refuses the second side before it reads the region; the design states both.
+#[test]
+fn a_two_sided_extrude_takes_the_face_edges_that_close_its_region() {
+    let result = on_face(OnFace::TwoSided, 1);
+    let boss = review::design_operation(result.ir(), "boss");
+    assert_eq!(boss["kind"], "extrude", "{:?}", result.report().losses);
+    assert_eq!(projected(&result).len(), 3);
     review::validate(result);
 }
 

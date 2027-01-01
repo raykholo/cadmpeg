@@ -692,6 +692,22 @@ fn note(notes: &mut Vec<LossNote>, code: OnshapeLossCode, subject: &str, detail:
     notes.push(code.note(format!("{detail}; subject: {subject}")));
 }
 
+/// Reads the profiles of the solid extrudes and revolves, so that each sketch states the edges of
+/// its face that a selected region takes. The profiles stay with `inputs`; a refused one is
+/// reported with the operation of its feature.
+fn read_regions(sources: &Sources<'_>, inputs: &topology::Inputs<'_>) {
+    for source in &sources.features {
+        if source.suppressed != Some(true)
+            && matches!(source.kind(), Some("extrude" | "revolve"))
+            && features::value(source.record, "bodyType") == Some("SOLID")
+            && features::body_face_profile(source.record, "entities") == Ok(false)
+        {
+            // discarded-value: the operation of the feature reads the stored profile or its refusal.
+            let _ = features::profile(source.record, "entities", inputs);
+        }
+    }
+}
+
 pub(super) fn project<'a>(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -712,6 +728,7 @@ pub(super) fn project<'a>(
     let malformed = |reason: String| CodecError::malformed(reason);
     super::reserve_history(&mut ir.design.features, sources.features.len())
         .map_err(CodecError::from)?;
+    read_regions(sources, inputs);
     let sketched = sketches::project(ctx, ir, inputs, sources)?;
     for (constraint, reason) in &sketched.native {
         note(

@@ -2437,8 +2437,8 @@ face edge that the sketch divides refuses without that vertex (ONSHAPE-049). A r
 refuses also when the face has an edge that the reader cannot state, because
 that edge can divide the region. When another feature selects the
 whole sketch, the later of the two features refuses, because the whole sketch
-would gain the face edges. The sections of a loft are read after the sketches are
-stated. A section refuses when its region needs a face edge that no earlier
+would gain the face edges. The regions of each extrude and revolve are read before
+the sketches are stated. The sections of a loft are read after that. A section refuses when its region needs a face edge that no earlier
 feature added to the sketch.
 
 A region query that stores no deterministic id beside queries that store one,
