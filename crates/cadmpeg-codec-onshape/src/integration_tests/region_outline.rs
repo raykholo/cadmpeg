@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Region picks that only the outline of the new body can read.
+#![allow(clippy::indexing_slicing)]
+
+use cadmpeg_core::json;
+use cadmpeg_core::serde_erase::json;
+use serde_json::Value;
+
+use crate::loss::OnshapeLossCode;
+use crate::test_support::fixture;
+use crate::test_support::regions::query_string;
+use crate::test_support::review::{decode, design_operation, edit, members, validate};
+
+const SKETCH: &str = "drawn-profile";
+
+fn curve(name: &str) -> Value {
+    json!({"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+        "operationId":[format!("{SKETCH}.wireOp")],"sketchEntityId":name})
+}
+
+/// The plate of 20 mm by 10 mm with a line across it at 12 mm. The pick lists only the lower
+/// side, which two regions border. `before` and `state` are the bodies around the feature.
+fn bundle(kind: &str, operation: &str, before: Option<&Value>, state: &Value) -> Vec<u8> {
+    let base = edit(&fixture("default-plane-regions"), |path, value| {
+        if path.ends_with("bodydetails/index.json") {
+            *value = json!([0, 1, 2]);
+        }
+        if !path.ends_with("/features.json") {
+            return;
+        }
+        value["features"][0]["entities"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+            "btType":"BTMSketchCurveSegment-155","entityId":"across","startParam":0.0,
+            "endParam":0.01,"geometry":{"btType":"BTCurveGeometryLine-117",
+            "pntX":0.012,"pntY":0.0,"dirX":0.0,"dirY":1.0}}));
+        let side = json!({"entityType":"EDGE","historyType":"CREATION","queryType":"IMPRINT",
+            "operationId":[format!("{SKETCH}.imprint")],"derivedFrom":curve("outline.side0")});
+        let region = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+            "operationId":[format!("{SKETCH}.imprint")],"disambiguationData":[{
+            "disambiguationType":"TOPOLOGY","entities":[[side,1]]}]});
+        let feature = &mut value["features"][1];
+        feature["parameters"][1]["value"] = json!(operation);
+        feature["parameters"][2]["queries"][0]["queryString"] = json!(query_string(&region));
+        if kind == "revolve" {
+            feature["featureType"] = json!("revolve");
+            let rows = feature["parameters"].as_array_mut().unwrap();
+            rows.truncate(3);
+            rows.push(json!({"parameterId":"revolveType","value":"FULL"}));
+            rows.push(json!({"parameterId":"axis","queries":[{
+                "btType":"BTMIndividualQuery-138","deterministicIds":["line"],
+                "queryString":query_string(&curve("outline.side3"))}]}));
+        }
+    });
+    members(&base, |members| {
+        let path = |at: usize| format!("partstudios/studio/bodydetails/{at}.json");
+        let mut after: Value = json::from_slice(&members[&path(1)]).unwrap();
+        if let Some(before) = before {
+            after["bodies"] = json!([before]);
+            members.insert(path(1), json::to_vec(&after).unwrap());
+        }
+        after["bodies"] = json!([state]);
+        members.insert(path(2), json::to_vec(&after).unwrap());
+    })
+}
+
+fn at(x: f64, y: f64, z: f64) -> Value {
+    json!({"x":x / 1000.0,"y":y / 1000.0,"z":z / 1000.0})
+}
+
+fn solid(faces: &[Value], edges: &[Value]) -> Value {
+    json!({"btType":"BTExportModelBody-1272","id":"made","type":"SOLID",
+        "consumedByComposite":false,"vertices":[],"faces":faces,"edges":edges})
+}
+
+/// A block from `from` to `to` along the lower side, 10 mm wide and 5 mm high.
+fn block(from: f64, to: f64) -> Value {
+    slabs(&[(from, to, 0.0), (from, to, 5.0)])
+}
+
+/// A body 10 mm wide with a level face from the first to the second position along the lower side
+/// at each height. The upright faces are left out.
+fn slabs(levels: &[(f64, f64, f64)]) -> Value {
+    let mut faces = Vec::new();
+    let mut edges = Vec::new();
+    for (level, &(from, to, height)) in levels.iter().enumerate() {
+        let corners = [[from, 0.0], [to, 0.0], [to, 10.0], [from, 10.0]];
+        let mut ring = Vec::new();
+        for (index, [x, y]) in corners.into_iter().enumerate() {
+            let [u, v] = corners[(index + 1) % 4];
+            let name = format!("edge{level}{index}");
+            ring.push(json!({"edgeId":name,"orientation":true}));
+            edges.push(json!({"id":name,"vertices":[],
+                "curve":{"type":"LINE","origin":at(x, y, height),
+                    "direction":{"x":(u - x) / (u - x).hypot(v - y),
+                        "y":(v - y) / (u - x).hypot(v - y),"z":0.0}},
+                "geometry":{"btType":"BTExportModelEdgeGeometry-1125",
+                    "startPoint":at(x, y, height),"endPoint":at(u, v, height),
+                    "midPoint":at(f64::midpoint(x, u), f64::midpoint(y, v), height)}}));
+        }
+        faces.push(json!({"id":format!("level{level}"),"orientation":true,
+            "area":(to - from) * 10.0e-6,"loops":[{"coedges":ring}],
+            "surface":{"type":"PLANE","origin":at(0.0, 0.0, height),
+                "normal":{"x":0.0,"y":0.0,"z":1.0}}}));
+    }
+    solid(&faces, &edges)
+}
+
+/// A cylinder about the left side of the plate.
+fn round(radius: f64) -> Value {
+    let pi = std::f64::consts::PI;
+    let rims = [0.0, 10.0].map(|y| {
+        json!({"id":format!("rim{y}"),"vertices":[],
+            "curve":{"type":"CIRCLE","origin":at(0.0, y, 0.0),"radius":radius / 1000.0,
+                "normal":{"x":0.0,"y":1.0,"z":0.0}},
+            "geometry":{"btType":"BTExportModelArcEdgeGeometry-1257",
+                "startPoint":at(radius, y, 0.0),"endPoint":at(radius, y, 0.0),
+                "midPoint":at(-radius, y, 0.0)}})
+    });
+    let end = |y: f64| {
+        json!({"id":format!("end{y}"),"orientation":true,
+            "area":pi * radius * radius * 1e-6,
+            "loops":[{"coedges":[{"edgeId":format!("rim{y}"),"orientation":true}]}],
+            "surface":{"type":"PLANE","origin":at(3.0, y, 1.0),
+                "normal":{"x":0.0,"y":1.0,"z":0.0}}})
+    };
+    let wall = json!({"id":"wall","orientation":true,"area":2.0 * pi * radius * 10.0e-6,
+        "loops":[{"coedges":[{"edgeId":"rim0","orientation":true}]},
+            {"coedges":[{"edgeId":"rim10","orientation":false}]}],
+        "surface":{"type":"CYLINDER","origin":at(0.0, 4.0, 0.0),"radius":radius / 1000.0,
+            "axis":{"x":0.0,"y":-1.0,"z":0.0}}});
+    solid(&[end(0.0), end(10.0), wall], &rims)
+}
+
+#[test]
+fn a_pick_that_several_regions_fit_follows_the_outline_of_the_new_body() {
+    // The regions lie on either side of the line across the plate.
+    let cases = [
+        ("left", "extrude", block(0.0, 12.0), Some(1)),
+        ("right", "extrude", block(12.0, 20.0), Some(1)),
+        ("both", "extrude", block(0.0, 20.0), Some(2)),
+        ("short", "extrude", block(0.0, 11.0), None),
+        ("left", "revolve", round(12.0), Some(1)),
+        ("both", "revolve", round(20.0), Some(2)),
+        ("short", "revolve", round(11.0), None),
+    ];
+    for (case, kind, state, expected) in cases {
+        assert_regions(
+            &bundle(kind, "NEW", None, &state),
+            expected,
+            &format!("{kind} {case}"),
+        );
+    }
+}
+
+#[test]
+fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() {
+    let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
+    let stepped = |edge: f64, height: f64| {
+        slabs(&[(0.0, 20.0, -5.0), (0.0, edge, height), (edge, 20.0, 0.0)])
+    };
+    let cases = [
+        ("boss", "ADD", stepped(12.0, 3.0), Some(1)),
+        ("pocket", "REMOVE", stepped(12.0, -2.0), Some(1)),
+        (
+            "whole boss",
+            "ADD",
+            slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 3.0)]),
+            Some(2),
+        ),
+        // The step changes a part of a region, no material, or material of the other operation.
+        ("part", "REMOVE", stepped(6.0, -2.0), None),
+        ("same", "ADD", plate.clone(), None),
+        ("against", "ADD", stepped(12.0, -2.0), None),
+    ];
+    for (case, operation, state, expected) in cases {
+        assert_regions(
+            &bundle("extrude", operation, Some(&plate), &state),
+            expected,
+            case,
+        );
+    }
+    // The right region holds material before and after, so the pick can name it or not.
+    let hidden = bundle(
+        "extrude",
+        "ADD",
+        Some(&block(12.0, 20.0)),
+        &block(0.0, 20.0),
+    );
+    assert_regions(&hidden, None, "hidden");
+}
+
+/// Whether the pick reads as `expected` regions from the stored bodies, or refuses.
+fn assert_regions(bytes: &[u8], expected: Option<usize>, case: &str) {
+    let result = decode(bytes);
+    let losses = &result.report().losses;
+    let charged = losses
+        .iter()
+        .any(|loss| OnshapeLossCode::RegionResultAssumed.matches(loss));
+    assert_eq!(charged, expected.is_some(), "{case}: {losses:?}");
+    let operation = design_operation(result.ir(), "raised-plate");
+    let picks = operation["value"]["profile"]["picks"]["value"].as_array();
+    let regions = picks.map(|picks| {
+        picks
+            .iter()
+            .filter(|pick| !pick["target"]["value"]["region"].is_null())
+            .count()
+    });
+    assert_eq!(regions.filter(|count| *count > 0), expected, "{case}");
+    validate(result);
+}

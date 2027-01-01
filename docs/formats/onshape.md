@@ -2212,6 +2212,34 @@ several regions free. The reader takes the one that no other id of the selection
 names, and refuses when none or more than one stays. Both readings record
 `sketch.region-shared-edge-assumed` once for the selection.
 
+The pick of a step that makes a solid body can have no reading by these rules.
+The states before and after the step then show its profile. For a step that
+creates a body, the reader takes the outline of that body. It takes this reading
+for an extrude without draft and without an extrude direction, and for a full
+revolve about an axis in the sketch plane. The edges of the lower end face of
+the new bodies, or the curves that sweep their faces, must run along sketch
+curves over their whole length. The stored area of each revolved face must agree
+with the area that its curves sweep. The regions inside this closed outline are
+the selection. A profile that the sketch holds on both sides of the axis is read
+on the side that borders more of the curves that the queries list, and refuses
+when the two sides border the same number.
+
+An extrude that adds or removes material, or whose new body has no such outline,
+shows its regions in that material. A line along the sketch normal through a
+region meets the bodies before and after the step. The step selects the region
+when the material on the line differs. Three lines through a region must agree.
+On each, the step must change all the free part, or all the solid part, of one
+reach that the selected regions share. Only planar faces decide a line. A line
+through the extent of another face that does not run along the normal decides
+nothing. The pick refuses when no line decides a region that borders a curve of
+the queries. The edges of the sketched face are part of the arrangement when a
+query lists an edge that is no sketch curve, or when the sketch curves alone give
+no selection.
+
+The stored bodies prove the area that the
+step used, but no single query is matched to a region. The reader records
+`sketch.region-result-assumed` once for the selection (ONSHAPE-077).
+
 A `BTMIndividualSketchRegionQuery-140` can stand beside region queries of the same
 sketch. It selects every region of the sketch. With `filterInnerLoops` equal to
 `true` it leaves out the regions of each connected group of curves that lies in a

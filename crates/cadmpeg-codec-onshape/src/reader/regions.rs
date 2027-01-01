@@ -847,6 +847,11 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     })
 }
 
+/// The profile of a feature whose region queries have no reading, from the bodies it creates.
+pub(super) fn outline(feature: &Value, inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
+    construction::outline_profile(feature, inputs)
+}
+
 /// Marks the edges of the sketched face that `regions` run along, so that the sketch states them
 /// as projected curves.
 fn state_face_edges(

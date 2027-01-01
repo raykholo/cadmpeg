@@ -313,6 +313,10 @@ pub(super) fn profile(
             super::regions::admit_whole(&profile, inputs)?;
             Ok(profile)
         })
+        .or_else(|refusal| match key {
+            "entities" => super::regions::outline(feature, inputs).map_err(|_| refusal),
+            _ => Err(refusal),
+        })
         .map_err(|refusal| Refusal::new(Cause::Profile, refusal));
     inputs
         .profiles

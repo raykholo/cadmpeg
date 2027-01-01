@@ -570,6 +570,18 @@ Conflict: A wrong target changes another body.
 
 Note: The decoder reads the only body of the state before the feature and charges `history.scope-body-assumed`. With several bodies the scope stays unread.
 
+## ONSHAPE-077 — Region of a query that several regions fit
+
+Question: Which region does one region query name when its boundary description fits several regions of the sketch and it stores no deterministic id?
+
+Known: The stored bodies before and after the step state the union of the selected regions. It does not state which query names which region.
+
+Need: A sketch with several regions along one line, and one region query of each of them, saved without deterministic ids.
+
+Conflict: A later change of the sketch can add or remove a region that only the query tells apart.
+
+Note: The decoder reads the regions that the stored bodies show as the selection and charges `sketch.region-result-assumed`.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?

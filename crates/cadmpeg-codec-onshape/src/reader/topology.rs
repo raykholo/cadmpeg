@@ -1047,6 +1047,43 @@ impl<'a> Inputs<'a> {
         Ok(true)
     }
 
+    /// The free solid bodies of the state before the feature at `ordinal`.
+    pub(in crate::reader) fn solids(&self, ordinal: usize) -> Mapping<Vec<&Value>> {
+        let parts = self.parts(ordinal)?;
+        let response = self
+            .bundle
+            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
+            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
+        let mut solids = Vec::new();
+        for body in rows(response, "bodies")? {
+            if parts.contains_key(text(body, "id")?) {
+                solids.push(body);
+            }
+        }
+        Ok(solids)
+    }
+
+    /// The solid bodies that the feature at `ordinal` adds to the bodies before it.
+    pub(in crate::reader) fn new_solids(&self, ordinal: usize) -> Mapping<Vec<&Value>> {
+        let before = self.parts(ordinal)?;
+        let mut kept = 0;
+        let mut added = Vec::new();
+        for body in self.solids(ordinal + 1)? {
+            if before.contains_key(text(body, "id")?) {
+                kept += 1;
+            } else {
+                added.push(body);
+            }
+        }
+        if kept != before.len() {
+            return Err("the feature changes a body that it should leave alone".into());
+        }
+        if added.is_empty() {
+            return Err("the feature adds no solid body".into());
+        }
+        Ok(added)
+    }
+
     pub(crate) fn solid_parts_across(&self, ordinal: usize) -> Mapping<(Parts, Parts)> {
         let others = |at: usize| -> Mapping<BTreeMap<String, String>> {
             let response = self
