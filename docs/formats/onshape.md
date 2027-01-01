@@ -1166,7 +1166,9 @@ feature that precedes the rollback producer, the operand depends on both
 features and the reader charges `history.producer-assumed`; a named feature
 that does not precede the producer, or is not a body feature, contradicts the
 stored topology and the operation stays native. Rollback transitions establish
-that revision's producer interval. The final consumed selection includes edges reached by
+that revision's producer interval. Between two stored states without a feature
+that can change bodies, a stored value can differ in its last digit; this is no
+revision. The final consumed selection includes edges reached by
 tangent propagation. Compact fields and outer fields describe the same
 operand; outer deterministic IDs remain part of that operand.
 

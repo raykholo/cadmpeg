@@ -859,7 +859,9 @@ impl<'a> Inputs<'a> {
                         return Err(reason);
                     }
                 };
-                provenance.observe(*index, current)?;
+                let interval = provenance.through.unwrap_or(0)..*index;
+                let changing = !self.body_features_in(&interval)?.is_empty();
+                provenance.observe(*index, current, changing)?;
             }
         }
         Ok(provenance)
@@ -1247,7 +1249,10 @@ struct Provenance<'a> {
 }
 
 impl<'a> Provenance<'a> {
-    fn observe(&mut self, at: usize, mut current: Operands<'a>) -> Mapping<()> {
+    /// Records the entities that the state at `at` adds, changes or lacks. Without a feature
+    /// that can change bodies since the last state, a stored entity that differs is the same
+    /// entity measured again.
+    fn observe(&mut self, at: usize, mut current: Operands<'a>, changing: bool) -> Mapping<()> {
         for (kind, previous) in &self.previous {
             for native in previous.keys() {
                 if current
@@ -1278,12 +1283,11 @@ impl<'a> Provenance<'a> {
                         .ok_or("feature dependency boundary has no stored edge revision")?
                         .at;
                 }
-                if self
+                let before = self
                     .previous
                     .get(&kind)
-                    .and_then(|values| values.get(*native))
-                    != Some(value)
-                {
+                    .and_then(|values| values.get(*native));
+                if before.is_none() || changing && before != Some(value) {
                     self.history
                         .entry(kind)
                         .or_default()

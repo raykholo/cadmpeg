@@ -314,6 +314,48 @@ fn deterministic_historical_operands_keep_their_producer_across_an_independent_s
 }
 
 #[test]
+fn an_entity_measured_again_after_a_sketch_keeps_its_producer() {
+    for (operand, expected) in [("edge", "fillet"), ("axis", "revolve"), ("face", "extrude")] {
+        let bytes = members(&separated(operand), |members| {
+            let mut before: Value =
+                json::from_slice(&members["partstudios/studio/bodydetails/3.json"]).unwrap();
+            let body = &mut before["bodies"][0];
+            for rows in ["edges", "faces"] {
+                for row in body
+                    .get_mut(rows)
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                {
+                    row["measured"] = json!(0.3);
+                }
+            }
+            members.insert(
+                "partstudios/studio/bodydetails/2.json".into(),
+                json::to_vec(&before).unwrap(),
+            );
+            members.insert(
+                "partstudios/studio/bodydetails/index.json".into(),
+                b"[2,3]".to_vec(),
+            );
+        });
+        let feature = if operand == "edge" {
+            "Corner round"
+        } else {
+            "consumer"
+        };
+        let result = decode(&bytes);
+        assert_eq!(
+            crate::test_support::review::design_operation(result.ir(), feature)["kind"],
+            expected,
+            "{operand}: {:?}",
+            result.report().losses
+        );
+        validate(result);
+    }
+}
+
+#[test]
 fn deterministic_axis_with_an_unresolved_producer_stays_native() {
     let bytes = edit(&fixture("revolve"), |path, response| {
         if path.ends_with("features.json") {
