@@ -380,6 +380,18 @@ fn text_field<'a>(entity: &'a Value, key: &str) -> Mapping<&'a str> {
     text(parameter(entity, key)?, "value")
 }
 
+/// The cap height of a text as a share of its `ascent`. The ascent of Open Sans is 0.72 of its
+/// em; any other font takes its capitals as high as the ascent.
+fn cap_share(font: Option<&str>) -> f64 {
+    const ASCENT: f64 = 0.72;
+    const OPEN_SANS_CAPITALS: f64 = 1462.0 / 2048.0;
+    if font.is_some_and(|font| font.starts_with("OpenSans-")) {
+        OPEN_SANS_CAPITALS / ASCENT
+    } else {
+        1.0
+    }
+}
+
 pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Option<ConicFrame>)> {
     if entity.get("btType").and_then(Value::as_str) == Some("BTMSketchPoint-158") {
         return Ok((
@@ -405,7 +417,9 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
         let height = number(entity, "ascent")
             .ok()
             .filter(|ascent| *ascent > 0.0)
-            .and_then(|ascent| Length::new(ascent * 1000.0))
+            .and_then(|ascent| {
+                Length::new(ascent * 1000.0 * cap_share(font.as_ref().map(NonBlankString::as_str)))
+            })
             .map(Dimension::Literal);
         let angle = if entity.get("baselineDirectionX").is_some()
             || entity.get("baselineDirectionY").is_some()

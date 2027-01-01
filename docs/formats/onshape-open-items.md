@@ -240,7 +240,9 @@ Need: Create text with flat capital letters and ascenders. Change its font, heig
 
 Conflict: Font ascent and cap height can differ.
 
-Note: The decoder reads ascent in metres as cap height, the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
+Known for Open Sans: The glyph outlines have the scale `ascent` / (0.72 × 2048) for each font unit. Other fonts are not compared.
+
+Note: For a font other than Open Sans the decoder reads ascent in metres as cap height. It reads the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
 
 ## ONSHAPE-4065 — Sweep scale interpolation law
 

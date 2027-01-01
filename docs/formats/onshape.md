@@ -607,7 +607,10 @@ is not a positive number states no height. The text stays, and each of the two
 charges `history.parameter-not-projected`.
 The decoder maps `text` to sketch text content, `fontName` to the font,
 the baseline start to an anchor point, and the baseline vector to rotation
-from the sketch x axis. It reads `ascent` in metres as cap height and charges
+from the sketch x axis. `ascent` is in metres. For a `fontName` that starts
+with `OpenSans-`, `ascent` is 0.72 of the em, and the decoder states the cap
+height 1462/2048 of that em. For every other font it reads `ascent` as the cap
+height. It charges
 `sketch.text-assumed` for the height, direction and font readings
 (ONSHAPE-043). `entityId` supplies the entity identity; `isConstruction`
 supplies its construction state. The `parameters` rows `mirrorHorizontal` and
