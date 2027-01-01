@@ -233,6 +233,72 @@ fn a_whole_sketch_whose_ids_fit_no_count_follows_the_bodies() {
     assert_regions(&hidden, None, "hidden");
 }
 
+/// The plate with its left part at the height `around` and a disc in that part at `hub`.
+fn hubbed(around: f64, hub: f64) -> Value {
+    let mut body = slabs(&[(0.0, 20.0, -5.0), (0.0, 12.0, around), (12.0, 20.0, 0.0)]);
+    for (name, height) in [("rim", around), ("top", hub)] {
+        body["edges"].as_array_mut().unwrap().push(json!({
+            "id":name,"vertices":[],
+            "curve":{"type":"CIRCLE","origin":at(6.0, 5.0, height),"radius":0.002,
+                "normal":{"x":0.0,"y":0.0,"z":1.0}},
+            "geometry":{"btType":"BTExportModelArcEdgeGeometry-1257",
+                "startPoint":at(8.0, 5.0, height),"endPoint":at(8.0, 5.0, height),
+                "midPoint":at(4.0, 5.0, height)}}));
+    }
+    let ring = |name: &str| json!({"coedges":[{"edgeId":name,"orientation":true}]});
+    let faces = body["faces"].as_array_mut().unwrap();
+    faces[1]["loops"].as_array_mut().unwrap().push(ring("rim"));
+    faces.push(
+        json!({"id":"disc","orientation":true,"area":std::f64::consts::PI * 4.0e-6,
+        "loops":[ring("top")],"surface":{"type":"PLANE","origin":at(0.0, 0.0, hub),
+            "normal":{"x":0.0,"y":0.0,"z":1.0}}}),
+    );
+    body
+}
+
+#[test]
+fn a_whole_circle_picked_alone_takes_the_side_that_the_bodies_show() {
+    let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
+    let picked = |state: &Value| {
+        edit(&whole_bundle("ADD", Some(&plate), state), |path, value| {
+            if path.ends_with("/features.json") {
+                let circle = json!({"entityType":"EDGE","historyType":"CREATION",
+                        "queryType":"IMPRINT","operationId":[format!("{SKETCH}.imprint")],
+                        "derivedFrom":curve("hub")});
+                let region = json!({"entityType":"FACE","historyType":"CREATION",
+                        "queryType":"IMPRINT","operationId":[format!("{SKETCH}.imprint")],
+                        "disambiguationData":[{"disambiguationType":"TOPOLOGY",
+                            "entities":[[circle,1]]}]});
+                value["features"][1]["parameters"][2]["queries"] = json!([{
+                        "btType":"BTMIndividualQuery-138","deterministicIds":["a"],
+                        "queryString":query_string(&region)}]);
+            }
+        })
+    };
+    for (case, state, turned) in [
+        ("around", hubbed(3.0, 0.0), true),
+        ("hub", hubbed(0.0, 3.0), false),
+        // One query names one region, so the bodies do not show its side.
+        ("both", hubbed(3.0, 3.0), false),
+        ("against", hubbed(-2.0, 0.0), false),
+    ] {
+        let result = decode(&picked(&state));
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::RegionResultAssumed.matches(loss));
+        assert_eq!(charged, turned, "{case}: {losses:?}");
+        let operation = design_operation(result.ir(), "raised-plate");
+        let picks = operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap();
+        assert_eq!(picks.len(), 1, "{case}");
+        let region = &picks[0]["target"]["value"]["region"];
+        let holes = region["holes"].as_array().unwrap().len();
+        assert_eq!(holes, usize::from(turned), "{case}: {region}");
+    }
+}
+
 /// Whether the pick reads as `expected` regions from the stored bodies, or refuses.
 fn assert_regions(
     bytes: &[u8],

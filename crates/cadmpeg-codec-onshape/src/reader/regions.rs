@@ -958,6 +958,14 @@ pub(super) fn outline(feature: &Value, inputs: &topology::Inputs<'_>) -> Mapping
     construction::outline_profile(feature, inputs)
 }
 
+/// `profile`, or the regions on the other side of whole circles where the stored bodies show them.
+pub(super) fn sided(feature: &Value, profile: Profile, inputs: &topology::Inputs<'_>) -> Profile {
+    match construction::other_sides(feature, &profile, inputs) {
+        Ok(Some(shown)) => shown,
+        Ok(None) | Err(_) => profile,
+    }
+}
+
 /// Marks the edges of the sketched face that `regions` run along, so that the sketch states them
 /// as projected curves.
 fn state_face_edges(

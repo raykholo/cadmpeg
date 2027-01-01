@@ -19,7 +19,7 @@ use crate::reader::sketch::{FaceEdge, SolvedEntity};
 
 mod outline;
 
-pub(in crate::reader) use outline::profile as outline_profile;
+pub(in crate::reader) use outline::{other_sides, profile as outline_profile};
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";

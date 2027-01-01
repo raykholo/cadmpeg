@@ -2415,6 +2415,14 @@ from inside, or an open curve touches another curve. A loop that only touches it
 change the region. A loop deeper inside lies in a hole of the region and does
 not change it.
 
+The stored side of a whole circle that no other curve meets does not tell its inside
+from its outside: in one selection, circles with the tags `1` and `-1` both name the
+region around them. The reader takes the region inside for the tag `1` and the region
+outside for `-1`. Where an extrude lists such circles alone, and the stored bodies show
+as many regions as the queries name and differ only in regions along these circles, the
+regions of the stored bodies are the selection, and the reader records
+`sketch.region-result-assumed`.
+
 A region query can list one edge whose source loops do not give the face: the
 edge lies on no closed loop or on several, its loop has ties, or its side lies
 outside its loop. The edge can be one trimmed part of a conic, or a whole circle

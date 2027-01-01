@@ -17,8 +17,10 @@ use super::{along, boundary, circle, gap, Edge, Net, Piece};
 use crate::reader::features::{
     enabled, queries, region_query, sketch_axis, value, whole_sketch_region_query,
 };
-use crate::reader::regions::{operation, state_face_edges, Recovery, BUDGET_LOSS};
-use crate::reader::selection::{Axis, Profile};
+use crate::reader::regions::{
+    conic_ids, operation, same_region, state_face_edges, Recovery, BUDGET_LOSS,
+};
+use crate::reader::selection::{Axis, Profile, TrimmedRegion};
 use crate::reader::sketch::{self, SketchFrame};
 use crate::reader::topology::{self, cross, sub, unit, vector};
 use crate::reader::{id, number, optional_rows, query, rows, text, Mapping};
@@ -519,6 +521,8 @@ struct Named {
     sketch: String,
     /// The sketch curves that the queries list.
     curves: BTreeSet<String>,
+    /// The sketch curves that a query lists alone.
+    alone: BTreeSet<String>,
     /// Whether a query lists an edge that is no curve of the sketch.
     beyond: bool,
     /// Whether a query takes the regions of the sketch without a list of curves.
@@ -529,6 +533,7 @@ impl Named {
     fn new(feature: &Value) -> Mapping<Self> {
         let mut sketch: Option<String> = None;
         let mut curves = BTreeSet::new();
+        let mut alone = BTreeSet::new();
         let mut beyond = false;
         let mut whole = false;
         for source in queries(feature, "entities")? {
@@ -547,22 +552,28 @@ impl Named {
                 if sketch.as_deref().is_some_and(|known| known != native) {
                     return Err("regions from multiple sketches are not supported yet".into());
                 }
+                let mut own = Vec::new();
                 for data in optional_rows(&leaf, "disambiguationData")? {
                     for listed in optional_rows(data, "entities")? {
                         match boundary(listed, native) {
                             Ok((_, curve)) => {
-                                curves.insert(id("entity", &format!("{native}/{curve}")));
+                                own.push(id("entity", &format!("{native}/{curve}")));
                             }
                             Err(_) => beyond = true,
                         }
                     }
                 }
+                if let [curve] = own.as_slice() {
+                    alone.insert(curve.clone());
+                }
+                curves.extend(own);
                 sketch = Some(native.to_owned());
             }
         }
         Ok(Self {
             sketch: sketch.ok_or("the sketch-region selection is empty")?,
             curves,
+            alone,
             beyond,
             whole,
         })
@@ -579,13 +590,26 @@ fn straight(feature: &Value) -> Mapping<()> {
     Ok(())
 }
 
-/// The regions of `net` whose material an extrude changes.
+/// The regions that the queries can name.
+fn doubtful(net: &Net, named: &Named) -> BTreeSet<usize> {
+    if named.beyond || named.whole {
+        return (0..net.faces.len()).collect();
+    }
+    let mut beside = BTreeSet::new();
+    for left in [true, false] {
+        beside.extend(net.beside(left, |edge, _| named.curves.contains(edge.id.as_str())));
+    }
+    beside
+}
+
+/// The regions of `net` whose material an extrude changes. Each region of `doubtful` needs a
+/// line that decides it.
 fn changed(
     feature: &Value,
     ordinal: usize,
     net: &Net,
     plane: &Plane,
-    named: &Named,
+    doubtful: &BTreeSet<usize>,
     inputs: &topology::Inputs<'_>,
     recovery: &mut Recovery,
 ) -> Mapping<Vec<usize>> {
@@ -598,22 +622,13 @@ fn changed(
         Some("REMOVE") => false,
         _ => return Err("the operation of the feature shows no profile".into()),
     };
-    let doubtful = if named.beyond || named.whole {
-        (0..net.faces.len()).collect()
-    } else {
-        let mut beside = BTreeSet::new();
-        for left in [true, false] {
-            beside.extend(net.beside(left, |edge, _| named.curves.contains(edge.id.as_str())));
-        }
-        beside
-    };
     let states = [inputs.solids(ordinal)?, inputs.solids(ordinal + 1)?];
     material::selected(
         net,
         plane,
         [&states[0], &states[1]],
         adds,
-        &doubtful,
+        doubtful,
         recovery,
     )
 }
@@ -739,7 +754,7 @@ pub(in crate::reader) fn profile(
                 ordinal,
                 &net,
                 &plane,
-                &named,
+                &doubtful(&net, &named),
                 inputs,
                 &mut recovery,
             )
@@ -760,7 +775,7 @@ pub(in crate::reader) fn profile(
                 ordinal,
                 &net,
                 &plane,
-                &named,
+                &doubtful(&net, &named),
                 inputs,
                 &mut recovery,
             )?;
@@ -785,4 +800,90 @@ pub(in crate::reader) fn profile(
         regions,
         every_curve: false,
     })
+}
+
+/// Whether a whole circle of `circles` is a ring of `region`.
+fn borders(region: &TrimmedRegion, circles: &BTreeSet<String>) -> bool {
+    std::iter::once(&region.outer)
+        .chain(&region.holes)
+        .any(|ring| match ring.as_slice() {
+            [only] => circles.contains(only.entity.as_str()),
+            _ => false,
+        })
+}
+
+/// The profile of an extrude with the regions on the other side of circles that its queries list
+/// alone, where the stored bodies show those. The stored side of a whole circle does not tell
+/// its inside from its outside.
+pub(in crate::reader) fn other_sides(
+    feature: &Value,
+    profile: &Profile,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Option<Profile>> {
+    let Profile::Regions {
+        sketch, regions, ..
+    } = profile
+    else {
+        return Ok(None);
+    };
+    if value(feature, "bodyType") != Some("SOLID") {
+        return Ok(None);
+    }
+    let named = Named::new(feature)?;
+    if named.beyond || named.whole || !regions.iter().any(|region| borders(region, &named.alone)) {
+        return Ok(None);
+    }
+    let (ordinal, _) = inputs
+        .feature_record(text(feature, "featureId")?)
+        .ok_or("the feature has no record")?;
+    let sketches = inputs.sketches.borrow();
+    let solved = sketch::find(&sketches, &id("sketch", &named.sketch))
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    let plane = Plane::new(solved.frame)?;
+    let mut recovery = inputs
+        .regions
+        .try_borrow_mut()
+        .map_err(|_| "the sketch-region recovery state is already in use")?;
+    let net = Net::of(solved, &[], &mut recovery)?;
+    net.require_clear_ends(&mut recovery)?;
+    let shown = changed(
+        feature,
+        ordinal,
+        &net,
+        &plane,
+        &BTreeSet::new(),
+        inputs,
+        &mut recovery,
+    )?
+    .into_iter()
+    .map(|face| net.region(face, &mut recovery))
+    .collect::<Mapping<Vec<_>>>()?;
+    let conic = conic_ids(&sketches, sketch);
+    let missing = |from: &[TrimmedRegion], list: &[TrimmedRegion]| -> Vec<TrimmedRegion> {
+        from.iter()
+            .filter(|region| !list.iter().any(|other| same_region(region, other, &conic)))
+            .cloned()
+            .collect()
+    };
+    let (gone, new) = (missing(regions, &shown), missing(&shown, regions));
+    if new.is_empty()
+        || gone.len() != new.len()
+        || shown.len() != regions.len()
+        || !gone
+            .iter()
+            .chain(&new)
+            .all(|region| borders(region, &named.alone))
+    {
+        return Ok(None);
+    }
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionResultAssumed,
+        "a sketch-region query lists one whole circle, whose stored side does not tell its inside from its outside; the stored bodies after the feature show the region on the other side",
+    );
+    Ok(Some(Profile::Regions {
+        sketch: sketch.clone(),
+        regions: shown,
+        every_curve: false,
+    }))
 }

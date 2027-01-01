@@ -407,7 +407,11 @@ pub(super) fn profile(
     let profile = decode_profile(feature, key, inputs)
         .and_then(|profile| {
             super::regions::admit_whole(&profile, inputs)?;
-            Ok(profile)
+            Ok(if key == "entities" {
+                super::regions::sided(feature, profile, inputs)
+            } else {
+                profile
+            })
         })
         .or_else(|refusal| match key {
             "entities" => super::regions::outline(feature, inputs)
