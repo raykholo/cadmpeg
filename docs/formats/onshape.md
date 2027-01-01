@@ -110,6 +110,12 @@ resolve through nested `references/` bundles.
 | `external/<n>/bodydetails.json` | Referenced Part Studio final body response |
 | `external/<n>/export.step` | Referenced Part Studio final geometry |
 
+Each face of a body in a `bodydetails` member stores its `area` in square
+metres. For each rollback state that the design keeps, the decoder states the
+sum over the faces of the `SOLID` bodies, and the sum over the faces of the
+`SHEET` bodies, as declared measures of that state in square millimetres. A
+state in which one of those faces stores no area states no sum for that kind.
+
 The STEP member can be absent for a nonempty feature list composed of
 sketches, variable assignments and suppressed features. Other feature lists
 require the STEP member. An absent STEP member charges `step.unreadable` when

@@ -3,16 +3,19 @@
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::{decode::DecodeContext, json, CodecError};
+use cadmpeg_ir::declared_measures::{
+    DeclaredMeasure, DeclaredQuantity, DeclaredTarget, MeasureBasis,
+};
 use cadmpeg_ir::design::evaluation::{
     BaseChain, Evaluation, EvaluationStatus, HeldChain, HeldState, StateBase, StateDelta,
 };
 use cadmpeg_ir::design::ids::{ContainerId, EvaluationId};
 use cadmpeg_ir::design::names::{NameEntry, NativeName};
-use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position};
-use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, ProductDefinitionId, VertexId};
+use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position, StateRef};
+use cadmpeg_ir::ids::{BodyId, DeclaredMeasureId, EdgeId, FaceId, ProductDefinitionId, VertexId};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::reference::ReferenceRule;
-use cadmpeg_ir::scalar::UnitVector3;
+use cadmpeg_ir::scalar::{FiniteReal, UnitVector3};
 use cadmpeg_ir::CadIr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -113,9 +116,10 @@ impl Inputs<'_> {
                             &mut self.sampling_report.borrow_mut(),
                             &mut assumed,
                         )
+                        .map(|(state, owners)| (state, owners, stated_areas(response)))
                     });
                 match result {
-                    Ok((state, state_owners)) => {
+                    Ok((state, state_owners, areas)) => {
                         ctx.charge_entities(
                             cadmpeg_core::decode::u64_from_index(state.records.entity_count()) + 1,
                             "Onshape rollback evaluation",
@@ -137,6 +141,24 @@ impl Inputs<'_> {
                                 EvaluationStatus::Current,
                             )
                         });
+                        for (role, quantity) in areas {
+                            ctx.charge_entities(1, "Onshape rollback area")?;
+                            let measure = DeclaredMeasureId::mint(id(
+                                "declared_measure",
+                                &format!("{}:{ordinal}/{role}", self.prefix),
+                            ))
+                            .map_err(CodecError::malformed)?;
+                            ir.model.declared_measures.push(
+                                DeclaredMeasure::new(
+                                    measure,
+                                    DeclaredTarget::State(StateRef::new(Evaluated::State(
+                                        previous.clone(),
+                                    ))),
+                                    quantity,
+                                )
+                                .with_basis(MeasureBasis::Cache),
+                            );
+                        }
                         decoded_state = Some(previous.clone());
                     }
                     Err(reason) => self.sampling_report.borrow_mut().push_coded(
@@ -180,6 +202,35 @@ impl Inputs<'_> {
 }
 
 type Owners = BTreeMap<BodyId, ProductDefinitionId>;
+
+/// The area of the faces of the solids of a stored state, and of its sheets, in square
+/// millimetres. A kind that the state does not hold, or a face of which states no area, has none.
+fn stated_areas(response: &Value) -> Vec<(&'static str, DeclaredQuantity)> {
+    let solid = stated_area(response, "SOLID")
+        .map(|value| ("solid-area", DeclaredQuantity::SolidArea { value }));
+    let sheet = stated_area(response, "SHEET")
+        .map(|value| ("sheet-area", DeclaredQuantity::SheetArea { value }));
+    solid.into_iter().chain(sheet).collect()
+}
+
+fn stated_area(response: &Value, kind: &str) -> Option<FiniteReal> {
+    let mut faces = 0_usize;
+    let mut total = 0.0;
+    for body in rows(response, "bodies").ok()? {
+        if text(body, "type").ok()? != kind {
+            continue;
+        }
+        for face in rows(body, "faces").ok()? {
+            let area = face.get("area")?.as_f64()?;
+            if area < 0.0 {
+                return None;
+            }
+            total += area * 1e6;
+            faces += 1;
+        }
+    }
+    FiniteReal::new(total).filter(|_| faces > 0)
+}
 
 fn records(
     response: &Value,
