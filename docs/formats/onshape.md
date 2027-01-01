@@ -1638,6 +1638,8 @@ angle. `oppositeDirection` reverses the offset distance.
 `linearPattern` and `circularPattern` use `patternType` values `PART`,
 `FEATURE`, and `FACE`. `entities` selects part seeds. Face seeds use
 `faces` or `entities`. `instanceFunction.featureIds` lists feature seeds in order.
+`patternType` selects one seed parameter, and the other seed parameters have no
+effect, also in a `mirror`. `operationType` and the merge scope apply to part seeds.
 `reapplyFeatures` selects regeneration of feature instances.
 For linear and circular feature patterns, `fullFeaturePattern: true` selects the whole
 feature. `fullFeaturePattern: false` selects only its new geometry; the reader
@@ -1914,7 +1916,7 @@ is a separate query list. A `compositePartOption` other than `DELETE` charges
 `transformAxis` and the angle in `angle`; `oppositeDirection` reverses
 the angle. `makeCopy` leaves the selected bodies and adds one transformed
 copy. A `transformType` other than `TRANSLATION_3D` or `ROTATION` charges
-`transform.form-unsupported`.
+`transform.form-unsupported`. The parameters of the other modes have no effect.
 
 `mirror` stores `patternType` as `PART`, `FACE`, or `FEATURE`. The seed query is
 `entities` for parts and `faces` for faces. `mirrorPlane` selects the

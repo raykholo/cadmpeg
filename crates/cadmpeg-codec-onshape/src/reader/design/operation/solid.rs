@@ -94,6 +94,29 @@ pub(super) fn transform(
             ))
         }
     };
+    // The rows that only another `transformType` reads.
+    source.account_inactive_quantities();
+    source.usage.account(&[
+        "oppositeDirectionEntity",
+        "transformLine",
+        "transformDirection",
+        "distance",
+        "uniform",
+        "scale",
+        "scaleX",
+        "scaleY",
+        "scaleZ",
+        "scalePoint",
+        "baseConnector",
+        "destinationConnector",
+        "oppositeDirectionMateAxis",
+        "secondaryAxisType",
+    ]);
+    if matches!(step, TransformStep::Components { .. }) {
+        source
+            .usage
+            .account(&["transformAxis", "oppositeDirection"]);
+    }
     let mode = if source.required_flag("makeCopy")? {
         TransformMode::Copy {
             count: Some(Dimension::Literal(1)),
@@ -161,6 +184,9 @@ pub(super) fn mirror(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
             ))
         }
     };
+    if let Some(kind) = required_tag(source, "patternType")? {
+        super::patterns::account_unused_seeds(source, kind);
+    }
     let selected = mirror_plane_picks(source, context)?;
     let resolved = mirror_plane(source, context)
         .map_err(|refusal| {

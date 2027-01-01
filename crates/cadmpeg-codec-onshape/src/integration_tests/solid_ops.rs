@@ -307,6 +307,61 @@ fn expression_rotation_encodes_reverse_once() {
 }
 
 #[test]
+fn rows_of_the_other_modes_leave_nothing_unstated() {
+    let unused = |key: &str| json!({"parameterId":key,"queries":[]});
+    let transform = |kind: &str| {
+        json!([
+            selected("entities"), {"parameterId":"transformType","value":kind},
+            {"parameterId":"transformAxis","queries":[{"deterministicIds":["upright"]}]},
+            {"parameterId":"oppositeDirection","value":false},
+            {"parameterId":"angle","expression":"30 deg"},
+            {"parameterId":"dx","expression":"2 mm"}, {"parameterId":"dy","expression":"3 mm"},
+            {"parameterId":"dz","expression":"4 mm"}, {"parameterId":"distance","expression":"25 mm"},
+            {"parameterId":"uniform","value":true}, {"parameterId":"scale","expression":"1"},
+            {"parameterId":"secondaryAxisType","value":"PLUS_X"},
+            unused("transformLine"), unused("scalePoint"), unused("baseConnector"),
+            {"parameterId":"makeCopy","value":false}
+        ])
+    };
+    let mirror = |kind: &str| {
+        json!([
+            {"parameterId":"patternType","value":kind},
+            {"parameterId":"operationType","value":"NEW"},
+            selected("entities"), selected("faces"), selected("mirrorPlane"),
+            {"parameterId":"instanceFunction","featureIds":[]},
+            {"parameterId":"defaultScope","value":false}, unused("booleanScope")
+        ])
+    };
+    for (kind, rows, unread) in [
+        ("transform", transform("ROTATION"), false),
+        ("transform", transform("TRANSLATION_3D"), false),
+        ("mirror", mirror("PART"), false),
+        ("mirror", mirror("FACE"), false),
+        ("mirror", mirror("PART"), true),
+    ] {
+        let mut rows = rows;
+        if unread {
+            let other = json!({"parameterId":"otherSetting","value":true});
+            rows.as_array_mut().unwrap().push(other);
+        }
+        let result = review::decode(&review::plate_bundle(kind, &rows));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_ne!(operation["kind"], "unresolved", "{rows}");
+        let unprojected = crate::loss::OnshapeLossCode::DesignParameterUnprojected;
+        assert_eq!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| unprojected.matches(loss)),
+            unread,
+            "{rows}"
+        );
+        review::validate(result);
+    }
+}
+
+#[test]
 fn feature_mirror_seeds_plane_refusals_and_replay() {
     for mode in [
         "typed",

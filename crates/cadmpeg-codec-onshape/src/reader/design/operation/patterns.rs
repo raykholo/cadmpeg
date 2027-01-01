@@ -85,14 +85,13 @@ fn seeds(
     context: &Context<'_, '_>,
     state: impl Fn() -> Option<std::rc::Rc<InputState>>,
 ) -> Reading<PatternSeeds> {
-    Ok(
-        match source
-            .tag("patternType")
-            .ok_or_else(|| absent("patternType"))?
-        {
-            "PART" if source.kind() == Some("curvePattern") => curve_bodies(source)?,
-            "PART" => {
-                match source.tag("operationType").ok_or_else(|| absent("operationType"))? {
+    let kind = source
+        .tag("patternType")
+        .ok_or_else(|| absent("patternType"))?;
+    let seeds = match kind {
+        "PART" if source.kind() == Some("curvePattern") => curve_bodies(source)?,
+        "PART" => {
+            match source.tag("operationType").ok_or_else(|| absent("operationType"))? {
                     "NEW" => {},
                     "ADD" if empty_merge_scope(source) => {
                         source.usage.account(&["defaultScope", "booleanScope"]);
@@ -102,38 +101,56 @@ fn seeds(
                     "INTERSECT" => return Err("PART INTERSECT requires an intersection that PatternSeeds::Bodies cannot state".into()),
                     _ => return Err("unknown part pattern operationType".into()),
             }
-                PatternSeeds::Bodies {
-                    bodies: picks::selected(source, "entities")?,
-                    join: Some(false),
-                }
+            PatternSeeds::Bodies {
+                bodies: picks::selected(source, "entities")?,
+                join: Some(false),
             }
-            "FACE" => {
-                let key = if crate::reader::rows(source.record, "parameters")?
-                    .iter()
-                    .any(|row| row.get("parameterId").and_then(Value::as_str) == Some("faces"))
-                {
-                    "faces"
-                } else {
-                    "entities"
-                };
-                PatternSeeds::Faces(picks::selected_in(source, key, state().as_deref())?)
+        }
+        "FACE" => {
+            let key = if crate::reader::rows(source.record, "parameters")?
+                .iter()
+                .any(|row| row.get("parameterId").and_then(Value::as_str) == Some("faces"))
+            {
+                "faces"
+            } else {
+                "entities"
+            };
+            PatternSeeds::Faces(picks::selected_in(source, key, state().as_deref())?)
+        }
+        "FEATURE" => {
+            let seeds = feature_seeds(source, context)?;
+            if crate::reader::rows(source.record, "parameters")?
+                .iter()
+                .any(|row| {
+                    row.get("parameterId").and_then(Value::as_str) == Some("fullFeaturePattern")
+                })
+                && source.peek_flag("fullFeaturePattern")?
+            {
+                source.usage.account(&["fullFeaturePattern"]);
             }
-            "FEATURE" => {
-                let seeds = feature_seeds(source, context)?;
-                if crate::reader::rows(source.record, "parameters")?
-                    .iter()
-                    .any(|row| {
-                        row.get("parameterId").and_then(Value::as_str) == Some("fullFeaturePattern")
-                    })
-                    && source.peek_flag("fullFeaturePattern")?
-                {
-                    source.usage.account(&["fullFeaturePattern"]);
-                }
-                seeds
-            }
-            _ => return Err("unknown patternType".into()),
-        },
-    )
+            seeds
+        }
+        _ => return Err("unknown patternType".into()),
+    };
+    account_unused_seeds(source, kind);
+    Ok(seeds)
+}
+
+/// Accounts for the rows that only another `patternType` than `kind` reads.
+pub(super) fn account_unused_seeds(source: &Source<'_>, kind: &str) {
+    source.usage.account(match kind {
+        "PART" => &["faces", "instanceFunction", "fullFeaturePattern"],
+        "FACE" => &["entities", "instanceFunction", "fullFeaturePattern"],
+        _ => &["entities", "faces"],
+    });
+    if source.tag("operationType").is_none_or(|tag| tag == "NEW") {
+        source.usage.account(&["operationType", "defaultScope"]);
+        if kind == "PART" {
+            source.usage.account(&["booleanScope"]);
+        } else {
+            source.usage.ignore_empty_queries(&["booleanScope"]);
+        }
+    }
 }
 
 /// The seed bodies of a curve pattern. `join` states a merge of each copy with
