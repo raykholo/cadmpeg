@@ -7540,6 +7540,41 @@ const COMP_PROFILE_HANDLE_REACH: usize = 40;
 /// The words after a comp profile's chooser count: -1 and u32 `0`.
 const COMP_PROFILE_CHOOSER_HEAD: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 const COMP_PROFILE_CHOOSER_LIMIT: u32 = 64;
+
+/// The bytes before the contour chooser of a component profile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ChooserHead {
+    /// The number of the contour, i32 `-1` and u32 `0`.
+    Numbered(u32),
+    /// The eight `ff` bytes that a null chooser pointer can follow too.
+    Bare,
+}
+
+impl ChooserHead {
+    fn len(self) -> usize {
+        match self {
+            Self::Numbered(_) => const { 4 + COMP_PROFILE_CHOOSER_HEAD.len() },
+            Self::Bare => 8,
+        }
+    }
+}
+
+/// The bytes at the read position before the contour chooser of a component profile.
+fn comp_profile_chooser_head(r: &Reader<'_>) -> Option<ChooserHead> {
+    let object = |head: ChooserHead| r.p.checked_add(head.len());
+    if r.ffs(r.p, 8) {
+        let chooser = object(ChooserHead::Bare)?;
+        return isclass(r, chooser, &["moContourChooser_c"])
+            .unwrap_or(false)
+            .then_some(ChooserHead::Bare);
+    }
+    let contour = r.pu32(r.p).ok()?;
+    let head = ChooserHead::Numbered(contour);
+    let numbered = (1..=COMP_PROFILE_CHOOSER_LIMIT).contains(&contour)
+        && off(r.p, 4).is_some_and(|p| r.eq(p, &COMP_PROFILE_CHOOSER_HEAD))
+        && object(head).is_some_and(|p| objat(r, p));
+    numbered.then_some(head)
+}
 const COMP_PROFILE_CHOOSER_REACH: usize = 96;
 
 /// Where a profile's f64 value stands when zero and `ff` bytes, the value, four small u32 and f64
@@ -7855,18 +7890,13 @@ pub(crate) fn compprofile(r: &mut Reader<'_>) -> Res<V> {
     let mut fl = r.byte(at_off(marker, 8, "comp profile marker flag")?)?;
     r.p = at_off(marker, 9, "comp profile marker end")?;
     let mut chooser = Ptr::Null;
-    if fl == 0
-        && r.pu32(r.p)
-            .is_ok_and(|n| (1..=COMP_PROFILE_CHOOSER_LIMIT).contains(&n))
-        && off(r.p, 4).is_some_and(|p| r.eq(p, &COMP_PROFILE_CHOOSER_HEAD))
-        && r.p
-            .checked_add(const { 4 + COMP_PROFILE_CHOOSER_HEAD.len() })
-            .is_some_and(|p| objat(r, p))
-    {
-        let contour = r.pu32(r.p)?;
-        r.skip(const { 4 + COMP_PROFILE_CHOOSER_HEAD.len() });
+    let chooser_head = (fl == 0).then(|| comp_profile_chooser_head(r)).flatten();
+    if let Some(head) = chooser_head {
+        r.skip(head.len());
         chooser = r.ptr(Some(&["moContourChooser_c"]))?;
-        r.note_contour(contour);
+        if let ChooserHead::Numbered(contour) = head {
+            r.note_contour(contour);
+        }
         ending.set("chooser", V::from(chooser.clone()));
         let chooser_reach = at_off(
             r.p,
