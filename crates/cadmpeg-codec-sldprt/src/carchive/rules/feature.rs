@@ -5245,11 +5245,6 @@ fn pmark_record(r: &mut Reader<'_>) -> Res<V> {
     pmark_range(r, big_x, f, b)
 }
 
-/// Whether the range of an empty mark record opens at `at`, in place of the record's object.
-fn empty_mark_range_at(r: &Reader<'_>, at: usize) -> bool {
-    r.zeros(at, const { FILLET_RANGE_LEAD + 16 })
-}
-
 const RANGE_VERSION_LEAD: usize = 16;
 const RANGE_HOPS_LEAD: usize = 8;
 
@@ -6138,7 +6133,7 @@ pub(crate) fn fillet(r: &mut Reader<'_>) -> Res<V> {
         r.skip(FILLET_HEAD_BYTES);
     }
     if r.ptr(Some(PMARK))?.is_null()
-        && (empty_mark_range_at(r, r.p) || fillet_identifiers_at(r, r.p))
+        && (r.zeros(r.p, const { FILLET_RANGE_LEAD + 16 }) || fillet_identifiers_at(r, r.p))
     {
         r.skip(FILLET_RANGE_LEAD);
         pmark_range(r, 0, 0, 0)?;
@@ -8468,7 +8463,7 @@ pub(crate) fn holewzd(reader: &mut Reader<'_>) -> Res<V> {
         reader.jump(at)?;
     }
     if reader.ptr(Some(PMARK))?.is_null() {
-        hole_data::skip_empty_mark_range(reader)?;
+        hole_data::skip_empty_mark_range(reader);
     }
     let data_header = if hole_data::read_face_form(reader)? {
         None

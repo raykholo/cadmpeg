@@ -409,13 +409,29 @@ pub(super) fn skip_pitch(reader: &mut Reader<'_>) -> Res<()> {
     Ok(())
 }
 
-/// Steps past the range that an empty mark record of a hole can write before the data header.
-pub(super) fn skip_empty_mark_range(reader: &mut Reader<'_>) -> Res<()> {
-    if super::empty_mark_range_at(reader, reader.p) {
-        reader.skip(super::FILLET_RANGE_LEAD);
-        super::pmark_range(reader, 0, 0, 0)?;
+/// The range that an empty mark record writes: zero bytes, a little-endian u32 and zero bytes.
+const EMPTY_RANGE_LEAD: usize = 28;
+const EMPTY_RANGE_TAIL: usize = 30;
+const EMPTY_RANGE_LEN: usize = EMPTY_RANGE_LEAD + 4 + EMPTY_RANGE_TAIL;
+
+/// Steps past the range that an empty mark record of a hole can write, where the data header
+/// follows it.
+pub(super) fn skip_empty_mark_range(reader: &mut Reader<'_>) {
+    let at = |delta: usize| reader.p.checked_add(delta);
+    let (Some(tail_at), Some(header_at), Some(end)) = (
+        at(const { EMPTY_RANGE_LEAD + 4 }),
+        at(EMPTY_RANGE_LEN),
+        at(const { EMPTY_RANGE_LEN + header::LEN }),
+    ) else {
+        return;
+    };
+    if end <= reader.len()
+        && reader.zeros(reader.p, EMPTY_RANGE_LEAD)
+        && reader.zeros(tail_at, EMPTY_RANGE_TAIL)
+        && data_header_valid(reader.slice(header_at, header::LEN))
+    {
+        reader.p = header_at;
     }
-    Ok(())
 }
 
 pub(super) fn read_body_scope(reader: &mut Reader<'_>) -> Res<super::V> {
