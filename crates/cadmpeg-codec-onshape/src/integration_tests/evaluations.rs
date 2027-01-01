@@ -620,3 +620,32 @@ fn a_whole_circle_of_a_rollback_state_starts_at_its_stored_start_point() {
         crate::test_support::review::validate(result);
     }
 }
+
+#[test]
+fn a_stored_state_states_the_area_of_its_solids_and_sheets() {
+    use cadmpeg_ir::declared_measures::{DeclaredQuantity, DeclaredTarget};
+    let areas = |kind: &str, area: &Value| {
+        let mut state = body(0.002);
+        state[0]["type"] = json!(kind);
+        state[0]["faces"][0]["area"] = area.clone();
+        decode(&bundle(&[json!([]), json!([]), state]))
+            .ir()
+            .model
+            .declared_measures
+            .iter()
+            .map(|measure| {
+                assert!(matches!(&measure.target, DeclaredTarget::State(_)));
+                match &measure.quantity {
+                    DeclaredQuantity::SolidArea { value } => ("solid", value.get().round()),
+                    DeclaredQuantity::SheetArea { value } => ("sheet", value.get().round()),
+                    _ => ("another", 0.0),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    // 240 square millimetres, stated in square metres.
+    let stated = json!(240.0e-6);
+    assert_eq!(areas("SOLID", &stated), [("solid", 240.0)]);
+    assert_eq!(areas("SHEET", &stated), [("sheet", 240.0)]);
+    assert_eq!(areas("SOLID", &Value::Null), []);
+}

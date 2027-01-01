@@ -256,33 +256,3 @@ fn assert_regions(
     assert_eq!(regions.filter(|count| *count > 0), expected, "{case}");
     result
 }
-
-#[test]
-fn a_stored_state_states_the_area_of_its_solids_and_sheets() {
-    use cadmpeg_ir::declared_measures::{DeclaredQuantity, DeclaredTarget};
-    let areas = |state: &Value| {
-        // The state before the extrude; the one after it is the design as it ends.
-        decode(&bundle("extrude", "ADD", Some(state), &block(0.0, 20.0)))
-            .ir()
-            .model
-            .declared_measures
-            .iter()
-            .map(|measure| {
-                assert!(matches!(&measure.target, DeclaredTarget::State(_)));
-                match &measure.quantity {
-                    DeclaredQuantity::SolidArea { value } => ("solid", value.get().round()),
-                    DeclaredQuantity::SheetArea { value } => ("sheet", value.get().round()),
-                    other => panic!("{other:?}"),
-                }
-            })
-            .collect::<Vec<_>>()
-    };
-    // Two level faces of 12 mm by 10 mm.
-    assert_eq!(areas(&block(0.0, 12.0)), [("solid", 240.0)]);
-    let mut sheet = block(0.0, 12.0);
-    sheet["type"] = json!("SHEET");
-    assert_eq!(areas(&sheet), [("sheet", 240.0)]);
-    let mut silent = block(0.0, 12.0);
-    silent["faces"][0].as_object_mut().unwrap().remove("area");
-    assert_eq!(areas(&silent), []);
-}
