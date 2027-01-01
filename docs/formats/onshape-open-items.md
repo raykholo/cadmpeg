@@ -338,13 +338,11 @@ Note: The decoder projects along the sketch normal and keeps the relation only w
 
 Question: Which edge does an edge query without a deterministic id select, for each `queryType` and disambiguation?
 
-Known: A `SWEPT_EDGE` query of an extrude can store two sketch curves as `ORIGINAL_DEPENDENCY` originals (`onshape.md`, §3). The two curves share one end, and the rollback state has one straight edge on the line that this end sweeps.
+Known: A `SWEPT_EDGE` query of an extrude can store two sketch curves as `ORIGINAL_DEPENDENCY` originals (`onshape.md`, §3). The two curves share one end, and the rollback state has one straight edge on the line that this end sweeps. `isStart` of a `CAP_EDGE` query states the end of a one-sided or symmetric extrude. It is not settled for an extrude with a second side or a start offset.
 
 Need: Save one body with a fillet on a swept edge and one on each cap edge, active and suppressed. Compare the query text with the deterministic id that the active feature stores. Repeat for an edge from a sketch point, an edge of a closed curve, two curves that share both ends, curves that cross between their ends, and an edge that a later feature splits.
 
-Conflict: A cap edge query must also select the start or the end cap. No settled field states that choice for an edge.
-
-Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. It reads a `SWEPT_FACE` query of one sketch curve where exactly one face matches and charges `history.swept-face-assumed`. It reads a `CAP_FACE` query of a loft by the plane of the section that it names, with the same charge. Each other form is refused.
+Note: The decoder reads the two-curve `SWEPT_EDGE` form and the `CAP_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. It reads a `SWEPT_FACE` query of one sketch curve where exactly one face matches and charges `history.swept-face-assumed`. It reads a `CAP_FACE` query of a loft by the plane of the section that it names, with the same charge. Each other form is refused.
 
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use cadmpeg_core::json;
 use serde_json::Value;
 
+mod capped;
 mod evaluations;
 mod next;
 mod start;

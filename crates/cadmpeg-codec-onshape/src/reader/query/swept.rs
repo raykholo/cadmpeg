@@ -9,6 +9,7 @@ use crate::reader::{rows, text};
 const EDGE: &str = "SWEPT_EDGE";
 const FACE: &str = "SWEPT_FACE";
 const CAP: &str = "CAP_FACE";
+const CAP_EDGE: &str = "CAP_EDGE";
 
 /// The edge that the extrude `feature` sweeps from the corner where `curves` of `sketch` meet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +73,95 @@ pub(in crate::reader) fn swept_edge(query: &Value) -> Reading<SweptEdge> {
         sketch,
         curves: [first, second],
     })
+}
+
+/// The edge at one end of the extrude `feature` over `curves` of `sketch`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::reader) struct CapEdge {
+    pub(in crate::reader) feature: String,
+    pub(in crate::reader) sketch: String,
+    /// The curves that lie on one line or circle and make one edge.
+    pub(in crate::reader) curves: Vec<String>,
+    /// Whether the edge lies at the end that the travel reaches, and not where it starts.
+    pub(in crate::reader) end: bool,
+}
+
+/// The end edge of an extrude that the text of `query` states, or its copy by the Boolean of the
+/// same extrude; `None` where the text is of another form.
+pub(in crate::reader) fn cap_edge(query: &Value) -> Reading<Option<CapEdge>> {
+    if !super::is_expression(text(query, "queryString")?) {
+        return Ok(None);
+    }
+    let named = super::resolved(query)?;
+    let kind = |record: &Value, value: &str| {
+        record.get("queryType").and_then(Value::as_str) == Some(value)
+    };
+    let (edge, copied) = match named.get("derivedFrom") {
+        Some(edge) if kind(&named, "COPY") && kind(edge, CAP_EDGE) => {
+            created(
+                &named,
+                CAP_EDGE,
+                &[
+                    "derivedFrom",
+                    "entityType",
+                    "historyType",
+                    "operationId",
+                    "queryType",
+                ],
+            )?;
+            (
+                edge,
+                Some(operation(&named, CAP_EDGE, ".boolean.opBoolean")?),
+            )
+        }
+        _ if kind(&named, CAP_EDGE) => (&named, None),
+        _ => return Ok(None),
+    };
+    created(
+        edge,
+        CAP_EDGE,
+        &[
+            "disambiguationData",
+            "entityType",
+            "historyType",
+            "isStart",
+            "operationId",
+            "queryType",
+        ],
+    )?;
+    let feature = operation(edge, CAP_EDGE, ".opExtrude")?;
+    if copied.is_some_and(|copied| copied != feature) {
+        return Err(form(CAP_EDGE, "is copied by another feature"));
+    }
+    let start = edge
+        .get("isStart")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| form(CAP_EDGE, "does not say which end it names"))?;
+    let [origin] = rows(edge, "disambiguationData")? else {
+        return Err(form(CAP_EDGE, "does not state one disambiguation"));
+    };
+    if text(origin, "disambiguationType")? != "ORIGINAL_DEPENDENCY" {
+        return Err(form(
+            CAP_EDGE,
+            "is not disambiguated by its original sketch curves",
+        ));
+    }
+    only(origin, CAP_EDGE, &["disambiguationType", "originals"])?;
+    let mut sketch = None;
+    let mut curves = Vec::new();
+    for original in rows(origin, "originals")? {
+        let (owner, curve) = drawn(original, CAP_EDGE)?;
+        if *sketch.get_or_insert_with(|| owner.clone()) != owner {
+            return Err(form(CAP_EDGE, "names curves of several sketches"));
+        }
+        curves.push(curve);
+    }
+    Ok(Some(CapEdge {
+        feature,
+        sketch: sketch.ok_or_else(|| form(CAP_EDGE, "names no sketch curve"))?,
+        curves,
+        end: !start,
+    }))
 }
 
 /// The face that `feature` sweeps from `curve` of `sketch`.

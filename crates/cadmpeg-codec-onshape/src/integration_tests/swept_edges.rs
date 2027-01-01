@@ -177,12 +177,90 @@ fn curves_without_a_common_end_refuse() {
     assert!(reason.contains("share no end"), "{reason}");
 }
 
-#[test]
-fn a_cap_edge_query_refuses_by_its_form() {
-    let mut cap = swept(&["line0", "line1"]);
+/// The edge of the plate extrude over `curves` at its start or its end.
+fn capped(curves: &[&str], start: bool) -> Value {
+    let mut cap = swept(curves);
     cap["queryType"] = json!("CAP_EDGE");
-    let reason = refusal(&query(&cap), &[]);
-    assert!(reason.contains("the CAP_EDGE query form"), "{reason}");
+    cap["isStart"] = json!(start);
+    cap
+}
+
+/// `edge` as the Boolean of `feature` copies it.
+fn copied(edge: &Value, feature: &str) -> Value {
+    json!({
+        "derivedFrom": edge,
+        "entityType": "EDGE",
+        "historyType": "CREATION",
+        "operationId": [format!("{feature}.boolean.opBoolean")],
+        "queryType": "COPY",
+    })
+}
+
+/// An edge over `line0` from `x` to the end of the line at height `z`, in metres.
+fn level(id: &str, x: f64, z: f64) -> Value {
+    let at = |x: f64| json!({"x": x, "y": 0.0, "z": z});
+    let along = json!({"x": 1.0, "y": 0.0, "z": 0.0});
+    json!({"id": id, "vertices": [],
+        "curve": {"type": "LINE", "origin": at(x), "direction": along},
+        "geometry": {"startPoint": at(x), "midPoint": at(f64::midpoint(x, 0.02)),
+            "endPoint": at(0.02), "startVector": along, "endVector": along}})
+}
+
+#[test]
+fn a_cap_edge_query_selects_the_edge_over_its_curve_at_the_named_end() {
+    let edges = [level("bottom", 0.0, 0.0), level("top", 0.0, 0.002)];
+    for (start, edge) in [(true, "bottom"), (false, "top")] {
+        let cap = capped(&["line0"], start);
+        for selected in [cap.clone(), copied(&cap, "Plate")] {
+            let result = filleted(&query(&selected), &edges, false);
+            let operation = design_operation(result.ir(), "Corner round");
+            assert_eq!(operation["kind"], "fillet", "{:?}", result.report().losses);
+            let picks = &operation["value"]["sets"][0]["edges"]["picks"]["value"];
+            assert_eq!(picks.as_array().map(Vec::len), Some(1), "{operation}");
+            assert_eq!(picks[0]["native"]["value"]["value"], edge, "{operation}");
+            assert_eq!(
+                losses(&result, "onshape/history.swept-edge-assumed").len(),
+                1
+            );
+            validate(result);
+        }
+    }
+}
+
+#[test]
+fn a_cap_edge_query_without_one_edge_at_its_end_refuses() {
+    let start = query(&capped(&["line0"], true));
+    for (edges, count) in [
+        (vec![level("top", 0.0, 0.002)], 0),
+        (vec![level("bottom", 0.0, 0.0), level("part", 0.01, 0.0)], 2),
+    ] {
+        let reason = refusal(&start, &edges);
+        assert!(
+            reason.contains(&format!("{count} input edges of the extrude lie over")),
+            "{reason}"
+        );
+    }
+    // The two curves are not on one line, so no edge lies over both.
+    let reason = refusal(
+        &query(&capped(&["line0", "line1"], true)),
+        &[level("bottom", 0.0, 0.0)],
+    );
+    assert!(reason.contains("0 input edges of the extrude"), "{reason}");
+}
+
+#[test]
+fn a_cap_edge_query_of_an_unsettled_form_refuses() {
+    let mut unstated = swept(&["line0"]);
+    unstated["queryType"] = json!("CAP_EDGE");
+    let cap = capped(&["line0"], true);
+    for (selected, why) in [
+        (unstated, "does not say which end it names"),
+        (copied(&cap, "Other"), "is copied by another feature"),
+        (capped(&[], true), "names no sketch curve"),
+    ] {
+        let reason = refusal(&query(&selected), &[level("bottom", 0.0, 0.0)]);
+        assert!(reason.contains(why), "{reason}");
+    }
 }
 
 #[test]

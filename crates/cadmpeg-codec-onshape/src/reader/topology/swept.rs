@@ -31,6 +31,21 @@ pub(in crate::reader) struct Resolved {
 }
 
 impl Inputs<'_> {
+    /// The response of the stored state before the feature at `ordinal`.
+    pub(super) fn state_before(&self, ordinal: usize) -> Mapping<&Value> {
+        if !self.indices.contains(&ordinal) {
+            return Err(format!(
+                "bodydetails for rollback index {ordinal} is missing"
+            ));
+        }
+        let response = self
+            .bundle
+            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
+            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
+        microversion(response, "microversionId", self.mid)?;
+        Ok(response)
+    }
+
     /// `feature` with the plane query of the host sketch where it is a sketch on a region of
     /// that sketch. A region lies in the plane of its sketch.
     fn on_host_plane(&self, sketch: usize, feature: &Value) -> Option<Value> {
@@ -118,9 +133,14 @@ impl Inputs<'_> {
                     Ok(Some(face)) => (face, true),
                     Err(reason) => (Err(reason.into()), true),
                     Ok(None) => (
-                        query::swept_edge(query)
+                        query::cap_edge(query)
                             .map_err(String::from)
-                            .and_then(|swept| self.swept_edge(ordinal, &swept)),
+                            .and_then(|cap| match cap {
+                                Some(cap) => self.cap_edge(ordinal, &cap),
+                                None => query::swept_edge(query)
+                                    .map_err(String::from)
+                                    .and_then(|swept| self.swept_edge(ordinal, &swept)),
+                            }),
                         false,
                     ),
                 };
@@ -175,16 +195,7 @@ impl Inputs<'_> {
             );
         }
         let line = self.corner_line(swept)?;
-        if !self.indices.contains(&ordinal) {
-            return Err(format!(
-                "bodydetails for rollback index {ordinal} is missing"
-            ));
-        }
-        let response = self
-            .bundle
-            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
-            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
-        microversion(response, "microversionId", self.mid)?;
+        let response = self.state_before(ordinal)?;
         let mut candidates = Vec::new();
         for body in rows(response, "bodies")? {
             for edge in optional_rows(body, "edges")? {
@@ -255,16 +266,7 @@ impl Inputs<'_> {
         } else {
             Some(drawn.normal)
         };
-        if !self.indices.contains(&ordinal) {
-            return Err(format!(
-                "bodydetails for rollback index {ordinal} is missing"
-            ));
-        }
-        let response = self
-            .bundle
-            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
-            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
-        microversion(response, "microversionId", self.mid)?;
+        let response = self.state_before(ordinal)?;
         let mut candidates = Vec::new();
         for body in rows(response, "bodies")? {
             for face in optional_rows(body, "faces")? {
@@ -320,16 +322,7 @@ impl Inputs<'_> {
                 .ok_or("the section of the CAP_FACE query has no resolved plane")?;
             (sketch.frame.origin, unit(sketch.frame.normal)?)
         };
-        if !self.indices.contains(&ordinal) {
-            return Err(format!(
-                "bodydetails for rollback index {ordinal} is missing"
-            ));
-        }
-        let response = self
-            .bundle
-            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
-            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
-        microversion(response, "microversionId", self.mid)?;
+        let response = self.state_before(ordinal)?;
         let made = |face: &str, at: usize| {
             self.producer(at, face, OperandKind::Face)
                 .is_ok_and(|producer| producer == cap.feature)

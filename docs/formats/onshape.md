@@ -376,14 +376,26 @@ loft. Its `originals` are one `IMPRINT` face query of a section sketch,
 planar face of the rollback state must lie in this plane, and the stored states
 must prove that the loft made it. The reader charges `history.swept-face-assumed`.
 
+A `CAP_EDGE` query with the `operationId` `<extrude>.opExtrude` names an edge at an
+end of an extrude. Its `originals` are one or more curves of one sketch that lie on
+one line or one circle and make one edge. `isStart` is `true` for the end where the
+extrude starts and `false` for the end that its travel reaches. The start end lies
+on the sketch plane, or behind it for a symmetric extrude; the other end lies ahead
+of it. A `COPY` query with the `operationId` `<extrude>.boolean.opBoolean` and a
+`CAP_EDGE` of the same extrude as `derivedFrom` names the same edge after the
+Boolean of the extrude. Exactly one edge of the rollback state must lie over the
+curves, parallel to the sketch, at the named end, and the stored states must prove
+that the extrude made it. An extrude with a draft, a direction of its own, a second
+side or a start offset refuses. The reader charges `history.swept-edge-assumed`.
+
 The reader refuses the query where no edge or more than one edge lies on the
 line, where the curves have no common end or two common ends, where a curve is
 of another kind, where the sketch has an assumed in-plane frame
 (`sketch.plane-assumed`), where the form holds another field, and where the
 rollback state is missing. A custom feature keeps its queries. The loss of a
 refused edge selection of an active feature names the parameter and the reason.
-Other query forms without a deterministic id, `CAP_EDGE` among them, are
-refused by their name (ONSHAPE-048).
+Other query forms without a deterministic id are refused by their name
+(ONSHAPE-048).
 
 Tangent chains follow the response's
 vertex connectivity and edge tangents. A closed edge can state an empty

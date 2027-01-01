@@ -881,7 +881,7 @@ fn studio_in(
                     report.push_coded(
                         name,
                         OnshapeLossCode::SweptEdgeAssumed,
-                        format!("{key} names an edge by the two sketch curves it was swept from and stores no edge id; the reader takes the one stored edge that the common end of the curves sweeps to"),
+                        format!("{key} names an edge by the sketch curves that made it and stores no edge id; the reader takes the one stored edge that lies there"),
                     );
                 }
                 slot.get_or_init(|| resolved.record)
