@@ -145,6 +145,40 @@ fn order_path(
     Ok((in_order(entities, order), path.stated()))
 }
 
+/// The selection `picked` as curves. A query for every solid curve of a sketch states no order;
+/// its curves run along their one open chain.
+pub(super) fn solid_curves(
+    picked: Profile,
+    queries: &[Value],
+    sketches: &[SolvedSketch],
+) -> Reading<Profile> {
+    let Profile::Sketch(sketch) = &picked else {
+        return Ok(picked);
+    };
+    let solid = |query: &Value| {
+        query.get("btType").and_then(Value::as_str) == Some("BTMIndividualCreatedByQuery-137")
+            && query.get("filterConstruction").and_then(Value::as_bool) == Some(true)
+    };
+    if !queries.iter().all(solid) {
+        return Ok(picked);
+    }
+    let solved = sketch::find(sketches, sketch.as_str()).ok_or("the path sketch is missing")?;
+    let entities: Vec<_> = solved
+        .entities
+        .iter()
+        .filter(|entity| !entity.construction && entity.geometry.kind() != "point")
+        .map(|entity| entity.id.clone())
+        .collect();
+    let joints = joints(&curve_ends(&entities, sketches, endpoints)?)?;
+    let path = path(&joints, |curve| curve)
+        .filter(|path| !path.closed)
+        .ok_or("the curves of the sketch do not form one open chain")?;
+    Ok(Profile::Entities(Entities {
+        sketch: sketch.clone(),
+        entities: in_order(&entities, path.links.iter().map(|link| link.curve)),
+    }))
+}
+
 fn in_order(
     entities: &[SketchEntityId],
     order: impl IntoIterator<Item = usize>,

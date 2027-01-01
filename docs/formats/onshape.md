@@ -1661,6 +1661,10 @@ naming the control. `bodyType` selects `SOLID`, `SURFACE` or `THIN`. Solid `oper
 magnitudes. `addGuides` enables `guidesArray.items`; each item contains
 `guideEntities`, `guideDerivativeType` and `guideDerivativeMagnitude`.
 `trimGuidesByProfiles` trims guides at the profiles.
+A `guideEntities` query `BTMIndividualCreatedByQuery-137` with
+`filterConstruction` equal to `true` selects every curve of a sketch that is
+not construction geometry. The curves form one open chain, and the reader
+takes them in the order of that chain.
 
 A `startMagnitude` or `endMagnitude` has an effect only with the condition
 `NORMAL_TO_PROFILE`. `sectionCount` and `spine` have one only with `addSections`, and

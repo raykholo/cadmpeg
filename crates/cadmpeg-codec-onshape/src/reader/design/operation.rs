@@ -1764,6 +1764,11 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             }
             let profile =
                 features::profile_queries(item, "guideEntities", "EDGE", context.topology)?;
+            let profile = crate::reader::sweep::solid_curves(
+                profile,
+                features::queries(item, "guideEntities")?,
+                &context.topology.sketches.borrow(),
+            )?;
             if !matches!(profile, crate::reader::selection::Profile::Entities(_)) {
                 return Err(Refusal::form(format!(
                     "guidesArray[{index}].guideEntities: an ordered sketch curve path is required"
