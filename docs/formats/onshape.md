@@ -2665,6 +2665,9 @@ Body records use a general region and shell to retain face and edge ownership.
 A vertex with no retained edge is a free vertex of its body shell. In a body
 that is not a `POINT` body, it also charges
 `onshape/history.evaluation-vertex-unowned`, with its native id as the subject.
+A face can store one loop without coedges. Where one vertex without a retained
+edge lies at the tip of the cone, or on the plane, of that face, the vertex is
+that loop and no free vertex.
 Each retained edge that no retained face loop uses is a wire member of its
 body shell. Each retained face
 names that shell. These ownership rules also apply to stored rollback states.

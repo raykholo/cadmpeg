@@ -336,12 +336,12 @@ fn records(
             .filter_map(|(native, place)| Some((*native, (*place)?)))
             .collect();
         let faces = optional_rows(body, "faces")?;
-        let tips = boundaries::cone_tips(faces, &loose);
-        let tipped: BTreeSet<&str> = tips.values().copied().collect();
+        let lone = boundaries::lone_vertices(faces, &loose);
+        let bounding: BTreeSet<&str> = lone.values().copied().collect();
         for vertex in optional_rows(body, "vertices")? {
             let native = text(vertex, "id")?;
             let vertex_id = id("vertex", native);
-            if !used.contains(&vertex_id) && !tipped.contains(native) {
+            if !used.contains(&vertex_id) && !bounding.contains(native) {
                 members.push(json!({"kind":"free_vertex","id":vertex_id}));
                 if body.get("type").and_then(Value::as_str) != Some("POINT") {
                     report.push_coded(
@@ -391,7 +391,7 @@ fn records(
                 face,
                 &mut topology,
                 &edges,
-                tips.get(face_native).copied(),
+                lone.get(face_native).copied(),
                 report,
                 assumed,
             )?;

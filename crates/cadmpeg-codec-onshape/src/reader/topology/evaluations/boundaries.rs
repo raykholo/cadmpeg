@@ -7,23 +7,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{add, id, optional_rows, text, vector};
 use crate::loss::OnshapeLossCode;
 
-/// How near a vertex must lie to the tip of a cone to be that tip.
-const TIP_TOLERANCE_MM: f64 = 1e-6;
+/// How near a vertex must lie to the tip of a cone or to a plane to be a boundary there.
+const LONE_TOLERANCE_MM: f64 = 1e-6;
 
-/// The vertex at the tip of each conical face that stores one loop without coedges: the face by
-/// its id, then the vertex. `loose` holds the vertices that no edge of the body ends on.
-pub(super) fn cone_tips<'a>(
+/// The vertex that is the one loop without coedges of a face: the tip of a cone, or the point
+/// where another part of the body touches a plane. The face by its id, then the vertex. `loose`
+/// holds the vertices that no edge of the body ends on.
+pub(super) fn lone_vertices<'a>(
     faces: &'a [Value],
     loose: &[(&'a str, [f64; 3])],
 ) -> BTreeMap<&'a str, &'a str> {
-    let mut tips = BTreeMap::new();
+    let mut lone = BTreeMap::new();
     for face in faces {
         let Some(native) = face.get("id").and_then(Value::as_str) else {
             continue;
         };
-        let Some(tip) = face.get("surface").and_then(cone_tip) else {
+        let Some(surface) = face.get("surface") else {
             continue;
         };
+        let (tip, plane) = (cone_tip(surface), plane(surface));
         let bare = face
             .get("loops")
             .and_then(Value::as_array)
@@ -34,23 +36,26 @@ pub(super) fn cone_tips<'a>(
         let at: Vec<&str> = loose
             .iter()
             .filter(|(_, place)| {
-                place
-                    .iter()
-                    .zip(tip)
-                    .all(|(a, b)| (a - b).abs() <= TIP_TOLERANCE_MM)
+                let at_tip = tip.is_some_and(|tip| {
+                    place
+                        .iter()
+                        .zip(tip)
+                        .all(|(a, b)| (a - b).abs() <= LONE_TOLERANCE_MM)
+                });
+                at_tip || plane.is_some_and(|plane| plane.gap(*place) <= LONE_TOLERANCE_MM)
             })
             .map(|(vertex, _)| *vertex)
             .collect();
         if let (1, [vertex]) = (bare, at.as_slice()) {
-            tips.insert(native, *vertex);
+            lone.insert(native, *vertex);
         }
     }
     let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
-    for vertex in tips.values() {
+    for vertex in lone.values() {
         *uses.entry(vertex).or_default() += 1;
     }
-    tips.retain(|_, vertex| uses.get(vertex) == Some(&1));
-    tips
+    lone.retain(|_, vertex| uses.get(vertex) == Some(&1));
+    lone
 }
 
 /// Whether a loop row states its coedges and has none.
@@ -58,6 +63,35 @@ fn bare(row: &Value) -> bool {
     row.get("coedges")
         .and_then(Value::as_array)
         .is_some_and(Vec::is_empty)
+}
+
+/// A stored plane, in millimeters, with a unit normal.
+#[derive(Clone, Copy)]
+struct Plane {
+    origin: [f64; 3],
+    normal: [f64; 3],
+}
+
+impl Plane {
+    fn gap(&self, point: [f64; 3]) -> f64 {
+        point
+            .iter()
+            .zip(self.origin)
+            .zip(self.normal)
+            .map(|((at, origin), normal)| (at - origin) * normal)
+            .sum::<f64>()
+            .abs()
+    }
+}
+
+fn plane(surface: &Value) -> Option<Plane> {
+    if surface.get("type").and_then(Value::as_str) != Some("PLANE") {
+        return None;
+    }
+    Some(Plane {
+        origin: vector(surface.get("origin")?, 1000.0).ok()?,
+        normal: crate::reader::topology::unit(vector(surface.get("normal")?, 1.0).ok()?).ok()?,
+    })
 }
 
 /// Where the radius of a stored cone is zero, in millimeters.
@@ -82,7 +116,7 @@ pub(super) fn face_loops(
     face: &Value,
     topology: &mut cadmpeg_ir::brep::Topology,
     edges: &BTreeSet<String>,
-    tip: Option<&str>,
+    lone: Option<&str>,
     report: &mut crate::reader::Report,
     assumed: &mut BTreeSet<OnshapeLossCode>,
 ) -> Result<Value, String> {
@@ -94,7 +128,7 @@ pub(super) fn face_loops(
     for (index, row) in optional_rows(face, "loops")?.iter().enumerate() {
         let coedges = optional_rows(row, "coedges")?;
         let loop_id = id("loop", &format!("{native}/{index}"));
-        if let Some(vertex) = tip.filter(|_| bare(row)) {
+        if let Some(vertex) = lone.filter(|_| bare(row)) {
             add(
                 &mut topology.loops,
                 json!({"id":loop_id,"face":id("face",native),

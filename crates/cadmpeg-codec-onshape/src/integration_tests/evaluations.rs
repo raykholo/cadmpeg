@@ -301,6 +301,44 @@ fn rollback_missing_edge_keeps_only_the_proven_loops() {
 }
 
 #[test]
+fn a_loop_without_edges_on_a_plane_is_the_vertex_that_lies_on_it() {
+    let touched = |vertices: Value| {
+        json!([{"id":"block","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"top","orientation":true,
+                "surface":{"type":"PLANE","origin":[0.005,0.0,0.002],"normal":[0.0,0.0,1.0]},
+                "loops":[{"isOuter":false,"coedges":[]},
+                    {"isOuter":true,"coedges":[{"edgeId":"rim","orientation":true}]}]}]}])
+    };
+    for (vertices, whole) in [
+        (json!([{"id":"touch","point":[0.001,0.0,0.002]}]), true),
+        (json!([{"id":"touch","point":[0.001,0.0,0.003]}]), false),
+        (
+            json!([{"id":"touch","point":[0.001,0.0,0.002]},
+                {"id":"second","point":[0.0,0.001,0.002]}]),
+            false,
+        ),
+    ] {
+        let result = decode(&bundle(&[touched(vertices.clone())]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{vertices}");
+        let lone = records
+            .loops
+            .iter()
+            .filter(|row| json::to_value(row).unwrap()["boundary"]["kind"] == "vertex")
+            .count();
+        assert_eq!(lone, usize::from(whole), "{vertices}");
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
 fn a_loop_without_edges_on_a_cone_is_its_tip() {
     // The cone has radius 2 mm at height 2 mm and a half angle of 45 degrees.
     let cone = |vertices: Value| {
