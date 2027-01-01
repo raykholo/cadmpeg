@@ -43,6 +43,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moMoldPartingConnectedComponent_c" => |r| sketch::oblist(r),
         "edgeRadiusObject_c" => |r| feature::edgeradius(r),
         "edgeParamsObject_c" => |r| feature::edgeparams(r),
+        "pointRadiusObject_c" => |r| feature::pointradius(r),
         "faceRadiusObject_c" => |r| feature::faceradius(r),
         "featRadiusObject_c" => |r| feature::loopradius(r),
         "gcCurvatureObject_c" => |r| config::curvature(r),

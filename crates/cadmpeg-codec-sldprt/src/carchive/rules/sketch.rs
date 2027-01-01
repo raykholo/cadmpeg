@@ -2656,6 +2656,25 @@ fn relation_sketch_end(reader: &Reader<'_>) -> Option<usize> {
 
 const POINT_STREAM_END_ZEROS: usize = 8;
 
+const SKETCH_CHAIN: &[&str] = &["moSketchChain_c"];
+
+/// Where the first chain of a sketch's tail starts, and how many chains follow, where u32 `1` and two
+/// u32 `0` stand at `base` before the u32, the count and the chains.
+fn chains_behind_lead(reader: &Reader<'_>, base: usize) -> Res<Option<(usize, u32)>> {
+    const LEAD: [u8; 12] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const LIMIT: u32 = 4096;
+    let (Some(next_at), Some(count_at), Some(first)) =
+        (off(base, 12), off(base, 16), off(base, 20))
+    else {
+        return Ok(None);
+    };
+    if !reader.eq(base, &LEAD) || !isclass(reader, first, SKETCH_CHAIN)? {
+        return Ok(None);
+    }
+    let (next, count) = (reader.pu32(next_at)?, reader.pu32(count_at)?);
+    Ok((0 < count && count <= next && next < LIMIT).then_some((first, count)))
+}
+
 pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
     if let Some(end) = relation_sketch_end(reader) {
         reader.p = end;
@@ -2719,6 +2738,11 @@ pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
                     .ok_or_else(|| bad("sketch block instance count"))?;
             }
             blk = true;
+        } else if let Some((first, count)) = chains_behind_lead(reader, base)? {
+            reader.p = first;
+            for _ in 0..count {
+                reader.ptr(Some(SKETCH_CHAIN))?;
+            }
         } else if a2 == 1
             && n2 == 0
             && reader.zeros(after_8, 4)

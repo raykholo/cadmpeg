@@ -338,12 +338,10 @@ pub(crate) fn featpattern(reader: &mut Reader<'_>) -> Res<V> {
     }
 }
 
-/// Read the common feature-pattern header and its stated seed list.
-pub(super) fn seed_head(reader: &mut Reader<'_>, class: &str) -> Res<(V, Ptr)> {
-    let count = feature(reader, class)?;
-    let hd = bodyhead(reader, class)?;
-    units_after_head(reader, &hd)?;
-    if class == "moTablePattern_c"
+/// The bodies that a table-driven or a mirror pattern can name before its mark record: a u16 count,
+/// the bodies, their selector and u32 `1`.
+fn scope_bodies(reader: &mut Reader<'_>, class: &str) -> Res<()> {
+    if matches!(class, "moTablePattern_c" | "moMirrorPattern_c")
         && reader
             .pu16(reader.p)
             .is_ok_and(|n| n > 0 && u32::from(n) <= BODY_SELECTOR_IDS)
@@ -366,6 +364,15 @@ pub(super) fn seed_head(reader: &mut Reader<'_>, class: &str) -> Res<(V, Ptr)> {
             reader.skip(4);
         }
     }
+    Ok(())
+}
+
+/// Read the common feature-pattern header and its stated seed list.
+pub(super) fn seed_head(reader: &mut Reader<'_>, class: &str) -> Res<(V, Ptr)> {
+    let count = feature(reader, class)?;
+    let hd = bodyhead(reader, class)?;
+    units_after_head(reader, &hd)?;
+    scope_bodies(reader, class)?;
     let axis_list = reader.eq(reader.p, &[0, 0])
         && match reader.p.checked_add(2) {
             Some(at) => isclass(reader, at, &["suObList"])?,
@@ -1010,5 +1017,33 @@ mod tests {
         ] {
             assert_eq!(pattern_reverse_flags(word), expected, "{word:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::scope_bodies;
+    use crate::test_support::carchive::{declaration, read_with_classes};
+    use cadmpeg_test_support::bytes::push_fields;
+    use std::collections::HashMap;
+
+    #[test]
+    fn a_mirror_pattern_can_name_its_bodies_before_its_mark_record() {
+        let mut bytes = vec![1, 0];
+        bytes.extend(declaration("moCompSolidBody_c"));
+        bytes.extend(declaration("moUnitComponent_c"));
+        push_fields(&mut bytes, "02 00 00 00 00*39 ff*16 00*20 00*2");
+        push_fields(&mut bytes, "u32:2 u32:7 u32:8 u32:9 00*8 u32:1 01 80 00*8");
+        let mark = bytes.len() - 10;
+        let end = |class: &str| {
+            let classes = HashMap::from([(1, "moPMarkRecord_c".into())]);
+            read_with_classes(&bytes, classes, 2, Some(16_000), |reader| {
+                scope_bodies(reader, class).expect("the bodies");
+                reader.p
+            })
+        };
+        assert_eq!(end("moMirrorPattern_c"), mark);
+        assert_eq!(end("moTablePattern_c"), mark);
+        assert_eq!(end("moLPattern_c"), 0);
     }
 }

@@ -70,3 +70,30 @@ fn temp_axis_values_at_uses_one_billionth_unit_direction_tolerance() {
     let reader = super::Reader::new(&ctx, &loose, 0, HashMap::new(), 0, Some(8_000));
     assert!(!super::temp_axis_values_at(&reader, 0));
 }
+
+#[test]
+fn the_chains_of_a_sketch_can_follow_a_lead_of_three_words() {
+    let found = |words: [u32; 5], class: u16| {
+        let mut bytes = words.map(u32::to_le_bytes).concat();
+        bytes.extend((0x8000 | class).to_le_bytes());
+        bytes.extend([0; 32]);
+        let classes = std::collections::HashMap::from([
+            (1, std::sync::Arc::from("moSketchChain_c")),
+            (2, std::sync::Arc::from("sgSlot_c")),
+        ]);
+        crate::test_support::carchive::read_with_classes(&bytes, classes, 5, None, |reader| {
+            super::chains_behind_lead(reader, 0).expect("the bytes are there")
+        })
+    };
+    assert_eq!(found([1, 0, 0, 3, 3], 1), Some((20, 3)));
+    assert_eq!(found([1, 0, 0, 2, 1], 1), Some((20, 1)));
+    for (words, class) in [
+        ([1, 0, 0, 3, 3], 2),
+        ([1, 0, 0, 2, 3], 1),
+        ([1, 0, 0, 3, 0], 1),
+        ([1, 0, 7, 3, 3], 1),
+        ([2, 0, 0, 3, 3], 1),
+    ] {
+        assert_eq!(found(words, class), None, "{words:?}");
+    }
+}

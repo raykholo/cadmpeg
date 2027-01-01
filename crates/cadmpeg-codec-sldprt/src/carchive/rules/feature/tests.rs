@@ -220,3 +220,26 @@ fn scale_tail_records_nothing_for_an_unstated_factor() {
         });
     }
 }
+
+#[test]
+fn a_radius_between_the_ends_of_an_edge_is_kept_with_its_edge_and_its_point() {
+    use crate::carchive::reader::RadiusForm;
+
+    let read = |gap: usize, point: u8| {
+        // The dimension (null), the edge (object 7), zero bytes and the point (object 8).
+        let mut bytes = vec![0, 0, 7, 0];
+        bytes.extend(vec![0; gap]);
+        bytes.extend([point, 0, 0, 0]);
+        crate::test_support::carchive::read_with(&bytes, None, |reader| {
+            reader.open.push(("pointRadiusObject_c".into(), 0));
+            reader.objs.insert(7, "moCompEdge_c".into());
+            reader.objs.insert(8, "moPointRef_w".into());
+            let read = super::pointradius(reader).is_ok();
+            let forms: Vec<_> = reader.edge_radii.iter().map(|size| size.form).collect();
+            (read, reader.p, forms)
+        })
+    };
+    let between = vec![RadiusForm::Between];
+    assert_eq!(read(66, 8), (true, 72, between.clone()));
+    assert!(!read(64, 8).0);
+}
