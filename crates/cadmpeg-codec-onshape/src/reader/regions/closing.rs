@@ -5,12 +5,17 @@
 //! The sketch curves split where they meet. The edges of the body face that carries the sketch
 //! close the region where the sketch curves leave it open.
 
+use std::rc::Rc;
+
 use super::construction::{Net, MEET};
 use super::{Edge, Mapping, Recovery, SolvedSketch, TrimmedRegion, BUDGET_LOSS};
 
 /// Two readings of one region are the same where their areas differ by no more than this part of
 /// the area.
 const EPS_SAME_AREA: f64 = 1e-9;
+
+const DIVIDED: &str =
+    "the edges of the sketched face divide the region that the sketch curves close";
 
 /// The face of `net` that borders `listed`; none where no face does.
 fn bordered(net: &Net, listed: &Edge) -> Mapping<Option<usize>> {
@@ -48,19 +53,13 @@ pub(super) fn undivided(
     all_undivided(solved, vec![area], find, recovery)
 }
 
-/// Refuses the regions of `areas` when an edge of the sketched face divides or can divide one.
-/// `find` gives the faces that the same pick names in the net with the face edges.
-pub(super) fn all_undivided(
-    solved: &SolvedSketch,
-    mut areas: Vec<f64>,
-    find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
-    recovery: &mut Recovery,
-) -> Mapping<()> {
-    let faced = match &solved.face {
-        Ok(edges) if edges.is_empty() => return Ok(()),
+/// The arrangement of `solved` with the edges of the sketched face. None where the face has none.
+fn with_face(solved: &SolvedSketch, recovery: &mut Recovery) -> Mapping<Option<Rc<Net>>> {
+    match &solved.face {
+        Ok(edges) if edges.is_empty() => return Ok(None),
         Ok(edges) => Net::of(solved, edges, recovery).and_then(|net| {
             net.require_clear_ends(recovery)?;
-            Ok(net)
+            Ok(Some(net))
         }),
         Err(reason) => Err(reason.clone()),
     }
@@ -72,23 +71,104 @@ pub(super) fn all_undivided(
                 "the edges of the sketched face can divide the region and are not used: {reason}"
             )
         }
-    })?;
-    let mut found = find(&faced, recovery)?
-        .into_iter()
-        .map(|face| faced.face_area(face))
+    })
+}
+
+/// Whether the faces `found` of `net` have the areas `areas`.
+fn same_areas(net: &Net, found: &[usize], mut areas: Vec<f64>) -> Mapping<bool> {
+    let mut found = found
+        .iter()
+        .map(|face| net.face_area(*face))
         .collect::<Mapping<Vec<_>>>()?;
     found.sort_by(f64::total_cmp);
     areas.sort_by(f64::total_cmp);
-    let whole = found.len() == areas.len()
+    Ok(found.len() == areas.len()
         && found
             .iter()
             .zip(&areas)
-            .all(|(found, area)| (found - area).abs() <= EPS_SAME_AREA * area);
-    if whole {
+            .all(|(found, area)| (found - area).abs() <= EPS_SAME_AREA * area))
+}
+
+/// Refuses the regions of `areas` when an edge of the sketched face divides or can divide one.
+/// `find` gives the faces that the same pick names in the net with the face edges.
+pub(super) fn all_undivided(
+    solved: &SolvedSketch,
+    areas: Vec<f64>,
+    find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
+    recovery: &mut Recovery,
+) -> Mapping<()> {
+    let Some(faced) = with_face(solved, recovery)? else {
+        return Ok(());
+    };
+    let found = find(&faced, recovery)?;
+    if same_areas(&faced, &found, areas)? {
         Ok(())
     } else {
-        Err("the edges of the sketched face divide the region that the sketch curves close".into())
+        Err(DIVIDED.into())
     }
+}
+
+/// The one part that borders `listed`, where the edges of the sketched face divide a region of
+/// `area`. None where they do not divide it.
+fn part(
+    solved: &SolvedSketch,
+    area: f64,
+    listed: &[Edge],
+    recovery: &mut Recovery,
+) -> Mapping<Option<TrimmedRegion>> {
+    let Some(faced) = with_face(solved, recovery)? else {
+        return Ok(None);
+    };
+    let found = beside_all(&faced, listed);
+    if same_areas(&faced, &found, vec![area])? {
+        return Ok(None);
+    }
+    match found.as_slice() {
+        [face] => faced.region(*face, recovery).map(Some),
+        _ => Err(DIVIDED.into()),
+    }
+}
+
+/// The faces of `net` that border every part of `listed` on its stated side.
+fn beside_all(net: &Net, listed: &[Edge]) -> Vec<usize> {
+    listed
+        .iter()
+        .map(|edge| net.bordering(edge))
+        .reduce(|all, faces| all.intersection(&faces).copied().collect())
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
+/// The part that borders `listed` of a region that the source loops gave, where the edges of the
+/// sketched face divide that region. None where they do not, or where the arrangement does not
+/// hold each curve and face edge.
+pub(super) fn imprinted(
+    solved: &SolvedSketch,
+    listed: &[Edge],
+    recovery: &mut Recovery,
+) -> Mapping<Option<TrimmedRegion>> {
+    if !solved.face.as_ref().is_ok_and(|edges| !edges.is_empty()) {
+        return Ok(None);
+    }
+    let within = |reason: String| {
+        if reason == BUDGET_LOSS {
+            Err(reason)
+        } else {
+            Ok(None)
+        }
+    };
+    let drawn = match Net::of(solved, &[], recovery) {
+        Ok(net) => net,
+        Err(reason) => return within(reason),
+    };
+    let [face] = beside_all(&drawn, listed)[..] else {
+        return Ok(None);
+    };
+    if let Err(reason) = with_face(solved, recovery) {
+        return within(reason);
+    }
+    part(solved, drawn.face_area(face)?, listed, recovery)
 }
 
 /// The one region that borders every part of `listed` on its stated side. None where the sketch
@@ -103,24 +183,14 @@ pub(super) fn common(
         Err(reason) if reason == BUDGET_LOSS => return Err(reason),
         Err(_) => return Ok(None),
     };
-    let beside_all = |net: &Net| {
-        listed
-            .iter()
-            .map(|edge| net.bordering(edge))
-            .reduce(|all, faces| all.intersection(&faces).copied().collect())
-            .unwrap_or_default()
-    };
-    let faces: Vec<usize> = beside_all(&net).into_iter().collect();
+    let faces = beside_all(&net, listed);
     let [face] = faces.as_slice() else {
         return Err("the listed edges do not border one common region".into());
     };
     net.require_clear_ends(recovery)?;
-    undivided(
-        solved,
-        net.face_area(*face)?,
-        |faced, _| Ok(beside_all(faced).into_iter().collect()),
-        recovery,
-    )?;
+    if let Some(part) = part(solved, net.face_area(*face)?, listed, recovery)? {
+        return Ok(Some(part));
+    }
     net.region(*face, recovery).map(Some)
 }
 
@@ -134,12 +204,10 @@ pub(super) fn region(
     let found = bordered(&drawn, listed)?;
     if let Some(face) = found {
         drawn.require_clear_ends(recovery)?;
-        undivided(
-            solved,
-            drawn.face_area(face)?,
-            |faced, _| Ok(faced.bordering(listed).into_iter().collect()),
-            recovery,
-        )?;
+        let listed = std::slice::from_ref(listed);
+        if let Some(part) = part(solved, drawn.face_area(face)?, listed, recovery)? {
+            return Ok(part);
+        }
         return drawn.region(face, recovery);
     }
     let edges = match &solved.face {

@@ -328,8 +328,8 @@ fn face_region(
     let mut arrangement_assumed = false;
     let mut boundary_inferred = false;
     let mut looped = None;
+    let listed = edges.clone();
     if !outside {
-        let listed = edges.clone();
         boundary_inferred = close_boundary(
             &mut edges,
             &joins,
@@ -412,6 +412,15 @@ fn face_region(
         }
         region(edges)?
     };
+    // A query that lists the complete boundary is stated as it is (ONSHAPE-073).
+    let part = if outside || boundary_inferred {
+        closing::imprinted(solved, &listed, recovery)?
+    } else {
+        None
+    };
+    boundary_inferred |= part.is_some();
+    arrangement_assumed |= part.is_some();
+    let region = part.unwrap_or(region);
     Ok(FaceRegion {
         sketch: solved.id.clone(),
         region,
@@ -962,7 +971,7 @@ fn state_face_edges(
     inputs.sampling_report.borrow_mut().push_coded(
         sketch.as_str(),
         crate::loss::OnshapeLossCode::RegionFaceEdgeAssumed,
-        "the sketch curves leave the selected region open; stored edges of the body face that carries the sketch are read as the rest of its boundary and stated as projected sketch curves",
+        "the sketch curves leave the selected region open, or cross the edge of the sketched face; stored edges of the body face that carries the sketch are read as the rest of its boundary and stated as projected sketch curves",
     );
     Ok(())
 }

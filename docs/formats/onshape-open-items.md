@@ -428,7 +428,7 @@ Need: On one rectangular face, save a sketch with one line across the face, and 
 
 Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
 
-Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native.
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. Where the face edges divide a region that the sketch curves close, the decoder reads the one part that borders each listed edge, and charges the same loss.
 
 ## ONSHAPE-046 — Frame of a construction plane on selected references
 

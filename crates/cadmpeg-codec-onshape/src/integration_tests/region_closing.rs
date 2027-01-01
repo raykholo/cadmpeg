@@ -328,6 +328,9 @@ enum OnFace {
     ClosedCap,
     /// `Closed` with a line across the region that ends 0.0001 mm before `divider`.
     ClosedShort,
+    /// A rectangle from x = 2 mm to x = 30 mm with the circles `near` at x = 6 mm on the face and
+    /// `far` at x = 26 mm beside it.
+    Overhang,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -363,6 +366,21 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
                 line("top", [8.0, 8.0], [3.0, 8.0]),
                 line("left", [4.0, 1.0], [4.0, 9.0]),
                 line("bottom", [8.0, 2.0], [3.0, 2.0]),
+            ]
+        } else if form == OnFace::Overhang {
+            let circle = |name: &str, x: f64| {
+                let mut circle = bore(name);
+                circle["geometry"]["xCenter"] = json!(x / 1000.0);
+                circle["geometry"]["yCenter"] = json!(0.005);
+                circle
+            };
+            vec![
+                line("bottom", [2.0, 2.0], [30.0, 2.0]),
+                line("right", [30.0, 2.0], [30.0, 8.0]),
+                line("top", [30.0, 8.0], [2.0, 8.0]),
+                line("left", [2.0, 8.0], [2.0, 2.0]),
+                circle("near", 6.0),
+                circle("far", 26.0),
             ]
         } else {
             vec![line("divider", [8.0, 0.0], [8.0, 10.0])]
@@ -542,6 +560,29 @@ fn a_line_across_the_sketched_face_bounds_a_region_with_the_face_edges() {
                 .any(|definition| definition.to_string().contains(&format!("\"{edge}\""))),
             "{projected:?}"
         );
+        review::validate(result);
+    }
+}
+
+// The right edge of the face at x = 20 mm divides the rectangle. The space around `near` lies on
+// the face and the space around `far` beside it.
+#[test]
+fn a_face_edge_divides_the_region_around_a_circle() {
+    for (circle, end) in [("near", "left"), ("far", "right")] {
+        let query = region("side-sketch", &listed("side-sketch", circle, &[]), -1);
+        let result = on_face_with(OnFace::Overhang, &query);
+        let expected = named(
+            "side-sketch",
+            &[
+                ("bottom", true),
+                ("top", true),
+                (end, false),
+                ("face-edge/rim1", true),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{circle}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        assert_eq!(projected(&result).len(), 1, "{circle}");
         review::validate(result);
     }
 }

@@ -2399,9 +2399,13 @@ curve. Each face edge on the region boundary becomes a non-construction sketch
 entity, defined as the projection of the stored body edge, with its solved
 curve; the region names it as it names a drawn curve. Other face edges are not
 stated. The stored query does not name the face edges, so the reader records
-`sketch.region-face-edge-assumed` (ONSHAPE-049). The query refuses when the sketch
-curves alone close a region that the face edges divide, or when the face has an
-edge that the reader cannot state, because that edge can divide the region. When another feature selects the
+`sketch.region-face-edge-assumed` (ONSHAPE-049). Where a query lists a
+part of the boundary, and the sketch curves alone close a region that the face
+edges divide, the region is the one part that borders each listed edge, also a
+part that lies outside the face. The query
+refuses when no part or several parts border them. A reading of the arrangement
+refuses also when the face has an edge that the reader cannot state, because
+that edge can divide the region. When another feature selects the
 whole sketch, the later of the two features refuses, because the whole sketch
 would gain the face edges. The sections of a loft are read after the sketches are
 stated. A section refuses when its region needs a face edge that no earlier
