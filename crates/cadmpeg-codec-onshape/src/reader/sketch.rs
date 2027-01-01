@@ -328,6 +328,27 @@ fn stored_frame(feature: &Value) -> Mapping<Value> {
     )
 }
 
+/// The stored frame of a sketch, moved along its normal onto the face `support`. None where the
+/// two are not parallel.
+fn moved_frame(stored: &Value, support: &Value) -> Mapping<Option<Value>> {
+    let mut frame = stored_attachment(stored)?;
+    let read = |row: &Value, key| {
+        topology::vector(row.get(key).ok_or("an attachment datum is missing")?, 1.0)
+    };
+    let (origin, normal) = (read(&frame, "origin")?, read(&frame, "normal")?);
+    let face = read(support, "origin")?;
+    let distance: f64 = face
+        .into_iter()
+        .zip(origin)
+        .zip(normal)
+        .map(|((face, origin), normal)| (face - origin) * normal)
+        .sum();
+    let [x, y, z] = origin;
+    let [u, v, w] = normal;
+    frame["origin"] = topology::point([x + distance * u, y + distance * v, z + distance * w]);
+    Ok(on_support(&frame, support, 0.0)?.then_some(frame))
+}
+
 fn attachment_frame(feature: &Value, support: &Value) -> Mapping<Value> {
     let frame = stored_frame(feature)?;
     if !on_support(&frame, support, 0.0)? {
@@ -687,6 +708,7 @@ pub(super) fn map(
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
     let on_copied_plane = std::cell::Cell::new(false);
+    let of_default = std::cell::Cell::new(false);
     let imprinted = matches!(
         super::features::enabled(feature, "disableImprinting"),
         Ok(false)
@@ -707,7 +729,14 @@ pub(super) fn map(
             let Some(stored) = inputs.sketch_plane(native)? else {
                 return Ok(support);
             };
-            Ok(attachment_frame(&json!({"plane":stored}), &support)?)
+            match attachment_frame(&json!({"plane":stored}), &support) {
+                Err(reason) if inputs.is_not_default() => {
+                    let moved = moved_frame(&stored, &support)?.ok_or(reason)?;
+                    of_default.set(true);
+                    Ok(moved)
+                }
+                frame => Ok(frame?),
+            }
         },
         &|selected| {
             if let Some(frame) = copied_plane_frame(selected, feature, ordinal, inputs)? {
@@ -719,6 +748,13 @@ pub(super) fn map(
             Ok(frame.json())
         },
     )?;
+    if of_default.get() {
+        report.push_coded(
+            native,
+            crate::loss::OnshapeLossCode::SketchPlaneAssumed,
+            "the stored sketch frame is parallel to the sketched face and not on it, and the studio is stored in another configuration than its default one; the frame is moved along its normal onto the face (ONSHAPE-080)",
+        );
+    }
     if on_copied_plane.get() {
         report.push_coded(
             native,

@@ -654,3 +654,50 @@ fn a_sketch_on_a_face_admits_the_normal_that_an_offset_plane_on_it_admits() {
         );
     }
 }
+
+// The height of the face differs between the two options of `Kind`, and the response states the
+// frames of the default one.
+#[test]
+fn a_frame_of_the_default_configuration_moves_onto_the_face_of_the_current_one() {
+    let matrix = json!([
+        0.0, -1.0, 0.0, 0.02, 1.0, 0.0, 0.0, 0.03, 0.0, 0.0, 1.0, 0.006, 0.0, 0.0, 0.0, 1.0
+    ]);
+    let bundle = |default: &str, matrix: &Value| {
+        let bytes = with_sketch_matrix(face_sketch_bundle([0.0, 0.0, 1.0], true), matrix);
+        crate::test_support::review::members(&bytes, |members| {
+            let manifest: Value = json::from_slice(&members["manifest.json"]).unwrap();
+            let table = json!({"btType":"BTConfigurationResponse-2019",
+                "sourceMicroversion":manifest["document"]["microversion"],
+                "configurationParameters":[{"btType":"BTMConfigurationParameterEnum-105",
+                    "parameterId":"Kind","enumName":"Kind_conf","defaultValue":default}],
+                "currentConfiguration":[{"btType":"BTMParameterEnum-145",
+                    "parameterId":"Kind","enumName":"Kind_conf","value":"High"}]});
+            members.insert(
+                "partstudios/studio/configuration.json".to_owned(),
+                json::to_vec(&table).unwrap(),
+            );
+        })
+    };
+    let (model, report) = read(&bundle("Low", &matrix)).unwrap();
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude", "sketch"],
+        "{:?}",
+        report.losses()
+    );
+    let frame = sketch_frame(&model);
+    let origin = ["x", "y", "z"].map(|axis| frame["origin"][axis].as_f64().unwrap());
+    for (found, expected) in origin.into_iter().zip([20.0, 30.0, 5.0]) {
+        assert!((found - expected).abs() < 1e-9, "{origin:?}");
+    }
+    assert_eq!(frame["x_axis"], json!({"x":0.0,"y":1.0,"z":0.0}));
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/sketch.plane-assumed")));
+    let off = "contradicts its planar face";
+    assert_native(&bundle("High", &matrix), off);
+    let inclined =
+        json!([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.005, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_native(&bundle("Low", &inclined), off);
+}

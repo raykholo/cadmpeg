@@ -608,6 +608,18 @@ Conflict: At the last feature, two queries can select one body, and one body can
 
 Note: The decoder reads the changed bodies, in no stated order, and charges `history.union-bodies-assumed`.
 
+## ONSHAPE-080 — Sketch frames of another configuration
+
+Question: For which configuration does `sketches.json` state the sketch frames and the solved geometry?
+
+Known: In a Part Studio whose current option is not the default one, a stored frame can lie beside the sketched face of the stored rollback state, parallel to it.
+
+Need: A Part Studio with a list parameter that changes the height of a block and the size of a sketch on its top face, captured with the current option unlike the default one.
+
+Conflict: The solved geometry of a sketch can be that of the default configuration also where its frame lies on the face.
+
+Note: The decoder moves the frame onto the face along its normal, takes the solved geometry as it is, and charges `sketch.plane-assumed`.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?

@@ -864,6 +864,14 @@ normal; the matrix stores the sign of the normal. The reader applies the stored 
 tangential translation, the x axis retains in-plane rotation and the normal
 carries the attachment sense.
 
+The sketch response can state the frames of the default configuration while the
+feature list and the bodies state the current one. Where the current option of
+a parameter is not its default option, and the stored frame is parallel to the
+sketched face and not on it, the reader moves the frame along its normal onto
+the face and charges `sketch.plane-assumed` (ONSHAPE-080). In each stored frame
+on a face, the origin is the foot of the perpendicular from the world origin,
+so the move keeps that property.
+
 A `cPlane` feature with `cplaneType` equal to `OFFSET` selects its support
 through `entities`. A single default plane or created datum plane defines
 the resolved support. `offset` is a length quantity. With

@@ -45,6 +45,11 @@ fn saved(table: &Value) -> Saved {
     options
 }
 
+/// Whether a configuration response states a current option that is not the default one.
+pub(super) fn is_not_default(table: &Value) -> bool {
+    saved(table).values().any(|options| options.len() > 1)
+}
+
 /// Applies the configuration that the bundle states for each Part Studio to
 /// its feature list.
 pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) -> Result<(), Error> {

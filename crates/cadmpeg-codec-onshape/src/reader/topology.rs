@@ -495,6 +495,13 @@ impl<'a> Inputs<'a> {
             .ok_or_else(|| "the region's source sketch entity is missing".into())
     }
 
+    /// Whether the studio is stored in another configuration than its default one.
+    pub(in crate::reader) fn is_not_default(&self) -> bool {
+        self.bundle
+            .json(&format!("{}/configuration.json", self.prefix))
+            .is_ok_and(super::configured_suppression::is_not_default)
+    }
+
     /// Whether `sketches.json` reports the entity `entity` of the sketch `sketch`.
     pub(in crate::reader) fn reports_sketch_entity(
         &self,
