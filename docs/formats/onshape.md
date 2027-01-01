@@ -2425,10 +2425,13 @@ edges divide, the region is the one part that borders each listed edge, also a
 part that lies outside the face. The query
 refuses when no part or several parts border them. A query can list one face edge
 and no sketch curve: the `derivedFrom` of its edge is the `CAP_EDGE` of an extrude,
-whose `ORIGINAL_DEPENDENCY` names one line of an earlier parallel sketch. The edge is the
-one straight face edge between the ends of that line. Side `1` is on its left and
-`-1` on its right, along the stored edge in the frame of the sketch. A face edge
-that the sketch divides refuses (ONSHAPE-049). A reading of the arrangement
+whose `ORIGINAL_DEPENDENCY` names one line of an earlier sketch. The edge is the
+one straight face edge that the line gives when it moves along the normal of its sketch.
+A `MERGE` query lists such a `CAP_EDGE` with other edges; the face edge can then be longer
+than the line. Side `1` is on its left and `-1` on its right, along the stored edge in
+the frame of the sketch. One vertex with a sketch curve can state an end of the part:
+`-1` where the part starts and `1` where it ends, along the stored edge. A
+face edge that the sketch divides refuses without that vertex (ONSHAPE-049). A reading of the arrangement
 refuses also when the face has an edge that the reader cannot state, because
 that edge can divide the region. When another feature selects the
 whole sketch, the later of the two features refuses, because the whole sketch

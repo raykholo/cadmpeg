@@ -760,16 +760,19 @@ fn a_whole_line_without_an_id_names_each_region_beside_it() {
 /// outline that the face keeps. The stored face edges run counterclockwise.
 #[test]
 fn an_edge_of_the_sketched_face_names_the_region_beside_it() {
+    let end_edge = |curve: &str| {
+        json!({"entityType":"EDGE","historyType":"CREATION","queryType":"CAP_EDGE",
+            "isStart":false,"operationId":["raised-plate.opExtrude"],
+            "disambiguationData":[{"disambiguationType":"ORIGINAL_DEPENDENCY","originals":[
+                {"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+                    "operationId":["drawn-profile.wireOp"],"sketchEntityId":curve}]}]})
+    };
     let beside = |curve: &str, trim: bool, side: i64| {
         let mut edge = listed("side-sketch", "divider", &[]);
         if trim {
             edge["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":[]}]);
         }
-        edge["derivedFrom"] = json!({"entityType":"EDGE","historyType":"CREATION",
-            "queryType":"CAP_EDGE","isStart":false,"operationId":["raised-plate.opExtrude"],
-            "disambiguationData":[{"disambiguationType":"ORIGINAL_DEPENDENCY","originals":[
-                {"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
-                    "operationId":["drawn-profile.wireOp"],"sketchEntityId":curve}]}]});
+        edge["derivedFrom"] = end_edge(curve);
         region("side-sketch", &edge, side)
     };
     for (curve, edge) in [("outline.side1", "rim1"), ("outline.side3", "rim3")] {
@@ -786,6 +789,31 @@ fn an_edge_of_the_sketched_face_names_the_region_beside_it() {
         assert_eq!(outer(&result, "boss"), expected, "{curve}");
         assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
         assert!(has(&result, OnshapeLossCode::RegionArrangementAssumed));
+        review::validate(result);
+    }
+    // The lower edge is merged with a longer history, and `divider` cuts it at x = 8 mm.
+    for (ends_there, whole) in [(1, "face-edge/rim3"), (-1, "face-edge/rim1")] {
+        let mut edge = listed("side-sketch", "divider", &[("divider", 0, ends_there)]);
+        let merged = json!({"entityType":"EDGE","historyType":"CREATION","queryType":"MERGE",
+            "operationId":["raised-plate.boolean.opBoolean"],"derivedFrom":[
+                {"entityType":"EDGE","historyType":"CREATION","queryType":"SWEPT_EDGE",
+                    "operationId":["raised-plate.opExtrude"]},
+                end_edge("outline.side0")]});
+        edge["derivedFrom"] = merged.clone();
+        let vertex = &mut edge["disambiguationData"][0]["entities"][0][0];
+        vertex["derivedFrom"][0] = merged;
+        vertex.as_object_mut().unwrap().remove("disambiguationData");
+        let result = on_face_with(OnFace::Divider, &region("side-sketch", &edge, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("divider", false),
+                ("face-edge/rim0", true),
+                ("face-edge/rim2", true),
+                (whole, false),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{ends_there}");
         review::validate(result);
     }
     let part = "a part of an edge of the sketched face";
