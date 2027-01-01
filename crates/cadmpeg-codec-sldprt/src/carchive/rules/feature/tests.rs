@@ -239,3 +239,18 @@ fn a_zero_byte_before_the_face_of_a_fillet_is_no_part_of_its_class_tag() {
     assert_eq!(next([0x00, 0x81]), Some(12));
     assert_eq!(next([0x00, 0x00]), Some(34));
 }
+
+/// `docs/formats/sldprt.md` §2.3: an empty mark record before the data header of a hole, with and
+/// without its range.
+#[test]
+fn the_data_header_of_a_hole_can_follow_the_range_of_an_empty_mark() {
+    use super::skip_empty_mark_range;
+    for (range, end) in [(62, 62), (0, 0)] {
+        let mut bytes = vec![0; range];
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "u32:2 00 00 f64:0 u32:1 ff fe ff 00");
+        let read = crate::test_support::carchive::read_with(&bytes, Some(12_000), |reader| {
+            skip_empty_mark_range(reader).map(|()| reader.p)
+        });
+        assert_eq!(read, Ok(end));
+    }
+}
