@@ -611,6 +611,39 @@ fn a_face_edge_divides_the_region_around_a_circle() {
     }
 }
 
+/// The line runs up through a ring and the disc inside it, and meets the inner circle at y = 0 and
+/// y = 10 mm. The order counts the two points along the line for both ends of a part.
+#[test]
+fn the_order_of_two_points_on_a_line_counts_along_the_line() {
+    let circle = |name: &str, radius: f64| {
+        let mut circle = bore(name);
+        circle["geometry"]["radius"] = json!(radius);
+        circle
+    };
+    let entities = json!([
+        circle("inner", 0.005),
+        circle("outer", 0.008),
+        line("cut", [10.0, -10.0], [10.0, 20.0]),
+    ]);
+    let disc = named("drawn-profile", &[("cut", true), ("inner", true)]);
+    let ring = named(
+        "drawn-profile",
+        &[
+            ("cut", true),
+            ("cut", true),
+            ("inner", true),
+            ("outer", true),
+        ],
+    );
+    for (order, side, expected) in [(0, -1, &disc), (0, 1, &ring), (1, -1, &ring), (1, 1, &disc)] {
+        let edge = listed("drawn-profile", "cut", &[("inner", order, side)]);
+        let result = picked(&entities, &edge, -1);
+        assert_eq!(outer(&result, "raised-plate"), *expected, "{order} {side}");
+        assert!(has(&result, OnshapeLossCode::RegionCrossingOrderAssumed));
+        review::validate(result);
+    }
+}
+
 /// The circle meets the lower face edge at 199.5 and 340.5 degrees. The order counts the two
 /// points along the circle, for a part that starts at the vertex and for one that ends there.
 #[test]

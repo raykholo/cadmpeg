@@ -2471,7 +2471,8 @@ or its piece at each stored vertex, on the stated side. The vertex is the point 
 all named curves share. Two such points on a conic edge need the `ORDER`. With the
 tag `1` it counts them along the directed conic, and with the tag `-1` against it.
 The reading records `sketch.region-crossing-order-assumed` (ONSHAPE-075). Two such
-points on a line edge refuse. In a sketch on a body face, the vertex can name, beside
+points on a line edge count along the directed line for both tags, with the same
+loss. In a sketch on a body face, the vertex can name, beside
 the listed curve, an edge of that face by a `SWEPT_EDGE`, `CAP_EDGE` or `SPLIT` query.
 It is the one face edge that meets the curve; more than one refuses. The `ORDER` then
 counts the two points along the directed conic for both tags, and the face edges are
