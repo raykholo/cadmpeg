@@ -649,6 +649,23 @@ fn boolean_scopes_keep_every_selected_body_when_the_rollback_state_has_several()
 }
 
 #[test]
+fn a_step_that_creates_a_body_reads_no_boolean_scope() {
+    for scope in [vec![], vec!["elsewhere"], vec!["body", "body"]] {
+        let (model, report) = read(&two_body_scope("NEW", &scope)).unwrap();
+        assert!(
+            !report.losses().iter().any(|loss| loss.code.as_deref()
+                == Some("onshape/history.not-supported")
+                && loss.detail.contains("Boolean scope")),
+            "{scope:?}: {:?}",
+            report.losses()
+        );
+        let feature = review::design_operation(&model.ir, "scoped");
+        assert_eq!(feature["kind"], "extrude");
+        assert_eq!(feature["value"]["output"]["boolean"]["kind"], "new_body");
+    }
+}
+
+#[test]
 fn a_boolean_scope_that_repeats_or_misses_a_body_stays_refused() {
     for scope in [vec!["body", "body"], vec!["body", "elsewhere"]] {
         let bytes = two_body_scope("REMOVE", &scope);

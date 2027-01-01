@@ -1422,7 +1422,13 @@ pub(super) fn map(
     if enabled(feature, "symmetric")? && text(feature, "featureType")? != "extrude" {
         return Err("symmetric extents for this feature are not supported yet".into());
     }
-    let scoped = if present_scope(feature, "booleanScope")? {
+    let stated_scope = present_scope(feature, "booleanScope")?;
+    let creates_body = value(feature, "operationType") == Some("NEW")
+        && matches!(
+            text(feature, "featureType")?,
+            "extrude" | "revolve" | "sweep" | "loft"
+        );
+    let scoped = if stated_scope && !creates_body {
         let state = load(inputs, ordinal, feature)?;
         inputs.body_scope_key(&state, ordinal, feature, "booleanScope")?;
         Some(state)
@@ -1634,7 +1640,7 @@ pub(super) fn map(
                     End::Face(face)
                 }
                 Some("UP_TO_NEXT") => {
-                    if scoped.is_some() {
+                    if stated_scope {
                         return Err("UP_TO_NEXT with a booleanScope selection is not proved: \
                              no stored data shows how the scope limits the next face"
                             .into());

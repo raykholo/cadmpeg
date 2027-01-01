@@ -1048,7 +1048,9 @@ every deterministic id names a body of the bodydetails state at the feature's
 rollback index. The decoder projects the bodies as
 `targets.selected` picks and the producing features as dependencies. A scope
 that is empty or names an id absent from that state refuses the
-feature to the history loss `onshape/history.not-supported`. A feature can
+feature to the history loss `onshape/history.not-supported`. An `extrude`,
+`revolve`, `sweep`, or `loft` with `operationType` `NEW` merges into no body, so
+its `booleanScope` has no effect and its ids are not checked. A feature can
 change its target although no `booleanScope` query stores an id. Where
 the state before the feature holds one body, and the stored state after it is
 absent or holds a changed body, the decoder reads that body as the target and
