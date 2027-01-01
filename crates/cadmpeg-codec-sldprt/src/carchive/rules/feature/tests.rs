@@ -225,11 +225,13 @@ fn scale_tail_records_nothing_for_an_unstated_factor() {
 fn a_radius_between_the_ends_of_an_edge_is_kept_with_its_edge_and_its_point() {
     use crate::carchive::reader::RadiusForm;
 
-    let read = |gap: usize, point: u8| {
-        // The dimension (null), the edge (object 7), zero bytes and the point (object 8).
+    let read = |gap: usize, point: u8, value: f64| {
+        // The dimension (null), the edge (object 7), zero bytes, the point (object 8), u32 0 and
+        // two f64.
         let mut bytes = vec![0, 0, 7, 0];
         bytes.extend(vec![0; gap]);
-        bytes.extend([point, 0, 0, 0]);
+        bytes.extend([point, 0, 0, 0, 0, 0]);
+        bytes.extend([value, 0.25].map(f64::to_le_bytes).concat());
         crate::test_support::carchive::read_with(&bytes, None, |reader| {
             reader.open.push(("pointRadiusObject_c".into(), 0));
             reader.objs.insert(7, "moCompEdge_c".into());
@@ -240,6 +242,7 @@ fn a_radius_between_the_ends_of_an_edge_is_kept_with_its_edge_and_its_point() {
         })
     };
     let between = vec![RadiusForm::Between];
-    assert_eq!(read(66, 8), (true, 72, between.clone()));
-    assert!(!read(64, 8).0);
+    assert_eq!(read(66, 8, 0.5), (true, 92, between));
+    assert!(!read(64, 8, 0.5).0);
+    assert!(!read(66, 8, f64::NAN).0);
 }

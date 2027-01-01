@@ -130,7 +130,8 @@ pub(super) fn stream_end_at(r: &Reader<'_>) -> bool {
 }
 
 /// `pointRadiusObject_c`: the radius of a variable fillet at a point between the ends of an edge: its
-/// display dimension, the edge, the zero bytes of `edgeParamsObject_c` and the reference to the point.
+/// display dimension, the edge, the zero bytes of `edgeParamsObject_c`, the reference to the point,
+/// u32 `0` and two f64 whose meaning is not established.
 pub(crate) fn pointradius(r: &mut Reader<'_>) -> Res<V> {
     let dim = r.ptr(None)?;
     let edge_at = r.p;
@@ -138,9 +139,15 @@ pub(crate) fn pointradius(r: &mut Reader<'_>) -> Res<V> {
     r.note_edge_radius(RadiusForm::Between, edge_at, &edge);
     r.expect_zeros(super::EDGE_PARAMS_ZEROS, "point radius zero bytes")?;
     let point = r.ptr(Some(&["moPointRef_w"]))?;
+    r.expect_zeros(4, "point radius word")?;
+    let values = [r.f64()?, r.f64()?];
+    if !values.iter().all(|value| value.is_finite()) {
+        return Err(bad("point radius values"));
+    }
     Ok(V::map([
         ("dim", V::from(dim)),
         ("edge", V::from(edge)),
         ("point", V::from(point)),
+        ("values", V::List(values.map(V::from).to_vec())),
     ]))
 }

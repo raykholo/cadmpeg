@@ -149,6 +149,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moConstraintCoincTwoLinesRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
         "moConstraintCoincTwoPointsPerpPlnRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
         "moConstraintMidPlaneRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
+        "moConstraintPerpLineTanOneCylinderRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
         "moConstraintPerpPlnTanOneCylinderRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
         "moConstraintRefplaneInterfaceData_c" => |r| feature::ref_plane::planeiface(r),
         "moConstraintTanCylAtAnglePlaneRefplaneData_c" => |r| feature::ref_plane::refplndata(r),
