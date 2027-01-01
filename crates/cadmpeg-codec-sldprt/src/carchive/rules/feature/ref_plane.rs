@@ -995,13 +995,40 @@ fn word_before_handle_run(r: &Reader<'_>) -> bool {
             .is_some_and(|at| r.eq(at, &M12345) || two_handle_at(r, at))
 }
 
+/// Whether the values of a curved reference stand at `at`: its box, point and unit normal (ten f64),
+/// an f64, u16 `0`, five f64 and a flag byte before the next object.
+fn curved_reference_at(r: &Reader<'_>, at: usize) -> bool {
+    const PLANE: usize = 8 * 10;
+    const NORMAL: usize = 8 * 7;
+    const GAP: usize = PLANE + 8;
+    const FLAG: usize = GAP + 2 + 8 * PLANE_GEOM_CURVE_VALUES;
+    let value = |offset: usize| at.checked_add(offset).and_then(|p| r.pf64(p).ok());
+    let [Some(x), Some(y), Some(z)] = [NORMAL, NORMAL + 8, NORMAL + 16].map(value) else {
+        return false;
+    };
+    let (Some(gap_at), Some(flag_at), Some(next)) = (
+        at.checked_add(GAP),
+        at.checked_add(FLAG),
+        at.checked_add(const { FLAG + 1 }),
+    ) else {
+        return false;
+    };
+    (x.hypot(y).hypot(z) - 1.0).abs() < 1e-9
+        && value(PLANE).is_some_and(f64::is_normal)
+        && r.zeros(gap_at, 2)
+        && r.byte(flag_at).is_ok_and(|flag| flag <= 1)
+        && objat(r, next)
+}
+
 /// The zero bytes between the version of a plane geometry's two-handle block and its values from
-/// `swVersion` 9000: eight, or twelve where a box and its plane stand only behind twelve.
+/// `swVersion` 9000: eight, or twelve where a box and its plane, or the values of a curved
+/// reference, stand only behind twelve.
 fn plane_version_gap(r: &Reader<'_>) -> usize {
     const WIDE_GAP: usize = PLANE_GEOM_VERSION_GAP + 4;
     let plane_behind = |gap: usize| {
-        r.p.checked_add(gap)
-            .is_some_and(|at| sketch::box_plane_at(r, at).unwrap_or(false))
+        r.p.checked_add(gap).is_some_and(|at| {
+            sketch::box_plane_at(r, at).unwrap_or(false) || curved_reference_at(r, at)
+        })
     };
     if r.zeros(r.p, WIDE_GAP) && !plane_behind(PLANE_GEOM_VERSION_GAP) && plane_behind(WIDE_GAP) {
         WIDE_GAP
@@ -1535,6 +1562,29 @@ mod tests {
             });
             assert_eq!(read, gap);
         }
+    }
+
+    #[test]
+    fn the_values_of_a_curved_reference_can_stand_behind_twelve_zero_bytes() {
+        let gap = |zeros: usize, normal: f64, flag: u8| {
+            let mut bytes = vec![0; zeros];
+            let plane = [0.0, -0.5, 1.0, -1.0, 0.0, 0.25, 0.0, 0.0, normal, 0.0];
+            bytes.extend(plane.map(f64::to_le_bytes).concat());
+            push_fields(
+                &mut bytes,
+                "f64:0.125 00 00 f64:4.5 f64:-0.5 f64:0.25 f64:0.5 f64:0.75",
+            );
+            bytes.extend([flag, 0x01, 0x80]);
+            bytes.extend([0; 64]);
+            let classes = HashMap::from([(1, "moPointRef_w".into())]);
+            read_with_classes(&bytes, classes, 2, Some(12_000), |reader| {
+                plane_version_gap(reader)
+            })
+        };
+        assert_eq!(gap(12, -1.0, 0), 12);
+        assert_eq!(gap(8, -1.0, 0), 8);
+        assert_eq!(gap(12, 0.5, 0), 8);
+        assert_eq!(gap(12, -1.0, 7), 8);
     }
 
     #[test]

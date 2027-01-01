@@ -414,8 +414,15 @@ const EMPTY_RANGE_LEAD: usize = 28;
 const EMPTY_RANGE_TAIL: usize = 30;
 const EMPTY_RANGE_LEN: usize = EMPTY_RANGE_LEAD + 4 + EMPTY_RANGE_TAIL;
 
-/// Steps past the range that an empty mark record of a hole can write, where the data header
-/// follows it.
+/// Whether the face form of a data record stands at `at`: a little-endian u32 from `0` to `9` and a
+/// `moSingleFaceRef_w` object.
+fn face_form_at(reader: &Reader<'_>, at: usize) -> bool {
+    matches!(reader.pu32(at), Ok(0..=FACE_FORM_WORD_MAX))
+        && super::at_class_ok(reader, at, face_lead::LEN, &["moSingleFaceRef_w"])
+}
+
+/// Steps past the range that an empty mark record of a hole can write, where the data header or
+/// the face form of the data record follows it.
 pub(super) fn skip_empty_mark_range(reader: &mut Reader<'_>) {
     let at = |delta: usize| reader.p.checked_add(delta);
     let (Some(tail_at), Some(header_at), Some(end)) = (
@@ -428,7 +435,8 @@ pub(super) fn skip_empty_mark_range(reader: &mut Reader<'_>) {
     if end <= reader.len()
         && reader.zeros(reader.p, EMPTY_RANGE_LEAD)
         && reader.zeros(tail_at, EMPTY_RANGE_TAIL)
-        && data_header_valid(reader.slice(header_at, header::LEN))
+        && (data_header_valid(reader.slice(header_at, header::LEN))
+            || face_form_at(reader, header_at))
     {
         reader.p = header_at;
     }

@@ -263,6 +263,33 @@ fn the_data_header_of_a_hole_can_follow_the_range_of_an_empty_mark() {
     }
 }
 
+/// `docs/formats/sldprt.md` §2.3: the face form of a hole's data record after an empty mark record.
+#[test]
+fn the_face_form_of_a_hole_can_follow_the_range_of_an_empty_mark() {
+    use super::hole_data::skip_empty_mark_range;
+    let classes = [(1, "moSingleFaceRef_w".into()), (2, "moCompEdge_c".into())];
+    for (fields, end) in [
+        ("00*62 u32:0 01 80 00*40", 62),
+        ("00*62 u32:0 02 80 00*40", 0),
+        ("00*62 u32:12 01 80 00*40", 0),
+        ("00*60 u32:0 01 80 00*40", 0),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        let read = crate::test_support::carchive::read_with_classes(
+            &bytes,
+            classes.clone().into(),
+            3,
+            Some(19_000),
+            |reader| {
+                skip_empty_mark_range(reader);
+                reader.p
+            },
+        );
+        assert_eq!(read, end, "{fields}");
+    }
+}
+
 /// `docs/formats/sldprt.md` §2.3: the next object behind the values of a framed feature. The zero
 /// byte before a face component is no part of its class tag.
 #[test]
