@@ -14,7 +14,9 @@ use serde_json::Value;
 mod material;
 
 use super::{along, boundary, circle, gap, Edge, Net, Piece};
-use crate::reader::features::{enabled, queries, sketch_axis, value};
+use crate::reader::features::{
+    enabled, queries, region_query, sketch_axis, value, whole_sketch_region_query,
+};
 use crate::reader::regions::{operation, state_face_edges, Recovery, BUDGET_LOSS};
 use crate::reader::selection::{Axis, Profile};
 use crate::reader::sketch::{self, SketchFrame};
@@ -519,6 +521,8 @@ struct Named {
     curves: BTreeSet<String>,
     /// Whether a query lists an edge that is no curve of the sketch.
     beyond: bool,
+    /// Whether a query takes the regions of the sketch without a list of curves.
+    whole: bool,
 }
 
 impl Named {
@@ -526,7 +530,18 @@ impl Named {
         let mut sketch: Option<String> = None;
         let mut curves = BTreeSet::new();
         let mut beyond = false;
+        let mut whole = false;
         for source in queries(feature, "entities")? {
+            let selection = region_query(source);
+            if whole_sketch_region_query(&selection) {
+                let native = text(&selection, "featureId")?;
+                if sketch.as_deref().is_some_and(|known| known != native) {
+                    return Err("regions from multiple sketches are not supported yet".into());
+                }
+                sketch = Some(native.to_owned());
+                whole = true;
+                continue;
+            }
             for leaf in query::resolved_leaves(source)? {
                 let native = operation(&leaf, ".imprint")?;
                 if sketch.as_deref().is_some_and(|known| known != native) {
@@ -549,6 +564,7 @@ impl Named {
             sketch: sketch.ok_or("the sketch-region selection is empty")?,
             curves,
             beyond,
+            whole,
         })
     }
 }
@@ -582,7 +598,7 @@ fn changed(
         Some("REMOVE") => false,
         _ => return Err("the operation of the feature shows no profile".into()),
     };
-    let doubtful = if named.beyond {
+    let doubtful = if named.beyond || named.whole {
         (0..net.faces.len()).collect()
     } else {
         let mut beside = BTreeSet::new();

@@ -2277,6 +2277,10 @@ the queries. The edges of the sketched face are part of the arrangement when a
 query lists an edge that is no sketch curve, or when the sketch curves alone give
 no selection.
 
+A query of the whole sketch lists no curves. When its count of ids fits no reading, the
+same states show its regions, and the pick refuses when they leave any region of the
+sketch undecided.
+
 The stored bodies prove the area that the
 step used, but no single query is matched to a region. The reader records
 `sketch.region-result-assumed` once for the selection (ONSHAPE-077).

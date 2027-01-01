@@ -193,6 +193,39 @@ fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() 
     assert_regions(&hidden, None, "hidden");
 }
 
+/// The plate with a line across it, and a pick of the whole sketch that stores three ids. Its
+/// curves close two regions.
+fn whole_bundle(operation: &str, before: Option<&Value>, state: &Value) -> Vec<u8> {
+    edit(
+        &bundle("extrude", operation, before, state),
+        |path, value| {
+            if path.ends_with("/features.json") {
+                value["features"][1]["parameters"][2]["queries"] = json!([{
+                    "btType":"BTMIndividualSketchRegionQuery-140","featureId":SKETCH,
+                    "filterInnerLoops":true,"deterministicIds":["a","b","c"],
+                    "queryString":format!("query = qSketchRegion(id + \"{SKETCH}\", true);")}]);
+            }
+        },
+    )
+}
+
+#[test]
+fn a_whole_sketch_whose_ids_fit_no_count_follows_the_bodies() {
+    for (case, state, expected) in [
+        ("left", block(0.0, 12.0), Some(1)),
+        ("both", block(0.0, 20.0), Some(2)),
+        ("short", block(0.0, 11.0), None),
+    ] {
+        assert_regions(&whole_bundle("NEW", None, &state), expected, case);
+    }
+    let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
+    let boss = slabs(&[(0.0, 20.0, -5.0), (0.0, 12.0, 3.0), (12.0, 20.0, 0.0)]);
+    assert_regions(&whole_bundle("ADD", Some(&plate), &boss), Some(1), "boss");
+    // The right region holds material before and after, so the pick can take it or not.
+    let hidden = whole_bundle("ADD", Some(&block(12.0, 20.0)), &block(0.0, 20.0));
+    assert_regions(&hidden, None, "hidden");
+}
+
 /// Whether the pick reads as `expected` regions from the stored bodies, or refuses.
 fn assert_regions(
     bytes: &[u8],
