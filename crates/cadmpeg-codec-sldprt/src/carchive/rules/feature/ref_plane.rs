@@ -985,6 +985,16 @@ fn plane_geom_values_at(r: &Reader<'_>, at: usize) -> bool {
         || plane_geom_blob_offset(r, at).is_some()
 }
 
+/// Whether a nonzero u32 and u32 `0` stand at the reader before a run of three i32 `-12345` or a
+/// two-handle run.
+fn word_before_handle_run(r: &Reader<'_>) -> bool {
+    r.pu32(r.p).is_ok_and(|word| word != 0)
+        && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4))
+        && r.p
+            .checked_add(8)
+            .is_some_and(|at| r.eq(at, &M12345) || two_handle_at(r, at))
+}
+
 /// The zero bytes between the version of a plane geometry's two-handle block and its values from
 /// `swVersion` 9000: eight, or twelve where a box and its plane stand only behind twelve.
 fn plane_version_gap(r: &Reader<'_>) -> usize {
@@ -1094,11 +1104,8 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
         r.u32()?;
         let z = r.zero_run(r.p, 32);
         r.skip(z);
-        if r.pu32(r.p).is_ok_and(|w| w != 0)
-            && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4))
-            && r.p.checked_add(8).is_some_and(|at| r.eq(at, &M12345))
-        {
-            // A u32 and u32 `0` before the three i32 `-12345`.
+        if word_before_handle_run(r) {
+            // A u32 and u32 `0` before the i32 `-12345` run.
             r.u32()?;
             r.skip(4);
         }
@@ -1445,7 +1452,7 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{byref_refs, plane_version_gap, refplndata, BLOB_MARK};
+    use super::{byref_refs, plane_version_gap, refplndata, word_before_handle_run, BLOB_MARK};
     use crate::carchive::reader::{Stop, Trace};
     use crate::test_support::carchive::{read_with_classes, reader_over};
     use cadmpeg_test_support::bytes::push_fields;
@@ -1468,6 +1475,30 @@ mod tests {
             });
             refplndata(reader).map(|_| bytes.len() - reader.p)
         })
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the words before the handle block of a geometry object.
+    #[test]
+    fn a_word_can_stand_before_a_run_of_two_or_three_handles() {
+        const TWO: &str = "i32:-12345 i32:-12345 u32:0 u32:12000 00*12";
+        const THREE: &str = "i32:-12345 i32:-12345 i32:-12345 u32:0 u32:12000 00*12";
+        for (fields, expected) in [
+            (format!("u32:3 u32:0 {TWO}"), true),
+            (format!("u32:3 u32:0 {THREE}"), true),
+            (format!("u32:0 u32:0 {TWO}"), false),
+            (format!("u32:3 u32:1 {TWO}"), false),
+            (
+                "u32:3 u32:0 i32:-12345 u32:0 u32:12000 00*12".to_owned(),
+                false,
+            ),
+        ] {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &fields);
+            let read = read_with_classes(&bytes, HashMap::new(), 2, Some(12_000), |reader| {
+                word_before_handle_run(reader)
+            });
+            assert_eq!(read, expected, "{fields}");
+        }
     }
 
     /// `docs/formats/sldprt.md` §2.3: the zero bytes before the box and the plane of a geometry

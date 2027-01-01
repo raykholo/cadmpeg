@@ -182,6 +182,14 @@ pub(super) fn next_object_tag(r: &Reader<'_>, from: usize) -> Res<Option<usize>>
     next_object_within(r, from, BEND_VIEW_REACH)
 }
 
+/// The offset behind a zero byte at `at` where a component object starts. That zero byte and the
+/// first byte of the component's class tag can read as the tag of another class.
+fn component_behind_zero(r: &Reader<'_>, at: usize) -> Option<usize> {
+    let next = at.checked_add(1).filter(|_| r.zeros(at, 1))?;
+    let class = r.tagged_class_at(next)?;
+    (COMPONENT_BODIES.contains(&&**class) && objat(r, r.tag_end(next))).then_some(next)
+}
+
 pub(super) fn next_object_within(r: &Reader<'_>, from: usize, reach: usize) -> Res<Option<usize>> {
     let limit = from.checked_add(reach).unwrap_or(r.len());
     let mut j = from;
@@ -198,6 +206,10 @@ pub(super) fn next_object_within(r: &Reader<'_>, from: usize, reach: usize) -> R
         if let Some(end) = reference_list_end(r, j) {
             // A counted list of back-references to earlier objects.
             j = end;
+            continue;
+        }
+        if let Some(next) = component_behind_zero(r, j) {
+            j = next;
             continue;
         }
         let body = r.tag_end(j);

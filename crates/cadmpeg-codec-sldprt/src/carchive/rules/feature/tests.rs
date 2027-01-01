@@ -262,3 +262,20 @@ fn the_data_header_of_a_hole_can_follow_the_range_of_an_empty_mark() {
         assert_eq!(read, end, "{fields}");
     }
 }
+
+/// `docs/formats/sldprt.md` §2.3: the next object behind the values of a framed feature. The zero
+/// byte before a face component is no part of its class tag.
+#[test]
+fn a_zero_byte_before_a_component_is_no_part_of_its_class_tag() {
+    use super::next_object_within;
+    use std::collections::HashMap;
+    let known = HashMap::from([
+        (0x181, "moCompFace_c".into()),
+        (0x100, "moDirectionLight_c".into()),
+        (0xba, "moUnitComponent_c".into()),
+    ]);
+    let bytes = [&[0; 12][..], &[0x81, 0x81, 0xba, 0x80], &[0; 20][..]].concat();
+    crate::test_support::carchive::read_with_classes(&bytes, known, 0x200, None, |reader| {
+        assert_eq!(next_object_within(reader, 0, 30), Ok(Some(12)));
+    });
+}

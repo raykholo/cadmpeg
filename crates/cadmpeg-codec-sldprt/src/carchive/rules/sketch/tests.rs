@@ -70,3 +70,53 @@ fn temp_axis_values_at_uses_one_billionth_unit_direction_tolerance() {
     let reader = super::Reader::new(&ctx, &loose, 0, HashMap::new(), 0, Some(8_000));
     assert!(!super::temp_axis_values_at(&reader, 0));
 }
+
+/// `docs/formats/sldprt.md` §2.3: the u32 in place of a contour chooser's hop lists, before the
+/// handle block of its profile.
+#[test]
+fn the_word_of_a_contour_chooser_stands_before_two_or_three_handles() {
+    use super::chooser_word_before_handle_block_at;
+    const BLOCK: &str = "00*10 u32:101 u32:0 ff*4 u32:0";
+    for (fields, expected) in [
+        (
+            format!("u32:13 {BLOCK} i32:-12345 i32:-12345 u32:0 u32:9000"),
+            true,
+        ),
+        (
+            format!("u32:13 {BLOCK} i32:-12345 i32:-12345 i32:-12345 u32:0"),
+            true,
+        ),
+        (
+            format!("u32:13 {BLOCK} i32:-12345 u32:0 u32:9000 00*8"),
+            false,
+        ),
+        (
+            format!("u32:65 {BLOCK} i32:-12345 i32:-12345 u32:0 u32:9000"),
+            false,
+        ),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, &fields);
+        let read = crate::test_support::carchive::read_with(&bytes, Some(9_000), |reader| {
+            chooser_word_before_handle_block_at(reader)
+        });
+        assert_eq!(read, expected, "{fields}");
+    }
+}
+
+/// `docs/formats/sldprt.md` §2.3: the zero bytes between the version of a reference plane's handle
+/// block and its box.
+#[test]
+fn a_reference_plane_writes_six_eight_or_twelve_zero_bytes_before_its_box() {
+    use super::two_sentinel_box_lead;
+    const PLANE: &str = "f64:-1 f64:1 f64:1 f64:-1 f64:0.5 f64:0 f64:0.25 f64:1 f64:0 f64:0";
+    for zeros in [6, 8, 12] {
+        let mut bytes = vec![0; 46 + zeros];
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, PLANE);
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "00 f64:0 f64:0 f64:0 f64:1 00*64");
+        let read = crate::test_support::carchive::read_with(&bytes, Some(12_000), |reader| {
+            two_sentinel_box_lead(reader)
+        });
+        assert_eq!(read, Some(46 + zeros));
+    }
+}
