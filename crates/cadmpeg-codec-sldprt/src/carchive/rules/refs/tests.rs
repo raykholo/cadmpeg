@@ -104,6 +104,30 @@ fn a_vertex_ends_before_the_hops_that_its_edge_counts() {
     }
 }
 
+/// A word can stand in place of the first four zero bytes of that end.
+#[test]
+fn a_vertex_with_a_word_before_its_count_ends_before_the_hops_of_its_edge() {
+    let end = |outer, version, counted, word: u32, count: u32| {
+        let hops = format!("u32:{word} u32:{count} {HOP} {HOP} 00*4 07*8");
+        held_vertex_end(outer, version, counted, &hops)
+    };
+    for word in [1, 2, 3] {
+        assert_eq!(end("moEdgeRef_c", 9000, 2, word, 0), Ok(VERTEX_LEAD + 8));
+    }
+    for (version, counted, word, count) in [
+        (12_000, 2, 2, 0),
+        (9000, 0, 2, 0),
+        (9000, 2, 9, 0),
+        (9000, 2, 2, 7),
+    ] {
+        let end = end("moEdgeRef_c", version, counted, word, count);
+        assert!(
+            matches!(end, Err(Stop::Bad(_))),
+            "{version} {counted} {word} {count}"
+        );
+    }
+}
+
 /// The last hop that a face counts can be a null pointer.
 #[test]
 fn a_vertex_ends_before_the_hops_that_its_face_counts() {

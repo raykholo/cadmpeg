@@ -472,7 +472,20 @@ fn short_vertex_end(r: &Reader<'_>) -> bool {
             .is_some_and(|at| r.eq(at, &[1, 0, 0, 0]))
 }
 
-/// The four zero bytes and the point count of that end.
+/// Whether a vertex reference of a file whose `swVersion` is below 10000 ends at the reader's
+/// position with a u32 `1` to `3` and the point count `0`, before the hops that the edge reference
+/// around it counts.
+fn worded_vertex_end(r: &Reader<'_>) -> bool {
+    before_named_string(r)
+        && r.pu32(r.p)
+            .is_ok_and(|word| (1..=VERTEX_TRAILER_WORD_MAX).contains(&word))
+        && hops_around_vertex(r, "moEdgeRef_c").is_some_and(|counted| counted > 0)
+        && r.p
+            .checked_add(SHORT_VERTEX_END)
+            .is_some_and(|at| hop_at(r, at))
+}
+
+/// The first four bytes of that end and the point count.
 const SHORT_VERTEX_END: usize = REF_TRAILER_BEFORE_10000 + 4;
 
 /// Reads a vertex reference's point count and its points. The count must fit in the rest of the
@@ -569,7 +582,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         r.restore(end);
         return Ok(V::from(cnt));
     }
-    if short_vertex_end(r) {
+    if short_vertex_end(r) || worded_vertex_end(r) {
         r.skip(SHORT_VERTEX_END);
         return Ok(V::from(cnt));
     }
