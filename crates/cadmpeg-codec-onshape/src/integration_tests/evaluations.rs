@@ -5,6 +5,7 @@ use crate::test_support::{
 };
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
+use serde_json::Value;
 
 fn bundle(states: &[serde_json::Value]) -> Vec<u8> {
     bundle_of("hole", states)
