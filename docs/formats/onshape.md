@@ -359,8 +359,8 @@ deterministic id. The reader reads one such form. It has `queryType`
 `disambiguationType` `ORIGINAL_DEPENDENCY`. The `originals` of that record are
 two `SKETCH_ENTITY` edge queries of one sketch, `<sketch>.wireOp`. The named
 feature is an earlier `extrude`. The two curves are lines or arcs, and they
-have one common end. The extrude sweeps that end to a straight edge that is
-normal to the sketch. The reader compares the line through the common end with
+have one common end, or else one of them is a line and one end of the other lies on
+it. The extrude sweeps that end to a straight edge that is normal to the sketch. The reader compares the line through that end with
 the line edges of the rollback state before the consuming feature. Exactly one
 edge must lie on it, and the stored states must prove that the named extrude
 made that edge. The query then takes the id of the edge, and the reader charges
@@ -395,7 +395,7 @@ that the extrude made it. An extrude with a draft, a direction of its own, a sec
 side or a start offset refuses. The reader charges `history.swept-edge-assumed`.
 
 The reader refuses the query where no edge or more than one edge lies on the
-line, where the curves have no common end or two common ends, where a curve is
+line, where the curves have no such end or two of them, where a curve is
 of another kind, where the sketch has an assumed in-plane frame
 (`sketch.plane-assumed`), where the form holds another field, and where the
 rollback state is missing. A custom feature keeps its queries. The loss of a

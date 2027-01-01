@@ -173,6 +173,32 @@ fn a_corner_without_a_stored_edge_refuses() {
 }
 
 #[test]
+fn a_curve_that_ends_on_a_line_selects_the_edge_at_that_end() {
+    let bytes = changed(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["edges"]
+                .as_array_mut()
+                .unwrap()
+                .push(upright("right-front", [0.02, 0.0], [0.0, 0.002]));
+        }
+        if path.ends_with("features.json") {
+            // The right line starts 2 mm before the corner, so the front line ends on it.
+            value["features"][0]["entities"][1]["startParam"] = json!(-0.002);
+            value["features"][2]["parameters"][0]["queries"] =
+                json!([query(&swept(&["line0", "line1"]))]);
+        }
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet", "{:?}", result.report().losses);
+    let picks = &operation["value"]["sets"][0]["edges"]["picks"]["value"];
+    assert_eq!(
+        picks[0]["native"]["value"]["value"], "right-front",
+        "{operation}"
+    );
+}
+
+#[test]
 fn curves_without_a_common_end_refuse() {
     let reason = refusal(&query(&swept(&["line0", "line2"])), &[]);
     assert!(reason.contains("share no end"), "{reason}");

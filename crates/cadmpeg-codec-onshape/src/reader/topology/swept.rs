@@ -419,7 +419,8 @@ impl Inputs<'_> {
         })
     }
 
-    /// The line normal to the sketch through the one common end of the two curves.
+    /// The line normal to the sketch through the one common end of the two curves, or through the
+    /// one end of a curve that lies on the other.
     fn corner_line(&self, swept: &SweptEdge) -> Mapping<CornerLine> {
         let sketches = self.sketches.borrow();
         let sketch_id = id("sketch", &swept.sketch);
@@ -454,13 +455,30 @@ impl Inputs<'_> {
         let [across_x, across_y, across_z] = cross(frame.normal, frame.u_axis);
         let [along_x, along_y, along_z] = frame.u_axis;
         let [x, y, z] = frame.origin;
-        let lines: Vec<_> = first
+        let mut corners: Vec<Point2> = first
             .iter()
             .filter(|point| {
                 second.iter().any(|other| {
                     (point.u - other.u).hypot(point.v - other.v) <= CORNER_TOLERANCE_MM
                 })
             })
+            .copied()
+            .collect();
+        if corners.is_empty() {
+            let is_line = |curve: &str| {
+                sketch
+                    .entity(&id("entity", &format!("{}/{curve}", swept.sketch)))
+                    .is_some_and(|entity| matches!(entity.geometry, SolvedGeometry::Line { .. }))
+            };
+            let [one, two] = &swept.curves;
+            for (line, ends, points) in [(one, &first, &second), (two, &second, &first)] {
+                if is_line(line) {
+                    corners.extend(points.iter().filter(|point| inside_line(ends, point)));
+                }
+            }
+        }
+        let lines: Vec<_> = corners
+            .iter()
             .map(|point| CornerLine {
                 corner: [
                     x + point.u * along_x + point.v * across_x,
@@ -481,6 +499,18 @@ impl Inputs<'_> {
             ),
         }
     }
+}
+
+/// Whether `point` lies on the line from `start` to `end`, and not at one of its ends.
+fn inside_line([start, end]: &[Point2; 2], point: &Point2) -> bool {
+    let [run_u, run_v] = [end.u - start.u, end.v - start.v];
+    let length = run_u.hypot(run_v);
+    let [u, v] = [point.u - start.u, point.v - start.v];
+    let along = (u * run_u + v * run_v) / length;
+    let off = (u * run_v - v * run_u) / length;
+    off.abs() <= CORNER_TOLERANCE_MM
+        && along > CORNER_TOLERANCE_MM
+        && along < length - CORNER_TOLERANCE_MM
 }
 
 /// Points of a sketch curve, in model coordinates, and the unit normal of its sketch.
