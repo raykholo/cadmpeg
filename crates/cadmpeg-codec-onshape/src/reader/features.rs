@@ -466,7 +466,7 @@ fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading
     Ok(Profile::Sketch(sketch))
 }
 
-fn region_query(query: &Value) -> Cow<'_, Value> {
+pub(super) fn region_query(query: &Value) -> Cow<'_, Value> {
     let parsed = (query.get("btType").and_then(Value::as_str) == Some("BTMIndividualQuery-138"))
         .then(|| query.get("queryString").and_then(Value::as_str))
         .flatten()
@@ -506,7 +506,7 @@ fn sketch_region_string(string: &str) -> Option<(String, bool)> {
         .then(|| (sketch.to_owned(), flag))
 }
 
-fn whole_sketch_region_query(query: &Value) -> bool {
+pub(super) fn whole_sketch_region_query(query: &Value) -> bool {
     let (Some("BTMIndividualSketchRegionQuery-140"), Some(sketch), Some(string)) = (
         query.get("btType").and_then(Value::as_str),
         query.get("featureId").and_then(Value::as_str),

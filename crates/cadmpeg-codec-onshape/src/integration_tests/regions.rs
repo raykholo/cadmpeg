@@ -968,3 +968,60 @@ fn an_edge_between_several_regions_selects_as_many_as_it_has_ids() {
         }
     }
 }
+
+#[test]
+fn a_whole_sketch_pick_beside_single_picks_selects_as_many_regions_as_ids() {
+    // The divider and the circle make three regions; the disc lies in a hole of the right one.
+    let cases: [(bool, &[&str], &str, &str, bool, usize); 7] = [
+        (true, &["left", "right"], "hole", "disc", true, 3),
+        (true, &["left", "right"], "left", "left", true, 2),
+        (true, &["left", "right"], "left", "other", false, 0),
+        (true, &["left"], "hole", "disc", false, 0),
+        (true, &["left", "right", "disc"], "hole", "disc", false, 0),
+        (false, &["left", "right", "disc"], "hole", "disc", true, 3),
+        (false, &["left", "right"], "hole", "disc", false, 0),
+    ];
+    for (filter, ids, edge, name, read, count) in cases {
+        let bytes = changed(|response| {
+            let face = plate_face(response, &json!(edge), 1);
+            response["features"][0]["entities"]
+                .as_array_mut()
+                .unwrap()
+                .push(
+                    json!({"btType":"BTMSketchCurveSegment-155","entityId":"divider",
+                    "startParam":0.0,"endParam":0.01,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":0.002,"pntY":0.0,
+                    "dirX":0.0,"dirY":1.0}}),
+                );
+            let sketch = response["features"][0]["featureId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let first = selected(response);
+            replace_query(first, &face);
+            first["deterministicIds"] = json!([name]);
+            response["features"][1]["parameters"][2]["queries"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"btType":"BTMIndividualSketchRegionQuery-140",
+                    "featureId":sketch,"filterInnerLoops":filter,"deterministicIds":ids,
+                    "queryString":format!("query=qSketchRegion(id+\"{sketch}\",{filter});")}));
+        });
+        let result = review::decode(&bytes);
+        let case = format!("{filter} {ids:?} {edge} {name}");
+        assert_eq!(
+            has_loss(&result, OnshapeLossCode::RegionBoundaryInferred),
+            read,
+            "{case} {:?}",
+            result.report().losses
+        );
+        if read {
+            let pad = review::design_operation(result.ir(), "raised-plate");
+            let picks = &pad["value"]["profile"]["picks"]["value"];
+            assert_eq!(picks.as_array().unwrap().len(), count, "{case}");
+            review::validate(result);
+        } else {
+            assert!(region_refused(&result, ""), "{case}");
+        }
+    }
+}

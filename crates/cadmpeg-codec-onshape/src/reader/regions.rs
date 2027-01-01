@@ -16,6 +16,7 @@ use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::numeric::planar::segment::angle_in_sweep;
 use cadmpeg_ir::numeric::planar::{circle_intersections, circle_touch, ray_crosses};
 
+use super::features::{region_query, whole_sketch_region_query};
 use super::intersection::{coordinate_roundoff, extent, ROUNDOFF};
 use super::selection::{Profile, RingUse, TrimmedRegion};
 use super::sketch::{self, SolvedEntity, SolvedGeometry, SolvedSketch};
@@ -449,6 +450,46 @@ enum Pick {
 const ONE_DESCRIPTION: &str =
     "a sketch-region query needs one boundary description per deterministic region";
 
+/// The sketch and the regions of a query of a whole sketch that stands beside other region
+/// queries.
+fn whole_regions(
+    query: &Value,
+    ids: usize,
+    sketches: &[SolvedSketch],
+    recovery: &mut Recovery,
+) -> Mapping<(SketchId, Vec<TrimmedRegion>)> {
+    recovery.budget.work(sketches.len())?;
+    let solved = sketch::find(sketches, &id("sketch", text(query, "featureId")?))
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    if solved.has_native_geometry() {
+        return Err("the selected sketch contains unresolved geometry".into());
+    }
+    let outermost = super::boolean_field(query, "filterInnerLoops")?;
+    let net = construction::Net::of(solved, &[], recovery)?;
+    net.require_clear_ends(recovery)?;
+    let faces = net.whole(outermost, recovery)?;
+    if faces.len() != ids {
+        return Err(
+            "the stored ids of a whole-sketch query do not match the count of its regions".into(),
+        );
+    }
+    let areas = faces
+        .iter()
+        .map(|face| net.face_area(*face))
+        .collect::<Mapping<Vec<_>>>()?;
+    closing::all_undivided(
+        solved,
+        areas,
+        |net, recovery| net.whole(outermost, recovery),
+        recovery,
+    )?;
+    let regions = faces
+        .into_iter()
+        .map(|face| net.region(face, recovery))
+        .collect::<Mapping<_>>()?;
+    Ok((solved.id.clone(), regions))
+}
+
 type RegionBucketKey = (usize, usize, Option<(String, bool)>);
 
 pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
@@ -478,6 +519,8 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut construction_read = false;
     let mut missing_read = false;
     let mut shared_read = false;
+    let mut whole: Vec<TrimmedRegion> = Vec::new();
+    let mut whole_ids: Vec<&Value> = Vec::new();
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -493,6 +536,17 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         if let ([], [leaf]) = (ids, leaves.as_slice()) {
             empty_queries.push(operation(leaf, ".imprint")?.to_owned());
+            continue;
+        }
+        let selection = region_query(source);
+        if !ids.is_empty() && whole_sketch_region_query(&selection) {
+            let all = whole_regions(&selection, ids.len(), &sketches, &mut recovery)?;
+            if sketch.as_ref().is_some_and(|known| *known != all.0) {
+                return Err("regions from multiple sketches are not supported yet".into());
+            }
+            sketch = Some(all.0);
+            whole.extend(all.1);
+            whole_ids.extend(ids);
             continue;
         }
         if let ([_, _, ..], [leaf]) = (ids, leaves.as_slice()) {
@@ -651,6 +705,36 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             return Err(reason);
         }
         unread_alternates.push(pick.to_owned());
+    }
+    if let (Some(sketch), false) = (&sketch, whole_ids.is_empty()) {
+        let conic = conic_ids(&sketches, sketch);
+        recovery
+            .budget
+            .work(whole.len().saturating_mul(regions.len() + whole.len()))?;
+        for region in whole {
+            if !regions
+                .iter()
+                .any(|known| same_region(known, &region, &conic))
+            {
+                regions.push(region);
+            }
+        }
+        let names: BTreeSet<&str> = whole_ids
+            .into_iter()
+            .filter_map(Value::as_str)
+            .chain(resolved_picks.keys().copied())
+            .collect();
+        if names.len() != regions.len() {
+            return Err(
+                "the ids of a whole-sketch query and of the other region queries do not match the count of their regions"
+                    .into(),
+            );
+        }
+        inputs.sampling_report.borrow_mut().push_coded(
+            sketch.as_str(),
+            crate::loss::OnshapeLossCode::RegionBoundaryInferred,
+            "the sketch-region query selects the regions whose count equals the count of its stored ids; no id is matched to a region",
+        );
     }
     if ids_absent {
         if let Some(sketch) = &sketch {

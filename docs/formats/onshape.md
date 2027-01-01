@@ -2202,6 +2202,14 @@ several regions free. The reader takes the one that no other id of the selection
 names, and refuses when none or more than one stays. Both readings record
 `sketch.region-shared-edge-assumed` once for the selection.
 
+A `BTMIndividualSketchRegionQuery-140` can stand beside region queries of the same
+sketch. It selects every region of the sketch. With `filterInnerLoops` equal to
+`true` it leaves out the regions of each connected group of curves that lies in a
+hole of another region. The count of its regions is the count of its ids, and the
+count of all selected regions is the count of all distinct ids of the selection.
+Any other count refuses. No id is matched to a region, and the reader records
+`sketch.region-boundary-inferred`.
+
 A region query can name a boundary curve that neither the sketch in
 `features.json` nor its entry in `sketches.json` holds (ONSHAPE-054). The reader
 takes the pick as a present region only when exactly one boundary names such a

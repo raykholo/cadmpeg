@@ -948,6 +948,48 @@ impl Net {
         Ok(Ring { edges })
     }
 
+    /// The links that join the vertices of each connected part.
+    fn parents(&self) -> Mapping<Vec<usize>> {
+        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
+        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
+            let [start, end] = [start, end].map(|at| root(&parents, at));
+            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
+        }
+        Ok(parents)
+    }
+
+    /// The connected part that `cycle` runs along: a vertex of it, or a circle without one.
+    fn component(&self, parents: &[usize], cycle: &[usize]) -> (bool, usize) {
+        let half = cycle.first().copied().unwrap_or_default();
+        match self.tail(half) {
+            Some(at) => (false, root(parents, at)),
+            None => (true, half / 2),
+        }
+    }
+
+    /// The faces of the connected parts that lie in no hole of another face, or every face.
+    pub(super) fn whole(&self, outermost: bool, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
+        recovery
+            .budget
+            .work(self.pieces.len().saturating_add(self.faces.len()))?;
+        let parents = self.parents()?;
+        let enclosed: BTreeSet<_> = self
+            .faces
+            .iter()
+            .flat_map(|face| &face.holes)
+            .map(|hole| self.component(&parents, hole))
+            .collect();
+        Ok(self
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| {
+                !outermost || !enclosed.contains(&self.component(&parents, &face.outer))
+            })
+            .map(|(index, _)| index)
+            .collect())
+    }
+
     fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
         let stars = self.stars()?;
         let halves = self.pieces.len() * 2;
@@ -977,18 +1019,8 @@ impl Net {
                 cycles.push(cycle);
             }
         }
-        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
-        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
-            let [start, end] = [start, end].map(|at| root(&parents, at));
-            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
-        }
-        let component = |cycle: &[usize]| {
-            let half = cycle.first().copied().unwrap_or_default();
-            match self.tail(half) {
-                Some(at) => (false, root(&parents, at)),
-                None => (true, half / 2),
-            }
-        };
+        let parents = self.parents()?;
+        let component = |cycle: &[usize]| self.component(&parents, cycle);
         let mut outers = Vec::new();
         let mut inners = Vec::new();
         for cycle in cycles {
