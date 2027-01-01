@@ -3,11 +3,12 @@ use cadmpeg_core::json;
 use cadmpeg_test_support::decode::demanding;
 use serde_json::Value;
 
+use crate::loss::OnshapeLossCode;
 use crate::reader::id;
 use crate::test_support::fixture;
 use crate::test_support::projection::with_variables;
 use crate::test_support::review::{
-    cadir_round_trip, decode, design_operation, edit, parameter, validate, variable, wire,
+    cadir_round_trip, decode, design_operation, edit, members, parameter, validate, variable, wire,
 };
 
 fn feature(id: &str, kind: &str, parameters: Value) -> Value {
@@ -162,6 +163,81 @@ fn an_empty_or_unread_explicit_scope_never_selects_all_bodies() {
         assert_eq!(
             parameter_loss(&result, "booleanScope", "Plate"),
             expected == "unread"
+        );
+        validate(result);
+    }
+}
+
+/// The plate, and a cut whose scope query stores no id. The state before the cut holds the
+/// plate body and the bodies `others`. The state after it is `after` the state before.
+fn scope_without_an_id(others: &[&str], after: Option<fn(&mut Value)>) -> Vec<u8> {
+    members(&fixture("plate-fillet"), |members| {
+        let mut change = |path: &str, edit: &mut dyn FnMut(&mut Value)| {
+            let bytes = members.get_mut(path).unwrap();
+            let mut value = json::from_slice(bytes).unwrap();
+            edit(&mut value);
+            *bytes = json::to_vec(&value).unwrap();
+            value
+        };
+        change("partstudios/studio/features.json", &mut |history| {
+            let mut cut = history["features"][1].clone();
+            cut["featureId"] = json!("Cut");
+            cut["name"] = json!("Cut");
+            parameter(&mut cut, "operationType")["value"] = json!("REMOVE");
+            rows(&mut cut).extend([
+                json!({"parameterId":"defaultScope","value":false}),
+                json!({"parameterId":"booleanScope","queries":[
+                    {"deterministicIds":[],"queryString":"query=stored;"}]}),
+            ]);
+            history["features"][2] = cut;
+        });
+        let mut state = change("partstudios/studio/bodydetails/2.json", &mut |state| {
+            for (at, other) in others.iter().enumerate() {
+                let mut body = state["bodies"][0].clone();
+                body["id"] = json!(other);
+                body["edges"][0]["id"] = json!(format!("other-edge-{at}"));
+                state["bodies"].as_array_mut().unwrap().push(body);
+            }
+        });
+        if let Some(after) = after {
+            change("partstudios/studio/bodydetails/index.json", &mut |index| {
+                *index = json!([2, 3]);
+            });
+            after(&mut state);
+            members.insert(
+                "partstudios/studio/bodydetails/3.json".to_owned(),
+                json::to_vec(&state).unwrap(),
+            );
+        }
+    })
+}
+
+#[test]
+fn a_scope_without_an_id_takes_the_only_body_that_the_feature_changes() {
+    let changed: fn(&mut Value) = |state| {
+        state["bodies"][0]["edges"] = json!([]);
+    };
+    let same: fn(&mut Value) = |_| {};
+    let none: &[&str] = &[];
+    for (case, others, after, read) in [
+        ("changed", none, Some(changed), true),
+        ("no later state", none, None, true),
+        ("same", none, Some(same), false),
+        ("two bodies", &["other"], Some(changed), false),
+    ] {
+        let result = decode(&scope_without_an_id(others, after));
+        let operation = design_operation(result.ir(), "Cut");
+        let picks = &operation["value"]["output"]["boolean"]["targets"]["picks"];
+        let charged = result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| OnshapeLossCode::ScopeBodyAssumed.matches(loss));
+        assert_eq!(charged, read, "{case}");
+        assert_eq!(
+            picks["value"][0]["native"]["value"]["value"] == "body",
+            read,
+            "{case}: {picks}"
         );
         validate(result);
     }

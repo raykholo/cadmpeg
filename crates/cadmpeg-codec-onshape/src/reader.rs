@@ -19,6 +19,7 @@ mod planes;
 pub(super) mod query;
 mod refusal;
 mod regions;
+mod scope_body;
 mod selection;
 pub(in crate::reader) mod sketch;
 mod snapshot;
@@ -456,6 +457,7 @@ pub(super) fn read(
     bundle.admit_microversions(ctx, &mid, &mut report.notes, &mut report.parts)?;
     bundle.admit_topology(ctx, &mut report.notes, &mut report.parts)?;
     configured_suppression::apply_to_bundle(&mut bundle, report)?;
+    scope_body::apply_to_bundle(&mut bundle, report);
     solved::apply_to_bundle(&mut bundle, report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;

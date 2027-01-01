@@ -1025,7 +1025,11 @@ every deterministic id names a body of the bodydetails state at the feature's
 rollback index. The decoder projects the bodies as
 `targets.selected` picks and the producing features as dependencies. A scope
 that is empty or names an id absent from that state refuses the
-feature to the history loss `onshape/history.not-supported`. `endStyle` selects
+feature to the history loss `onshape/history.not-supported`. A feature can
+change its target although its one `booleanScope` query stores no id. Where
+the state before the feature holds one body, and the stored state after it is
+absent or holds a changed body, the decoder reads that body as the target and
+charges `onshape/history.scope-body-assumed` (ONSHAPE-076). `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
 `showTappedDepth` shows a dialog row. On a tapped hole it changes no geometry.

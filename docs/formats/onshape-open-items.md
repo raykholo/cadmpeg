@@ -558,6 +558,18 @@ Conflict: `suppressed` can state the suppression of another configuration, so a 
 
 Note: The decoder takes the row of the current option, or `suppressed` where the bundle states no option, and charges `history.suppression-configuration-assumed`. For a configured parameter it takes the row of the current option and charges `history.parameter-configuration-assumed`.
 
+## ONSHAPE-076 — Boolean scope query without a deterministic id
+
+Question: Which bodies does a `booleanScope` query select when it stores a query text and no deterministic id?
+
+Known: A feature with such a query can change the only body of the state before it. A state with several bodies does not show which of them the query names.
+
+Need: A Part Studio with several bodies and a Boolean on one of them, saved so that its scope query stores no id, with the bodies before and after the feature.
+
+Conflict: A wrong target changes another body.
+
+Note: The decoder reads the only body of the state before the feature and charges `history.scope-body-assumed`. With several bodies the scope stays unread.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?
