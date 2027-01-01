@@ -26,6 +26,7 @@ mod made_bodies;
 mod mate_limit_forms;
 mod mate_limits;
 mod member_isolation;
+mod merge_scope;
 mod modify_fillet;
 mod native_constraints;
 mod native_operation;
