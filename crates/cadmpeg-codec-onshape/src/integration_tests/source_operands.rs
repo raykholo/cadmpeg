@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use cadmpeg_core::json;
+use cadmpeg_core::serde_erase::json;
 use cadmpeg_test_support::decode::demanding;
 use serde_json::Value;
 
