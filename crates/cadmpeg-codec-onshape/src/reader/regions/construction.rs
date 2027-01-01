@@ -774,6 +774,11 @@ impl Net {
         })
     }
 
+    /// Whether the curve `id` is in the arrangement. A face edge along a sketch curve is not.
+    pub(super) fn holds(&self, id: &SketchEntityId) -> bool {
+        self.edges.iter().any(|edge| edge.id == *id)
+    }
+
     /// The vertices that lie on the curve `id` and on each of `partners`, with the parameter on
     /// the curve: the fraction of a line, or the angle on a circle.
     pub(super) fn shared(

@@ -5,10 +5,11 @@
 //! directed curve that it is, names one piece of the curve.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::closing::{all_undivided, undivided};
+use super::closing::{all_undivided, undivided, with_face};
 use super::construction::{self, Net};
 use super::{
     id, kind, operation, rows, sketch, text, vertex_order, whole_conic_edge, ArcSense, FaceRegion,
@@ -33,6 +34,8 @@ struct End {
     order: Option<usize>,
     /// Whether the directed curve starts here.
     start: bool,
+    /// Whether an edge of the sketched face, and no sketch curve, meets the listed curve here.
+    on_face: bool,
 }
 
 /// One listed boundary: the side of the curve that the region is on, and the stored ends.
@@ -43,16 +46,49 @@ struct Listed<'a> {
     ends: Vec<End>,
 }
 
+/// The curves that meet `curve` at `end`. A vertex on a face edge states the edge by its history,
+/// so the one face edge that meets the curve is the edge.
+fn partners(
+    curve: &SketchEntityId,
+    end: &End,
+    solved: &SolvedSketch,
+    net: &Net,
+    recovery: &mut Recovery,
+) -> Mapping<Vec<SketchEntityId>> {
+    if !end.on_face {
+        return Ok(end.partners.clone());
+    }
+    let mut meeting = Vec::new();
+    for edge in solved.face.as_ref().map_err(Clone::clone)? {
+        let one = std::slice::from_ref(&edge.curve.id);
+        if net.holds(&edge.curve.id) && !net.shared(curve, one, recovery)?.is_empty() {
+            meeting.push(edge.curve.id.clone());
+        }
+    }
+    if meeting.len() > 1 {
+        return Err("more than one edge of the sketched face meets the listed curve".into());
+    }
+    if meeting.is_empty() {
+        return Err("no edge of the sketched face meets the listed curve".into());
+    }
+    Ok(meeting)
+}
+
 impl Listed<'_> {
     /// The faces of `net` that border the listed part, one set for each stored end.
-    fn faces(&self, net: &Net, recovery: &mut Recovery) -> Mapping<Vec<BTreeSet<usize>>> {
+    fn faces(
+        &self,
+        solved: &SolvedSketch,
+        net: &Net,
+        recovery: &mut Recovery,
+    ) -> Mapping<Vec<BTreeSet<usize>>> {
         if self.ends.is_empty() {
             return Ok(vec![net.along(&self.curve.id, self.left)]);
         }
         self.ends
             .iter()
             .map(|end| {
-                if end.partners.is_empty() {
+                if end.partners.is_empty() && !end.on_face {
                     let frame = self.curve.conic.ok_or(REFUSED)?;
                     let Some(start) = net.circle_start(&self.curve.id, frame.angle, recovery)?
                     else {
@@ -66,7 +102,8 @@ impl Listed<'_> {
                         self.left,
                     ));
                 }
-                let mut shared = net.shared(&self.curve.id, &end.partners, recovery)?;
+                let partners = partners(&self.curve.id, end, solved, net, recovery)?;
+                let mut shared = net.shared(&self.curve.id, &partners, recovery)?;
                 if let (Some(frame), true) = (self.curve.conic, shared.len() > 1) {
                     let turn = |at: f64| {
                         let turned = at - frame.angle;
@@ -97,8 +134,9 @@ impl Listed<'_> {
                         return Err(LINE_ORDER.into())
                     }
                     ([first, second], Some(order)) => {
-                        // The start of a piece counts against the curve, the end along it.
-                        if (order == 0) == end.start {
+                        // The start of a piece counts against the curve, the end along it. On a
+                        // face edge both count along it.
+                        if (order == 0) == (end.start && !end.on_face) {
                             second.1
                         } else {
                             first.1
@@ -181,6 +219,7 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
                 partners: Vec::new(),
                 order: None,
                 start,
+                on_face: false,
             });
             continue;
         }
@@ -190,7 +229,12 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
         }
         let mut own = 0_usize;
         let mut partners = Vec::new();
-        for curve in rows(vertex, "derivedFrom")? {
+        let curves = rows(vertex, "derivedFrom")?;
+        let on_face = matches!(curves, [_, _]) && curves.iter().any(of_body);
+        for curve in curves {
+            if on_face && of_body(curve) {
+                continue;
+            }
             kind(curve, "EDGE", "SKETCH_ENTITY")?;
             if operation(curve, ".wireOp")? != native {
                 return Err(REFUSED.into());
@@ -208,13 +252,14 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
             }
             partners.push(partner.id.clone());
         }
-        if own != 1 || partners.is_empty() {
+        if own != 1 || partners.is_empty() != on_face {
             return Err(REFUSED.into());
         }
         ends.push(End {
             partners,
             order: vertex_order(vertex)?,
             start,
+            on_face,
         });
     }
     match ends.as_slice() {
@@ -224,6 +269,35 @@ fn ends(edge: &Value, native: &str, source: &str, solved: &SolvedSketch) -> Mapp
         }
         _ => Err(REFUSED.into()),
     }
+}
+
+/// Whether `curve` names an edge of a body by the step that made it.
+fn of_body(curve: &Value) -> bool {
+    curve.get("entityType").and_then(Value::as_str) == Some("EDGE")
+        && matches!(
+            curve.get("queryType").and_then(Value::as_str),
+            Some("SWEPT_EDGE" | "CAP_EDGE" | "SPLIT")
+        )
+}
+
+/// The arrangement in which the `listed` edges name a region, and whether the edges of the
+/// sketched face are part of it.
+fn arrangement(
+    listed: &[Listed<'_>],
+    solved: &SolvedSketch,
+    recovery: &mut Recovery,
+) -> Mapping<(Rc<Net>, bool)> {
+    if !listed
+        .iter()
+        .flat_map(|one| &one.ends)
+        .any(|end| end.on_face)
+    {
+        return Ok((Net::of(solved, &[], recovery)?, false));
+    }
+    let net = with_face(solved, recovery)?.ok_or(
+        "a listed edge ends on an edge of the sketched face, and the sketch takes no face edges",
+    )?;
+    Ok((net, true))
 }
 
 /// Refuses a vertex of one curve alone unless it is the start of the whole circle `source`.
@@ -268,8 +342,8 @@ pub(super) fn face(
         return Ok(None);
     }
     let listed = listed(boundaries, native, solved)?;
-    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, net, recovery);
-    let net = Net::of(solved, &[], recovery)?;
+    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, solved, net, recovery);
+    let (net, faced) = arrangement(&listed, solved, recovery)?;
     let candidates = find(&net, recovery)?;
     let [face] = candidates.as_slice() else {
         return Err(if candidates.is_empty() {
@@ -279,7 +353,9 @@ pub(super) fn face(
         });
     };
     net.require_clear_ends(recovery)?;
-    undivided(solved, net.face_area(*face)?, find, recovery)?;
+    if !faced {
+        undivided(solved, net.face_area(*face)?, find, recovery)?;
+    }
     stated(solved, &listed, &net, *face, recovery).map(Some)
 }
 
@@ -318,15 +394,17 @@ pub(super) fn beside(
     let boundaries = rows(disambiguation, "entities")?;
     recovery.budget.work(lookups(boundaries, solved)?)?;
     let listed = listed(boundaries, native, solved)?;
-    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, net, recovery);
-    let net = Net::of(solved, &[], recovery)?;
+    let find = |net: &Net, recovery: &mut Recovery| bordering(&listed, solved, net, recovery);
+    let (net, faced) = arrangement(&listed, solved, recovery)?;
     let faces = find(&net, recovery)?;
     net.require_clear_ends(recovery)?;
     let areas = faces
         .iter()
         .map(|face| net.face_area(*face))
         .collect::<Mapping<Vec<_>>>()?;
-    all_undivided(solved, areas, find, recovery)?;
+    if !faced {
+        all_undivided(solved, areas, find, recovery)?;
+    }
     faces
         .into_iter()
         .map(|face| stated(solved, &listed, &net, face, recovery))
@@ -367,10 +445,15 @@ fn listed<'a>(
 }
 
 /// The faces of `net` that border every listed edge.
-fn bordering(listed: &[Listed<'_>], net: &Net, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
+fn bordering(
+    listed: &[Listed<'_>],
+    solved: &SolvedSketch,
+    net: &Net,
+    recovery: &mut Recovery,
+) -> Mapping<Vec<usize>> {
     let mut candidates: Option<BTreeSet<usize>> = None;
     for listed in listed {
-        for faces in listed.faces(net, recovery)? {
+        for faces in listed.faces(solved, net, recovery)? {
             candidates = Some(match candidates {
                 Some(known) => known.intersection(&faces).copied().collect(),
                 None => faces,

@@ -42,12 +42,10 @@ fn read(feature: &Value, after: Option<&[(&str, &[&str])]>, last: bool) -> Optio
     tools(&members, "s", feature, 4, last)
 }
 
-fn named(rows: &[(usize, &[&str])]) -> Option<Named> {
-    Some(
-        rows.iter()
-            .map(|(at, ids)| (*at, ids.iter().map(|id| (*id).to_owned()).collect()))
-            .collect(),
-    )
+fn named(rows: &[(usize, &[&str])]) -> Named {
+    rows.iter()
+        .map(|(at, ids)| (*at, ids.iter().map(|id| (*id).to_owned()).collect()))
+        .collect()
 }
 
 #[test]
@@ -56,16 +54,16 @@ fn the_bodies_that_a_union_changes_are_its_tools() {
     // The body that stays comes first.
     assert_eq!(
         read(&union(&[&[], &[], &[]], &[]), Some(after), false),
-        named(&[(0, &["plate"]), (1, &["lid"]), (2, &["rib"])])
+        Some(named(&[(0, &["plate"]), (1, &["lid"]), (2, &["rib"])]))
     );
     // One query can select several bodies.
     assert_eq!(
         read(&union(&[&[], &[]], &[]), Some(after), false),
-        named(&[(0, &["plate"]), (1, &["lid", "rib"])])
+        Some(named(&[(0, &["plate"]), (1, &["lid", "rib"])]))
     );
     assert_eq!(
         read(&union(&[&["lid"], &[]], &[]), Some(after), false),
-        named(&[(1, &["plate", "rib"])])
+        Some(named(&[(1, &["plate", "rib"])]))
     );
     // A stored id of an unchanged body, more queries than bodies, and ids in every query.
     let refused: [&[&[&str]]; 3] = [
@@ -111,7 +109,7 @@ fn a_last_union_takes_every_body_only_when_each_has_a_query() {
     let all = union(&[&[], &["lid"], &[], &[]], &[]);
     assert_eq!(
         read(&all, None, true),
-        named(&[(0, &["aside"]), (2, &["plate"]), (3, &["rib"])])
+        Some(named(&[(0, &["aside"]), (2, &["plate"]), (3, &["rib"])]))
     );
     assert_eq!(read(&all, None, false), None);
     assert_eq!(read(&union(&[&[], &[], &[]], &[]), None, true), None);

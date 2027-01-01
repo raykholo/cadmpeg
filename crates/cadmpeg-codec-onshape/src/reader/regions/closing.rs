@@ -71,7 +71,10 @@ pub(super) fn undivided(
 }
 
 /// The arrangement of `solved` with the edges of the sketched face. None where the face has none.
-fn with_face(solved: &SolvedSketch, recovery: &mut Recovery) -> Mapping<Option<Rc<Net>>> {
+pub(super) fn with_face(
+    solved: &SolvedSketch,
+    recovery: &mut Recovery,
+) -> Mapping<Option<Rc<Net>>> {
     match &solved.face {
         Ok(edges) if edges.is_empty() => return Ok(None),
         Ok(edges) => Net::of(solved, edges, recovery).and_then(|net| {

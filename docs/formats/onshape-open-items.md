@@ -390,9 +390,9 @@ Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the in
 
 ## ONSHAPE-075 — Order of two crossings on an edge with one stored end
 
-**Known.** A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along a directed conic edge where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`. The decoder refuses a line edge.
+**Known.** A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along a directed conic edge where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`. The decoder refuses a line edge. Where the crossing curve is an edge of the sketched face, the count runs along the conic edge for both ends.
 
-**Unknown.** What the `ORDER` counts on a line edge. Whether the count on a conic edge follows the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`.
+**Unknown.** What the `ORDER` counts on a line edge. Whether the count on a face edge follows the sketch curve or the face edge. Whether the count on a conic edge follows the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`.
 
 ## ONSHAPE-4065F — Extrude termination on a selected face
 

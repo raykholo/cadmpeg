@@ -333,6 +333,8 @@ enum OnFace {
     Overhang,
     /// A trapezoid whose line `bottom` covers the lower face edge and runs the way of the edge.
     Seated,
+    /// The circle `far` of radius 3 mm about (10, 1) mm, which leaves the face at the lower edge.
+    Overlap,
     /// `Seated` with `bottom` from the end of the face edge to its start.
     SeatedAgainst,
 }
@@ -386,6 +388,11 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
                 circle("near", 6.0),
                 circle("far", 26.0),
             ]
+        } else if form == OnFace::Overlap {
+            let mut circle = bore("far");
+            circle["geometry"]["radius"] = json!(0.003);
+            circle["geometry"]["yCenter"] = json!(0.001);
+            vec![circle]
         } else if matches!(form, OnFace::Seated | OnFace::SeatedAgainst) {
             let ends = [[0.0, 0.0], [20.0, 0.0]];
             let [from, to] = if form == OnFace::Seated {
@@ -600,6 +607,36 @@ fn a_face_edge_divides_the_region_around_a_circle() {
         assert_eq!(outer(&result, "boss"), expected, "{circle}");
         assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
         assert_eq!(projected(&result).len(), 1, "{circle}");
+        review::validate(result);
+    }
+}
+
+/// The circle meets the lower face edge at 199.5 and 340.5 degrees. The order counts the two
+/// points along the circle, for a part that starts at the vertex and for one that ends there.
+#[test]
+fn a_vertex_on_a_face_edge_names_a_part_of_a_circle() {
+    for (order, side, below) in [(0, -1, true), (0, 1, false), (1, -1, false), (1, 1, true)] {
+        let mut edge = listed("side-sketch", "far", &[("far", order, side)]);
+        edge["disambiguationData"][0]["entities"][0][0]["derivedFrom"][0] = json!({
+            "entityType":"EDGE","historyType":"CREATION","queryType":"SWEPT_EDGE",
+            "operationId":["raised-plate.opExtrude"]});
+        let result = on_face_with(OnFace::Overlap, &region("side-sketch", &edge, 1));
+        assert_eq!(
+            outer(&result, "boss"),
+            named("side-sketch", &[("far", true), ("face-edge/rim0", true)])
+        );
+        let boss = review::design_operation(result.ir(), "boss");
+        let region = &boss["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+        let arc = region["outer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|usage| usage["entity"].as_str().unwrap().ends_with("/far"))
+            .unwrap();
+        let start = arc["fragment"]["ends"][0]["u"].as_f64().unwrap();
+        assert_eq!(start < 10.0, below, "{order} {side}: {arc}");
+        assert!(has(&result, OnshapeLossCode::RegionCrossingOrderAssumed));
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
         review::validate(result);
     }
 }
