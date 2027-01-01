@@ -226,7 +226,7 @@ fn scale_tail_records_nothing_for_an_unstated_factor() {
 /// tag of another class.
 #[test]
 fn a_zero_byte_before_the_face_of_a_fillet_is_no_part_of_its_class_tag() {
-    use super::next_fillet_object;
+    use super::fillet_tail::next_fillet_object;
     use std::collections::HashMap;
     let next = |tag: [u8; 2]| {
         let bytes = [&[0; 12][..], &tag, &[0; 20][..], &[0xff; 8][..]].concat();
@@ -244,7 +244,7 @@ fn a_zero_byte_before_the_face_of_a_fillet_is_no_part_of_its_class_tag() {
 /// without its range.
 #[test]
 fn the_data_header_of_a_hole_can_follow_the_range_of_an_empty_mark() {
-    use super::skip_empty_mark_range;
+    use super::hole_data::skip_empty_mark_range;
     for (range, end) in [(62, 62), (0, 0)] {
         let mut bytes = vec![0; range];
         cadmpeg_test_support::bytes::push_fields(&mut bytes, "u32:2 00 00 f64:0 u32:1 ff fe ff 00");

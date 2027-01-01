@@ -5919,50 +5919,6 @@ fn pmark_faces(r: &mut Reader<'_>) -> Res<()> {
     Ok(())
 }
 
-const FILLET_BEFORE_FF_GAP: usize = 1024;
-const FILLET_BEFORE_FF_REACH: usize = 1 << 20;
-
-/// Where the next object or the eight `ff` bytes of a fillet start in `within`. The last zero byte
-/// before an edge or a face can read as the first byte of another class tag.
-fn next_fillet_object(r: &Reader<'_>, mut within: std::ops::Range<usize>) -> Option<usize> {
-    let next = within.find(|&q| objat(r, q) || r.ffs(q, 8))?;
-    let behind = next
-        .checked_add(1)
-        .filter(|&q| r.zeros(next, 1) && at_class_ok(r, q, 0, EF));
-    Some(behind.unwrap_or(next))
-}
-
-/// Reads a fillet's values and objects up to its eight `ff` bytes: each object through its rule, the
-/// bytes between them as they stand.
-fn fillet_values_before_ff(r: &mut Reader<'_>) -> Res<V> {
-    let limit =
-        r.p.checked_add(FILLET_BEFORE_FF_REACH)
-            .map_or(r.len(), |end| end.min(r.len()));
-    let mut parts = Vec::new();
-    while !r.ffs(r.p, 8) {
-        if r.p >= limit {
-            return Err(bad(format!("fillet ff block reach at +{}", r.p)));
-        }
-        if objat(r, r.p) {
-            parts.push(V::from(r.ptr(None)?));
-            continue;
-        }
-        let gap_end =
-            r.p.checked_add(FILLET_BEFORE_FF_GAP)
-                .map_or(limit, |end| end.min(limit));
-        let start = add_or(r.p, 1, "fillet ff offset")?;
-        let Some(next) = next_fillet_object(r, start..gap_end) else {
-            return Err(bad(format!("fillet ff block at +{}", r.p)));
-        };
-        let len = next
-            .checked_sub(r.p)
-            .ok_or_else(|| bad("fillet ff length"))?;
-        parts.push(V::Bytes(r.slice(r.p, len).to_vec()));
-        r.jump(next)?;
-    }
-    Ok(V::List(parts))
-}
-
 pub(crate) const FILLET_END: [u8; 40] = [
     0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x52, 0x00, 0x00, 0x19, 0x00, //
     0x00, 0x00, 0x2d, 0x5b, 0x00, 0x00, 0xb7, 0x58, 0x00, 0x00, 0xd1, 0x59, //
@@ -6373,7 +6329,7 @@ pub(crate) fn fillet(r: &mut Reader<'_>) -> Res<V> {
     }
     if !at_ffs(r, r.p, z, 8) {
         // Values and objects between the lists and the `ff` block.
-        n.set("before ff", fillet_values_before_ff(r)?);
+        n.set("before ff", fillet_tail::values_before_ff(r)?);
         z = 0;
     }
     let skip_ff = z.checked_add(8).ok_or_else(|| bad("fillet ff skip"))?;
@@ -8468,15 +8424,6 @@ fn hole_body_ids_at(r: &Reader<'_>) -> Option<u32> {
         .map(|_| k)
 }
 
-/// Steps past the range that an empty mark record of a hole can write before the data header.
-fn skip_empty_mark_range(reader: &mut Reader<'_>) -> Res<()> {
-    if empty_mark_range_at(reader, reader.p) {
-        reader.skip(FILLET_RANGE_LEAD);
-        pmark_range(reader, 0, 0, 0)?;
-    }
-    Ok(())
-}
-
 pub(crate) fn holewzd(reader: &mut Reader<'_>) -> Res<V> {
     let count_ = feature(reader, "moHoleWzd_c")?;
     if reader
@@ -8521,7 +8468,7 @@ pub(crate) fn holewzd(reader: &mut Reader<'_>) -> Res<V> {
         reader.jump(at)?;
     }
     if reader.ptr(Some(PMARK))?.is_null() {
-        skip_empty_mark_range(reader)?;
+        hole_data::skip_empty_mark_range(reader)?;
     }
     let data_header = if hole_data::read_face_form(reader)? {
         None

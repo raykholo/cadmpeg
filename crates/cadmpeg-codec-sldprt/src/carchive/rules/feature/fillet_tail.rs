@@ -2,8 +2,8 @@
 //! The radius entries of a fillet and the end forms that differ by file version.
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
-use super::{fillet_end_at, isclass, objat, ver_or, EF};
-use crate::carchive::reader::{bad, FilletEnd, Reader, Res};
+use super::{add_or, at_class_ok, fillet_end_at, isclass, objat, ver_or, EF};
+use crate::carchive::reader::{bad, FilletEnd, Reader, Res, V};
 use crate::layout::{
     fillet_end_block_before_10000 as short_end, fillet_entry_tail_before_10000 as short_tail,
     fillet_stream_end_zeros as stream_end,
@@ -127,4 +127,51 @@ pub(super) fn stream_end_at(r: &Reader<'_>) -> bool {
     ver_or(r, 0) >= STREAM_END_SINCE
         && r.len().checked_sub(r.p) == Some(stream_end::LEN)
         && r.zeros(r.p, stream_end::LEN)
+}
+
+const BEFORE_FF_GAP: usize = 1024;
+const BEFORE_FF_REACH: usize = 1 << 20;
+
+/// Where the next object or the eight `ff` bytes of a fillet start in `within`. The last zero byte
+/// before an edge or a face can read as the first byte of another class tag.
+pub(super) fn next_fillet_object(
+    r: &Reader<'_>,
+    mut within: std::ops::Range<usize>,
+) -> Option<usize> {
+    let next = within.find(|&q| objat(r, q) || r.ffs(q, 8))?;
+    let behind = next
+        .checked_add(1)
+        .filter(|&q| r.zeros(next, 1) && at_class_ok(r, q, 0, EF));
+    Some(behind.unwrap_or(next))
+}
+
+/// Reads a fillet's values and objects up to its eight `ff` bytes: each object through its rule, the
+/// bytes between them as they stand.
+pub(super) fn values_before_ff(r: &mut Reader<'_>) -> Res<V> {
+    let limit =
+        r.p.checked_add(BEFORE_FF_REACH)
+            .map_or(r.len(), |end| end.min(r.len()));
+    let mut parts = Vec::new();
+    while !r.ffs(r.p, 8) {
+        if r.p >= limit {
+            return Err(bad(format!("fillet ff block reach at +{}", r.p)));
+        }
+        if objat(r, r.p) {
+            parts.push(V::from(r.ptr(None)?));
+            continue;
+        }
+        let gap_end =
+            r.p.checked_add(BEFORE_FF_GAP)
+                .map_or(limit, |end| end.min(limit));
+        let start = add_or(r.p, 1, "fillet ff offset")?;
+        let Some(next) = next_fillet_object(r, start..gap_end) else {
+            return Err(bad(format!("fillet ff block at +{}", r.p)));
+        };
+        let len = next
+            .checked_sub(r.p)
+            .ok_or_else(|| bad("fillet ff length"))?;
+        parts.push(V::Bytes(r.slice(r.p, len).to_vec()));
+        r.jump(next)?;
+    }
+    Ok(V::List(parts))
 }

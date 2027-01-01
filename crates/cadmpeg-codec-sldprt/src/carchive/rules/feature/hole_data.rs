@@ -409,6 +409,15 @@ pub(super) fn skip_pitch(reader: &mut Reader<'_>) -> Res<()> {
     Ok(())
 }
 
+/// Steps past the range that an empty mark record of a hole can write before the data header.
+pub(super) fn skip_empty_mark_range(reader: &mut Reader<'_>) -> Res<()> {
+    if super::empty_mark_range_at(reader, reader.p) {
+        reader.skip(super::FILLET_RANGE_LEAD);
+        super::pmark_range(reader, 0, 0, 0)?;
+    }
+    Ok(())
+}
+
 pub(super) fn read_body_scope(reader: &mut Reader<'_>) -> Res<super::V> {
     use super::{isclass, ptrs, u32s, V};
 
