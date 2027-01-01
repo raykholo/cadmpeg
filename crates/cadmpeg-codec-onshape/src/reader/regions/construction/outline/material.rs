@@ -231,7 +231,7 @@ fn encloses(sides: &[Side], point: [f64; 2]) -> Option<bool> {
 }
 
 /// Whether the ray from `point` in the direction `ray` meets the loops an odd number of times; none
-/// where it runs through a corner.
+/// where it runs through a corner or touches an arc.
 fn crosses(sides: &[Side], point: [f64; 2], ray: f64) -> Option<bool> {
     let (sin, cos) = ray.sin_cos();
     // The ray is the first axis.
@@ -239,44 +239,44 @@ fn crosses(sides: &[Side], point: [f64; 2], ray: f64) -> Option<bool> {
         let [x, y] = [at[0] - point[0], at[1] - point[1]];
         [x * cos + y * sin, y * cos - x * sin]
     };
-    let mut inside = false;
+    let mut count = 0;
     for side in sides {
-        let ends = match side {
-            Side::Line(ends) => *ends,
+        match side {
+            Side::Line(ends) => {
+                let [a, b] = ends.map(turned);
+                if a[1].abs().min(b[1].abs()) <= NEAR {
+                    return None;
+                }
+                let at = a[0] - a[1] / (b[1] - a[1]) * (b[0] - a[0]);
+                count += usize::from((a[1] > 0.0) != (b[1] > 0.0) && at > 0.0);
+            }
             Side::Arc {
                 center,
                 radius,
                 from,
                 sweep,
             } => {
-                let round = super::gap(*center, point) < *radius;
-                if *sweep >= TAU {
-                    inside ^= round;
+                let [x, y] = turned(*center);
+                if (y.abs() - radius).abs() <= NEAR {
+                    return None;
+                }
+                if y.abs() > *radius {
                     continue;
                 }
-                // The chord of the arc, then the part between the chord and the arc.
-                let ends = [*from, from + sweep].map(|angle| {
-                    [
-                        center[0] + radius * angle.cos(),
-                        center[1] + radius * angle.sin(),
-                    ]
-                });
-                let [a, b] = ends;
-                // A counterclockwise arc runs on the right of its chord.
-                let left = (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
-                inside ^= round && left < 0.0;
-                ends
+                let half = (radius * radius - y * y).sqrt();
+                for out in [-half, half] {
+                    let along = ((-y).atan2(out) + ray - from).rem_euclid(TAU);
+                    let whole = *sweep >= TAU;
+                    let near = along.min(TAU - along).min((along - sweep).abs());
+                    if !whole && near * radius <= NEAR {
+                        return None;
+                    }
+                    count += usize::from((whole || along < *sweep) && x + out > 0.0);
+                }
             }
-        };
-        let [a, b] = ends.map(turned);
-        if a[1].abs().min(b[1].abs()) <= NEAR {
-            return None;
-        }
-        if (a[1] > 0.0) != (b[1] > 0.0) && a[0] - a[1] / (b[1] - a[1]) * (b[0] - a[0]) > 0.0 {
-            inside = !inside;
         }
     }
-    Some(inside)
+    Some(!count.is_multiple_of(2))
 }
 
 fn union(mut spans: Spans) -> Spans {
@@ -552,6 +552,28 @@ mod tests {
         assert_eq!(encloses(&sides, [0.5, 0.0]), Some(true));
         assert_eq!(encloses(&sides, [-3.0, 0.0]), Some(false));
         assert_eq!(encloses(&sides, [1.0, 1.0]), None);
+    }
+
+    #[test]
+    fn a_hole_in_two_arcs_holds_its_center_and_each_point_of_its_diameter() {
+        let arc = |radius, from, sweep| Side::Arc {
+            center: [0.3, 0.1],
+            radius,
+            from,
+            sweep,
+        };
+        let half = std::f64::consts::PI;
+        for from in [0.0, 0.7, -2.0] {
+            let ring = [
+                arc(3.0, 0.0, TAU),
+                arc(2.0, from, half),
+                arc(2.0, from + half, half),
+            ];
+            for along in [-2.5_f64, -1.0, 0.0, 1.0, 2.5] {
+                let point = [0.3 + along * from.cos(), 0.1 + along * from.sin()];
+                assert_eq!(encloses(&ring, point), Some(along.abs() > 2.0));
+            }
+        }
     }
 
     #[test]
