@@ -1416,14 +1416,10 @@ fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
         assert!(face.crossing_order_assumed, "{label}");
         assert_eq!(face.arc_sense == ArcSense::Assumed, clockwise, "{label}");
     }
-    // The part of the line inside the circle starts at its first crossing and ends at its second.
-    for end in [-1, 1] {
-        let part = bounded("cut", &[(&["cut", "round"], Some(1), end)], 1);
-        let face = face_beside(sketch(false), &[part]).unwrap();
-        assert_eq!(names(&face.region.outer), ["cut", "round"], "{end}");
-        assert!(face.crossing_order_assumed, "{end}");
-        let outside = bounded("cut", &[(&["cut", "round"], Some(0), end)], 1);
-        assert!(face_beside(sketch(false), &[outside]).is_err(), "{end}");
+    for (order, end) in [(0, -1), (0, 1), (1, -1), (1, 1)] {
+        let part = bounded("cut", &[(&["cut", "round"], Some(order), end)], 1);
+        let refusal = face_beside(sketch(false), &[part]).err().unwrap();
+        assert!(refusal.contains("on a sketch line"), "{refusal}");
     }
     let unordered = bounded("round", &[(&["round", "cut"], None, -1)], 1);
     let line_part = bounded("cut", &[(&["cut", "round"], None, -1)], 1);
