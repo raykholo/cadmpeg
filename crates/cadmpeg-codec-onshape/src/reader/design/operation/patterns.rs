@@ -139,10 +139,13 @@ fn seeds(
 /// Accounts for the rows that only another `patternType` than `kind` reads.
 pub(super) fn account_unused_seeds(source: &Source<'_>, kind: &str) {
     source.usage.account(match kind {
-        "PART" => &["faces", "instanceFunction", "fullFeaturePattern"],
-        "FACE" => &["entities", "instanceFunction", "fullFeaturePattern"],
+        "PART" => &["faces", "instanceFunction"],
+        "FACE" => &["entities", "instanceFunction"],
         _ => &["entities", "faces"],
     });
+    if kind != "FEATURE" {
+        source.usage.ignore_false(&["fullFeaturePattern"]);
+    }
     if source.tag("operationType").is_none_or(|tag| tag == "NEW") {
         source.usage.account(&["operationType", "defaultScope"]);
         if kind == "PART" {
