@@ -1533,7 +1533,8 @@ mod tests {
     #[test]
     fn an_up_to_face_tail_can_hold_its_last_flag_four_bytes_later() {
         let left = |tail: &str| {
-            let mut bytes = Vec::new();
+            // An offset of about 0.25, with which the start of the block reads as no small f64.
+            let mut bytes = vec![1, 0, 0, 0, 0, 0, 0xe0, 0x7f, 0, 0xd0, 0x3f];
             push_fields(&mut bytes, tail);
             push_fields(&mut bytes, NEXT);
             let classes = HashMap::from([(2, "moFromEndSpec_c".into())]);
@@ -1542,12 +1543,9 @@ mod tests {
                 Ok::<_, Stop>(bytes.len() - reader.p)
             })
         };
-        assert_eq!(left("01 00 00 f64:0.25 00*48 u32:1 00*8"), Ok(10));
-        assert_eq!(
-            left("01 00 00 f64:0.25 00*32 u32:1 00*16 u32:1 00*4"),
-            Ok(10)
-        );
-        assert!(left("01 00 00 f64:0.25 00*32 u32:7 00*16 u32:1 00*4").is_err());
+        assert_eq!(left("00*48 u32:1 00*8"), Ok(10));
+        assert_eq!(left("00*32 u32:1 00*16 u32:1 00*4"), Ok(10));
+        assert!(left("00*32 u32:7 00*16 u32:1 00*4").is_err());
     }
 
     /// The line of the direction, then at most eight zero bytes and u16 `3` before the header.
