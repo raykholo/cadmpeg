@@ -16,7 +16,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::shared::{
-    Alignment, Joint, JointConnector, JointKind, JointMotion, JointOffset, TangentContact,
+    Alignment, Bounds, Joint, JointConnector, JointKind, JointMotion, JointOffset, TangentContact,
     WidthMode,
 };
 use cadmpeg_ir::design::selection::{Anchor, Picks, Witness};
@@ -31,6 +31,9 @@ use cadmpeg_ir::scalar::{Length, UnitVector3};
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::CadIr;
 
+mod limits;
+
+use self::limits::{apply_limits, satisfied_by_existing, ExistingMotion, RangeMate};
 use crate::freedom::{left, Equation, Freed, Freedom};
 use crate::parts::{Assembly, Part};
 use crate::{joint_id, parts_of};
@@ -80,6 +83,8 @@ struct Hold {
     equations: Vec<Equation>,
     /// Whether the mate also states a range, or a value that is not read.
     open: bool,
+    /// The range that the mate states, when all its stated bounds resolve.
+    range: Option<RangeMate>,
 }
 
 /// A mate between two parts; `None` is the fixed world.
@@ -87,6 +92,8 @@ struct Mate<'ir> {
     feature: &'ir FeatureId,
     parts: [Option<usize>; 2],
     equations: Vec<Equation>,
+    open: bool,
+    range: Option<RangeMate>,
 }
 
 /// What [`solve`] adds and what it leaves out.
@@ -119,14 +126,37 @@ pub(crate) fn solve(
     let mut mates = Vec::new();
     let mut fixed = Vec::new();
     let mut moving = Vec::new();
+    let mut existing_motions = Vec::new();
     for feature in &ir.design.features {
         if let Some((joint, motion)) = applied_motion(feature) {
-            let joined = match motion {
-                JointMotion::Rigid => &mut fixed,
-                _ => &mut moving,
-            };
-            let pair = sides.of(feature, joint);
-            joined.extend(pair.map(|pair| pair.map(|side| part(&of, side.component))));
+            if let Some(joint_sides) = sides.of(feature, joint) {
+                let parts = joint_sides.each_ref().map(|side| part(&of, side.component));
+                match motion {
+                    JointMotion::Rigid => fixed.push(parts),
+                    _ => {
+                        moving.push(parts);
+                        if let JointKind::Motion { limits, .. } = &joint.kind {
+                            if let Some(frame) = sides
+                                .placement(joint_sides[0].component)
+                                .and_then(|place| place.compose(joint_sides[0].frame).ok())
+                                .and_then(|place| place.scaled_rigid(ROTATION_TOLERANCE))
+                                .and_then(|(rigid, _)| {
+                                    FrameValue::from_transform(&Transform::from(rigid))
+                                })
+                            {
+                                existing_motions.push(ExistingMotion {
+                                    parts,
+                                    feature,
+                                    joint,
+                                    motion,
+                                    limits,
+                                    frame,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
         }
         if !stated.contains(&feature.id) {
             continue;
@@ -185,13 +215,12 @@ pub(crate) fn solve(
             solved.unread.push(feature.id.clone());
             continue;
         };
-        if hold.open {
-            solved.open.push(feature.id.clone());
-        }
         mates.push(Mate {
             feature: &feature.id,
             parts: [first, second].map(|component| part(&of, component)),
             equations: hold.equations,
+            open: hold.open,
+            range: hold.range,
         });
     }
     let world = assembly.parts.len();
@@ -216,8 +245,9 @@ pub(crate) fn solve(
     let world_root = min_node[root(&mut slot_parents, world)];
     let ranks = ranks(world_root, jointed.chain(moving));
     let present: BTreeSet<&FeatureId> = ir.design.features.iter().map(|held| &held.id).collect();
+    let mut transferred = BTreeSet::new();
     for (pair, (pair_mates, freedom)) in pairs {
-        let Freedom::Joint(freed) = freedom else {
+        let Freedom::Joint(mut freed) = freedom else {
             let unnamed = pair_mates
                 .iter()
                 .map(|&index| &mates[index])
@@ -236,16 +266,48 @@ pub(crate) fn solve(
         // The index in the mate of the side that is the first of the joint. The
         // side nearer to the ground comes first, so that a tree of joints from
         // the ground holds each joint as it is stated.
-        let first = freed
+        let first_group_side = freed
             .first
             .unwrap_or_else(|| usize::from(ranks[&pair[1]] < ranks[&pair[0]]));
-        let first = usize::from((first == 1) != exchanged);
+        let conn0_group = pair[first_group_side];
+        let first = usize::from((first_group_side == 1) != exchanged);
         let ends =
             [first, 1 - first].map(|side| mate.parts[side].map(|index| &assembly.parts[index]));
+        let applied = apply_limits(&mut freed, &mates, &pair_mates, |open_mate| {
+            let side0_group = min_node[root(&mut slot_parents, node(open_mate.parts[0]))];
+            usize::from(side0_group == conn0_group)
+        });
         match between(&freed, ends) {
             Ok(joint) if present.contains(&joint.id) => {}
-            Ok(joint) => solved.joints.push(joint),
+            Ok(joint) => {
+                transferred.extend(applied);
+                solved.joints.push(joint);
+            }
             Err(bent) => solved.bent.extend(bent),
+        }
+    }
+    for (index, mate) in mates.iter().enumerate() {
+        if !mate.open || transferred.contains(&index) {
+            continue;
+        }
+        let satisfied = mate.range.as_ref().is_some_and(|range| {
+            let g0 = min_node[root(&mut slot_parents, node(mate.parts[0]))];
+            let g1 = min_node[root(&mut slot_parents, node(mate.parts[1]))];
+            if g0 == g1 {
+                return false;
+            }
+            existing_motions.iter().any(|existing| {
+                let eg0 = min_node[root(&mut slot_parents, node(existing.parts[0]))];
+                let eg1 = min_node[root(&mut slot_parents, node(existing.parts[1]))];
+                if ordered([eg0, eg1]) != ordered([g0, g1]) {
+                    return false;
+                }
+                let moving_side = usize::from(g0 == eg0);
+                satisfied_by_existing(ir, &sides, existing, range, moving_side)
+            })
+        });
+        if !satisfied {
+            solved.open.push(mate.feature.clone());
         }
     }
     Ok(solved)
@@ -888,7 +950,7 @@ impl Hold {
         if let JointKind::Width { pair, mode } = &joint.kind {
             hold.open = !matches!(mode, None | Some(WidthMode::Centered));
             let pair = [one(&pair[0])?.element, one(&pair[1])?.element];
-            hold.between(pair, &place(second)?)?;
+            hold.between(pair, &place(second)?, matches!(mode, Some(WidthMode::Free)))?;
             return Some(hold);
         }
         let sides = [one(first)?, one(second)?];
@@ -936,6 +998,12 @@ impl Hold {
                     sides[0].measured(sides[1], distance)?;
                 }
                 hold.apart(first, second)?;
+                if let Some(bounds) = limits
+                    .as_ref()
+                    .and_then(|bounds| resolved_bounds(bounds, length))
+                {
+                    hold.range = Some(RangeMate::Distance { sides, bounds });
+                }
             }
             JointKind::Tangent { contact } => {
                 if !sides[0].touch(sides[1], *contact)? {
@@ -957,6 +1025,17 @@ impl Hold {
                 let angle = angle.and_then(|angle| ir.dimension_value(angle).ok().flatten());
                 let (Some(angle), None) = (angle, limits) else {
                     hold.open = true;
+                    if let Some(bounds) = limits.as_ref().and_then(|bounds| {
+                        resolved_bounds(bounds, |angle| {
+                            Some(ir.dimension_value(angle).ok().flatten()?.get())
+                        })
+                    }) {
+                        hold.range = Some(RangeMate::Angle {
+                            ways,
+                            alignment: joint.alignment.clone(),
+                            bounds,
+                        });
+                    }
                     return Some(hold);
                 };
                 turned(ways, angle.get())?;
@@ -1114,8 +1193,9 @@ impl Hold {
         Some(())
     }
 
-    /// Holds the sides of `tab` in the middle between two planes.
-    fn between(&mut self, pair: [Element; 2], tab: &[Side]) -> Option<()> {
+    /// Holds the sides of `tab` in the middle between two planes, or records
+    /// the free travel range along the wall normal when `free` is true.
+    fn between(&mut self, pair: [Element; 2], tab: &[Side], free: bool) -> Option<()> {
         let [Element::Plane(wall, normal), Element::Plane(opposite, other)] = pair else {
             return None;
         };
@@ -1127,14 +1207,24 @@ impl Hold {
         let mut middle = 0.0;
         let mut count = 0.0;
         let mut on_tab = None;
+        let mut elements = Vec::new();
+        let mut tab_span: Option<[f64; 2]> = Some([f64::INFINITY, f64::NEG_INFINITY]);
         for side in tab {
             let (Element::Plane(at, _) | Element::Line(at, _)) = side.element else {
                 return None;
             };
             self.along(pair[0], side.element)?;
             count += 1.0;
-            middle += (across(at) - middle) / count;
+            let pos = across(at);
+            middle += (pos - middle) / count;
             on_tab.get_or_insert(at);
+            elements.push(side.element);
+            if let (Some([lo, hi]), Some(radius)) = (tab_span.as_mut(), side.radius()) {
+                *lo = lo.min(pos - radius);
+                *hi = hi.max(pos + radius);
+            } else {
+                tab_span = None;
+            }
         }
         let on_tab = on_tab?;
         if !self.open {
@@ -1146,9 +1236,46 @@ impl Hold {
                 on: 1,
                 normal,
             });
+        } else if free {
+            if let Some([tab_lo, tab_hi]) = tab_span {
+                let wall_span = across(opposite);
+                let wall_lo = 0.0_f64.min(wall_span);
+                let wall_hi = 0.0_f64.max(wall_span);
+                if tab_lo >= wall_lo - TOUCHING && tab_hi <= wall_hi + TOUCHING {
+                    let lo = wall_lo - tab_lo;
+                    let hi = wall_hi - tab_hi;
+                    if lo <= hi + TOUCHING {
+                        self.range = Some(RangeMate::WidthFree {
+                            normal,
+                            elements,
+                            bounds: [lo, hi],
+                        });
+                    }
+                }
+            }
         }
         Some(())
     }
+}
+
+/// Resolves every stated bound of `bounds` through `resolve`. Returns `None`
+/// if no bound is stated or if any stated bound cannot be resolved.
+fn resolved_bounds<Q>(
+    bounds: &Bounds<Q>,
+    resolve: impl Fn(&Dimension<Q>) -> Option<f64>,
+) -> Option<[Option<f64>; 2]> {
+    let one = |bound: Option<&Dimension<Q>>| -> Option<Option<f64>> {
+        match bound {
+            None => Some(None),
+            Some(dimension) => {
+                let resolved = resolve(dimension)?;
+                resolved.is_finite().then_some(Some(resolved))
+            }
+        }
+    };
+    let min = one(bounds.min.as_ref())?;
+    let max = one(bounds.max.as_ref())?;
+    (min.is_some() || max.is_some()).then_some([min, max])
 }
 
 fn are_parallel([first, second]: [UnitVector3; 2]) -> bool {
@@ -1378,6 +1505,8 @@ mod tests {
                     feature,
                     parts: [pick_part(first), pick_part(second)],
                     equations,
+                    open: false,
+                    range: None,
                 });
             }
             let moving: Vec<[Option<usize>; 2]> = (0..moving_count)

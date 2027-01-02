@@ -10,7 +10,7 @@ use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId, SpatialSketchId};
 use cadmpeg_ir::design::ops::sketch::{Planar, PlanarCurve, SketchEntity};
 use cadmpeg_ir::design::selection::{Anchor, OrderedSelection, PickTarget, Picked, SketchRegion};
 use cadmpeg_ir::geometry::nurbs::NurbsSurface;
@@ -19,6 +19,7 @@ use cadmpeg_ir::ids::{FaceId, SurfaceId};
 use cadmpeg_ir::scalar::FinitePoint2;
 use cadmpeg_ir::topology::Face;
 
+use super::copied::Copied;
 use super::names::Names;
 use super::parameters::Entries;
 use super::profile_check::contours::{chosen_curves, chosen_regions, open, NamedRegion};
@@ -38,6 +39,11 @@ pub(super) struct Context<'a> {
     pub(super) order: HashMap<FeatureId, usize>,
     pub(super) named: RefCell<Vec<(FeatureId, FeatureId)>>,
     pub(super) sketch_of: HashMap<FeatureId, SketchId>,
+    pub(super) spatial_of: HashMap<FeatureId, SpatialSketchId>,
+    /// The sketches that the configuration holds as copies of its own.
+    pub(super) copied: Copied,
+    /// The chain identifier of each curve record.
+    pub(super) chain_identifiers: HashMap<String, u32>,
     pub(super) sketch_aliases: HashMap<FeatureId, FeatureId>,
     /// The feature of the timeline that draws in one configuration the sketch of an owner outside
     /// the timeline.

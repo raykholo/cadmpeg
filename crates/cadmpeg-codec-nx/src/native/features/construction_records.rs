@@ -35,7 +35,6 @@ use crate::container::Container;
 use crate::native::om::{ExpressionDeclaration, ParameterFormula};
 use crate::native::segments::SegmentBodyBinding;
 use crate::om::compact::LocatedCompactIndex;
-use crate::om::delete_references::DeleteReferences;
 use cadmpeg_core::CodecError;
 use std::collections::BTreeSet;
 
@@ -452,8 +451,10 @@ pub(in crate::native) fn is_delete_stand_in(
     types: &[crate::om::TypeDefinition<'_>],
     record: crate::om::operation_record::OperationRecord<'_>,
 ) -> bool {
-    let class = DeleteReferences::read(record.payload_view())
-        .and_then(|references| std::num::NonZeroU8::new(references.control()))
+    // The payload starts with the class of the parameter object.
+    let class = record.payload().first();
+    let class = class
+        .and_then(|class| std::num::NonZeroU8::new(*class))
         .and_then(|index| class_declared_once(types, index));
     record.label().value == "DELETE"
         && class == Some("UGS::CM_STUB_PARMS")

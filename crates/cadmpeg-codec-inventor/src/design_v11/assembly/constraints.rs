@@ -29,7 +29,7 @@ use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
 use cadmpeg_ir::design::names::NativeName;
 use cadmpeg_ir::design::ops::shared::{
-    Alignment, Joint, JointConnector, JointKind, JointMotion, JointOffset,
+    Alignment, Bounds, Joint, JointConnector, JointKind, JointMotion, JointOffset,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::selection::{
@@ -48,8 +48,8 @@ use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::CadIr;
 
 use crate::assembly::constraints::{
-    ConstraintNode, ConstraintSide, EXPLICIT_REFERENCE_FLAG, JOINT_OPPOSED_BIT, KIND_ANGLE,
-    KIND_CYLINDRICAL, KIND_FLUSH, KIND_INSERT, KIND_MATE, KIND_PROJECTED, KIND_RIGID,
+    AssemblyParameter, ConstraintNode, ConstraintSide, EXPLICIT_REFERENCE_FLAG, JOINT_OPPOSED_BIT,
+    KIND_ANGLE, KIND_CYLINDRICAL, KIND_FLUSH, KIND_INSERT, KIND_MATE, KIND_PROJECTED, KIND_RIGID,
     KIND_ROTATIONAL, OPPOSED_OR_UNDIRECTED_FLAG, ROLE_ANGLE, ROLE_LENGTH,
 };
 use crate::compact_matrix::CompactMatrix;
@@ -264,17 +264,21 @@ fn project_joint(
         )
         .into());
     };
-    if node.has_limits() {
-        return Err(Rejection::new(
-            InventorLossCode::AssemblyConstraintLimitsNative,
-            "the constraint stores limit parameters",
-        )
-        .into());
-    }
     if node.flags & EXPLICIT_REFERENCE_FLAG != 0 {
+        if node.has_limits() {
+            return Err(
+                limits_native("an explicit-reference angle stores limit parameters").into(),
+            );
+        }
         return explicit_angle(occurrences, root, node);
     }
+    if (kind.frames() || kind == ProjectedKind::Insert) && node.has_limits() {
+        return Err(limits_native("the constraint stores limit parameters").into());
+    }
     if node.sides.len() != 2 {
+        if node.has_limits() {
+            return Err(limits_native("the constraint stores limit parameters").into());
+        }
         return Err(
             operands_native(format!("the constraint lists {} sides", node.sides.len())).into(),
         );
@@ -287,9 +291,13 @@ fn project_joint(
     } else {
         ROLE_LENGTH
     };
-    let Some(value) = node.value(unit) else {
+    let limits = node
+        .limit_bounds(unit)
+        .map_err(|reason| Failure::Reject(limits_native(reason)))?;
+    let value = node.value(unit);
+    if limits.is_none() && value.is_none() {
         return Err(operands_native("the constraint stores no value parameter of its unit").into());
-    };
+    }
     let mut connectors = Vec::new();
     let mut placed = Vec::new();
     for (position, side) in node.sides.iter().enumerate() {
@@ -309,17 +317,23 @@ fn project_joint(
         .try_into()
         .map_err(|_| Failure::Reject(operands_native("the constraint does not list two sides")))?;
     let (joint_kind, alignment, swap) = match kind {
-        ProjectedKind::Mate => mate_pair(node, &placed, value.value)?,
+        ProjectedKind::Mate => mate_pair(node, &placed, value, limits)?,
         ProjectedKind::Flush => {
-            let (joint_kind, alignment) = plane_pair(node, &placed, value.value, true)?;
+            let (joint_kind, alignment) = plane_pair(node, &placed, value, limits, true)?;
             (joint_kind, alignment, false)
         }
         ProjectedKind::Insert => {
+            let Some(value) = value else {
+                return Err(operands_native(
+                    "the constraint stores no value parameter of its unit",
+                )
+                .into());
+            };
             let (joint_kind, alignment) = insert_pair(node, &placed, value.value)?;
             (joint_kind, alignment, false)
         }
         ProjectedKind::Angle => {
-            let (joint_kind, alignment) = angle_pair(node, &placed, value.value)?;
+            let (joint_kind, alignment) = angle_pair(node, &placed, value, limits)?;
             (joint_kind, alignment, false)
         }
         ProjectedKind::Rotational | ProjectedKind::Rigid | ProjectedKind::Cylindrical => {
@@ -567,21 +581,31 @@ fn direction_value(direction: [f64; 3]) -> Result<UnitVector3, String> {
 fn mate_pair(
     node: &ConstraintNode<'_>,
     placed: &[SidePlacement<'_>; 2],
-    value: f64,
+    value: Option<&AssemblyParameter>,
+    limits: Option<[Option<&AssemblyParameter>; 2]>,
 ) -> Result<(JointKind, Option<Alignment>, bool), Failure> {
     let [first, second] = placed;
     match (&first.0.geometry, &second.0.geometry) {
         (GeometryCopy::Plane { .. }, GeometryCopy::Plane { .. }) => {
-            let (kind, alignment) = plane_pair(node, placed, value, false)?;
+            let (kind, alignment) = plane_pair(node, placed, value, limits, false)?;
             Ok((kind, alignment, false))
         }
         (GeometryCopy::Line { .. }, GeometryCopy::Line { .. }) => {
-            let (kind, alignment) = line_pair(node, placed, value)?;
+            if limits.is_some() {
+                return Err(limits_native("a line mate stores limit parameters").into());
+            }
+            let Some(value) = value else {
+                return Err(operands_native(
+                    "the constraint stores no value parameter of its unit",
+                )
+                .into());
+            };
+            let (kind, alignment) = line_pair(node, placed, value.value)?;
             Ok((kind, alignment, false))
         }
         (GeometryCopy::Line { .. }, GeometryCopy::Plane { .. })
         | (GeometryCopy::Plane { .. }, GeometryCopy::Line { .. }) => {
-            line_plane_pair(node, placed, value)
+            line_plane_pair(node, placed, value, limits)
         }
         _ => Err(wrong_sides("a mate", placed).into()),
     }
@@ -590,7 +614,8 @@ fn mate_pair(
 fn line_plane_pair(
     node: &ConstraintNode<'_>,
     placed: &[SidePlacement<'_>; 2],
-    value: f64,
+    value: Option<&AssemblyParameter>,
+    limits: Option<[Option<&AssemblyParameter>; 2]>,
 ) -> Result<(JointKind, Option<Alignment>, bool), Failure> {
     let [first, second] = placed;
     if first.0.path.len() > 1 || second.0.path.len() > 1 {
@@ -599,15 +624,35 @@ fn line_plane_pair(
         );
     }
     let plane_second = matches!(first.0.geometry, GeometryCopy::Line { .. });
-    if !node.suppressed() {
-        let (plane, line) = if plane_second {
-            (*second, *first)
-        } else {
-            (*first, *second)
-        };
-        verify_line_plane(plane, line, value)?;
+    let (plane, line) = if plane_second {
+        (*second, *first)
+    } else {
+        (*first, *second)
+    };
+    if let Some(raw_limits) = limits {
+        let (bounds, range) = length_limits(raw_limits)?;
+        if !node.suppressed() {
+            verify_line_plane_range(plane, line, range)?;
+        }
+        let distance = value
+            .map(|parameter| finite_offset(parameter.value).map(Dimension::Literal))
+            .transpose()?;
+        return Ok((
+            JointKind::Distance {
+                distance,
+                limits: Some(bounds),
+            },
+            None,
+            plane_second,
+        ));
     }
-    let offset = finite_offset(value)?;
+    let Some(value) = value else {
+        return Err(operands_native("the constraint stores no value parameter of its unit").into());
+    };
+    if !node.suppressed() {
+        verify_line_plane(plane, line, value.value)?;
+    }
+    let offset = finite_offset(value.value)?;
     Ok((
         JointKind::Coincident {
             offset: Some(Dimension::Literal(offset)),
@@ -717,6 +762,52 @@ fn operands_native(reason: impl Into<String>) -> Rejection {
     Rejection::new(InventorLossCode::AssemblyConstraintOperandsNative, reason)
 }
 
+fn limits_native(reason: impl Into<String>) -> Rejection {
+    Rejection::new(InventorLossCode::AssemblyConstraintLimitsNative, reason)
+}
+
+fn length_limits(
+    raw: [Option<&AssemblyParameter>; 2],
+) -> Result<(Bounds<Length>, [Option<Length>; 2]), Failure> {
+    let min = raw[0]
+        .map(|param| {
+            Length::new(param.value * MM_PER_CM)
+                .ok_or_else(|| limits_native("the lower limit is not finite"))
+        })
+        .transpose()?;
+    let max = raw[1]
+        .map(|param| {
+            Length::new(param.value * MM_PER_CM)
+                .ok_or_else(|| limits_native("the upper limit is not finite"))
+        })
+        .transpose()?;
+    let bounds = Bounds::literal(min, max)
+        .map_err(|_| limits_native("the constraint lower limit exceeds its upper limit"))?
+        .ok_or_else(|| limits_native("the constraint stores no limit bounds"))?;
+    Ok((bounds, [min, max]))
+}
+
+fn angle_limits(
+    raw: [Option<&AssemblyParameter>; 2],
+) -> Result<(Bounds<Angle>, [Option<Angle>; 2]), Failure> {
+    let bound = |param: &AssemblyParameter, label: &str| -> Result<Angle, Rejection> {
+        let value = param.value;
+        if !(-EPS_EXACT..=std::f64::consts::PI + EPS_EXACT).contains(&value) {
+            return Err(limits_native(format!(
+                "the {label} limit {value} rad is outside [0, pi]"
+            )));
+        }
+        Angle::new(value.clamp(0.0, std::f64::consts::PI))
+            .ok_or_else(|| limits_native(format!("the {label} limit is not finite")))
+    };
+    let min = raw[0].map(|param| bound(param, "lower")).transpose()?;
+    let max = raw[1].map(|param| bound(param, "upper")).transpose()?;
+    let bounds = Bounds::literal(min, max)
+        .map_err(|_| limits_native("the constraint lower limit exceeds its upper limit"))?
+        .ok_or_else(|| limits_native("the constraint stores no limit bounds"))?;
+    Ok((bounds, [min, max]))
+}
+
 fn wrong_sides(constraint: &str, [first, second]: &[SidePlacement<'_>; 2]) -> Rejection {
     operands_native(format!(
         "{constraint} lists {} and {} sides",
@@ -769,7 +860,8 @@ fn verify_pair(
 fn plane_pair(
     node: &ConstraintNode<'_>,
     placed: &[SidePlacement<'_>; 2],
-    value: f64,
+    value: Option<&AssemblyParameter>,
+    limits: Option<[Option<&AssemblyParameter>; 2]>,
     flush: bool,
 ) -> Result<(JointKind, Option<Alignment>), Failure> {
     let constraint = if flush { "a flush" } else { "a mate" };
@@ -777,10 +869,32 @@ fn plane_pair(
         (&placed[0].0.geometry, &placed[1].0.geometry),
         (GeometryCopy::Plane { .. }, GeometryCopy::Plane { .. })
     );
+    if let Some(raw_limits) = limits {
+        if !sides_match {
+            return Err(wrong_sides(constraint, placed).into());
+        }
+        let (bounds, range) = length_limits(raw_limits)?;
+        if !node.suppressed() {
+            verify_planes_range(placed[0], placed[1], range, flush)?;
+        }
+        let distance = value
+            .map(|parameter| finite_offset(parameter.value).map(Dimension::Literal))
+            .transpose()?;
+        return Ok((
+            JointKind::Distance {
+                distance,
+                limits: Some(bounds),
+            },
+            Some(alignment(flush)),
+        ));
+    }
+    let Some(value) = value else {
+        return Err(operands_native("the constraint stores no value parameter of its unit").into());
+    };
     verify_pair(node, placed, constraint, sides_match, |first, second| {
-        verify_planes(first, second, value, flush)
+        verify_planes(first, second, value.value, flush)
     })?;
-    let offset = finite_offset(value)?;
+    let offset = finite_offset(value.value)?;
     Ok((
         JointKind::Coincident {
             offset: Some(Dimension::Literal(offset)),
@@ -814,7 +928,8 @@ fn insert_pair(
 fn angle_pair(
     node: &ConstraintNode<'_>,
     placed: &[SidePlacement<'_>; 2],
-    value: f64,
+    value: Option<&AssemblyParameter>,
+    limits: Option<[Option<&AssemblyParameter>; 2]>,
 ) -> Result<(JointKind, Option<Alignment>), Failure> {
     let sides_match = matches!(
         (&placed[0].0.geometry, &placed[1].0.geometry),
@@ -826,16 +941,34 @@ fn angle_pair(
     if !sides_match {
         return Err(wrong_sides("an angle", placed).into());
     }
-    check_half_turn(value)?;
+    let undirected = node.flags & OPPOSED_OR_UNDIRECTED_FLAG != 0;
+    if let Some(raw_limits) = limits {
+        let (bounds, range) = angle_limits(raw_limits)?;
+        if !node.suppressed() {
+            verify_directions_range(placed[0], placed[1], range, undirected)?;
+        }
+        let angle = value
+            .map(|parameter| {
+                check_half_turn(parameter.value)?;
+                finite_angle(parameter.value).map(Dimension::Literal)
+            })
+            .transpose()?;
+        return Ok((
+            JointKind::Angle {
+                angle,
+                limits: Some(bounds),
+            },
+            None,
+        ));
+    }
+    let Some(value) = value else {
+        return Err(operands_native("the constraint stores no value parameter of its unit").into());
+    };
+    check_half_turn(value.value)?;
     verify_pair(node, placed, "an angle", true, |first, second| {
-        verify_directions(
-            first,
-            second,
-            value,
-            node.flags & OPPOSED_OR_UNDIRECTED_FLAG != 0,
-        )
+        verify_directions(first, second, value.value, undirected)
     })?;
-    let angle = finite_angle(value)?;
+    let angle = finite_angle(value.value)?;
     Ok((
         JointKind::Angle {
             angle: Some(Dimension::Literal(angle)),
@@ -1003,12 +1136,23 @@ fn at_distance(held: f64, wanted: f64) -> bool {
     held.is_finite() && (held - wanted).abs() <= OFFSET_TOLERANCE
 }
 
-fn verify_planes(
+fn within_offset(held: f64, [min, max]: [Option<Length>; 2]) -> bool {
+    held.is_finite()
+        && min.is_none_or(|lo| held >= lo.get() - OFFSET_TOLERANCE)
+        && max.is_none_or(|hi| held <= hi.get() + OFFSET_TOLERANCE)
+}
+
+fn within_angle(held: f64, [min, max]: [Option<Angle>; 2]) -> bool {
+    held.is_finite()
+        && min.is_none_or(|lo| held >= lo.get() - SENSE_TOLERANCE)
+        && max.is_none_or(|hi| held <= hi.get() + SENSE_TOLERANCE)
+}
+
+fn placed_planes_offset(
     first: SidePlacement<'_>,
     second: SidePlacement<'_>,
-    value: f64,
     flush: bool,
-) -> Result<(), Failure> {
+) -> Result<f64, Failure> {
     let (first, second) = (
         placed_axis(first, PlacedAxisKind::Plane)?,
         placed_axis(second, PlacedAxisKind::Plane)?,
@@ -1023,6 +1167,16 @@ fn verify_planes(
     else {
         return Err(wrong_sense("normals", first.1, second.1, wanted));
     };
+    Ok(offset)
+}
+
+fn verify_planes(
+    first: SidePlacement<'_>,
+    second: SidePlacement<'_>,
+    value: f64,
+    flush: bool,
+) -> Result<(), Failure> {
+    let offset = placed_planes_offset(first, second, flush)?;
     if !at_distance(offset, value * MM_PER_CM) {
         return Err(not_satisfied(format!(
             "the placed planes are {offset:.6} mm apart, the constraint states {}",
@@ -1032,11 +1186,25 @@ fn verify_planes(
     Ok(())
 }
 
-fn verify_line_plane(
+fn verify_planes_range(
+    first: SidePlacement<'_>,
+    second: SidePlacement<'_>,
+    range: [Option<Length>; 2],
+    flush: bool,
+) -> Result<(), Failure> {
+    let offset = placed_planes_offset(first, second, flush)?;
+    if !within_offset(offset, range) {
+        return Err(not_satisfied(format!(
+            "the placed planes are {offset:.6} mm apart, outside the stated limits"
+        )));
+    }
+    Ok(())
+}
+
+fn placed_line_plane_offset(
     plane: SidePlacement<'_>,
     line: SidePlacement<'_>,
-    value: f64,
-) -> Result<(), Failure> {
+) -> Result<f64, Failure> {
     let (origin, normal) = placed_axis(plane, PlacedAxisKind::Plane)?;
     let (point, direction) = placed_axis(line, PlacedAxisKind::Line)?;
     if direction.as_raw().dot(*normal.as_raw()).abs() > PARALLEL_SINE {
@@ -1044,11 +1212,33 @@ fn verify_line_plane(
             "the placed line is not parallel to the plane".to_owned(),
         ));
     }
-    let signed = point.vector_from(origin).dot(*normal.as_raw());
+    Ok(point.vector_from(origin).dot(*normal.as_raw()))
+}
+
+fn verify_line_plane(
+    plane: SidePlacement<'_>,
+    line: SidePlacement<'_>,
+    value: f64,
+) -> Result<(), Failure> {
+    let signed = placed_line_plane_offset(plane, line)?;
     if !at_distance(signed, value * MM_PER_CM) {
         return Err(not_satisfied(format!(
             "the placed line is {signed:.6} mm from the plane, the constraint states {}",
             value * MM_PER_CM
+        )));
+    }
+    Ok(())
+}
+
+fn verify_line_plane_range(
+    plane: SidePlacement<'_>,
+    line: SidePlacement<'_>,
+    range: [Option<Length>; 2],
+) -> Result<(), Failure> {
+    let signed = placed_line_plane_offset(plane, line)?;
+    if !within_offset(signed, range) {
+        return Err(not_satisfied(format!(
+            "the placed line is {signed:.6} mm from the plane, outside the stated limits"
         )));
     }
     Ok(())
@@ -1122,12 +1312,10 @@ fn verify_circles(
     Ok(())
 }
 
-fn verify_directions(
+fn placed_directions_angle(
     first: SidePlacement<'_>,
     second: SidePlacement<'_>,
-    value: f64,
-    undirected: bool,
-) -> Result<(), Failure> {
+) -> Result<f64, Failure> {
     let direction1 = UnitVector3::normalized(placed_direction_of(first)?.into());
     let direction2 = UnitVector3::normalized(placed_direction_of(second)?.into());
     let (Some(direction1), Some(direction2)) = (direction1, direction2) else {
@@ -1136,13 +1324,39 @@ fn verify_directions(
         ));
     };
     let cosine = direction1.as_raw().dot(*direction2.as_raw());
-    let held = cosine.clamp(-1.0, 1.0).acos();
+    Ok(cosine.clamp(-1.0, 1.0).acos())
+}
+
+fn verify_directions(
+    first: SidePlacement<'_>,
+    second: SidePlacement<'_>,
+    value: f64,
+    undirected: bool,
+) -> Result<(), Failure> {
+    let held = placed_directions_angle(first, second)?;
     let wanted = value.abs();
     let matched = (held - wanted).abs() <= SENSE_TOLERANCE
         || (undirected && (held - (std::f64::consts::PI - wanted)).abs() <= SENSE_TOLERANCE);
     if !matched {
         return Err(not_satisfied(format!(
             "the placed directions are {held:.6} rad apart, the constraint states {wanted:.6}"
+        )));
+    }
+    Ok(())
+}
+
+fn verify_directions_range(
+    first: SidePlacement<'_>,
+    second: SidePlacement<'_>,
+    range: [Option<Angle>; 2],
+    undirected: bool,
+) -> Result<(), Failure> {
+    let held = placed_directions_angle(first, second)?;
+    let matched = within_angle(held, range)
+        || (undirected && within_angle(std::f64::consts::PI - held, range));
+    if !matched {
+        return Err(not_satisfied(format!(
+            "the placed directions are {held:.6} rad apart, outside the stated limits"
         )));
     }
     Ok(())
@@ -1505,7 +1719,8 @@ fn placed_frame(side: (&ConstraintSide<'_>, Option<Transform>)) -> Result<Placed
 mod tests {
     use super::*;
     use crate::assembly::constraints::{
-        AssemblyParameter, ParameterHolder, SUPPRESSED_FLAG, TURNED_FIRST_FLAG, TURNED_SECOND_FLAG,
+        AssemblyParameter, ParameterHolder, ROLE_LOWER, ROLE_UPPER, SUPPRESSED_FLAG,
+        TURNED_FIRST_FLAG, TURNED_SECOND_FLAG,
     };
     use cadmpeg_core::decode::{DecodeArena, DecodePolicy, View};
     use cadmpeg_ir::design::construction::{ConstructionInput, InputReference};
@@ -2459,6 +2674,290 @@ mod tests {
             Some(Dimension::Literal(Length::new(-10.0).expect("length")))
         );
         assert_eq!(offset.angle, None);
+        assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
+    }
+
+    fn limit_holder(role_kind: u16, unit: u16, value: f64) -> ParameterHolder {
+        ParameterHolder {
+            role: (role_kind << 8) | unit,
+            parameter: AssemblyParameter {
+                name: "L".to_owned(),
+                nominal: value,
+                value,
+                unit_reference: 0,
+                formula_reference: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn limited_mate_and_flush_project_distance_joints_with_bounds() {
+        // Mate plane-plane placed at 0.2 cm (2 mm) with resting value 0.0 and limits [0.0, 0.5] cm.
+        let mut mate = node(KIND_MATE, TURNED_SECOND_FLAG, 0.0);
+        mate.sides[1].geometry = GeometryCopy::Plane {
+            origin: [0.0, 0.0, 0.2],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        mate.holders
+            .push(limit_holder(ROLE_LOWER, ROLE_LENGTH, 0.0));
+        mate.holders
+            .push(limit_holder(ROLE_UPPER, ROLE_LENGTH, 0.5));
+        let (ir, losses) = project_nodes(&[mate]);
+        assert!(losses.is_empty(), "{losses:?}");
+        assert_eq!(ir.design.features.len(), 1);
+        let FeatureOperation::Joint(joint) = &ir.design.features[0].definition.operation else {
+            panic!("joint expected");
+        };
+        assert_eq!(joint.alignment, Some(Alignment::Opposed));
+        let JointKind::Distance {
+            distance: Some(Dimension::Literal(rest)),
+            limits: Some(bounds),
+        } = &joint.kind
+        else {
+            panic!("distance joint with limits expected, got {:?}", joint.kind);
+        };
+        assert!((rest.get() - 0.0).abs() < 1e-9);
+        assert_eq!(
+            bounds.min,
+            Some(Dimension::Literal(Length::new(0.0).expect("length")))
+        );
+        assert_eq!(
+            bounds.max,
+            Some(Dimension::Literal(Length::new(5.0).expect("length")))
+        );
+        assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
+
+        // Flush plane-plane with signed limits [-1.0, 2.0] cm and no value parameter.
+        let mut flush = node(KIND_FLUSH, 0, 0.0);
+        flush.sides[1].geometry = GeometryCopy::Plane {
+            origin: [0.0, 0.0, -0.5],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        flush.holders = vec![
+            limit_holder(ROLE_LOWER, ROLE_LENGTH, -1.0),
+            limit_holder(ROLE_UPPER, ROLE_LENGTH, 2.0),
+        ];
+        let (ir, losses) = project_nodes(&[flush]);
+        assert!(losses.is_empty(), "{losses:?}");
+        let FeatureOperation::Joint(joint) = &ir.design.features[0].definition.operation else {
+            panic!("joint expected");
+        };
+        assert_eq!(joint.alignment, Some(Alignment::Aligned));
+        let JointKind::Distance {
+            distance: None,
+            limits: Some(bounds),
+        } = &joint.kind
+        else {
+            panic!("distance joint with limits expected, got {:?}", joint.kind);
+        };
+        assert_eq!(
+            bounds.min,
+            Some(Dimension::Literal(Length::new(-10.0).expect("length")))
+        );
+        assert_eq!(
+            bounds.max,
+            Some(Dimension::Literal(Length::new(20.0).expect("length")))
+        );
+        assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
+
+        // Out-of-range placement charges constraint-not-satisfied.
+        let mut outside = node(KIND_MATE, TURNED_SECOND_FLAG, 0.0);
+        outside.sides[1].geometry = GeometryCopy::Plane {
+            origin: [0.0, 0.0, 0.8],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        outside
+            .holders
+            .push(limit_holder(ROLE_LOWER, ROLE_LENGTH, 0.0));
+        outside
+            .holders
+            .push(limit_holder(ROLE_UPPER, ROLE_LENGTH, 0.5));
+        let (ir, losses) = project_nodes(&[outside]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-not-satisfied"));
+
+        // Reversed limits charge constraint-limits-native.
+        let mut reversed = node(KIND_MATE, TURNED_SECOND_FLAG, 0.0);
+        reversed
+            .holders
+            .push(limit_holder(ROLE_LOWER, ROLE_LENGTH, 0.5));
+        reversed
+            .holders
+            .push(limit_holder(ROLE_UPPER, ROLE_LENGTH, 0.1));
+        let (ir, losses) = project_nodes(&[reversed]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-limits-native"));
+    }
+
+    #[test]
+    fn limited_line_plane_and_angle_project_and_unsupported_limits_stay_native() {
+        // Line-plane mate with one-sided upper limit 0.5 cm, line placed at z = 0.2 cm.
+        let line = ConstraintSide {
+            geometry: GeometryCopy::Line {
+                point: [0.0, 0.0, 0.2],
+                direction: [1.0, 0.0, 0.0],
+            },
+            ..line_side(2)
+        };
+        let mut lp = line_node(KIND_MATE, 0, 0.0);
+        lp.sides = vec![line, plane_side(1)];
+        lp.holders = vec![limit_holder(ROLE_UPPER, ROLE_LENGTH, 0.5)];
+        let (ir, losses) = project_nodes(&[lp]);
+        assert!(losses.is_empty(), "{losses:?}");
+        let FeatureOperation::Joint(joint) = &ir.design.features[0].definition.operation else {
+            panic!("joint expected");
+        };
+        assert!(matches!(joint.connectors[0], JointConnector::Plane(_)));
+        assert!(matches!(joint.connectors[1], JointConnector::Axis(_)));
+        let JointKind::Distance {
+            distance: None,
+            limits: Some(bounds),
+        } = &joint.kind
+        else {
+            panic!("distance joint expected, got {:?}", joint.kind);
+        };
+        assert_eq!(bounds.min, None);
+        assert_eq!(
+            bounds.max,
+            Some(Dimension::Literal(Length::new(5.0).expect("length")))
+        );
+        assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
+
+        // 2-side Angle at 30 deg with limits [0, 90] deg.
+        let mut ang = angle_node(0, 0.0, [1.0, 0.0, 0.0], [0.75_f64.sqrt(), 0.5, 0.0]);
+        ang.holders.push(limit_holder(ROLE_LOWER, ROLE_ANGLE, 0.0));
+        ang.holders.push(limit_holder(
+            ROLE_UPPER,
+            ROLE_ANGLE,
+            std::f64::consts::FRAC_PI_2,
+        ));
+        let (ir, losses) = project_nodes(&[ang]);
+        assert!(losses.is_empty(), "{losses:?}");
+        let FeatureOperation::Joint(joint) = &ir.design.features[0].definition.operation else {
+            panic!("joint expected");
+        };
+        let JointKind::Angle {
+            limits: Some(bounds),
+            ..
+        } = &joint.kind
+        else {
+            panic!("angle joint with limits expected, got {:?}", joint.kind);
+        };
+        assert_eq!(
+            bounds.min,
+            Some(Dimension::Literal(Angle::new(0.0).expect("angle")))
+        );
+        assert_eq!(
+            bounds.max,
+            Some(Dimension::Literal(
+                Angle::new(std::f64::consts::FRAC_PI_2).expect("angle")
+            ))
+        );
+        assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
+
+        // Negative angle bound stays native.
+        let mut neg_ang = angle_node(0, 0.0, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        neg_ang
+            .holders
+            .push(limit_holder(ROLE_LOWER, ROLE_ANGLE, -0.5));
+        neg_ang
+            .holders
+            .push(limit_holder(ROLE_UPPER, ROLE_ANGLE, 0.5));
+        let (ir, losses) = project_nodes(&[neg_ang]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-limits-native"));
+
+        // Explicit-reference 3-side angle with limits stays native.
+        let mut exp = explicit_node(
+            std::f64::consts::FRAC_PI_2,
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        );
+        exp.holders.push(limit_holder(ROLE_LOWER, ROLE_ANGLE, 0.0));
+        exp.holders
+            .push(limit_holder(ROLE_UPPER, ROLE_ANGLE, std::f64::consts::PI));
+        let (ir, losses) = project_nodes(&[exp]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-limits-native"));
+
+        // Frame joint (rotational) with limits stays native.
+        let mut rot = frame_node(
+            KIND_ROTATIONAL,
+            0.0,
+            vec![
+                frame_side(vec![1], [0.0, 0.0, 0.0]),
+                frame_side(vec![2], [0.0, 0.0, 0.0]),
+            ],
+        );
+        rot.holders.push(limit_holder(ROLE_LOWER, ROLE_ANGLE, 0.0));
+        let (ir, losses) = project_nodes(&[rot]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-limits-native"));
+
+        // Line-line mate with limits stays native.
+        let mut ll = line_node(KIND_MATE, 0, 0.0);
+        ll.holders.push(limit_holder(ROLE_LOWER, ROLE_LENGTH, 0.0));
+        let (ir, losses) = project_nodes(&[ll]);
+        assert!(ir.design.features.is_empty());
+        assert!(losses[0]
+            .code
+            .to_string()
+            .contains("constraint-limits-native"));
+    }
+
+    #[test]
+    fn suppressed_limited_mate_projects_unresolved_with_bounds() {
+        let mut mate = node(KIND_MATE, SUPPRESSED_FLAG | TURNED_SECOND_FLAG, 0.0);
+        // Deliberately outside [0, 5] mm; suppressed constraints skip placement checks.
+        mate.sides[1].geometry = GeometryCopy::Plane {
+            origin: [0.0, 0.0, 5.0],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        mate.holders
+            .push(limit_holder(ROLE_LOWER, ROLE_LENGTH, 0.0));
+        mate.holders
+            .push(limit_holder(ROLE_UPPER, ROLE_LENGTH, 0.5));
+        let (ir, losses) = project_nodes(&[mate]);
+        assert!(losses.is_empty(), "{losses:?}");
+        assert_eq!(ir.design.features.len(), 1);
+        assert_eq!(
+            ir.design.features[0].suppressed,
+            Some(Dimension::Literal(true))
+        );
+        let FeatureOperation::Joint(joint) = &ir.design.features[0].definition.operation else {
+            panic!("joint expected");
+        };
+        assert!(matches!(
+            joint.kind,
+            JointKind::Distance {
+                limits: Some(_),
+                ..
+            }
+        ));
+        let JointConnector::Plane(plane) = &joint.connectors[0] else {
+            panic!("plane connector expected");
+        };
+        assert!(plane.resolved.is_none());
         assert!(design_errors(&ir).is_empty(), "{:?}", design_errors(&ir));
     }
 }

@@ -1378,7 +1378,15 @@ fn attach_feature_operations(
         annotations,
         losses,
     )?;
-    let operation_states = crate::native::features::feature_operation_states(&scan.container)?;
+    let (operation_states, form_assumed) =
+        crate::native::features::feature_operation_states(&scan.container)?;
+    if form_assumed {
+        losses.push(NxLossCode::FeatureSuppressionFormAssumed.note(
+            "The signature of the records of the NX feature operations is not known. The decoder \
+             assumes the one known layout that fits all of them, and reads from it whether each \
+             operation is suppressed.",
+        ));
+    }
     let mut edge_picks = crate::native::features::feature_operation_edge_picks(&scan.container)?;
     let feature_bodies = crate::native::features::feature_operation_bodies(&scan.container)?;
     let mut body_results = body_results::BodyResults::default();
