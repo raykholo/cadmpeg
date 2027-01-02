@@ -169,21 +169,46 @@ fn differ_arena<T: ArenaRecord + PartialEq + Clone>(
         removed.extend(held.map(refer));
         return records;
     }
-    let held: BTreeMap<&str, &T> = base
-        .iter()
-        .map(|record| (record.record_identity(), record))
-        .collect();
-    let kept: BTreeSet<&str> = state.iter().map(ArenaRecord::record_identity).collect();
-    removed.extend(
-        base.iter()
-            .filter(|record| !kept.contains(record.record_identity()))
-            .map(refer),
-    );
-    state
-        .iter()
-        .filter(|record| held.get(record.record_identity()) != Some(record))
-        .cloned()
-        .collect()
+    let mut held: HashMap<&str, (usize, &T), FastBuildHasher> =
+        HashMap::with_capacity_and_hasher(base.len(), FastBuildHasher::default());
+    let mut has_dup = false;
+    for (idx, record) in base.iter().enumerate() {
+        if held
+            .insert(record.record_identity(), (idx, record))
+            .is_some()
+        {
+            has_dup = true;
+        }
+    }
+    let mut seen = vec![false; base.len()];
+    let mut records = Vec::new();
+    for record in state {
+        match held.get(record.record_identity()) {
+            Some(&(idx, old)) => {
+                seen[idx] = true;
+                if old != record {
+                    records.push(record.clone());
+                }
+            }
+            None => records.push(record.clone()),
+        }
+    }
+    if has_dup {
+        let kept: HashSet<&str, FastBuildHasher> =
+            state.iter().map(ArenaRecord::record_identity).collect();
+        removed.extend(
+            base.iter()
+                .filter(|record| !kept.contains(record.record_identity()))
+                .map(refer),
+        );
+    } else {
+        for (idx, record) in base.iter().enumerate() {
+            if !seen[idx] {
+                removed.push(refer(record));
+            }
+        }
+    }
+    records
 }
 
 /// An arena that records are written into: one topology's own, or a shared one
