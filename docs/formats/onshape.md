@@ -2335,8 +2335,8 @@ The pick stays refused in these cases:
   arc, spline or text. An ellipse is such a curve. The arrangement passes over a text, and
   a text charges `sketch.region-arrangement-assumed`.
 - Another curve meets or nears a spline between its ends, or a spline is closed.
-- A spline trims the named curve, or the named curve is a spline that another curve trims.
-- At an end of a spline, another curve leaves along the spline.
+- More than two curve pieces meet at an end of a spline, and one of them leaves
+  along the spline.
 - A curve is degenerate. A sketch line whose two ends are one vertex is not a
   curve of the arrangement: it bounds and divides nothing.
 - Two curves lie along one another between 1e-6 mm and 1e-3 mm apart. Curves that
@@ -2497,6 +2497,9 @@ curve. The reader records `sketch.region-boundary-inferred` and
 borders the listed edge on that side, when no face does, and when the sketch has a
 curve that is not a line, a circle, an arc, a spline or a text. A spline counts as the chords between points on it, and only its two ends can meet another
 curve. A spline that another curve meets or nears between its ends refuses, and so does a closed
+spline. Where more than two curve pieces meet at an end of a spline, a piece that leaves along the
+spline refuses. A reading that takes a part of a curve or of a face edge from the one vertex
+that states an end of it refuses where that curve or the other curve of the vertex is a
 spline. Where sketch curves lie on one another within 1e-6 mm,
 they bound once: the stretch that they share is one edge of the arrangement, the
 query can list any of them, and the region names the first of them in the
