@@ -183,6 +183,7 @@ pub(crate) fn uptoface(reader: &mut Reader<'_>) -> Res<()> {
         reader.skip(4);
         return uptoface_tail(reader);
     }
+    super::refs::face_handle_start(reader);
     refblock(reader)?;
     if target.obj_class() == Some("moConstSurfRef_w") {
         if let Some(q) = surface_target_end(reader) {
@@ -235,6 +236,27 @@ pub(crate) fn uptoface_tail_at(reader: &Reader<'_>, at: usize) -> bool {
         && at.checked_add(63).is_some_and(|p| reader.zeros(p, 8))
 }
 
+/// Whether an up-to-face block's tail with its last flag four bytes later stands at `at`:
+/// `01 00 00`, the f64 offset, 32 zero bytes, u32 `0` or `1`, sixteen zero bytes, u32 `0` or `1`
+/// and four zero bytes, before an object.
+fn late_flag_tail_at(reader: &Reader<'_>, at: usize) -> bool {
+    const OFFSET: usize = 3;
+    const ZEROS: usize = 11;
+    const FLAG: usize = 43;
+    const LAST_FLAG: usize = 63;
+    let off = |delta: usize| at.checked_add(delta);
+    let flag =
+        |delta: usize| off(delta).is_some_and(|p| reader.pu32(p).is_ok_and(|word| word <= 1));
+    reader.eq(at, &FIRST_TARGET_END)
+        && off(OFFSET).is_some_and(|p| reader.pf64(p).is_ok_and(f64::is_finite))
+        && off(ZEROS).is_some_and(|p| reader.zeros(p, FLAG - ZEROS))
+        && flag(FLAG)
+        && off(FLAG + 4).is_some_and(|p| reader.zeros(p, LAST_FLAG - FLAG - 4))
+        && flag(LAST_FLAG)
+        && off(LAST_FLAG + 4).is_some_and(|p| reader.zeros(p, UPTOFACE_TAIL - LAST_FLAG - 4))
+        && off(UPTOFACE_TAIL).is_some_and(|p| objat(reader, p))
+}
+
 pub(crate) fn uptoface_tail(reader: &mut Reader<'_>) -> Res<()> {
     if reader.eq(reader.p, &UPTOFACE_SHORT_LEAD)
         && reader
@@ -250,6 +272,10 @@ pub(crate) fn uptoface_tail(reader: &mut Reader<'_>) -> Res<()> {
         || !(sub(59, 63) == [1, 0, 0, 0] || sub(59, 63) == [0, 0, 0, 0])
         || sub(63, 71) != [0; 8]
     {
+        if late_flag_tail_at(reader, reader.p) {
+            reader.skip(UPTOFACE_TAIL);
+            return Ok(());
+        }
         if reader
             .pf64(reader.p)
             .is_ok_and(|v| v.is_finite() && v != 0.0 && v.abs() < 1.0e3)
@@ -801,6 +827,8 @@ fn endspec_body(r: &mut Reader<'_>, place: &mut Place) -> Res<V> {
             second_vertex(r)?;
         } else if tail_before_from_end(r, r.p) {
             r.skip(UPTOFACE_TAIL);
+        } else if short_tail_before_from_end(r, r.p) {
+            r.skip(UPTOFACE_SHORT_TAIL);
         }
         while isclass(r, r.p, &["moPointRef_w"])? {
             r.ptr(None)?;
@@ -903,9 +931,42 @@ pub(crate) fn tail_before_from_end(r: &Reader<'_>, at: usize) -> bool {
             .is_some_and(|p| isclass(r, p, &["moFromEndSpec_c"]).unwrap_or(false))
 }
 
+/// The bytes of an up-to-face block's tail in an early file: four zero bytes end it, not eight.
+const UPTOFACE_SHORT_TAIL: usize = UPTOFACE_TAIL - 4;
+
+/// Whether the tail of an early file stands at `at`: `01 00 00`, the f64 offset, 48 zero bytes,
+/// u32 `0` or `1` and four zero bytes, before a from-end specification.
+fn short_tail_before_from_end(r: &Reader<'_>, at: usize) -> bool {
+    const OFFSET: usize = 3;
+    const ZEROS: usize = OFFSET + 8;
+    const FLAG: usize = ZEROS + UPTOFACE_TAIL_ZEROS;
+    let off = |delta: usize| at.checked_add(delta);
+    r.eq(at, &FIRST_TARGET_END)
+        && off(OFFSET).is_some_and(|p| r.pf64(p).is_ok_and(f64::is_finite))
+        && off(ZEROS).is_some_and(|p| r.zeros(p, UPTOFACE_TAIL_ZEROS))
+        && off(FLAG).is_some_and(|p| r.pu32(p).is_ok_and(|word| word <= 1))
+        && off(FLAG + 4).is_some_and(|p| r.zeros(p, 4))
+        && off(UPTOFACE_SHORT_TAIL)
+            .is_some_and(|p| isclass(r, p, &["moFromEndSpec_c"]).unwrap_or(false))
+}
+
+/// Whether `at` is where the vertex of an end stops: the vertex of a second direction follows
+/// (`01 00 00` and a point reference), or the tail of an early file.
+pub(crate) fn vertex_stops_at(r: &Reader<'_>, at: usize) -> bool {
+    let second = r.eq(at, &FIRST_TARGET_END)
+        && at
+            .checked_add(FIRST_TARGET_END.len())
+            .is_some_and(|next| isclass(r, next, &[POINT_REFERENCE]).unwrap_or(false));
+    second || short_tail_before_from_end(r, at)
+}
+
 /// Reads the tail that ends the targets of two directions, whose first three bytes a sketch point
 /// can have read.
 fn ends_tail(r: &mut Reader<'_>) -> Res<()> {
+    if short_tail_before_from_end(r, r.p) {
+        r.skip(UPTOFACE_SHORT_TAIL);
+        return Ok(());
+    }
     let start = [Some(r.p), r.p.checked_sub(FIRST_TARGET_END.len())]
         .into_iter()
         .flatten()
@@ -1412,6 +1473,81 @@ mod tests {
             let (left, targets) = read_end(17_000, &one).expect("the end");
             assert_eq!((left, targets.len(), vertices(&targets)), (10 + rest, 1, 1));
         }
+    }
+
+    /// A point reference whose sketch point holds its handle block with two sentinels and its
+    /// point as two values, after the version `version`.
+    fn plane_vertex(version: u32, x: f64, y: f64) -> String {
+        format!(
+            "01 80 04 80 06 80 u32:2 00*39 u32:22 u32:99 05 80 00*2 ff*4 u32:1 u32:1 00*4 u32:103 \
+             00*4 u32:2400 00*4 i32:-12345 i32:-12345 00*4 u32:{version} 00*8 f64:{x} f64:{y}"
+        )
+    }
+
+    #[test]
+    fn two_directions_can_each_end_at_a_vertex_in_the_sketch_plane() {
+        const SHORT_TAIL: &str = "01 00 00 f64:0.25 00*48 u32:1 00*4";
+        let read = |fields: &[&str]| {
+            let mut bytes = Vec::new();
+            for text in fields {
+                push_fields(&mut bytes, text);
+            }
+            let classes = HashMap::from([
+                (1, "moPointRef_w".into()),
+                (2, "moFromEndSpec_c".into()),
+                (4, "moCompSketchEntHandle_c".into()),
+                (5, "sgPointHandle".into()),
+                (6, "moUnitComponent_c".into()),
+            ]);
+            read_with_classes(&bytes, classes, 9, Some(4700), |reader| {
+                // The specification itself is open while its fields are read.
+                reader.open.push(("moEndSpec_c".into(), 0));
+                endspec(reader)?;
+                let targets = end_references(reader, [0; 3]).expect("no sketch");
+                Ok((bytes.len() - reader.p, targets.len()))
+            })
+        };
+        // The version of the block can be `0`, and a coordinate can be zero.
+        for (version, x) in [(4700, 0.125), (0, 0.125), (4700, 0.0)] {
+            let (first, second) = (
+                plane_vertex(version, x, 0.5),
+                plane_vertex(version, x, -0.5),
+            );
+            let fields = [
+                TWO_DIRECTIONS,
+                "u32:3 u32:3 00*4",
+                &first,
+                "01 00 00",
+                &second,
+                SHORT_TAIL,
+                NEXT,
+            ];
+            assert_eq!(read(&fields), Ok((10, 2)), "{version} {x}");
+        }
+        let first = plane_vertex(4700, 0.125, 0.5);
+        let one = [ONE_DIRECTION, "u32:3 u32:0 00*4", &first, SHORT_TAIL, NEXT];
+        assert_eq!(read(&one), Ok((10, 1)));
+    }
+
+    /// The last flag of an up-to-face block's tail can stand four bytes later, after another one.
+    #[test]
+    fn an_up_to_face_tail_can_hold_its_last_flag_four_bytes_later() {
+        let left = |tail: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, tail);
+            push_fields(&mut bytes, NEXT);
+            let classes = HashMap::from([(2, "moFromEndSpec_c".into())]);
+            read_with_classes(&bytes, classes, 9, Some(9000), |reader| {
+                uptoface_tail(reader)?;
+                Ok(bytes.len() - reader.p)
+            })
+        };
+        assert_eq!(left("01 00 00 f64:0.25 00*48 u32:1 00*8"), Ok(10));
+        assert_eq!(
+            left("01 00 00 f64:0.25 00*32 u32:1 00*16 u32:1 00*4"),
+            Ok(10)
+        );
+        assert!(left("01 00 00 f64:0.25 00*32 u32:7 00*16 u32:1 00*4").is_err());
     }
 
     /// The line of the direction, then at most eight zero bytes and u16 `3` before the header.

@@ -4625,6 +4625,27 @@ fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
         && off(block, NEAR_POINT + POINT_BYTES).is_some_and(|at| objat(r, at))
 }
 
+/// Whether the handle block at `block`, with two i32 `-12345`, belongs to the vertex where an
+/// extrusion ends, in a file that writes the vertex in the sketch plane: the version (or u32 `0`),
+/// eight zero bytes and two f64, where the vertex stops.
+fn plane_vertex_at(r: &Reader<'_>, block: usize) -> bool {
+    const VERSION: usize = 32;
+    const COORDINATES: [usize; 2] = [TWO_SENTINEL_POINT, TWO_SENTINEL_POINT + 8];
+    const END: usize = TWO_SENTINEL_POINT + 16;
+    let owners = || r.open.iter().rev().skip(1).map(|(class, _)| &**class);
+    owners().take(2).eq(["moPointRef_w", "moEndSpec_c"])
+        && off(block, VERSION).is_some_and(|at| handle_version(r, at) || r.zeros(at, 4))
+        && off(block, VERSION + 4).is_some_and(|at| r.zeros(at, 8))
+        && COORDINATES.iter().all(|&delta| {
+            off(block, delta).is_some_and(|at| {
+                r.pf64(at).is_ok_and(|value| {
+                    value == 0.0 || (CSEH_POINT_MIN..FACE_FORM_BOX_LIMIT).contains(&value.abs())
+                })
+            })
+        })
+        && off(block, END).is_some_and(|at| super::endspec::vertex_stops_at(r, at))
+}
+
 pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
     if !nok {
         r.u32()?;
@@ -4688,6 +4709,12 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             && off(p, 28).is_some_and(|q| r.zeros(q, 4));
         // The version u32 of the block: zero, or a handle block version.
         let version_word = off(p, 32).is_some_and(|q| r.zeros(q, 4) || handle_version(r, q));
+        if two && plane_vertex_at(r, p) {
+            // The vertex of an extrusion's end as two values in the sketch plane.
+            r.skip(TWO_SENTINEL_POINT);
+            let point = f64s(r, 2)?;
+            return Ok(V::List(vec![V::None, point]));
+        }
         let named = if two
             && version_word
             && off(p, 36).is_some_and(|q| r.zeros(q, 18))

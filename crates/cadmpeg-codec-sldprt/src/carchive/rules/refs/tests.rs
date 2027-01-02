@@ -86,6 +86,32 @@ fn a_handle_block_can_hold_a_number_before_its_run() {
     }
 }
 
+/// A face reference takes four zero bytes of its handle block, and the box of a face without a
+/// size follows the version at once in an early file.
+#[test]
+fn a_face_handle_block_starts_in_the_padding_of_its_reference() {
+    let end = |version: u32, gap: &str, side: f64| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00*10 u32:101 00*4 ff*4 00*4 i32:-12345 i32:-12345 00*4 u32:{version} {gap} \
+                 f64:{side} f64:1 f64:1 f64:-1"
+            ),
+        );
+        read_with_classes(&bytes, HashMap::new(), 2, Some(version), |reader| {
+            reader.p = 4;
+            super::face_handle_start(reader);
+            refblock(reader).map(|()| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(end(6000, "", -1.0), Ok(32));
+    assert_eq!(end(9000, "00*8", -1.0), Ok(32));
+    for (version, side) in [(9000, -1.0), (6000, -2.0)] {
+        assert!(matches!(end(version, "", side), Err(Stop::Bad(_))));
+    }
+}
+
 /// A reference to a sketch of the source part ends after the closing words of the sketch's plane.
 #[test]
 fn a_derived_feature_reference_reads_the_words_after_a_fixed_plane() {
