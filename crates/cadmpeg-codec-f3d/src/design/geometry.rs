@@ -6,6 +6,7 @@
 use crate::design::sketches::{neutral_curve, SketchEntityUse, SketchGeometry};
 use cadmpeg_core::convert::{f64_from_index, truncate_f64_to_usize};
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::math::portable::Portable;
 
 use crate::design::trimmed_regions::TrimmedRegions;
 use crate::loss::named_records::NamedRecords;
@@ -24,14 +25,14 @@ use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::point_grid::PointGrid;
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::numeric::planar::segment::{
-    chord_distance, directed_angle_parameter, loop_winding, on_circle, point_chord_distance,
-    PlanarSegment,
+    chord_distance, directed_angle_parameter, elliptical_arc_doubled_area, loop_winding, on_circle,
+    point_chord_distance, PlanarSegment,
 };
 use cadmpeg_ir::numeric::planar::{
     boxes_overlap, encloses, joined_bounds, merged_bounds, point_in_box, points_bounds,
 };
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::Angle;
+use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -720,12 +721,12 @@ impl ProfileGeometryWork {
         &self,
         sketch: &crate::design::sketches::Sketch,
         entities: &[crate::design::sketches::SketchEntity],
-        outer: &[crate::design::profiles::SketchProfileBoundaryUse],
+        outer: &[cadmpeg_ir::design::regions::TrimmedBoundaryUse],
         holes: &[H],
         tolerance: f64,
     ) -> Option<cadmpeg_ir::design::selection::SketchRegion>
     where
-        H: std::ops::Deref<Target = [crate::design::profiles::SketchProfileBoundaryUse]>,
+        H: std::ops::Deref<Target = [cadmpeg_ir::design::regions::TrimmedBoundaryUse]>,
     {
         let shared = self.shared_arrangements.borrow().clone();
         let shared = shared
@@ -1228,7 +1229,7 @@ impl ProfileGeometryWork {
 #[derive(Clone)]
 struct SketchArrangementEdge {
     nodes: [usize; 2],
-    boundary: crate::design::profiles::SketchProfileBoundaryUse,
+    boundary: cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entity: usize,
     polyline: Vec<Point2>,
     coincident: Vec<crate::design::sketches::SketchEntityUse>,
@@ -1289,7 +1290,7 @@ impl ArrangementFragment {
 
 #[derive(Clone)]
 struct ArrangementRing {
-    boundary: Vec<crate::design::profiles::SketchProfileBoundaryUse>,
+    boundary: Vec<cadmpeg_ir::design::regions::TrimmedBoundaryUse>,
     fragments: Vec<ArrangementFragment>,
 }
 
@@ -3150,11 +3151,11 @@ fn sketch_arrangement_faces(
 
 #[derive(Clone)]
 pub(super) struct AtomicSketchRegion {
-    pub(super) boundary: Vec<crate::design::profiles::SketchProfileBoundaryUse>,
+    pub(super) boundary: Vec<cadmpeg_ir::design::regions::TrimmedBoundaryUse>,
     pub(super) polyline: Vec<Point2>,
     /// The outlines directly inside, each in hole direction. `None` when one
     /// is not read.
-    pub(super) holes: Option<Vec<Vec<crate::design::profiles::SketchProfileBoundaryUse>>>,
+    pub(super) holes: Option<Vec<Vec<cadmpeg_ir::design::regions::TrimmedBoundaryUse>>>,
     pub(super) island_absence_assumed: bool,
 }
 
@@ -3897,11 +3898,11 @@ fn sketch_arrangement_faces_with_nodes(
     mut nodes: PointGrid<Point2, 2>,
     (mode, arcs): (ArrangementMode, EllipticalArcs),
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
-    use crate::design::profiles::SketchProfileBoundaryUse;
+    use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 
     let intersection_count = nodes.points().len();
     let mut endpoint_nodes = Vec::new();
-    let mut pending = Vec::<(SketchProfileBoundaryUse, usize)>::new();
+    let mut pending = Vec::<(TrimmedBoundaryUse, usize)>::new();
     let mut circles = Vec::new();
     let mut closed_nurbs = Vec::new();
     let mut candidate_uses = Vec::new();
@@ -3972,7 +3973,7 @@ fn sketch_arrangement_faces_with_nodes(
         }
         let id = entity.id().clone();
         pending.push((
-            SketchProfileBoundaryUse {
+            TrimmedBoundaryUse {
                 entity: id,
                 parameter_range: geometric!(
                     cadmpeg_ir::scalar::DirectedParameterRange::new(range).ok()
@@ -4021,7 +4022,7 @@ fn sketch_arrangement_faces_with_nodes(
             let range = [start, end];
             let id = use_.entity.clone();
             pending.push((
-                SketchProfileBoundaryUse {
+                TrimmedBoundaryUse {
                     entity: id,
                     parameter_range: geometric!(cadmpeg_ir::scalar::DirectedParameterRange::new(
                         range
@@ -4087,7 +4088,7 @@ fn sketch_arrangement_faces_with_nodes(
                 ctx,
             )?);
             split_pending.push((
-                SketchProfileBoundaryUse {
+                TrimmedBoundaryUse {
                     entity: id,
                     parameter_range,
                     reversed: boundary.reversed,
@@ -4330,6 +4331,7 @@ fn sketch_arrangement_faces_with_nodes(
         }
     }
     let mut visited = ctx.alloc_filled(edges.len(), [false; 2], "f3d arrangement edge visits")?;
+    let mut spans = FastMap::<usize, Option<PlanarSpans>>::default();
     let mut faces = Vec::new();
     let mut face_components = Vec::new();
     let mut outer_walks = Vec::new();
@@ -4468,7 +4470,25 @@ fn sketch_arrangement_faces_with_nodes(
                 continue;
             }
             let own = component[edges[edge_index].nodes[0]];
-            let area = signed_polygon_area(&polyline);
+            let mut doubled = 0.0;
+            for (use_, entity) in ring.boundary.iter().zip(&boundary_entities) {
+                let geometry = &entities[*entity].geometry;
+                let spline = match geometry.curve() {
+                    Some(PlanarCurve::Nurbs(curve)) => spans
+                        .entry(*entity)
+                        .or_insert_with(|| PlanarSpans::build(curve))
+                        .as_ref(),
+                    _ => None,
+                };
+                doubled += geometric!(use_doubled_area(
+                    geometry,
+                    spline,
+                    use_.parameter_range.endpoints(),
+                    use_.reversed,
+                    polyline[0],
+                ));
+            }
+            let area = doubled / 2.0;
             if area > tolerance * tolerance {
                 faces.push(SketchArrangementFace {
                     ring,
@@ -5468,7 +5488,7 @@ fn interior_crossing_nodes(
             if [a, b]
                 .iter()
                 .any(|departure| !matches!(departure.bend, Some(Bend::Curvature(_))))
-                || (a.angle - b.angle).sin().abs() <= ARRANGEMENT_TANGENT_TOLERANCE
+                || (a.angle - b.angle).portable_sin().abs() <= ARRANGEMENT_TANGENT_TOLERANCE
             {
                 return None;
             }
@@ -5704,6 +5724,29 @@ pub(super) fn curve_part(geometry: &SketchGeometry, [from, to]: [f64; 2]) -> Opt
     }
 }
 
+/// Twice the signed area between the chords to `about` and the part of a
+/// line, a circle, an ellipse or a spline between two of its parameters.
+fn use_doubled_area(
+    geometry: &SketchGeometry,
+    spline: Option<&PlanarSpans>,
+    [from, to]: [f64; 2],
+    reversed: bool,
+    about: Point2,
+) -> Option<f64> {
+    let doubled = match geometry.curve()? {
+        PlanarCurve::Nurbs(_) => spline?.doubled_area(from, to, about),
+        curve @ PlanarCurve::Ellipse { center, radii, .. } => {
+            let start = curve.conic_point(from)?.get();
+            let end = curve.conic_point(to)?.get();
+            let radii = radii.map(PositiveLength::get);
+            let chord = [end.u - start.u, end.v - start.v];
+            elliptical_arc_doubled_area(center.get(), radii, to - from, chord, about)
+        }
+        _ => curve_part(geometry, [from, to])?.doubled_area(about),
+    };
+    Some(if reversed { -doubled } else { doubled })
+}
+
 /// The parameters over which a curve is whole, a full circle and a full
 /// ellipse from zero to a full turn.
 pub(super) fn whole_curve_range(
@@ -5853,7 +5896,7 @@ pub(super) fn sketch_geometry_point(
 
 fn point_on_profile_boundary_use(
     point: Point2,
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entity: &crate::design::sketches::SketchEntity,
     tolerance: f64,
 ) -> bool {
@@ -5872,7 +5915,7 @@ fn point_on_profile_boundary_use(
 }
 
 fn boundary_use_entity<'a>(
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entities: &'a [crate::design::sketches::SketchEntity],
     work: Option<&ProfileGeometryWork>,
 ) -> Option<&'a crate::design::sketches::SketchEntity> {
@@ -5885,7 +5928,7 @@ fn boundary_use_entity<'a>(
 /// `count + 1` points of a boundary use in the direction of its parameter.
 /// `work` holds the index of `entities`.
 pub(super) fn boundary_use_samples(
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entities: &[crate::design::sketches::SketchEntity],
     work: Option<&ProfileGeometryWork>,
     count: u32,
@@ -5908,7 +5951,7 @@ pub(super) fn boundary_use_samples(
 /// The line or arc of a boundary use in the direction of its parameter.
 /// `work` holds the index of `entities`.
 pub(super) fn boundary_use_carrier(
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entities: &[crate::design::sketches::SketchEntity],
     work: Option<&ProfileGeometryWork>,
 ) -> Option<PlanarSegment> {
@@ -5920,7 +5963,7 @@ pub(super) fn boundary_use_carrier(
 /// its parameter, each off the curve by at most `error`. `work` holds the index
 /// of `entities`.
 pub(super) fn boundary_use_chords(
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entities: &[crate::design::sketches::SketchEntity],
     work: &ProfileGeometryWork,
     error: f64,
@@ -5942,7 +5985,7 @@ pub(super) fn boundary_use_chords(
 
 pub(super) fn curve_overlaps_boundary_use(
     curve: &crate::design::sketches::SketchEntity,
-    use_: &crate::design::profiles::SketchProfileBoundaryUse,
+    use_: &cadmpeg_ir::design::regions::TrimmedBoundaryUse,
     entities: &[crate::design::sketches::SketchEntity],
     tolerance: f64,
     work: Option<&ProfileGeometryWork>,
@@ -6989,7 +7032,7 @@ fn half_edge_departure(
             };
             let turn = if counterclockwise { 1.0 } else { -1.0 };
             Departure {
-                angle: (turn * at.cos()).atan2(-turn * at.sin()),
+                angle: (turn * at.portable_cos()).atan2(-turn * at.portable_sin()),
                 end: far,
                 bend: Some(Bend::Curvature(turn / radius.get())),
             }
@@ -7102,34 +7145,16 @@ fn branched_line_profiles(
             let edge = current / 2;
             let [stored_start, stored_end] = edges[edge].1;
             let reversed = !current.is_multiple_of(2);
-            let (from, to) = if reversed {
-                (stored_end, stored_start)
-            } else {
-                (stored_start, stored_end)
-            };
+            let from = if reversed { stored_end } else { stored_start };
             let about = *about.get_or_insert(from);
-            twice_area += match &edges[edge].0.geometry {
-                SketchGeometry::Curve(PlanarCurve::Ellipse {
-                    center,
-                    radii: [along, across],
-                    range: Some([start, end]),
-                    ..
-                }) => {
-                    let swept = end.get() - start.get();
-                    let swept = if reversed { -swept } else { swept };
-                    along.get() * across.get() * swept + (center.u - about.u) * (to.v - from.v)
-                        - (center.v - about.v) * (to.u - from.u)
-                }
-                geometry => match geometry.whole_segment() {
-                    Some(segment) if reversed => -segment.doubled_area(about),
-                    Some(segment) => segment.doubled_area(about),
-                    None => PlanarSegment::Line {
-                        start: from,
-                        end: to,
-                    }
-                    .doubled_area(about),
-                },
+            let geometry = &edges[edge].0.geometry;
+            let Some(area) = whole_curve_range(geometry)
+                .and_then(|range| use_doubled_area(geometry, None, range, reversed, about))
+            else {
+                profile.clear();
+                break;
             };
+            twice_area += area;
             let id = edges[edge].0.id().clone();
             profile.push(SketchEntityUse {
                 entity: id,

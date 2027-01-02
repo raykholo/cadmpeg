@@ -11,9 +11,8 @@ use cadmpeg_ir::design::regions::nesting::Nesting;
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::numeric::planar::rings::{loop_is_simple, loops_meet};
-use cadmpeg_ir::numeric::planar::segment::{loop_winding, PlanarSegment};
-use cadmpeg_ir::scalar::is_full_turn;
-use cadmpeg_ir::scalar::PositiveLength;
+use cadmpeg_ir::numeric::planar::segment::{loop_winding, on_circle, PlanarSegment};
+use cadmpeg_ir::scalar::{is_full_turn, PositiveLength};
 
 use crate::parser::OutlineVertex;
 
@@ -139,8 +138,12 @@ impl Seg2D {
                 start_angle,
                 sweep,
             } => {
-                let (sin_m, cos_m) = (start_angle + 0.5 * sweep).portable_sin_cos();
-                [center[0] + radius * cos_m, center[1] + radius * sin_m]
+                let point = on_circle(
+                    Point2::new(center[0], center[1]),
+                    radius,
+                    start_angle + 0.5 * sweep,
+                );
+                [point.u, point.v]
             }
             SegKind::FullCircle { center, radius, .. } => [center[0] + radius, center[1]],
         }
@@ -397,24 +400,13 @@ fn build_seg_2d(p0: [f64; 2], p1: [f64; 2], included_angle_deg: f64) -> Option<S
 }
 
 fn compute_signed_area(segs: &[Seg2D]) -> f64 {
-    let mut area = 0.0;
-    for seg in segs {
-        match seg.kind {
-            SegKind::FullCircle { radius, ccw, .. } => {
-                let circle_area = PI * radius * radius;
-                area += if ccw { circle_area } else { -circle_area };
-            }
-            SegKind::Line => {
-                area += 0.5 * (seg.p0[0] * seg.p1[1] - seg.p1[0] * seg.p0[1]);
-            }
-            SegKind::Arc { radius, sweep, .. } => {
-                let shoelace = 0.5 * (seg.p0[0] * seg.p1[1] - seg.p1[0] * seg.p0[1]);
-                let segment = 0.5 * radius * radius * (sweep - sweep.portable_sin());
-                area += shoelace + segment;
-            }
-        }
-    }
-    area
+    let Some(about) = segs.first().map(|seg| Point2::new(seg.p0[0], seg.p0[1])) else {
+        return 0.0;
+    };
+    0.5 * segs
+        .iter()
+        .map(|seg| seg.side().map_or(f64::NAN, |seg| seg.doubled_area(about)))
+        .sum::<f64>()
 }
 
 fn sides_of(segs: &[Seg2D]) -> Vec<PlanarSegment> {

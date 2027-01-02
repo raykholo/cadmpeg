@@ -43,7 +43,8 @@ pub(super) mod turned;
 mod unread_cut;
 
 use crate::design::geometry::profile_notes::ProfileNotes;
-use crate::design::profiles::SketchProfileBoundaryUse;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
+use cadmpeg_ir::math::portable::Portable;
 use std::collections::{BTreeSet, HashSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -525,12 +526,14 @@ pub(super) fn carrier_pieces_contain(
                     slice.sort_by(f64::total_cmp);
                 }
                 for interval in cuts[..len].windows(2) {
-                    let a = center.v + radius * interval[0].sin();
-                    let b = center.v + radius * interval[1].sin();
+                    let a = center.v + radius * interval[0].portable_sin();
+                    let b = center.v + radius * interval[1].portable_sin();
                     if above(a) != above(b) {
                         let y = (ray - center.v) / radius;
                         let x = radius * (1.0 - y * y).max(0.0).sqrt();
-                        let sign = f64::midpoint(interval[0], interval[1]).cos().signum();
+                        let sign = f64::midpoint(interval[0], interval[1])
+                            .portable_cos()
+                            .signum();
                         if center.u + sign * x > point.u {
                             inside = !inside;
                         }
@@ -587,7 +590,7 @@ fn carrier_interior_point(
 fn ring_uses<'s>(
     sampled: &'s [Sampled<'_>],
     index: usize,
-) -> impl Iterator<Item = (&'s SketchProfileBoundaryUse, bool)> {
+) -> impl Iterator<Item = (&'s TrimmedBoundaryUse, bool)> {
     let of = |ring: usize| sampled[ring].region.boundary.iter();
     let holes = sampled[index].nested.iter().flat_map(move |ring| of(*ring));
     of(index)
@@ -765,7 +768,7 @@ fn bounds_other_material(
 
 /// The boundary that the union of some regions leaves.
 struct NetOutline<'a> {
-    uses: Vec<&'a SketchProfileBoundaryUse>,
+    uses: Vec<&'a TrimmedBoundaryUse>,
     /// The line or arc of each use, where it has one.
     carriers: Vec<Option<PlanarSegment>>,
 }
@@ -1561,7 +1564,7 @@ fn share_a_piece(
     work: &ProfileGeometryWork,
     tolerance: f64,
 ) -> bool {
-    let mut by_entity: FastMap<_, Vec<(&SketchProfileBoundaryUse, Option<PlanarSegment>)>> =
+    let mut by_entity: FastMap<_, Vec<(&TrimmedBoundaryUse, Option<PlanarSegment>)>> =
         FastMap::default();
     for &index in some {
         for (usage, _) in ring_uses(sampled, index) {
@@ -2308,7 +2311,7 @@ fn edge_piece_with_endpoints(
                         }
                     }
                     let height = from.vector_from(cone.apex).dot(cone_axis);
-                    let radius = (height * cone.half_angle.tan()).abs();
+                    let radius = (height * cone.half_angle.portable_tan()).abs();
                     Some((center, radius))
                 }),
         );

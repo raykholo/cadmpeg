@@ -83,7 +83,8 @@ use cadmpeg_ir::design::expr::{Expression, ExpressionDialect, Neutral, Node};
 use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::{
-    DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner, ParameterValue,
+    listed_positions, name_is_free, DesignParameter, DimensionDisplay, ParameterDefinition,
+    ParameterOwner, ParameterValue,
 };
 use cadmpeg_ir::design::units::{Quantity, Unit, UnitSymbol, ValueKind};
 use cadmpeg_ir::ids::ProductDefinitionId;
@@ -965,6 +966,13 @@ impl<'a> Entries<'a> {
         self.by_owner.get(&(owner.clone(), name.to_owned()))
     }
 
+    /// The names of the source's parameters, each with its owner.
+    pub(super) fn feature_names(&self) -> impl Iterator<Item = (&FeatureId, &NonBlankString)> {
+        self.list
+            .iter()
+            .filter_map(|entry| Some((entry.owner.as_ref()?, &entry.name)))
+    }
+
     pub(super) fn names_of(&self, owner: &FeatureId) -> Vec<&str> {
         self.by_owner
             .keys()
@@ -1405,22 +1413,16 @@ fn entries<'a>(
             });
         }
     }
-    let mut lists = HashMap::<Option<&FeatureId>, HashSet<&str>>::new();
-    for entry in &entries {
-        lists
-            .entry(entry.owner.as_ref())
-            .or_default()
-            .insert(entry.feature.id.as_str());
-    }
-    let merged = lists
-        .into_iter()
-        .filter(|(_, features)| features.len() > 1)
-        .map(|(owner, _)| owner.cloned())
-        .collect::<HashSet<_>>();
-    for entry in &mut entries {
-        if merged.contains(&entry.owner) {
-            entry.position = None;
-        }
+    let positions = listed_positions(entries.iter().enumerate().map(|(index, entry)| {
+        (
+            entry.owner.as_ref(),
+            entry.feature.id.as_str(),
+            index,
+            entry.position,
+        )
+    }));
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.position = positions.get(&index).copied();
     }
     Ok(Entries {
         list: entries,
@@ -2169,11 +2171,9 @@ pub(super) fn references_unbound(
             unbound.push(format!("{} = {}", parameter.id, parameter.expression));
             continue;
         };
-        let owned = ParameterOwner::Feature(owner.clone());
         let name = NonBlankString::new(parameter.name.clone()).filter(|name| {
-            stated.iter().all(|other| {
-                other.owner.as_ref() != Some(&owned) || other.name.as_ref() != Some(name)
-            })
+            let held = stated.iter().filter_map(DesignParameter::feature_name);
+            name_is_free(name, owner, held)
         });
         let mut driven =
             super::driven::parameter(&parameter.id, Some(parameter), quantity, scope, owner, name);

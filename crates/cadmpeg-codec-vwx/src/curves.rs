@@ -16,7 +16,9 @@ use cadmpeg_ir::geometry::analytic::{CircleCurve, EllipseCurve, LineCurve};
 use cadmpeg_ir::geometry::nurbs::{KnotVector, NurbsCurve, NurbsPoles3};
 use cadmpeg_ir::geometry::pcurve::{PcurveNurbs, PcurveNurbsPoles};
 use cadmpeg_ir::geometry::InlineCurve;
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::numeric::planar::segment::on_circle;
 use cadmpeg_ir::scalar::IncreasingParameterInterval;
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::scalar::{
@@ -217,7 +219,8 @@ impl Curve2d {
                 end_rad: t1,
             } => {
                 let dt = t1 - t0;
-                0.5 * (r * r * dt + cx * r * (t1.sin() - t0.sin()) - cy * r * (t1.cos() - t0.cos()))
+                0.5 * (r * r * dt + cx * r * (t1.portable_sin() - t0.portable_sin())
+                    - cy * r * (t1.portable_cos() - t0.portable_cos()))
             }
             Self::Ellipse {
                 center: [cx, cy],
@@ -229,8 +232,10 @@ impl Curve2d {
                 Some([t0, t1]) => {
                     let dt = t1 - t0;
                     let (vx, vy) = (-uy, ux);
-                    let dx = a * ux * (t1.cos() - t0.cos()) + b * vx * (t1.sin() - t0.sin());
-                    let dy = a * uy * (t1.cos() - t0.cos()) + b * vy * (t1.sin() - t0.sin());
+                    let dx = a * ux * (t1.portable_cos() - t0.portable_cos())
+                        + b * vx * (t1.portable_sin() - t0.portable_sin());
+                    let dy = a * uy * (t1.portable_cos() - t0.portable_cos())
+                        + b * vy * (t1.portable_sin() - t0.portable_sin());
                     0.5 * (a * b * dt + cx * dy - cy * dx)
                 }
             },
@@ -775,7 +780,7 @@ fn read_rounded_rectangle(payload: &[u8], ab: usize) -> Result<Shape2d, ShapeErr
     let push_corner = |segs: &mut Vec<ShapeSegment>, cx: f64, cy: f64, t0: f64, t1: f64| {
         let center = norm.point(cx, cy);
         let curve = if (rx - ry).abs() <= CIRCLE_REL_TOL * rx.max(ry) {
-            let base = norm.x_axis[1].atan2(norm.x_axis[0]);
+            let base = norm.x_axis[1].portable_atan2(norm.x_axis[0]);
             Curve2d::Arc {
                 center,
                 radius: 0.5 * (rx + ry),
@@ -1288,9 +1293,8 @@ fn fillet_arc(
     let u_in = [v_in[0] / d_in, v_in[1] / d_in];
     let u_out = [v_out[0] / d_out, v_out[1] / d_out];
     let dot = (u_in[0] * u_out[0] + u_in[1] * u_out[1]).clamp(-1.0, 1.0);
-    let half_angle = 0.5 * dot.acos();
-    let sin_h = half_angle.sin();
-    let cos_h = half_angle.cos();
+    let half_angle = 0.5 * dot.portable_acos();
+    let (sin_h, cos_h) = half_angle.portable_sin_cos();
     if sin_h < COLLINEAR_TOL || cos_h < COLLINEAR_TOL {
         return None;
     }
@@ -1316,8 +1320,8 @@ fn fillet_arc(
         return None;
     }
     let center = add(cur.pos, scale(bis, (radius / sin_h) / bis_len));
-    let a0 = (p_start[1] - center[1]).atan2(p_start[0] - center[0]);
-    let a1 = (p_end[1] - center[1]).atan2(p_end[0] - center[0]);
+    let a0 = (p_start[1] - center[1]).portable_atan2(p_start[0] - center[0]);
+    let a1 = (p_end[1] - center[1]).portable_atan2(p_end[0] - center[0]);
     let ccw_delta = positive_delta(a0, a1);
     let (start_rad, end_rad) = if ccw_delta <= std::f64::consts::PI {
         (a0, a0 + ccw_delta)
@@ -1403,17 +1407,15 @@ fn wrap_angle_rad(angle: f64) -> f64 {
     a
 }
 
-fn circle_pt(center: [f64; 2], radius: f64, angle: f64) -> [f64; 2] {
-    [
-        center[0] + radius * angle.cos(),
-        center[1] + radius * angle.sin(),
-    ]
+pub(crate) fn circle_pt(center: [f64; 2], radius: f64, angle: f64) -> [f64; 2] {
+    let point = on_circle(Point2::new(center[0], center[1]), radius, angle);
+    [point.u, point.v]
 }
 
 fn ellipse_pt(center: [f64; 2], major: [f64; 2], radii: [f64; 2], t: f64) -> [f64; 2] {
     let perp = [-major[1], major[0]];
-    let c = radii[0] * t.cos();
-    let s = radii[1] * t.sin();
+    let c = radii[0] * t.portable_cos();
+    let s = radii[1] * t.portable_sin();
     [
         center[0] + c * major[0] + s * perp[0],
         center[1] + c * major[1] + s * perp[1],

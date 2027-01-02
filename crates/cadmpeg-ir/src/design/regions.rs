@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use crate::design::ids::{SketchEntityId, SketchId};
@@ -22,11 +23,14 @@ use crate::geometry::nurbs::crossings::{PlanarSpans, MAX_PAIR_EVALS};
 use crate::math::period::whole_periods;
 use crate::math::portable::Portable;
 use crate::math::Point2;
-use crate::numeric::planar::segment::counterclockwise_sweep;
+use crate::numeric::planar::segment::{
+    self, arc_doubled_area, counterclockwise_sweep, elliptical_arc_doubled_area, line_doubled_area,
+};
 use crate::numeric::planar::{
     boxes_overlap, circle_intersections, circle_touch, ellipse, line_circle_intersections,
     line_circle_touch, line_crossing,
 };
+use crate::scalar::DirectedParameterRange;
 use crate::scalar::FinitePoint2;
 use crate::scalar::PositiveLength;
 
@@ -155,6 +159,82 @@ pub struct TrimmedUse<'a> {
     pub interval: [f64; 2],
     /// Whether the ring runs the interval against the entity's direction.
     pub reversed: bool,
+}
+
+/// An owned [`TrimmedUse`] that a codec reads for a profile ring.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimmedBoundaryUse {
+    /// The entity.
+    pub entity: SketchEntityId,
+    /// The piece of the entity, descending along an arc that runs clockwise.
+    pub parameter_range: DirectedParameterRange,
+    /// Whether the ring runs against the direction of the range.
+    pub reversed: bool,
+}
+
+// DirectedParameterRange admits only finite endpoints; signed zeros compare equal.
+impl Eq for TrimmedBoundaryUse {}
+
+impl TrimmedBoundaryUse {
+    /// The use of the piece `range` of `entity`. `None` for a range that
+    /// [`DirectedParameterRange`] refuses.
+    #[must_use]
+    pub fn try_new(entity: SketchEntityId, range: [f64; 2], reversed: bool) -> Option<Self> {
+        Some(Self {
+            entity,
+            parameter_range: DirectedParameterRange::new(range).ok()?,
+            reversed,
+        })
+    }
+
+    /// The entity and the bits of the range.
+    #[must_use]
+    pub fn interval_key(&self) -> (&SketchEntityId, [u64; 2]) {
+        (
+            &self.entity,
+            self.parameter_range
+                .endpoints()
+                .map(|x| if x == 0.0 { 0 } else { x.to_bits() }),
+        )
+    }
+
+    /// The piece of the curve, the same for both directions of a use.
+    #[must_use]
+    pub fn sorted_interval_key(&self) -> (&SketchEntityId, [u64; 2]) {
+        let (entity, [start, end]) = self.interval_key();
+        let descends = self.descends();
+        (entity, if descends { [end, start] } else { [start, end] })
+    }
+
+    /// Whether the range descends.
+    #[must_use]
+    pub fn descends(&self) -> bool {
+        let [start, end] = self.parameter_range.endpoints();
+        end < start
+    }
+
+    /// Whether the use runs against the ascending parameter.
+    #[must_use]
+    pub fn runs_backward(&self) -> bool {
+        self.reversed != self.descends()
+    }
+}
+
+impl Hash for TrimmedBoundaryUse {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.interval_key().hash(state);
+        self.reversed.hash(state);
+    }
+}
+
+impl<'a> From<&'a TrimmedBoundaryUse> for TrimmedUse<'a> {
+    fn from(usage: &'a TrimmedBoundaryUse) -> Self {
+        Self {
+            entity: &usage.entity,
+            interval: usage.parameter_range.endpoints(),
+            reversed: usage.runs_backward(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -404,7 +484,7 @@ impl Curve {
                 parameter.mul_add(end.v - start.v, start.v),
             ),
             Self::Arc { center, radius, .. } | Self::Circle { center, radius } => {
-                polar(center, radius, parameter)
+                segment::on_circle(center, radius, parameter)
             }
             Self::EllipticalArc {
                 center,
@@ -665,18 +745,10 @@ impl Curve {
     }
 
     fn doubled_area(&self, from: f64, to: f64, about: Point2) -> f64 {
-        let offset = |at: Point2| Point2::new(at.u - about.u, at.v - about.v);
         match *self {
-            Self::Line { .. } => {
-                let (a, b) = (offset(self.point_at(from)), offset(self.point_at(to)));
-                a.u * b.v - b.u * a.v
-            }
+            Self::Line { .. } => line_doubled_area(self.point_at(from), self.point_at(to), about),
             Self::Arc { center, radius, .. } | Self::Circle { center, radius } => {
-                let center = offset(center);
-                radius * radius * (to - from)
-                    + radius
-                        * (center.u * (to.portable_sin() - from.portable_sin())
-                            - center.v * (to.portable_cos() - from.portable_cos()))
+                arc_doubled_area(center, radius, [from, to], about)
             }
             Self::EllipticalArc {
                 center,
@@ -689,13 +761,11 @@ impl Curve {
                 major,
                 radii: [a, b],
             } => {
-                let center = offset(center);
                 let origin = Point2::new(0.0, 0.0);
                 let start = ellipse_point(origin, major, [a, b], from);
                 let end = ellipse_point(origin, major, [a, b], to);
-                let du = end.u - start.u;
-                let dv = end.v - start.v;
-                a * b * (to - from) + (center.u * dv - center.v * du)
+                let chord = [end.u - start.u, end.v - start.v];
+                elliptical_arc_doubled_area(center, [a, b], to - from, chord, about)
             }
             Self::Spline(ref spans) => spans.doubled_area(from, to, about),
         }
@@ -709,13 +779,6 @@ fn ellipse_point(center: Point2, [ux, uy]: [f64; 2], [a, b]: [f64; 2], parameter
     Point2::new(
         along.mul_add(ux, (-across).mul_add(uy, center.u)),
         along.mul_add(uy, across.mul_add(ux, center.v)),
-    )
-}
-
-fn polar(center: Point2, radius: f64, angle: f64) -> Point2 {
-    Point2::new(
-        radius.mul_add(angle.portable_cos(), center.u),
-        radius.mul_add(angle.portable_sin(), center.v),
     )
 }
 

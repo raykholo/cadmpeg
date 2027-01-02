@@ -9,8 +9,10 @@ use cadmpeg_ir::numeric::planar::encloses;
 use cadmpeg_ir::numeric::planar::rings::{loop_crosses_itself, loops_cross};
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
 use cadmpeg_ir::scalar::PositiveLength;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::f64::consts::{PI, TAU};
+
+use cadmpeg_ir::design::regions::chains;
 
 use crate::reader::{GraphObject, ObjectGraph};
 use crate::value::FieldValue;
@@ -1102,50 +1104,65 @@ pub(super) fn assemble_profile_loops(curves: &[Curve2]) -> Result<Vec<ClosedLoop
     if curves.len() > MAX_SKETCH_CURVES {
         return Err("sketch curve count exceeds chaining limit".to_owned());
     }
-    let mut used = vec![false; curves.len()];
+    let ends = curves
+        .iter()
+        .flat_map(|curve| [curve.start_point(), curve.end_point()])
+        .collect::<Vec<_>>();
+    let joint = |end: usize| {
+        ends[..end]
+            .iter()
+            .position(|other| dist2(*other, ends[end]) <= JOIN_TOLERANCE_FT)
+            .unwrap_or(end)
+    };
+    let joints = (0..curves.len())
+        .map(|curve| [joint(2 * curve), joint(2 * curve + 1)])
+        .collect::<Vec<_>>();
+    let found = chains::loops(&joints);
+    if !found.branched.is_empty() {
+        return Err("sketch loop is branching".to_owned());
+    }
+    // A spur on a loop is left out. Loose curves that touch no loop are an
+    // outline that does not close.
+    let mut reached = found
+        .closed
+        .iter()
+        .flatten()
+        .flat_map(|link| joints[link.curve])
+        .collect::<HashSet<_>>();
+    let mut loose = found.loose;
+    loop {
+        let count = loose.len();
+        loose.retain(|&curve| {
+            let touches = joints[curve].iter().any(|joint| reached.contains(joint));
+            if touches {
+                reached.extend(joints[curve]);
+            }
+            !touches
+        });
+        if loose.len() == count {
+            break;
+        }
+    }
+    if found.closed.is_empty() || !loose.is_empty() {
+        return Err("sketch loop failed to close".to_owned());
+    }
     let mut loops = Vec::new();
 
-    for first in 0..curves.len() {
-        if used[first] {
-            continue;
-        }
-        used[first] = true;
-        let mut members = vec![(first, false)];
-        let mut chain = vec![curves[first].clone()];
-        let start = curves[first].start_point();
-        let mut end = curves[first].end_point();
-
-        while dist2(start, end) > JOIN_TOLERANCE_FT {
-            let mut found = Vec::new();
-            for (j, cand) in curves.iter().enumerate() {
-                if used[j] {
-                    continue;
+    for links in found.closed {
+        let members = links
+            .iter()
+            .map(|link| (link.curve, link.reversed))
+            .collect::<Vec<_>>();
+        let chain = members
+            .iter()
+            .map(|&(curve, reversed)| {
+                if reversed {
+                    curves[curve].reversed()
+                } else {
+                    curves[curve].clone()
                 }
-                let p0 = cand.start_point();
-                let p1 = cand.end_point();
-                if dist2(end, p0) <= JOIN_TOLERANCE_FT {
-                    found.push((j, false));
-                } else if dist2(end, p1) <= JOIN_TOLERANCE_FT {
-                    found.push((j, true));
-                }
-            }
-            if found.is_empty() {
-                return Err("sketch loop failed to close".to_owned());
-            }
-            if found.len() > 1 {
-                return Err("sketch loop is branching".to_owned());
-            }
-            let (j, rev) = found[0];
-            used[j] = true;
-            let next_curve = if rev {
-                curves[j].reversed()
-            } else {
-                curves[j].clone()
-            };
-            end = next_curve.end_point();
-            members.push((j, rev));
-            chain.push(next_curve);
-        }
+            })
+            .collect::<Vec<_>>();
 
         let signed_area = chain.iter().map(Curve2::signed_area_term).sum();
         loops.push(ClosedLoop {
