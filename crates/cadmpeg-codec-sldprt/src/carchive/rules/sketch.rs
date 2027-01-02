@@ -3189,7 +3189,7 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
 
 /// Whether a u32 below 65536, u16 `1` and an object stand at `at`.
 fn counted_object_at(r: &Reader<'_>, at: usize) -> bool {
-    r.pu32(at).is_ok_and(|number| number <= u32::from(u16::MAX))
+    r.pu32(at).is_ok_and(|number| u16::try_from(number).is_ok())
         && off(at, 4).is_some_and(|count| r.eq(count, &[1, 0]))
         && off(at, 6).is_some_and(|object| objat(r, object))
 }
