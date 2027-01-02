@@ -3188,8 +3188,8 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
 }
 
 /// Whether a chain without identifiers stands at `at`: u32 `0`, a number from 1 to 4095, a flag, a
-/// number below 256, six f64 and a counted list of objects. A chain with an empty list stands only
-/// before the end of its group.
+/// number below 256, six f64 and a counted list of objects, or u16 `1` and the group's offset chain.
+/// A chain with an empty list stands only before the end of its group.
 fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
     let word = |delta| off(at, delta).and_then(|q| r.pu32(q).ok());
     word(0) == Some(0)
@@ -3203,7 +3203,9 @@ fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
                     off(at, 66).is_some_and(|end| r.zeros(end, 4))
                         && off(at, 70).is_some_and(|end| r.eq(end, &GROUP_END_HEAD))
                 }
-                1..4096 => off(at, 66).is_some_and(|object| objat(r, object)),
+                1..4096 => off(at, 66).is_some_and(|next| {
+                    objat(r, next) || (count == 1 && offset_chain_at(r, next).unwrap_or(false))
+                }),
                 _ => false,
             })
 }

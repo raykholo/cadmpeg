@@ -135,8 +135,11 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
         bytes.extend(vec![0; gap]);
         bytes.extend(next);
         bytes.extend([0x31; 64]);
-        let classes = std::collections::HashMap::from([(1, "moSketchExtRef_w".into())]);
-        crate::test_support::carchive::read_with_classes(&bytes, classes, 2, Some(file), |reader| {
+        let classes = std::collections::HashMap::from([
+            (1, "moSketchExtRef_w".into()),
+            (2, "sgPGMProfileData_c".into()),
+        ]);
+        crate::test_support::carchive::read_with_classes(&bytes, classes, 3, Some(file), |reader| {
             super::cseh_tail(reader, true).map(|_| reader.p)
         })
     };
@@ -170,6 +173,19 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
     assert_eq!(read(4, &chain(5, &object)), Ok(44));
     assert_ne!(read(4, &chain(0, &object)), Ok(44));
     assert_ne!(read_in(9000, 4, &chain(1, &object)), Ok(44));
+    // u16 1, then a chain with identifiers and a profile's data.
+    let offset = |count: u32| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(
+            &mut bytes,
+            "u32:2 u32:13 u32:14 u32:6 u32:0 f64:0.5 f64:1 f64:2 f64:0 f64:3 f64:4 f64:0 02 00 02 80",
+        );
+        bytes[..4].copy_from_slice(&count.to_le_bytes());
+        bytes
+    };
+    assert_eq!(read(4, &chain(1, &offset(2))), Ok(44));
+    assert_ne!(read(4, &chain(2, &offset(2))), Ok(44));
+    assert_ne!(read(4, &chain(1, &offset(3))), Ok(44));
     // The last chain of a group can hold no handles.
     assert_eq!(read(4, &chain(0, &[0, 0, 0, 0, 2, 0, 1, 0])), Ok(44));
     assert_ne!(read(4, &chain(0, &[0, 0, 0, 0, 3, 0, 1, 0])), Ok(44));
