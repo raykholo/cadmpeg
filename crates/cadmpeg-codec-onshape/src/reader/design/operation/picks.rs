@@ -648,9 +648,34 @@ pub(super) fn face_profile(
     source: &Source<'_>,
     context: &Context<'_, '_>,
 ) -> Reading<OrderedSelection> {
+    Ok(selection(face_picks(
+        source,
+        &ids(source, "entities")?,
+        context,
+    )?)?)
+}
+
+/// The regions of `profile`, then the body faces `faces`.
+pub(super) fn mixed_profile(
+    source: &Source<'_>,
+    profile: &Profile,
+    faces: &[String],
+    context: &Context<'_, '_>,
+) -> Reading<OrderedSelection> {
+    let faces: Vec<&str> = faces.iter().map(String::as_str).collect();
+    let mut picks = profile_picks(profile, context)?;
+    picks.extend(face_picks(source, &faces, context)?);
+    Ok(selection(picks)?)
+}
+
+fn face_picks(
+    source: &Source<'_>,
+    ids: &[&str],
+    context: &Context<'_, '_>,
+) -> Reading<Vec<Picked>> {
     let state = features::load(context.topology, source.ordinal, source.record)?;
     let mut picks = Vec::new();
-    for id in ids(source, "entities")? {
+    for &id in ids {
         let frame = state.profile_face_frame(id)?;
         let origin = crate::reader::topology::vector(&frame["origin"], 1.0)?;
         let normal = crate::reader::topology::vector(&frame["normal"], 1.0)?;
@@ -665,7 +690,7 @@ pub(super) fn face_profile(
         });
         picks.push(picked);
     }
-    Ok(selection(picks)?)
+    Ok(picks)
 }
 
 pub(super) fn selected<O: MemberOrder>(
@@ -726,6 +751,10 @@ pub(super) fn bodies<O: MemberOrder>(values: &[BooleanBody<'_>]) -> Mapping<Sele
 }
 
 pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<OrderedSelection> {
+    selection(profile_picks(profile, context)?)
+}
+
+fn profile_picks(profile: &Profile, context: &Context<'_, '_>) -> Mapping<Vec<Picked>> {
     let (sketch, picks) = match profile {
         Profile::Sketch(sketch) => (
             sketch,
@@ -768,9 +797,16 @@ pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<O
                 .collect::<Mapping<_>>()?;
             (sketch, picks)
         }
+        Profile::Several(parts) => {
+            let mut picks = Vec::new();
+            for part in parts {
+                picks.extend(profile_picks(part, context)?);
+            }
+            return Ok(picks);
+        }
     };
     stated_before(sketch.as_str(), context)?;
-    selection(picks)
+    Ok(picks)
 }
 
 pub(super) fn path(path: &Entities, context: &Context<'_, '_>) -> Mapping<OrderedSelection> {

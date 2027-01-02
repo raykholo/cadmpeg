@@ -240,7 +240,9 @@ Need: Create text with flat capital letters and ascenders. Change its font, heig
 
 Conflict: Font ascent and cap height can differ.
 
-Note: The decoder reads ascent in metres as cap height, the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
+Known for Open Sans: The glyph outlines have the scale `ascent` / (0.72 × 2048) for each font unit. Other fonts are not compared.
+
+Note: For a font other than Open Sans the decoder reads ascent in metres as cap height. It reads the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
 
 ## ONSHAPE-4065 — Sweep scale interpolation law
 
@@ -338,13 +340,11 @@ Note: The decoder projects along the sketch normal and keeps the relation only w
 
 Question: Which edge does an edge query without a deterministic id select, for each `queryType` and disambiguation?
 
-Known: A `SWEPT_EDGE` query of an extrude can store two sketch curves as `ORIGINAL_DEPENDENCY` originals (`onshape.md`, §3). The two curves share one end, and the rollback state has one straight edge on the line that this end sweeps.
+Known: A `SWEPT_EDGE` query of an extrude can store two sketch curves as `ORIGINAL_DEPENDENCY` originals (`onshape.md`, §3). The two curves share one end, and the rollback state has one straight edge on the line that this end sweeps. `isStart` of a `CAP_EDGE` query states the end of a one-sided or symmetric extrude. It is not settled for an extrude with a second side or a start offset.
 
 Need: Save one body with a fillet on a swept edge and one on each cap edge, active and suppressed. Compare the query text with the deterministic id that the active feature stores. Repeat for an edge from a sketch point, an edge of a closed curve, two curves that share both ends, curves that cross between their ends, and an edge that a later feature splits.
 
-Conflict: A cap edge query must also select the start or the end cap. No settled field states that choice for an edge.
-
-Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. Each other form is refused.
+Note: The decoder reads the two-curve `SWEPT_EDGE` form and the `CAP_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. It reads a `SWEPT_FACE` query of one sketch curve where exactly one face matches and charges `history.swept-face-assumed`. It reads a `CAP_FACE` query of a loft by the plane of the section that it names, with the same charge. Each other form is refused.
 
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 
@@ -388,6 +388,12 @@ Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the in
 
 **Unknown.** Which present face the stored query resolves to after the curve became construction geometry, whether the stored trim vertices constrain it, and, for a sketch on a face, whether edges of that face also divide the region.
 
+## ONSHAPE-075 — Order of two crossings on an edge with one stored end
+
+**Known.** A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along a directed conic edge where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`. On a line edge the count runs along the directed line for both ends. Where the crossing curve is an edge of the sketched face, the count runs along the conic edge for both ends.
+
+**Unknown.** Whether the count on a face edge follows the sketch curve or the face edge. Whether the count on a conic edge follows the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`.
+
 ## ONSHAPE-4065F — Extrude termination on a selected face
 
 Question: Where an extrude ends on a selected face, does the face extend beyond its boundary, and which intersection ends the extrude when its surface has more than one along the travel?
@@ -422,11 +428,11 @@ Need: On one rectangular face, save a sketch with one line across the face, and 
 
 Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
 
-Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native.
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. Where the face edges divide a region that the sketch curves close, the decoder reads the one part that borders each listed edge, and charges the same loss. A listed sketch line can cover a straight edge of the sketched face from end to end and run the other way. The decoder then counts the stated side along the face edge, and charges `sketch.region-arrangement-assumed`. A query can list one edge of the sketched face and no sketch curve. It names the edge as the `CAP_EDGE` of an earlier sketch line, alone or in a `MERGE`. The decoder takes the one straight face edge that this line gives along the normal of its sketch, counts the stated side along the stored edge, and charges both losses.
 
 ## ONSHAPE-046 — Frame of a construction plane on selected references
 
-Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, and which bisector does a `MID_PLANE` of two inclined planes take?
+Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_ANGLE`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, which bisector does a `MID_PLANE` of two inclined planes take, and in which sense about the line does the `angle` of a `LINE_ANGLE` count?
 
 Known: The selected references determine the position and the normal line of the plane, except for two inclined planes, which have two bisector planes. A sketch on the plane stores an attachment frame that is coplanar with the plane.
 
@@ -544,15 +550,87 @@ Note: The decoder reads the angle in the direction of the turn and charges `hist
 
 ## ONSHAPE-066 — Configured suppression without a stored option
 
-Question: Which stored data select the suppression of a feature that depends on a list parameter, and of a feature in a Part Studio whose configuration the bundle does not state?
+Question: Which option selects the suppression of a feature where the current and the default option of the configuration response have different suppressions, and in a Part Studio whose configuration the bundle does not state?
 
-Known: `suppressionState` lists one suppression for each value of a Boolean parameter, and the configuration string of an `external` entry selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
+Known: `suppressionState` lists one suppression for each option of a Boolean or list parameter. The configuration string of an `external` entry, or the configuration response of the Part Studio, selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
 
-Need: The feature list of a linked Part Studio with a suppression that depends on a list parameter, with its final bodies. The configuration for which the feature list of the document's own Part Studio is stored.
+Need: The feature list and the final bodies of a Part Studio whose current and default options have different suppressions.
 
 Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
 
-Note: The decoder takes `suppressed` and charges `history.suppression-configuration-assumed`.
+Note: The decoder takes the row of the current option, or `suppressed` where the bundle states no option, and charges `history.suppression-configuration-assumed`. For a configured parameter it takes the row of the current option and charges `history.parameter-configuration-assumed`.
+
+## ONSHAPE-076 — Boolean scope query without a deterministic id
+
+Question: Which bodies do the `booleanScope` queries select when they store query texts and no deterministic id?
+
+Known: A feature with such a query can change the only body of the state before it. A state with several bodies does not show which of them the query names.
+
+Need: A Part Studio with several bodies and a Boolean on one of them, saved so that its scope query stores no id, with the bodies before and after the feature.
+
+Conflict: A wrong target changes another body.
+
+Note: The decoder reads the only body of the state before the feature and charges `history.scope-body-assumed`. With several bodies the scope stays unread.
+
+## ONSHAPE-077 — Region of a query that several regions fit
+
+Question: Which region does one region query name when its boundary description fits several regions of the sketch and it stores no deterministic id?
+
+Known: The stored bodies before and after the step state the union of the selected regions. It does not state which query names which region.
+
+Need: A sketch with several regions along one line, and one region query of each of them, saved without deterministic ids.
+
+Conflict: A later change of the sketch can add or remove a region that only the query tells apart.
+
+Note: The decoder reads the regions that the stored bodies show as the selection and charges `sketch.region-result-assumed`. Where the bodies do not show them and no listed edge states an end, the decoder takes every region that borders each listed edge on the stated side, and charges `sketch.region-shared-edge-assumed`.
+
+## ONSHAPE-078 — Body of a query that names its maker
+
+Question: Which body does a `SWEPT_BODY` or `COPY` query without a deterministic id select when the feature that it names made several bodies?
+
+Known: A query with an id that names a feature that made one body selects that body. A `COPY` query with an id selects one of the bodies that the pattern made.
+
+Need: An extrude of two separate regions and a pattern with three instances, each followed by a Boolean on one of the new bodies, saved so that its query stores no id.
+
+Conflict: A wrong body changes another part.
+
+Note: The decoder reads the body where the named feature made one body, and charges `history.made-body-assumed`. With several bodies the query stays unread.
+
+## ONSHAPE-079 — Bodies of a union whose queries store no id
+
+Question: Which body does each `tools` query of a union select when it stores no deterministic id?
+
+Known: In a union whose queries store ids, the ids are those of the bodies that the union removes or changes.
+
+Need: A union of three bodies beside one body that it does not select, and a union at the last feature that selects two of three bodies, each saved so that its queries store no id.
+
+Conflict: At the last feature, two queries can select one body, and one body can stay out of the union.
+
+Note: The decoder reads the changed bodies, in no stated order, and charges `history.union-bodies-assumed`.
+
+## ONSHAPE-080 — Sketch frames of another configuration
+
+Question: For which configuration does `sketches.json` state the sketch frames and the solved geometry?
+
+Known: In a Part Studio whose current option is not the default one, a stored frame can lie beside the sketched face of the stored rollback state, parallel to it.
+
+Need: A Part Studio with a list parameter that changes the height of a block and the size of a sketch on its top face, captured with the current option unlike the default one.
+
+Conflict: The solved geometry of a sketch can be that of the default configuration also where its frame lies on the face.
+
+Note: The decoder moves the frame onto the face along its normal, turns a frame that looks into the material to the outward normal, takes the solved geometry as it is, and charges `sketch.plane-assumed`.
+
+## ONSHAPE-081 — Stroke numbers of a sketch text
+
+Question: How does `.sketch_text.stroke-<n>` number the strokes of a text, and which face does each side of a stroke border?
+
+Known: In a text of one character with one outer outline, side `-1` of stroke `0` borders the character, with its counters open.
+
+Need: Extrude single characters of a text of several characters, a character with two outer outlines, and a counter alone, and compare the stored queries with the faces of the resulting bodies.
+
+Conflict: A number can count the curves of an outline, the outlines of a character or the characters of the text.
+
+Note: The decoder reads stroke `0` of a one-character text on side `-1`, charges `sketch.region-boundary-inferred`, and refuses every other stroke pick.
 
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 

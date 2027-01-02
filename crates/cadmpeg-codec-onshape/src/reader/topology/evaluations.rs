@@ -5,16 +5,19 @@ use crate::reader::MM_PER_METRE;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::{decode::DecodeContext, json, CodecError};
+use cadmpeg_ir::declared_measures::{
+    DeclaredMeasure, DeclaredQuantity, DeclaredTarget, MeasureBasis,
+};
 use cadmpeg_ir::design::evaluation::{
     BaseChain, Evaluation, EvaluationStatus, HeldChain, HeldState, StateBase, StateDelta,
 };
 use cadmpeg_ir::design::ids::{ContainerId, EvaluationId};
 use cadmpeg_ir::design::names::{NameEntry, NativeName};
-use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position};
-use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, ProductDefinitionId, VertexId};
+use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position, StateRef};
+use cadmpeg_ir::ids::{BodyId, DeclaredMeasureId, EdgeId, FaceId, ProductDefinitionId, VertexId};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::reference::ReferenceRule;
-use cadmpeg_ir::scalar::UnitVector3;
+use cadmpeg_ir::scalar::{FiniteReal, UnitVector3};
 use cadmpeg_ir::CadIr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +26,7 @@ use super::{optional_rows, point as xyz, rows, text, vector, Inputs};
 use crate::loss::OnshapeLossCode;
 use crate::reader::id;
 
+mod arcs;
 mod boundaries;
 mod input_picks;
 
@@ -115,9 +119,10 @@ impl Inputs<'_> {
                             &mut self.sampling_report.borrow_mut(),
                             &mut assumed,
                         )
+                        .map(|(state, owners)| (state, owners, stated_areas(response)))
                     });
                 match result {
-                    Ok((state, state_owners)) => {
+                    Ok((state, state_owners, areas)) => {
                         let charge =
                             cadmpeg_core::decode::u64_from_index(state.records.entity_count())
                                 .checked_add(1)
@@ -142,6 +147,24 @@ impl Inputs<'_> {
                                 EvaluationStatus::Current,
                             )
                         });
+                        for (role, quantity) in areas {
+                            ctx.charge_entities(1, "Onshape rollback area")?;
+                            let measure = DeclaredMeasureId::mint(id(
+                                "declared_measure",
+                                &format!("{}:{ordinal}/{role}", self.prefix),
+                            ))
+                            .map_err(CodecError::malformed)?;
+                            ir.model.declared_measures.push(
+                                DeclaredMeasure::new(
+                                    measure,
+                                    DeclaredTarget::State(StateRef::new(Evaluated::State(
+                                        previous.clone(),
+                                    ))),
+                                    quantity,
+                                )
+                                .with_basis(MeasureBasis::Cache),
+                            );
+                        }
                         decoded_state = Some(previous.clone());
                     }
                     Err(reason) => self.sampling_report.borrow_mut().push_coded(
@@ -189,6 +212,35 @@ impl Inputs<'_> {
 
 type Owners = BTreeMap<BodyId, ProductDefinitionId>;
 
+/// The area of the faces of the solids of a stored state, and of its sheets, in square
+/// millimetres. A kind that the state does not hold, or a face of which states no area, has none.
+fn stated_areas(response: &Value) -> Vec<(&'static str, DeclaredQuantity)> {
+    let solid = stated_area(response, "SOLID")
+        .map(|value| ("solid-area", DeclaredQuantity::SolidArea { value }));
+    let sheet = stated_area(response, "SHEET")
+        .map(|value| ("sheet-area", DeclaredQuantity::SheetArea { value }));
+    solid.into_iter().chain(sheet).collect()
+}
+
+fn stated_area(response: &Value, kind: &str) -> Option<FiniteReal> {
+    let mut faces = 0_usize;
+    let mut total = 0.0;
+    for body in rows(response, "bodies").ok()? {
+        if text(body, "type").ok()? != kind {
+            continue;
+        }
+        for face in rows(body, "faces").ok()? {
+            let area = face.get("area")?.as_f64()?;
+            if area < 0.0 {
+                return None;
+            }
+            total += area * 1e6;
+            faces = usize::checked_add(faces, 1)?;
+        }
+    }
+    FiniteReal::new(total).filter(|_| faces > 0)
+}
+
 fn records(
     response: &Value,
     scope: &ProductDefinitionId,
@@ -224,10 +276,10 @@ fn records(
         )?;
         report.push_coded(native, OnshapeLossCode::EvaluationBoundaryPartial,
             "rollback body uses one general region and shell; exporter must store region and shell membership to prove that grouping; this loss does not mark retained face loops or edge endpoints incomplete");
-        let mut vertices = std::collections::BTreeSet::new();
+        let mut vertices = BTreeMap::new();
         for vertex in optional_rows(body, "vertices")? {
-            let native = text(vertex, "id")?;
-            vertices.insert(native);
+            let place = vertex.get("point").map(|at| vector(at, 1000.0));
+            vertices.insert(text(vertex, "id")?, place.and_then(Result::ok));
         }
         let mut members = Vec::new();
         let first_edge = topology.edges.len();
@@ -237,17 +289,22 @@ fn records(
             let edge_id = id("edge", edge_native);
             let curve_id = id("curve", text(edge, "id")?);
             let curve = edge.get("curve").unwrap_or(&Value::Null);
-            let geometry = retained_carrier(curve, edge_native, false, report, assumed);
+            let mut geometry = retained_carrier(curve, edge_native, false, report, assumed);
+            let mut places = None;
             let ends = match optional_rows(edge, "vertices")?
                 .iter()
                 .map(Value::as_str)
                 .collect::<Option<Vec<_>>>()
                 .as_deref()
             {
-                Some([start, end]) if vertices.contains(start) && vertices.contains(end) => {
+                Some([start, end])
+                    if vertices.contains_key(start) && vertices.contains_key(end) =>
+                {
+                    places = vertices[start].zip(vertices[end]);
                     json!({"start":id("vertex", start),"end":id("vertex", end)})
                 }
-                Some([closed]) if vertices.contains(closed) => {
+                Some([closed]) if vertices.contains_key(closed) => {
+                    places = vertices[closed].map(|at| (at, at));
                     json!({"start":id("vertex", closed),"end":id("vertex", closed)})
                 }
                 _ => Value::Null,
@@ -256,6 +313,7 @@ fn records(
             let ends = if ends.is_null() {
                 match stated_ends(edge)? {
                     Some((start, end)) if !(circle && start == end) => {
+                        places = Some((start, end));
                         let mut minted = Vec::new();
                         for (role, position) in [("start", start), ("end", end)] {
                             let native = format!("{edge_native}/{role}");
@@ -281,20 +339,39 @@ fn records(
                     "rollback open edge has no end vertices or end points and is omitted; exporter must store its end vertex ids and points or geometry.startPoint and geometry.endPoint");
                 continue;
             }
-            add(
-                &mut topology.curves,
-                json!({"id":curve_id,"geometry":&geometry}),
-            )?;
             let mut record = json!({"id":edge_id,"carrier":{"curve":curve_id}});
+            let conic = matches!(
+                geometry.pointer("/value/kind").and_then(Value::as_str),
+                Some("circle" | "ellipse")
+            );
+            if conic && !ends.is_null() && ends["start"] != ends["end"] {
+                let interval = places
+                    .zip(geometry.get_mut("value"))
+                    .and_then(|((start, end), curve)| arcs::interval(edge, curve, [start, end]));
+                match interval {
+                    Some(interval) => record["carrier"]["param_range"] = json!(interval),
+                    None => {
+                        open_arcs = usize::checked_add(open_arcs, 1)
+                            .ok_or("the rollback edge count overflows")?;
+                    }
+                }
+            }
+            if circle && (ends.is_null() || ends["start"] == ends["end"]) {
+                let vertex = places.map(|(at, _)| at);
+                let turned = geometry
+                    .get_mut("value")
+                    .and_then(|curve| arcs::turn_to_start(edge, curve, vertex));
+                if turned.is_some() && !ends.is_null() {
+                    record["carrier"]["param_range"] = json!([0.0, std::f64::consts::TAU]);
+                }
+            }
             if !ends.is_null() {
-                let ellipse =
-                    geometry.pointer("/value/kind").and_then(Value::as_str) == Some("ellipse");
-                let open = (circle || ellipse) && ends["start"] != ends["end"];
-                open_arcs = open_arcs
-                    .checked_add(usize::from(open))
-                    .ok_or("the rollback edge count overflows")?;
                 record["ends"] = ends;
             }
+            add(
+                &mut topology.curves,
+                json!({"id":curve_id,"geometry":geometry}),
+            )?;
             name(
                 EntityRef::Edge(EdgeId::mint(edge_id.as_str()).map_err(|e| e.to_string())?),
                 edge_native,
@@ -307,7 +384,7 @@ fn records(
             report.push_coded(
                 native,
                 OnshapeLossCode::EvaluationArcRangeUnstated,
-                format!("{open_arcs} circle or ellipse edges of the rollback body state two end vertices and no parameter range; which of the two arcs between the vertices is the edge is not stated"),
+                format!("{open_arcs} circle or ellipse edges of the rollback body state two end vertices and no start, middle and end points on their carrier; which of the two arcs between the vertices is the edge is not stated"),
             );
         }
         let used: BTreeSet<_> = topology.edges[first_edge..]
@@ -316,10 +393,18 @@ fn records(
             .flat_map(|ends| [ends.start.as_str(), ends.end.as_str()])
             .map(str::to_owned)
             .collect();
+        let loose: Vec<(&str, [f64; 3])> = vertices
+            .iter()
+            .filter(|(native, _)| !used.contains(&id("vertex", native)))
+            .filter_map(|(native, place)| Some((*native, (*place)?)))
+            .collect();
+        let faces = optional_rows(body, "faces")?;
+        let lone = boundaries::lone_vertices(faces, &loose);
+        let bounding: BTreeSet<&str> = lone.values().copied().collect();
         for vertex in optional_rows(body, "vertices")? {
             let native = text(vertex, "id")?;
             let vertex_id = id("vertex", native);
-            if !used.contains(&vertex_id) {
+            if !used.contains(&vertex_id) && !bounding.contains(native) {
                 members.push(json!({"kind":"free_vertex","id":vertex_id}));
                 if body.get("type").and_then(Value::as_str) != Some("POINT") {
                     report.push_coded(
@@ -352,7 +437,7 @@ fn records(
             &mut topology.shells,
             json!({"id":shell,"region":region,"members":members,"unstated":"members"}),
         )?;
-        for face in optional_rows(body, "faces")? {
+        for face in faces {
             let face_native = text(face, "id")?;
             let face_id = id("face", face_native);
             name(
@@ -365,7 +450,14 @@ fn records(
                 &mut topology.surfaces,
                 json!({"id":surface_id,"geometry":retained_carrier(surface, face_native, true, report, assumed)}),
             )?;
-            let loops = boundaries::face_loops(face, &mut topology, &edges, report, assumed)?;
+            let loops = boundaries::face_loops(
+                face,
+                &mut topology,
+                &edges,
+                lone.get(face_native).copied(),
+                report,
+                assumed,
+            )?;
             add(
                 &mut topology.faces,
                 json!({"id":face_id,"shell":shell,"surface":surface_id,

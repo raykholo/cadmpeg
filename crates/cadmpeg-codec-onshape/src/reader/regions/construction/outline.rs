@@ -1,0 +1,921 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The regions of the profile of a feature, read from the bodies that it makes.
+//!
+//! An extrude or a full revolve that creates bodies leaves the boundary of its profile in them:
+//! the edges of an end face, or the faces about the axis. The sketch curves that run along that
+//! boundary part the selected regions from the others. Another extrude shows them in the
+//! material that it adds or removes.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::f64::consts::{PI, TAU};
+
+use serde_json::Value;
+
+mod material;
+
+use super::{along, boundary, circle, gap, Edge, Net, Piece};
+use crate::reader::features::{
+    enabled, queries, region_query, sketch_axis, value, whole_sketch_region_query,
+};
+use crate::reader::regions::{
+    conic_ids, interval_close, operation, same_region, state_face_edges, Recovery, BUDGET_LOSS,
+};
+use crate::reader::selection::{Axis, Profile, RingUse, TrimmedRegion};
+use crate::reader::sketch::{self, SketchFrame};
+use crate::reader::topology::{self, cross, sub, unit, vector};
+use crate::reader::{id, number, optional_rows, query, rows, text, Mapping};
+
+/// A stored body point this close to a sketch curve, in millimetres, lies on it.
+const NEAR: f64 = 1e-4;
+/// Unit vectors whose product is this small are perpendicular.
+const SQUARE: f64 = 1e-9;
+const OPEN: &str = "the sketch curves do not cover the outline of the new body";
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.into_iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+/// A plane with its own coordinates, in millimetres.
+struct Plane {
+    origin: [f64; 3],
+    u: [f64; 3],
+    v: [f64; 3],
+    normal: [f64; 3],
+}
+
+impl Plane {
+    fn new(frame: SketchFrame) -> Mapping<Self> {
+        let [normal, u] = [unit(frame.normal)?, unit(frame.u_axis)?];
+        Ok(Self {
+            origin: frame.origin,
+            u,
+            v: cross(normal, u),
+            normal,
+        })
+    }
+
+    fn across(origin: [f64; 3], normal: [f64; 3]) -> Mapping<Self> {
+        let mut aside = [0.0; 3];
+        let least = (0..3)
+            .min_by(|a, b| normal[*a].abs().total_cmp(&normal[*b].abs()))
+            .unwrap_or_default();
+        aside[least] = 1.0;
+        let u = unit(cross(normal, aside))?;
+        Ok(Self {
+            origin,
+            u,
+            v: cross(normal, u),
+            normal,
+        })
+    }
+
+    fn lift(&self, [u, v]: [f64; 2]) -> [f64; 3] {
+        std::array::from_fn(|axis| self.origin[axis] + u * self.u[axis] + v * self.v[axis])
+    }
+
+    fn flat(&self, point: [f64; 3]) -> [f64; 2] {
+        let from = sub(point, self.origin);
+        [dot(from, self.u), dot(from, self.v)]
+    }
+
+    fn height(&self, point: [f64; 3]) -> f64 {
+        dot(sub(point, self.origin), self.normal)
+    }
+}
+
+/// The ends and the middle of a piece of a sketch curve.
+fn samples(edge: &Edge, piece: &Piece) -> [[f64; 2]; 3] {
+    let [from, to] = piece.range;
+    [from, f64::midpoint(from, to), to].map(|at| along(edge, at))
+}
+
+fn extent(edge: &Edge, piece: &Piece) -> f64 {
+    let [from, to] = piece.range;
+    (to - from)
+        * match circle(edge) {
+            Some((_, radius)) => radius,
+            None => gap(edge.a, edge.b),
+        }
+}
+
+/// A stored edge of an end face, in the coordinates of the sketch.
+enum Side {
+    Line([[f64; 2]; 2]),
+    Arc {
+        center: [f64; 2],
+        radius: f64,
+        from: f64,
+        sweep: f64,
+    },
+}
+
+impl Side {
+    fn new(edge: &Value, plane: &Plane) -> Mapping<Self> {
+        let geometry = edge
+            .get("geometry")
+            .ok_or("an outline edge states no geometry")?;
+        let at = |key: &str| -> Mapping<[f64; 2]> {
+            let stored = geometry.get(key).ok_or("an outline edge states no point")?;
+            Ok(plane.flat(vector(stored, 1000.0)?))
+        };
+        let curve = edge.get("curve").ok_or("an outline edge states no curve")?;
+        let [start, middle, end] = [at("startPoint")?, at("midPoint")?, at("endPoint")?];
+        match text(curve, "type")? {
+            "LINE" => Ok(Self::Line([start, end])),
+            "CIRCLE" => {
+                let origin = curve
+                    .get("origin")
+                    .ok_or("an outline circle states no center")?;
+                let center = plane.flat(vector(origin, 1000.0)?);
+                let angle = |point: [f64; 2]| (point[1] - center[1]).atan2(point[0] - center[0]);
+                let turn = |from: [f64; 2], to: [f64; 2]| (angle(to) - angle(from)).rem_euclid(TAU);
+                let (from, sweep) = if gap(start, end) <= NEAR {
+                    (angle(start), TAU)
+                } else if turn(start, middle) <= turn(start, end) {
+                    (angle(start), turn(start, end))
+                } else {
+                    (angle(end), turn(end, start))
+                };
+                Ok(Self::Arc {
+                    center,
+                    radius: number(curve, "radius")? * 1000.0,
+                    from,
+                    sweep,
+                })
+            }
+            kind => Err(format!("a {kind} outline edge has no region reading")),
+        }
+    }
+
+    fn length(&self) -> f64 {
+        match self {
+            Self::Line([a, b]) => gap(*a, *b),
+            Self::Arc { radius, sweep, .. } => radius * sweep,
+        }
+    }
+
+    fn distance(&self, point: [f64; 2]) -> f64 {
+        match self {
+            Self::Line([a, b]) => {
+                let run = [b[0] - a[0], b[1] - a[1]];
+                let from = [point[0] - a[0], point[1] - a[1]];
+                let size = run[0] * run[0] + run[1] * run[1];
+                let at = ((from[0] * run[0] + from[1] * run[1]) / size).clamp(0.0, 1.0);
+                gap(point, [a[0] + at * run[0], a[1] + at * run[1]])
+            }
+            Self::Arc {
+                center,
+                radius,
+                from,
+                sweep,
+            } => {
+                let angle = (point[1] - center[1]).atan2(point[0] - center[0]);
+                if (angle - from).rem_euclid(TAU) <= *sweep {
+                    return (gap(point, *center) - radius).abs();
+                }
+                [*from, from + sweep]
+                    .map(|at| {
+                        gap(
+                            point,
+                            [center[0] + radius * at.cos(), center[1] + radius * at.sin()],
+                        )
+                    })
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min)
+            }
+        }
+    }
+
+    fn holds(&self, edge: &Edge, piece: &Piece) -> bool {
+        match (self, circle(edge)) {
+            (Self::Line([a, b]), None) => {
+                let length = gap(*a, *b);
+                let run = [b[0] - a[0], b[1] - a[1]];
+                samples(edge, piece).iter().all(|point| {
+                    let from = [point[0] - a[0], point[1] - a[1]];
+                    let along = (from[0] * run[0] + from[1] * run[1]) / length;
+                    let off = (from[0] * run[1] - from[1] * run[0]) / length;
+                    off.abs() <= NEAR && along >= -NEAR && along <= length + NEAR
+                })
+            }
+            (
+                Self::Arc {
+                    center,
+                    radius,
+                    from,
+                    sweep,
+                },
+                Some((own, size)),
+            ) => {
+                let slack = NEAR / radius;
+                gap(*center, own) <= NEAR
+                    && (radius - size).abs() <= NEAR
+                    && samples(edge, piece).iter().all(|point| {
+                        let angle = (point[1] - center[1]).atan2(point[0] - center[0]);
+                        (angle - from + slack).rem_euclid(TAU) <= sweep + 2.0 * slack
+                    })
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The pieces that run along the edges of the lower end face of the extruded bodies.
+fn caps(net: &Net, plane: &Plane, bodies: &[&Value]) -> Mapping<BTreeSet<usize>> {
+    let mut found: Vec<(f64, &Value, &Value)> = Vec::new();
+    for body in bodies {
+        for face in rows(body, "faces")? {
+            let Some(surface) = face
+                .get("surface")
+                .filter(|surface| surface.get("type").and_then(Value::as_str) == Some("PLANE"))
+            else {
+                continue;
+            };
+            let stored = |key: &str| surface.get(key).ok_or("a stored plane is incomplete");
+            let normal = unit(vector(stored("normal")?, 1.0)?)?;
+            if cross(normal, plane.normal)
+                .iter()
+                .all(|part| part.abs() <= SQUARE)
+            {
+                let height = plane.height(vector(stored("origin")?, 1000.0)?);
+                found.push((height, body, face));
+            }
+        }
+    }
+    let mut heights: Vec<f64> = found.iter().map(|(height, ..)| *height).collect();
+    heights.sort_by(f64::total_cmp);
+    heights.dedup_by(|a, b| (*a - *b).abs() <= NEAR);
+    let [lower, _] = heights.as_slice() else {
+        return Err("the new bodies do not lie between two end planes".into());
+    };
+    let mut marked = BTreeSet::new();
+    for (_, body, face) in found.iter().filter(|(height, ..)| height - lower <= NEAR) {
+        let mut edges = BTreeMap::new();
+        for edge in rows(body, "edges")? {
+            edges.insert(text(edge, "id")?, edge);
+        }
+        for coedge in rows(face, "loops")?
+            .iter()
+            .map(|ring| rows(ring, "coedges"))
+            .collect::<Mapping<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+        {
+            let edge = edges
+                .get(text(coedge, "edgeId")?)
+                .ok_or("an end face lists an edge that its body does not hold")?;
+            let side = Side::new(edge, plane)?;
+            let mut covered = 0.0;
+            for (index, piece) in net.pieces.iter().enumerate() {
+                let edge = net.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
+                if side.holds(edge, piece) {
+                    covered += extent(edge, piece);
+                    marked.insert(index);
+                }
+            }
+            if (covered - side.length()).abs() > 4.0 * NEAR {
+                return Err(OPEN.into());
+            }
+        }
+    }
+    Ok(marked)
+}
+
+/// The half of the sketch plane on one side of the axis of a revolve.
+struct Half {
+    origin: [f64; 2],
+    direction: [f64; 2],
+    sign: f64,
+}
+
+impl Half {
+    /// The position along the axis and the distance from it.
+    fn place(&self, point: [f64; 2]) -> [f64; 2] {
+        let [x, y] = [point[0] - self.origin[0], point[1] - self.origin[1]];
+        let [dx, dy] = self.direction;
+        [x * dx + y * dy, self.sign * (dx * y - dy * x)]
+    }
+
+    /// The area that a piece sweeps in one full turn.
+    fn swept(&self, edge: &Edge, piece: &Piece) -> f64 {
+        let [start, _, end] = samples(edge, piece);
+        let Some((center, radius)) = circle(edge) else {
+            return PI * (self.place(start)[1] + self.place(end)[1]) * gap(start, end);
+        };
+        let [from, to] = piece.range;
+        let [dx, dy] = self.direction;
+        let height = |at: f64| -dx * at.cos() - dy * at.sin();
+        TAU * radius
+            * (self.place(center)[1] * (to - from)
+                + self.sign * radius * (height(to) - height(from)))
+    }
+}
+
+/// How a stored face about the axis meets the half plane.
+enum Trace {
+    Line { at: [f64; 2], run: [f64; 2] },
+    Round { center: [f64; 2], radius: f64 },
+}
+
+impl Trace {
+    fn new(surface: &Value, axis: &Axis) -> Mapping<Self> {
+        let point = |key: &str| -> Mapping<[f64; 3]> {
+            vector(
+                surface.get(key).ok_or("a stored surface is incomplete")?,
+                1000.0,
+            )
+        };
+        let size = |key: &str| -> Mapping<f64> { Ok(number(surface, key)? * 1000.0) };
+        let origin = sub(point("origin")?, axis.origin);
+        let at = dot(origin, axis.direction);
+        let off = sub(origin, axis.direction.map(|part| part * at));
+        let kind = text(surface, "type")?;
+        if kind != "PLANE" && dot(off, off).sqrt() > NEAR {
+            return Err("a face of the new body does not lie about the axis".into());
+        }
+        let sense = |key: &str| -> Mapping<f64> {
+            let stored = surface.get(key).ok_or("a stored surface is incomplete")?;
+            let sense = dot(unit(vector(stored, 1.0)?)?, axis.direction);
+            if 1.0 - sense.abs() > SQUARE {
+                return Err("a face of the new body does not lie about the axis".into());
+            }
+            Ok(sense.signum())
+        };
+        Ok(match kind {
+            "PLANE" => {
+                sense("normal")?;
+                Self::Line {
+                    at: [at, 0.0],
+                    run: [0.0, 1.0],
+                }
+            }
+            "CYLINDER" => {
+                sense("axis")?;
+                Self::Line {
+                    at: [at, size("radius")?],
+                    run: [1.0, 0.0],
+                }
+            }
+            "CONE" => {
+                let (sin, cos) = number(surface, "halfAngle")?.sin_cos();
+                Self::Line {
+                    at: [at, size("radius")?],
+                    run: [sense("axis")? * cos, sin],
+                }
+            }
+            "TORUS" => {
+                sense("axis")?;
+                Self::Round {
+                    center: [at, size("majorRadius")?],
+                    radius: size("minorRadius")?,
+                }
+            }
+            "SPHERE" => Self::Round {
+                center: [at, 0.0],
+                radius: size("radius")?,
+            },
+            kind => return Err(format!("a {kind} face has no region reading")),
+        })
+    }
+
+    fn holds(&self, half: &Half, edge: &Edge, piece: &Piece) -> bool {
+        let points = samples(edge, piece).map(|point| half.place(point));
+        if points.iter().any(|point| point[1] < -NEAR) {
+            return false;
+        }
+        match (self, circle(edge)) {
+            (Self::Line { at, run }, None) => points.iter().all(|point| {
+                ((point[0] - at[0]) * run[1] - (point[1] - at[1]) * run[0]).abs() <= NEAR
+            }),
+            (Self::Round { center, radius }, Some((own, size))) => {
+                gap(*center, half.place(own)) <= NEAR && (radius - size).abs() <= NEAR
+            }
+            _ => false,
+        }
+    }
+
+    /// The position of a point along the trace.
+    fn order(&self, point: [f64; 2]) -> f64 {
+        match self {
+            Self::Line { at, run } => (point[0] - at[0]) * run[0] + (point[1] - at[1]) * run[1],
+            Self::Round { center, .. } => (point[1] - center[1])
+                .atan2(point[0] - center[0])
+                .rem_euclid(TAU),
+        }
+    }
+}
+
+/// The distances from the axis, and along it, of the circles that bound a face about the axis.
+fn rims(face: &Value, edges: &BTreeMap<&str, &Value>, axis: &Axis) -> Mapping<Vec<[f64; 2]>> {
+    let mut rims = Vec::new();
+    for ring in rows(face, "loops")? {
+        let [coedge] = rows(ring, "coedges")? else {
+            return Err("a face about the axis has a loop that is not one circle".into());
+        };
+        let edge = edges
+            .get(text(coedge, "edgeId")?)
+            .ok_or("a face lists an edge that its body does not hold")?;
+        if edge.pointer("/curve/type").and_then(Value::as_str) != Some("CIRCLE") {
+            return Err("a face about the axis has a loop that is not one circle".into());
+        }
+        let start = edge
+            .pointer("/geometry/startPoint")
+            .ok_or("an outline edge states no point")?;
+        let from = sub(vector(start, 1000.0)?, axis.origin);
+        let at = dot(from, axis.direction);
+        let off = sub(from, axis.direction.map(|part| part * at));
+        rims.push([at, dot(off, off).sqrt()]);
+    }
+    Ok(rims)
+}
+
+/// The pieces that sweep the faces of the revolved bodies.
+fn turned(net: &Net, axis: &Axis, half: &Half, bodies: &[&Value]) -> Mapping<BTreeSet<usize>> {
+    let mut marked = BTreeSet::new();
+    for body in bodies {
+        let mut edges = BTreeMap::new();
+        for edge in rows(body, "edges")? {
+            edges.insert(text(edge, "id")?, edge);
+        }
+        for face in rows(body, "faces")? {
+            let trace = Trace::new(face.get("surface").ok_or("a face states no surface")?, axis)?;
+            let mut stops: Vec<f64> = rims(face, &edges, axis)?
+                .into_iter()
+                .map(|rim| trace.order(rim))
+                .collect();
+            stops.sort_by(f64::total_cmp);
+            // The stops part the trace into spans; the two outer spans of a circle are one.
+            let round = matches!(trace, Trace::Round { .. });
+            let mut spans: BTreeMap<usize, (f64, Vec<usize>)> = BTreeMap::new();
+            for (index, piece) in net.pieces.iter().enumerate() {
+                let edge = net.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
+                if !trace.holds(half, edge, piece) {
+                    continue;
+                }
+                let middle = trace.order(half.place(samples(edge, piece)[1]));
+                let span = stops.iter().filter(|stop| **stop < middle).count();
+                let span = if round && span == stops.len() {
+                    0
+                } else {
+                    span
+                };
+                let (area, pieces) = spans.entry(span).or_default();
+                *area += half.swept(edge, piece);
+                pieces.push(index);
+            }
+            if !round && stops.len() == 2 {
+                spans.retain(|span, _| *span == 1);
+            }
+            let area = number(face, "area")? * 1e6;
+            let slack = 10.0 * NEAR * area.sqrt().max(1.0);
+            let mut fits = spans
+                .into_values()
+                .filter(|(swept, _)| (swept - area).abs() <= slack);
+            let (Some((_, pieces)), None) = (fits.next(), fits.next()) else {
+                return Err(OPEN.into());
+            };
+            marked.extend(pieces);
+        }
+    }
+    Ok(marked)
+}
+
+/// The regions inside the closed outline `marked`. The pieces of `free` lie on the axis, where
+/// a body has no face.
+fn inside(net: &Net, marked: &BTreeSet<usize>, free: &BTreeSet<usize>) -> Mapping<Vec<usize>> {
+    let outside = net.faces.len();
+    let mut beside: BTreeMap<usize, Vec<(usize, bool)>> = BTreeMap::new();
+    for index in (0..net.pieces.len()).filter(|index| !free.contains(index)) {
+        let owner = |side: usize| {
+            index
+                .checked_mul(2)
+                .and_then(|half| half.checked_add(side))
+                .and_then(|half| net.owner.get(half).copied().flatten())
+                .unwrap_or(outside)
+        };
+        let [left, right] = [owner(0), owner(1)];
+        let crosses = marked.contains(&index);
+        beside.entry(left).or_default().push((right, crosses));
+        beside.entry(right).or_default().push((left, crosses));
+    }
+    let mut taken = BTreeMap::from([(outside, false)]);
+    let mut open = VecDeque::from([outside]);
+    while let Some(at) = open.pop_front() {
+        let own = taken.get(&at).copied().unwrap_or_default();
+        for &(next, crosses) in beside.get(&at).into_iter().flatten() {
+            match taken.get(&next) {
+                Some(known) if *known != (own != crosses) => return Err(OPEN.into()),
+                Some(_) => {}
+                None => {
+                    taken.insert(next, own != crosses);
+                    open.push_back(next);
+                }
+            }
+        }
+    }
+    if taken.len() <= outside {
+        return Err("a sketch region meets the others only on the axis".into());
+    }
+    Ok(taken
+        .into_iter()
+        .filter_map(|(face, selected)| selected.then_some(face))
+        .collect())
+}
+
+/// What the region queries of a feature name.
+struct Named {
+    sketch: String,
+    /// The sketch curves that the queries list.
+    curves: BTreeSet<String>,
+    /// The sketch curves that a query lists alone.
+    alone: BTreeSet<String>,
+    /// Whether a query lists an edge that is no curve of the sketch.
+    beyond: bool,
+    /// Whether a query takes the regions of the sketch without a list of curves.
+    whole: bool,
+}
+
+impl Named {
+    fn new(feature: &Value) -> Mapping<Self> {
+        let mut sketch: Option<String> = None;
+        let mut curves = BTreeSet::new();
+        let mut alone = BTreeSet::new();
+        let mut beyond = false;
+        let mut whole = false;
+        for source in queries(feature, "entities")? {
+            let selection = region_query(source);
+            if whole_sketch_region_query(&selection) {
+                let native = text(&selection, "featureId")?;
+                if sketch.as_deref().is_some_and(|known| known != native) {
+                    return Err("regions from multiple sketches are not supported yet".into());
+                }
+                sketch = Some(native.to_owned());
+                whole = true;
+                continue;
+            }
+            for leaf in query::resolved_leaves(source)? {
+                let native = operation(&leaf, ".imprint")?;
+                if sketch.as_deref().is_some_and(|known| known != native) {
+                    return Err("regions from multiple sketches are not supported yet".into());
+                }
+                let mut own = Vec::new();
+                for data in optional_rows(&leaf, "disambiguationData")? {
+                    for listed in optional_rows(data, "entities")? {
+                        match boundary(listed, native) {
+                            Ok((_, curve)) => {
+                                own.push(id("entity", &format!("{native}/{curve}")));
+                            }
+                            Err(_) => beyond = true,
+                        }
+                    }
+                }
+                if let [curve] = own.as_slice() {
+                    alone.insert(curve.clone());
+                }
+                curves.extend(own);
+                sketch = Some(native.to_owned());
+            }
+        }
+        Ok(Self {
+            sketch: sketch.ok_or("the sketch-region selection is empty")?,
+            curves,
+            alone,
+            beyond,
+            whole,
+        })
+    }
+}
+
+/// Refuses an extrude whose ends can differ from its profile.
+fn straight(feature: &Value) -> Mapping<()> {
+    for shaping in ["hasDraft", "hasSecondDirectionDraft", "hasExtrudeDirection"] {
+        if enabled(feature, shaping)? {
+            return Err("the ends of the bodies can differ from the profile".into());
+        }
+    }
+    Ok(())
+}
+
+/// The regions that the queries can name.
+fn doubtful(net: &Net, named: &Named) -> BTreeSet<usize> {
+    if named.beyond || named.whole {
+        return (0..net.faces.len()).collect();
+    }
+    let mut beside = BTreeSet::new();
+    for left in [true, false] {
+        beside.extend(net.beside(left, |edge, _| named.curves.contains(edge.id.as_str())));
+    }
+    beside
+}
+
+/// The regions of `net` whose material an extrude changes. Each region of `doubtful` needs a
+/// line that decides it.
+fn changed(
+    feature: &Value,
+    ordinal: usize,
+    net: &Net,
+    plane: &Plane,
+    doubtful: &BTreeSet<usize>,
+    inputs: &topology::Inputs<'_>,
+    recovery: &mut Recovery,
+) -> Mapping<Vec<usize>> {
+    if feature.get("featureType").and_then(Value::as_str) != Some("extrude") {
+        return Err("only an extrude shows its profile along the sketch normal".into());
+    }
+    straight(feature)?;
+    let adds = match value(feature, "operationType") {
+        Some("NEW" | "ADD") => true,
+        Some("REMOVE") => false,
+        _ => return Err("the operation of the feature shows no profile".into()),
+    };
+    let after = ordinal.checked_add(1).ok_or(BUDGET_LOSS)?;
+    let states = [inputs.solids(ordinal)?, inputs.solids(after)?];
+    material::selected(
+        net,
+        plane,
+        [&states[0], &states[1]],
+        adds,
+        doubtful,
+        recovery,
+    )
+}
+
+fn selected(
+    feature: &Value,
+    ordinal: usize,
+    net: &Net,
+    plane: &Plane,
+    listed: &BTreeSet<String>,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Vec<usize>> {
+    let bodies = inputs.new_solids(ordinal)?;
+    match feature.get("featureType").and_then(Value::as_str) {
+        Some("extrude") => {
+            for shaping in ["hasDraft", "hasSecondDirectionDraft", "hasExtrudeDirection"] {
+                if enabled(feature, shaping)? {
+                    return Err("the ends of the new body can differ from its profile".into());
+                }
+            }
+            inside(net, &caps(net, plane, &bodies)?, &BTreeSet::new())
+        }
+        Some("revolve") => {
+            if value(feature, "revolveType") != Some("FULL") && !enabled(feature, "fullRevolve")? {
+                return Err("only a full turn shows its profile about the axis".into());
+            }
+            let drawn = sketch_axis(feature, &inputs.sketches.borrow());
+            let axis = match drawn {
+                Ok(axis) => axis,
+                Err(_) => inputs.load(ordinal, feature)?.axis(feature, "axis")?,
+            };
+            if dot(axis.direction, plane.normal).abs() > SQUARE
+                || plane.height(axis.origin).abs() > NEAR
+            {
+                return Err("the axis does not lie in the sketch plane".into());
+            }
+            let origin = plane.flat(axis.origin);
+            let direction = [dot(axis.direction, plane.u), dot(axis.direction, plane.v)];
+            let mut read = Vec::new();
+            for sign in [1.0, -1.0] {
+                let half = Half {
+                    origin,
+                    direction,
+                    sign,
+                };
+                let free = net
+                    .pieces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, piece)| {
+                        net.edges.get(piece.edge).is_some_and(|edge| {
+                            samples(edge, piece)
+                                .iter()
+                                .all(|point| half.place(*point)[1].abs() <= NEAR)
+                        })
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                let faces = turned(net, &axis, &half, &bodies)
+                    .and_then(|marked| inside(net, &marked, &free));
+                if let Ok(faces) = faces {
+                    let mut known = BTreeSet::new();
+                    for (half, _) in net
+                        .owner
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, owner)| owner.is_some_and(|owner| faces.contains(&owner)))
+                    {
+                        known.insert(net.piece(half)?.1.id.as_str());
+                    }
+                    let named = listed.iter().filter(|curve| known.contains(curve.as_str()));
+                    read.push((named.count(), faces));
+                }
+            }
+            // A profile drawn on both sides of the axis gives one body; the queries name its side.
+            read.sort_by_key(|(named, _)| std::cmp::Reverse(*named));
+            let second = read.get(1).map(|(named, _)| *named);
+            match read.into_iter().next() {
+                Some((named, faces)) if second.is_none_or(|second| second < named) => Ok(faces),
+                Some(_) => Err("both sides of the axis hold the profile".into()),
+                None => Err(OPEN.into()),
+            }
+        }
+        _ => Err("the feature does not show its profile in its bodies".into()),
+    }
+}
+
+/// The profile of `feature` from the solid bodies before and after it.
+pub(in crate::reader) fn profile(
+    feature: &Value,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Profile> {
+    if value(feature, "bodyType") != Some("SOLID") {
+        return Err("the feature makes no solid body".into());
+    }
+    let (ordinal, _) = inputs
+        .feature_record(text(feature, "featureId")?)
+        .ok_or("the feature has no record")?;
+    let named = Named::new(feature)?;
+    let sketches = inputs.sketches.borrow();
+    let solved = sketch::find(&sketches, &id("sketch", &named.sketch))
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    if solved.has_native_geometry() {
+        return Err("the selected sketch contains unresolved geometry".into());
+    }
+    let plane = Plane::new(solved.frame)?;
+    let mut recovery = inputs
+        .regions
+        .try_borrow_mut()
+        .map_err(|_| "the sketch-region recovery state is already in use")?;
+    let mut read = None;
+    if !named.beyond {
+        let net = Net::of(solved, &[], &mut recovery)?;
+        net.require_plain()?;
+        net.require_clear_ends(&mut recovery)?;
+        let faces = if value(feature, "operationType") == Some("NEW") {
+            selected(feature, ordinal, &net, &plane, &named.curves, inputs)
+        } else {
+            Err(OPEN.into())
+        }
+        .or_else(|_| {
+            changed(
+                feature,
+                ordinal,
+                &net,
+                &plane,
+                &doubtful(&net, &named),
+                inputs,
+                &mut recovery,
+            )
+        });
+        read = faces.ok().map(|faces| (net, faces));
+    }
+    let (net, faces) = match read {
+        Some(read) => read,
+        None => {
+            let edges = solved.face.as_ref().map_err(Clone::clone)?;
+            if edges.is_empty() {
+                return Err(OPEN.into());
+            }
+            let net = Net::of(solved, edges, &mut recovery)?;
+            net.require_plain()?;
+            net.require_clear_ends(&mut recovery)?;
+            let faces = changed(
+                feature,
+                ordinal,
+                &net,
+                &plane,
+                &doubtful(&net, &named),
+                inputs,
+                &mut recovery,
+            )?;
+            (net, faces)
+        }
+    };
+    let regions = faces
+        .into_iter()
+        .map(|face| net.region(face, &mut recovery))
+        .collect::<Mapping<Vec<_>>>()?;
+    let sketch = solved.id.clone();
+    drop(recovery);
+    drop(sketches);
+    state_face_edges(&sketch, &regions, inputs)?;
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionResultAssumed,
+        "the sketch-region queries of a feature have no reading of their own; the regions that the stored bodies after the feature show are read as the selection",
+    );
+    Ok(Profile::Regions {
+        sketch,
+        regions,
+        every_curve: false,
+    })
+}
+
+/// The uses of the curves `alone` on the boundary of `region`, each with its place on a hole.
+fn uses<'a>(
+    region: &'a TrimmedRegion,
+    alone: &'a BTreeSet<String>,
+) -> impl Iterator<Item = (bool, &'a RingUse)> {
+    std::iter::once((false, &region.outer))
+        .chain(region.holes.iter().map(|hole| (true, hole)))
+        .flat_map(|(hole, ring)| ring.iter().map(move |used| (hole, used)))
+        .filter(|(_, used)| alone.contains(used.entity.as_str()))
+}
+
+/// Whether `first` and `second` lie on the two sides of one part of a curve of `alone`.
+fn opposite(first: &TrimmedRegion, second: &TrimmedRegion, alone: &BTreeSet<String>) -> bool {
+    uses(first, alone).any(|(inner, one)| {
+        uses(second, alone).any(|(outer, other)| {
+            one.entity == other.entity
+                && interval_close(one.interval, other.interval, true)
+                && (one.reversed != other.reversed || inner != outer)
+        })
+    })
+}
+
+/// The profile of an extrude with the regions on the other side of curves that its queries list
+/// alone, where the stored bodies show those.
+pub(in crate::reader) fn other_sides(
+    feature: &Value,
+    profile: &Profile,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<Option<Profile>> {
+    let Profile::Regions {
+        sketch, regions, ..
+    } = profile
+    else {
+        return Ok(None);
+    };
+    if value(feature, "bodyType") != Some("SOLID") {
+        return Ok(None);
+    }
+    let named = Named::new(feature)?;
+    if named.beyond
+        || named.whole
+        || !regions
+            .iter()
+            .any(|region| uses(region, &named.alone).next().is_some())
+    {
+        return Ok(None);
+    }
+    let (ordinal, _) = inputs
+        .feature_record(text(feature, "featureId")?)
+        .ok_or("the feature has no record")?;
+    let sketches = inputs.sketches.borrow();
+    let solved = sketch::find(&sketches, &id("sketch", &named.sketch))
+        .ok_or("the selected sketch has no resolved geometry and plane")?;
+    let plane = Plane::new(solved.frame)?;
+    let mut recovery = inputs
+        .regions
+        .try_borrow_mut()
+        .map_err(|_| "the sketch-region recovery state is already in use")?;
+    let shown = recovery.attempt(|recovery| {
+        let net = Net::of(solved, &[], recovery)?;
+        net.require_plain()?;
+        net.require_clear_ends(recovery)?;
+        changed(
+            feature,
+            ordinal,
+            &net,
+            &plane,
+            &BTreeSet::new(),
+            inputs,
+            recovery,
+        )?
+        .into_iter()
+        .map(|face| net.region(face, recovery))
+        .collect::<Mapping<Vec<_>>>()
+    })?;
+    let conic = conic_ids(&sketches, sketch);
+    let missing = |from: &[TrimmedRegion], list: &[TrimmedRegion]| -> Vec<TrimmedRegion> {
+        from.iter()
+            .filter(|region| !list.iter().any(|other| same_region(region, other, &conic)))
+            .cloned()
+            .collect()
+    };
+    let (gone, new) = (missing(regions, &shown), missing(&shown, regions));
+    if new.is_empty()
+        || gone.len() != new.len()
+        || shown.len() != regions.len()
+        || !gone.iter().all(|region| {
+            new.iter()
+                .any(|other| opposite(region, other, &named.alone))
+        })
+        || !new.iter().all(|region| {
+            gone.iter()
+                .any(|other| opposite(region, other, &named.alone))
+        })
+    {
+        return Ok(None);
+    }
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionResultAssumed,
+        "a sketch-region query lists one curve, and the stored bodies after the feature show the region on the other side of it",
+    );
+    Ok(Some(Profile::Regions {
+        sketch: sketch.clone(),
+        regions: shown,
+        every_curve: false,
+    }))
+}

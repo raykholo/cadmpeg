@@ -467,7 +467,9 @@ fn source_curves<'a>(
             [region] if region.holes.is_empty() => (sketch, Some(region)),
             _ => return Err("needs one closed source sketch boundary".into()),
         },
-        Selected::Entities(_) => return Err("needs one closed source sketch boundary".into()),
+        Selected::Entities(_) | Selected::Several(_) => {
+            return Err("needs one closed source sketch boundary".into());
+        }
     };
     let sketch = sketch::find(sketches, id.as_str()).ok_or("source sketch is missing")?;
     let curves = match region {

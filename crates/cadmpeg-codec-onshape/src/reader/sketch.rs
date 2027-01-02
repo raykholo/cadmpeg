@@ -27,6 +27,7 @@ use super::{
 };
 
 mod face;
+mod interpolated;
 mod outside;
 mod record;
 pub(in crate::reader) use face::FaceEdge;
@@ -246,6 +247,54 @@ pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
     stored_frame(&json!({"plane": plane}))
 }
 
+/// The mirror and its seed plane, when `native` names the copy of a plane:
+/// `<mirror>.<instance>.<seed>`.
+pub(super) fn copied_plane(native: &str) -> Option<(&str, &str)> {
+    let mut parts = native.split('.');
+    let (mirror, _, seed) = (parts.next()?, parts.next()?, parts.next()?);
+    parts.next().is_none().then_some((mirror, seed))
+}
+
+/// Whether the queries select the copy of a construction plane.
+pub(super) fn names_copied_plane(queries: &[Value]) -> bool {
+    matches!(plane_pick(queries, &|_| false), Ok(PlanePick::Plane(name)) if copied_plane(&name).is_some())
+}
+
+/// The stored frame of a sketch on the copy that a mirror makes of a construction plane. The
+/// source states no frame for the copy itself. `None` when `native` names no copy.
+fn copied_plane_frame(
+    native: &str,
+    sketch: &Value,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Reading<Option<Value>> {
+    let Some((mirror, seed)) = copied_plane(native) else {
+        return Ok(None);
+    };
+    let (position, source) = inputs
+        .feature_record(mirror)
+        .ok_or("the sketch plane query names an unknown feature")?;
+    if position >= ordinal || super::suppression(source)? {
+        return Err("the copied plane is later or suppressed".into());
+    }
+    let copies = source.get("featureType").and_then(Value::as_str) == Some("mirror")
+        && rows(
+            super::features::parameter(source, "instanceFunction")?,
+            "featureIds",
+        )?
+        .iter()
+        .any(|id| id.as_str() == Some(seed));
+    if !copies {
+        return Err("the sketch plane is a copy that no mirror of a plane makes".into());
+    }
+    let stored = match sketch.get("plane") {
+        Some(plane) => Some(plane.clone()),
+        None => inputs.sketch_plane(text(sketch, "featureId")?)?,
+    };
+    let stored = stored.ok_or("the sketch on a copied plane stores no attachment frame")?;
+    Ok(Some(stored_attachment(&stored)?))
+}
+
 pub(super) fn names_default_plane(queries: &[Value]) -> bool {
     matches!(plane_pick(queries, &|_| false), Ok(PlanePick::Plane(name)) if default_plane(&name).is_some())
 }
@@ -279,6 +328,59 @@ fn stored_frame(feature: &Value) -> Mapping<Value> {
     Ok(
         json!({"origin":topology::point(origin),"normal":topology::point(normal),"u_axis":topology::point(x)}),
     )
+}
+
+/// The stored frame of a sketch, moved along its normal onto the face `support`. None where the
+/// two are not parallel.
+fn moved_frame(stored: &Value, support: &Value) -> Mapping<Option<Value>> {
+    let mut frame = stored_attachment(stored)?;
+    let read = |row: &Value, key| {
+        topology::vector(row.get(key).ok_or("an attachment datum is missing")?, 1.0)
+    };
+    let (origin, normal) = (read(&frame, "origin")?, read(&frame, "normal")?);
+    let face = read(support, "origin")?;
+    let distance: f64 = face
+        .into_iter()
+        .zip(origin)
+        .zip(normal)
+        .map(|((face, origin), normal)| (face - origin) * normal)
+        .sum();
+    frame["origin"] = topology::point(std::array::from_fn(|axis| {
+        origin[axis] + distance * normal[axis]
+    }));
+    Ok(on_support(&frame, support, 0.0)?.then_some(frame))
+}
+
+/// The x axis that a sketch on a face with the normal `normal` takes: world x on a level face, and
+/// the level axis that leaves world z upwards on an upright face.
+fn face_x_axis([x, y, z]: [f64; 3]) -> Option<[f64; 3]> {
+    if x.hypot(y) <= ROUNDOFF {
+        Some([1.0, 0.0, 0.0])
+    } else if z.abs() <= ROUNDOFF {
+        Some([-y, x, 0.0])
+    } else {
+        None
+    }
+}
+
+/// `frame` with its normal along `outward`. A sketch on a face looks out of the material, so a
+/// stored frame that looks into it belongs to a configuration where the face lies on the other
+/// side of the part.
+fn turned_frame(mut frame: Value, outward: Option<[f64; 3]>) -> Mapping<(Value, bool)> {
+    let read = |key| topology::vector(frame.get(key).ok_or("an attachment datum is missing")?, 1.0);
+    let (normal, x) = (read("normal")?, read("u_axis")?);
+    let along = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    if outward.is_none_or(|outward| along(outward, normal) > 0.0) {
+        return Ok((frame, false));
+    }
+    let back = normal.map(|part| -part);
+    let turned = face_x_axis(normal)
+        .filter(|known| along(*known, x) >= 1.0 - ROUNDOFF)
+        .and_then(|_| face_x_axis(back))
+        .ok_or("the stored sketch frame looks into the material of its face, and its x axis states no rotation")?;
+    frame["normal"] = topology::point(back);
+    frame["u_axis"] = topology::point(turned);
+    Ok((frame, true))
 }
 
 fn attachment_frame(feature: &Value, support: &Value) -> Mapping<Value> {
@@ -333,6 +435,18 @@ fn text_field<'a>(entity: &'a Value, key: &str) -> Mapping<&'a str> {
     text(parameter(entity, key)?, "value")
 }
 
+/// The cap height of a text as a share of its `ascent`. The ascent of Open Sans is 0.72 of its
+/// em; any other font takes its capitals as high as the ascent.
+fn cap_share(font: Option<&str>) -> f64 {
+    const ASCENT: f64 = 0.72;
+    const OPEN_SANS_CAPITALS: f64 = 1462.0 / 2048.0;
+    if font.is_some_and(|font| font.starts_with("OpenSans-")) {
+        OPEN_SANS_CAPITALS / ASCENT
+    } else {
+        1.0
+    }
+}
+
 pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Option<ConicFrame>)> {
     if entity.get("btType").and_then(Value::as_str) == Some("BTMSketchPoint-158") {
         return Ok((
@@ -358,7 +472,10 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
         let height = number(entity, "ascent")
             .ok()
             .filter(|ascent| *ascent > 0.0)
-            .and_then(|ascent| Length::new(ascent * MM_PER_METRE))
+            .and_then(|ascent| {
+                let share = cap_share(font.as_ref().map(NonBlankString::as_str));
+                Length::new(ascent * MM_PER_METRE * share)
+            })
             .map(Dimension::Literal);
         let angle = if entity.get("baselineDirectionX").is_some()
             || entity.get("baselineDirectionY").is_some()
@@ -572,6 +689,9 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                 None,
             ))
         }
+        "BTCurveGeometryInterpolatedSpline-116" => {
+            Ok((interpolated::curve(entity, geometry)?, None))
+        }
         other => Err(format!("{other} sketch geometry is not supported yet")),
     }
 }
@@ -628,6 +748,8 @@ pub(super) fn map(
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let on_copied_plane = std::cell::Cell::new(false);
+    let of_default = std::cell::Cell::new(false);
     let imprinted = matches!(
         super::features::enabled(feature, "disableImprinting"),
         Ok(false)
@@ -636,10 +758,11 @@ pub(super) fn map(
     let mut plane = frame(
         feature,
         &|face| {
-            let state = inputs.load(ordinal, feature)?;
-            let support = state.face_frame(face)?;
+            let support = inputs.sketched_face_frame(ordinal, feature, face)?;
             if imprinted {
-                *face_edges.borrow_mut() = state.face_edges(face);
+                *face_edges.borrow_mut() = inputs
+                    .load(ordinal, feature)
+                    .and_then(|state| state.face_edges(face));
             }
             if feature.get("plane").is_some() {
                 return Ok(support);
@@ -647,14 +770,43 @@ pub(super) fn map(
             let Some(stored) = inputs.sketch_plane(native)? else {
                 return Ok(support);
             };
-            Ok(attachment_frame(&json!({"plane":stored}), &support)?)
+            let attached = attachment_frame(&json!({"plane":stored}), &support);
+            if !inputs.is_not_default() {
+                return Ok(attached?);
+            }
+            let (frame, moved) = match attached {
+                Ok(frame) => (frame, false),
+                Err(reason) => (moved_frame(&stored, &support)?.ok_or(reason)?, true),
+            };
+            let outward = inputs.sketched_face_outward(ordinal, feature, face);
+            let (frame, turned) = turned_frame(frame, outward)?;
+            of_default.set(moved || turned);
+            Ok(frame)
         },
-        &|native| {
-            let frame = history.plane(native)?;
+        &|selected| {
+            if let Some(frame) = copied_plane_frame(selected, feature, ordinal, inputs)? {
+                on_copied_plane.set(true);
+                return Ok(frame);
+            }
+            let frame = history.plane(selected)?;
             created_plane.set(true);
             Ok(frame.json())
         },
     )?;
+    if of_default.get() {
+        report.push_coded(
+            native,
+            crate::loss::OnshapeLossCode::SketchPlaneAssumed,
+            "the stored sketch frame does not fit the sketched face, and the studio is stored in another configuration than its default one; the frame is moved along its normal onto the face and looks out of the material (ONSHAPE-080)",
+        );
+    }
+    if on_copied_plane.get() {
+        report.push_coded(
+            native,
+            crate::loss::OnshapeLossCode::SketchFaceProducerUnresolved,
+            "the sketch lies on a mirrored construction plane; kept the stored sketch plane; placement does not follow edits of the mirror",
+        );
+    }
     if feature.get("plane").is_none() && created_plane.get() {
         let attachment = inputs.sketch_plane(native).and_then(|stored| {
             let stored = stored.ok_or("the sketch attachment matrix is missing")?;

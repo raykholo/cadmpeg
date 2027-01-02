@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+use crate::loss::OnshapeLossCode;
 use crate::test_support::{fixture, review};
 use cadmpeg_core::json;
+use serde_json::Value;
 
 #[test]
 fn unresolved_loft_retains_ordered_parameters_and_names_the_missing_semantics() {
@@ -340,4 +342,146 @@ fn unreadable_middle_loft_section_keeps_its_place_as_unread() {
         .iter()
         .any(|loss| loss.message.contains("sheetProfilesArray[1]")));
     review::validate(result);
+}
+
+#[test]
+fn rows_that_a_loft_does_not_use_leave_nothing_unstated() {
+    for condition in ["DEFAULT", "NORMAL_TO_PROFILE"] {
+        let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
+            if !path.ends_with("/features.json") {
+                return;
+            }
+            let profile =
+                review::parameter(&mut value["features"][1], "entities")["queries"].clone();
+            let item =
+                json!({"parameters":[{"parameterId":"sheetProfileEntities","queries":profile}]});
+            let feature = &mut value["features"][2];
+            feature["featureType"] = json!("loft");
+            feature["parameters"] = json!([
+                {"parameterId":"bodyType","value":"SOLID"},
+                {"parameterId":"operationType","value":"NEW"},
+                {"parameterId":"sheetProfilesArray","items":[item.clone(),item]},
+                {"parameterId":"wireProfilesArray","items":[]},
+                {"parameterId":"surfaceOperationType","value":"NEW"},
+                {"parameterId":"defaultSurfaceScope","value":true},
+                {"parameterId":"booleanSurfaceScope","queries":[]},
+                {"parameterId":"addSections","value":false},
+                {"parameterId":"spine","queries":[]},
+                {"parameterId":"sectionCount","value":5.0,"units":""},
+                {"parameterId":"matchConnections","value":false},
+                {"parameterId":"connections","items":[]},
+                {"parameterId":"startCondition","value":"DEFAULT"},
+                {"parameterId":"startMagnitude","value":1.0,"units":""},
+                {"parameterId":"endCondition","value":condition},
+                {"parameterId":"endMagnitude","value":2.0,"units":""}
+            ]);
+        });
+        let result = review::decode(&bytes);
+        let loft = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(loft["kind"], "loft", "{condition}");
+        let settings = loft["value"]["source_settings"].as_object();
+        assert!(
+            settings.is_none_or(serde_json::Map::is_empty),
+            "{condition} {loft}"
+        );
+        let unprojected = OnshapeLossCode::DesignParameterUnprojected;
+        assert!(
+            !result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| unprojected.matches(loss)),
+            "{condition}"
+        );
+        review::validate(result);
+    }
+}
+
+/// A guide that selects a whole sketch takes its solid curves along their chain.
+#[test]
+fn a_whole_sketch_guide_is_the_chain_of_its_solid_curves() {
+    let line = |name: &str, from: [f64; 2], along: [f64; 2], construction: bool| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,
+            "isConstruction":construction,"startParam":0.0,"endParam":0.01,
+            "geometry":{"btType":"BTCurveGeometryLine-117","pntX":from[0],"pntY":from[1],
+                "dirX":along[0],"dirY":along[1]}})
+    };
+    let decoded = |entities: &[Value], solid: bool| {
+        review::decode(&review::edit(&fixture("plate-fillet"), |path, value| {
+            if !path.ends_with("/features.json") {
+                return;
+            }
+            let base = value["features"][0].clone();
+            let mut rail = base.clone();
+            rail["featureId"] = json!("rail");
+            rail["entities"] = json!(entities);
+            rail["constraints"] = json!([]);
+            let section = json!({"parameters":[{"parameterId":"sheetProfileEntities","queries":[
+                {"btType":"BTMIndividualSketchRegionQuery-140",
+                    "featureId":base["featureId"]}]}]});
+            let guide = json!({"parameters":[
+                {"parameterId":"guideEntities","queries":[
+                    {"btType":"BTMIndividualCreatedByQuery-137","featureId":"rail",
+                        "entityType":"EDGE","bodyType":"WIRE","filterConstruction":solid,
+                        "deterministicIds":[]}]},
+                {"parameterId":"guideDerivativeType","value":"DEFAULT"}]});
+            let loft = json!({"featureId":"along","name":"along","featureType":"loft",
+            "parameters":[
+                {"parameterId":"bodyType","value":"SOLID"},
+                {"parameterId":"operationType","value":"NEW"},
+                {"parameterId":"sheetProfilesArray","items":[section.clone(),section]},
+                {"parameterId":"startCondition","value":"DEFAULT"},
+                {"parameterId":"endCondition","value":"DEFAULT"},
+                {"parameterId":"addGuides","value":true},
+                {"parameterId":"trimGuidesByProfiles","value":true},
+                {"parameterId":"guidesArray","items":[guide]}]});
+            value["rollbackIndex"] = json!(3);
+            value["features"] = json!([base, rail, loft]);
+        }))
+    };
+    let end = line("a-end", [0.02, 0.0], [0.0, 1.0], false);
+    let middle = line("b-middle", [0.01, 0.0], [1.0, 0.0], false);
+    let start = line("c-start", [0.0, 0.0], [1.0, 0.0], false);
+    let axis = line("axis", [0.0, 0.05], [1.0, 0.0], true);
+    let parted = line("parted", [0.05, 0.05], [1.0, 0.0], false);
+
+    let chain = [end, axis, start, middle];
+    let result = decoded(&chain, true);
+    let loft = review::design_operation(result.ir(), "along");
+    assert_eq!(loft["kind"], "loft", "{:?}", result.report().losses);
+    let guides = loft["value"]["guides"].as_array().unwrap();
+    assert_eq!(guides.len(), 1);
+    let guide = guides[0].to_string();
+    let at = |name: &str| guide.find(name);
+    assert!(at("c-start").is_some(), "{guide}");
+    assert!(
+        at("c-start") < at("b-middle") && at("b-middle") < at("a-end"),
+        "{guide}"
+    );
+    assert!(at("axis").is_none(), "{guide}");
+
+    let [end, axis, start, middle] = chain;
+    for (entities, solid, reason) in [
+        (
+            vec![start.clone(), middle.clone(), parted],
+            true,
+            "do not form one open chain",
+        ),
+        (
+            vec![start, middle, end, axis],
+            false,
+            "an ordered sketch curve path is required",
+        ),
+    ] {
+        let result = decoded(&entities, solid);
+        assert!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(reason)),
+            "{reason}: {:?}",
+            result.report().losses
+        );
+    }
 }

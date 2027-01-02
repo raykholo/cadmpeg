@@ -293,11 +293,29 @@ fn display_unit<'a>(tree: &Node<&'a Parameter>) -> Option<&'a str> {
     }
 }
 
+/// The product that `source` states where it applies one unit to a computed number, as in
+/// `3/8 in`. A unit directly after a plain number is the unit of that number alone.
+pub(super) fn scaled(source: &str) -> Option<String> {
+    let source = source.trim();
+    let scalar = source.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let (.., symbol) = unit(&source[scalar.len()..])?;
+    (scalar.ends_with(|c: char| c.is_whitespace() || c == ')') && scalar.contains(['/', '*', '(']))
+        .then(|| format!("{scalar} * 1 {}", symbol.name()))
+}
+
 pub(super) fn evaluate(
     source: &str,
     dimension: Dimension,
     history: &History,
 ) -> Reading<Evaluated> {
+    whole(source, dimension, history).or_else(|reason| {
+        scaled(source)
+            .and_then(|product| whole(&product, dimension, history).ok())
+            .ok_or(reason)
+    })
+}
+
+fn whole(source: &str, dimension: Dimension, history: &History) -> Reading<Evaluated> {
     let tree = parse(source, |name| valued(name, history))?;
     let value = expr_eval::evaluate(&tree, &mut |parameter: &&Parameter| {
         Some(expr_eval::Value::Number {

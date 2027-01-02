@@ -94,6 +94,29 @@ pub(super) fn transform(
             ))
         }
     };
+    // The rows that only another `transformType` reads.
+    source.account_inactive_quantities();
+    source.usage.account(&[
+        "oppositeDirectionEntity",
+        "transformLine",
+        "transformDirection",
+        "distance",
+        "uniform",
+        "scale",
+        "scaleX",
+        "scaleY",
+        "scaleZ",
+        "scalePoint",
+        "baseConnector",
+        "destinationConnector",
+        "oppositeDirectionMateAxis",
+        "secondaryAxisType",
+    ]);
+    if matches!(step, TransformStep::Components { .. }) {
+        source
+            .usage
+            .account(&["transformAxis", "oppositeDirection"]);
+    }
     let mode = if source.required_flag("makeCopy")? {
         TransformMode::Copy {
             count: Some(Dimension::Literal(1)),
@@ -143,15 +166,11 @@ pub(super) fn mirror(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
                 row.get("queries").is_none_or(|queries| {
                     queries.as_array().is_none_or(|queries| !queries.is_empty())
                 })
-            }) || features::parameter(source.record, "defaultScope")
-                .is_ok_and(|_| !matches!(source.peek_flag("defaultScope"), Ok(true)))
-            {
+            }) {
                 return Err(Refusal::form("feature mirror Boolean scope is unresolved"));
             }
             source.usage.ignore_empty_queries(&["booleanScope"]);
-            source
-                .usage
-                .ignore_value(&["defaultScope"], &super::Value::Bool(true));
+            source.usage.account(&["defaultScope"]);
             super::patterns::feature_seeds(source, context)?
         }
         Some("FACE") => PatternSeeds::Faces(picks::selected_in(
@@ -165,6 +184,9 @@ pub(super) fn mirror(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
             ))
         }
     };
+    if let Some(kind) = required_tag(source, "patternType")? {
+        super::patterns::account_unused_seeds(source, kind);
+    }
     let selected = mirror_plane_picks(source, context)?;
     let resolved = mirror_plane(source, context)
         .map_err(|refusal| {

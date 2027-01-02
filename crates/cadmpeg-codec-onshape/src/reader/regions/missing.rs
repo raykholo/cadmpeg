@@ -60,7 +60,7 @@ pub(super) fn face(
     if absent != 1 || named.is_empty() {
         return Err(NO_SOURCE_CURVE.into());
     }
-    let net = Net::new(solved, &[], recovery)?;
+    let net = Net::of(solved, &[], recovery)?;
     let candidates = construction::bordering_all(&net, &named, recovery)?;
     let [face] = candidates.as_slice() else {
         return Err(NO_SOURCE_CURVE.into());

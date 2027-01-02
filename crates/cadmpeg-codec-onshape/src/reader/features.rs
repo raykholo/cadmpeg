@@ -16,6 +16,9 @@ use super::selection::{Axis, Entities, Profile};
 use super::Report;
 use super::{id, rows, sketch, text, topology};
 
+/// How far the unit normals of a picked face and of the sketch beside it can differ.
+const PROFILE_NORMAL_TOLERANCE: f64 = 1e-9;
+
 pub(super) fn parameter<'a>(feature: &'a Value, key: &str) -> Reading<&'a Value> {
     let refuse = |reason| Refusal::new(Cause::Parameter(key.to_owned()), reason);
     let mut found = rows(feature, "parameters")
@@ -74,7 +77,11 @@ fn extrude_profile(
         return Ok(None);
     }
     if !thin {
-        return profile(feature, "entities", inputs).map(Some);
+        let regions = profile(feature, "entities", inputs)?;
+        if let Some([_, faces]) = mixed_profile(feature)? {
+            mixed_faces(&faces, &regions, ordinal, inputs)?;
+        }
+        return Ok(Some(regions));
     }
     let wall = profile(feature, "wallShape", inputs)?;
     Ok(Some(Profile::Entities(super::thin::profile(
@@ -117,7 +124,7 @@ pub(super) fn revolve_extent(feature: &Value) -> Reading<RevolveExtent> {
         return Ok(RevolveExtent::Full);
     }
     let end_bound = value(feature, "endBound");
-    if revolve_type == Some("ONE_DIRECTION")
+    if matches!(revolve_type, Some("ONE_DIRECTION" | "SYMMETRIC"))
         || end_bound == Some("BLIND")
         || (end_bound.is_none() && parameter(feature, "fullRevolve").is_ok())
     {
@@ -292,6 +299,9 @@ pub(super) fn body_face_profile(feature: &Value, key: &str) -> Reading<bool> {
                 .get("queryString")
                 .and_then(Value::as_str)
                 .is_some_and(|script| {
+                    if script.contains("qCompressed(") {
+                        return super::query::names_body_face(query);
+                    }
                     ["CAP_FACE", "SWEPT_FACE", "SPLIT"]
                         .iter()
                         .any(|form| script.contains(form))
@@ -299,6 +309,86 @@ pub(super) fn body_face_profile(feature: &Value, key: &str) -> Reading<bool> {
                         && !script.contains("SKETCH_REGION")
                 })
         }))
+}
+
+/// A solid extrude that picks faces of a body beside sketch regions: the feature with its region
+/// queries alone, and the feature with its face queries alone. None for another profile.
+pub(super) fn mixed_profile(feature: &Value) -> Reading<Option<[Value; 2]>> {
+    const KEY: &str = "entities";
+    if feature.get("featureType").and_then(Value::as_str) != Some("extrude")
+        || value(feature, "bodyType") != Some("SOLID")
+    {
+        return Ok(None);
+    }
+    let Ok(picked) = parameter(feature, KEY) else {
+        return Ok(None);
+    };
+    let (faces, regions): (Vec<Value>, Vec<Value>) = rows(picked, "queries")?
+        .iter()
+        .cloned()
+        .partition(super::query::names_body_face);
+    if faces.is_empty() || regions.is_empty() {
+        return Ok(None);
+    }
+    let with = |queries: Vec<Value>| -> Reading<Value> {
+        let mut part = feature.clone();
+        let parameter = part
+            .get_mut("parameters")
+            .and_then(Value::as_array_mut)
+            .and_then(|list| {
+                list.iter_mut().find(|parameter| {
+                    parameter.get("parameterId").and_then(Value::as_str) == Some(KEY)
+                })
+            })
+            .and_then(|parameter| parameter.get_mut("queries"))
+            .ok_or("the profile parameter states no queries")?;
+        *parameter = Value::Array(queries);
+        Ok(part)
+    };
+    Ok(Some([with(regions)?, with(faces)?]))
+}
+
+/// The ids of the faces that `faces`, a part of [`mixed_profile`], selects. Each must face the
+/// way of `profile`, the other part, because the extrude has one direction.
+pub(super) fn mixed_faces(
+    faces: &Value,
+    profile: &Profile,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Reading<Vec<String>> {
+    face_profile(faces, ordinal, inputs)?;
+    let refuse = |reason: &str| Refusal::new(Cause::BodyFaceProfile, reason);
+    let sketches = inputs.sketches.borrow();
+    let normal = profile
+        .sketch()
+        .and_then(|id| sketch::find(&sketches, id.as_str()))
+        .map(|solved| solved.frame.normal)
+        .ok_or_else(|| refuse("the sketch beside the picked faces has no resolved plane"))?;
+    let normal = topology::unit(normal)?;
+    let state = load(inputs, ordinal, faces)?;
+    let mut ids = Vec::new();
+    for query in queries(faces, "entities")? {
+        for stored in rows(query, "deterministicIds")? {
+            let face = stored
+                .as_str()
+                .ok_or_else(|| refuse("a selected id is not a string"))?;
+            let frame = state.profile_face_frame(face)?;
+            let own = topology::unit(topology::vector(
+                frame.get("normal").ok_or("a face states no normal")?,
+                1.0,
+            )?)?;
+            if topology::sub(own, normal)
+                .iter()
+                .any(|part| part.abs() > PROFILE_NORMAL_TOLERANCE)
+            {
+                return Err(refuse(
+                    "a picked face and the sketch beside it do not face the same way",
+                ));
+            }
+            ids.push(face.to_owned());
+        }
+    }
+    Ok(ids)
 }
 
 pub(super) fn face_profile(
@@ -325,10 +415,30 @@ pub(super) fn profile(
     if let Some(profile) = inputs.profiles.borrow().get(&selection) {
         return profile.clone();
     }
+    let mixed = if key == "entities" {
+        mixed_profile(feature)?
+    } else {
+        None
+    };
+    let feature = mixed.as_ref().map_or(feature, |[regions, _]| regions);
     let profile = decode_profile(feature, key, inputs)
         .and_then(|profile| {
             super::regions::admit_whole(&profile, inputs)?;
-            Ok(profile)
+            Ok(if key == "entities" {
+                super::regions::sided(feature, profile, inputs)
+            } else {
+                profile
+            })
+        })
+        .or_else(|refusal| match key {
+            "entities" => super::regions::outline(feature, inputs)
+                .or_else(|_| -> Reading<Profile> {
+                    let profile = super::regions::every_region(queries(feature, key)?, inputs)?;
+                    super::regions::admit_whole(&profile, inputs)?;
+                    Ok(profile)
+                })
+                .map_err(|_| refusal),
+            _ => Err(refusal),
         })
         .map_err(|refusal| Refusal::new(Cause::Profile, refusal));
     inputs
@@ -378,7 +488,13 @@ pub(super) fn profile_queries(
             .and_then(Value::as_str)
             .is_some_and(super::query::is_expression)
     }) {
-        return Ok(super::regions::profile(query, inputs)?);
+        let extruded = key == "entities"
+            && feature.get("featureType").and_then(Value::as_str) == Some("extrude");
+        return Ok(if extruded {
+            super::regions::profiles(query, inputs)?
+        } else {
+            super::regions::profile(query, inputs)?
+        });
     }
     let [query] = query else {
         return Err("multiple profile queries are not supported yet".into());
@@ -417,6 +533,7 @@ pub(super) fn profile_queries(
             && matches!(&entity.geometry, sketch::SolvedGeometry::Text { content, .. }
                 if !content.content.as_str().chars().all(counter_free))
     });
+    let characters = text_characters(solved);
     drop(sketches);
     if super::boolean_field(query, "filterInnerLoops")? {
         if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
@@ -427,6 +544,10 @@ pub(super) fn profile_queries(
             .get("deterministicIds")
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
+        // Each character is a region of its own, with its counters open, as in a text profile.
+        if stored > 0 && characters == Some(stored) {
+            return Ok(Profile::Sketch(sketch));
+        }
         return Ok(super::regions::filtered_profile(&sketch, stored, inputs)?);
     }
     if counters && takes_faces(feature, key) {
@@ -459,6 +580,39 @@ fn counter_free(character: char) -> bool {
         )
 }
 
+/// Whether `character` has one outer outline in an upright Latin text font.
+pub(super) fn one_outline(character: char) -> bool {
+    !matches!(character, 'i' | 'j')
+        && matches!(
+            character,
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | ',' | '-' | '+' | '/' | '\''
+        )
+}
+
+/// The count of the characters that `solved` draws, where it draws only texts and each character
+/// has one outer outline in an upright Latin text font.
+fn text_characters(solved: &sketch::SolvedSketch) -> Option<usize> {
+    let mut count: usize = 0;
+    for entity in &solved.entities {
+        if entity.construction || entity.geometry.kind() == "point" {
+            continue;
+        }
+        let sketch::SolvedGeometry::Text { content, .. } = &entity.geometry else {
+            return None;
+        };
+        for character in content.content.as_str().chars() {
+            if character == ' ' {
+                continue;
+            }
+            if !one_outline(character) {
+                return None;
+            }
+            count = count.checked_add(1)?;
+        }
+    }
+    Some(count)
+}
+
 fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading<Profile> {
     if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
         || !matches!(
@@ -483,7 +637,7 @@ fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading
     Ok(Profile::Sketch(sketch))
 }
 
-fn region_query(query: &Value) -> Cow<'_, Value> {
+pub(super) fn region_query(query: &Value) -> Cow<'_, Value> {
     let parsed = (query.get("btType").and_then(Value::as_str) == Some("BTMIndividualQuery-138"))
         .then(|| query.get("queryString").and_then(Value::as_str))
         .flatten()
@@ -523,7 +677,7 @@ fn sketch_region_string(string: &str) -> Option<(String, bool)> {
         .then(|| (sketch.to_owned(), flag))
 }
 
-fn whole_sketch_region_query(query: &Value) -> bool {
+pub(super) fn whole_sketch_region_query(query: &Value) -> bool {
     let (Some("BTMIndividualSketchRegionQuery-140"), Some(sketch), Some(string)) = (
         query.get("btType").and_then(Value::as_str),
         query.get("featureId").and_then(Value::as_str),
@@ -877,8 +1031,10 @@ pub(super) fn validate_dependencies(
     let body_faces = matches!(operation, Operation::Extrude { .. })
         && value(source, "bodyType") != Some("THIN")
         && body_face_profile(source, "entities")?;
+    let mixed = matches!(operation, Operation::Extrude { .. }) && mixed_profile(source)?.is_some();
     let source_feature = source;
     let mut superseded = 0usize;
+    let mut later = 0usize;
     let mut stored_sketch_plane = false;
     let mut dependencies =
         std::collections::BTreeMap::<String, std::collections::BTreeMap<String, String>>::new();
@@ -1055,7 +1211,9 @@ pub(super) fn validate_dependencies(
                     .and_then(sketch::dummy_plane_operation)
                 {
                     push_unique(&mut identities.operation_ids, &format!("{native}.planeOp"));
-                    push_unique(&mut explicit, &native);
+                    // The mirror makes the copy of a plane.
+                    let producer = sketch::copied_plane(&native).map(|(mirror, _)| mirror);
+                    push_unique(&mut explicit, producer.unwrap_or(&native));
                 }
                 if operand.get("operationId").is_some() {
                     for operation in rows(operand, "operationId")? {
@@ -1100,7 +1258,9 @@ pub(super) fn validate_dependencies(
                 (Operation::Fillet { .. } | Operation::Chamfer { .. }, "entities") => {
                     Some(topology::OperandKind::Edge)
                 }
-                (Operation::Extrude { .. }, "entities") if body_faces => {
+                (Operation::Extrude { .. }, "entities")
+                    if body_faces || mixed && super::query::names_body_face(source) =>
+                {
                     Some(topology::OperandKind::Face)
                 }
                 (Operation::Shell, "entities") => Some(topology::OperandKind::Face),
@@ -1135,6 +1295,19 @@ pub(super) fn validate_dependencies(
                     }
                 }
             }
+            // A query that was stored after a later step names that step beside the id.
+            if matches!(historical, Some(topology::OperandKind::Body)) && !leaf_ids.is_empty() {
+                let known = explicit.len();
+                explicit.retain(|native| {
+                    inputs
+                        .feature_record(native)
+                        .is_none_or(|(position, _)| position < ordinal)
+                });
+                later = known
+                    .checked_sub(explicit.len())
+                    .and_then(|more| later.checked_add(more))
+                    .ok_or("the count of scope bodies overflows")?;
+            }
             let mut producers = Vec::new();
             if let Some(kind) = historical.filter(|_| {
                 (!leaf_ids.is_empty()
@@ -1143,6 +1316,8 @@ pub(super) fn validate_dependencies(
                         .iter()
                         .any(|operand| operand.get("deterministicIds").is_some()))
                     && !explicit.iter().any(|native| history.plane(native).is_ok())
+                    && !(matches!((operation, key), (Operation::Sketch, "sketchPlane"))
+                        && sketch::names_copied_plane(std::slice::from_ref(source)))
             }) {
                 let created = source.get("historyType").and_then(Value::as_str) == Some("CREATION")
                     || named.iter().any(|operand| {
@@ -1263,7 +1438,7 @@ pub(super) fn validate_dependencies(
             "the sketch face's producing feature is not resolved; kept the stored sketch plane; placement does not follow edits of that face",
         );
     }
-    if body_faces {
+    if body_faces || mixed {
         report.push_coded(
             name,
             crate::loss::OnshapeLossCode::ExtrudeFaceOrientationAssumed,
@@ -1275,6 +1450,13 @@ pub(super) fn validate_dependencies(
             name,
             crate::loss::OnshapeLossCode::ProducerAssumed,
             "a selection names an earlier body feature without a creation history type; kept as a dependency together with the later feature that the rollback states prove produced the stored topology id, since the stored query does not say whether it names the creating or the modifying feature",
+        );
+    }
+    if later > 0 {
+        report.push_coded(
+            name,
+            crate::loss::OnshapeLossCode::ProducerAssumed,
+            "a body selection names a step that comes after this feature; the body with the stored id before this feature is read as the selection",
         );
     }
     Ok(ValidatedDependencies {
@@ -1400,7 +1582,13 @@ pub(super) fn map(
     if enabled(feature, "symmetric")? && text(feature, "featureType")? != "extrude" {
         return Err("symmetric extents for this feature are not supported yet".into());
     }
-    let scoped = if present_scope(feature, "booleanScope")? {
+    let stated_scope = present_scope(feature, "booleanScope")?;
+    let creates_body = value(feature, "operationType") == Some("NEW")
+        && matches!(
+            text(feature, "featureType")?,
+            "extrude" | "revolve" | "sweep" | "loft"
+        );
+    let scoped = if stated_scope && !creates_body {
         let state = load(inputs, ordinal, feature)?;
         inputs.body_scope_key(&state, ordinal, feature, "booleanScope")?;
         Some(state)
@@ -1570,10 +1758,7 @@ pub(super) fn map(
             let profile = profile?;
             if value(feature, "endBound") == Some("SYMMETRIC") {
                 let frame = profile.as_ref().and_then(|profile| {
-                    let id = match profile {
-                        Profile::Sketch(id) | Profile::Regions { sketch: id, .. } => id,
-                        Profile::Entities(entities) => &entities.sketch,
-                    };
+                    let id = profile.sketch()?;
                     let sketches = inputs.sketches.borrow();
                     sketch::find(&sketches, id.as_str()).map(|sketch| sketch.frame)
                 });
@@ -1615,7 +1800,7 @@ pub(super) fn map(
                     End::Face(face)
                 }
                 Some("UP_TO_NEXT") => {
-                    if scoped.is_some() {
+                    if stated_scope {
                         return Err("UP_TO_NEXT with a booleanScope selection is not proved: \
                              no stored data shows how the scope limits the next face"
                             .into());

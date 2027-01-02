@@ -649,19 +649,43 @@ fn boolean_scopes_keep_every_selected_body_when_the_rollback_state_has_several()
 }
 
 #[test]
-fn a_boolean_scope_that_repeats_or_misses_a_body_stays_refused() {
-    for scope in [vec!["body", "body"], vec!["body", "elsewhere"]] {
-        let bytes = two_body_scope("REMOVE", &scope);
-        let (_, report) = read(&bytes).unwrap();
+fn a_step_that_creates_a_body_reads_no_boolean_scope() {
+    for scope in [vec![], vec!["elsewhere"], vec!["body", "body"]] {
+        let (model, report) = read(&two_body_scope("NEW", &scope)).unwrap();
         assert!(
-            report.losses().iter().any(|loss| {
-                loss.code.as_deref() == Some("onshape/history.not-supported")
-                    && (loss.detail.contains("Boolean scope"))
-            }),
+            !report.losses().iter().any(|loss| loss.code.as_deref()
+                == Some("onshape/history.not-supported")
+                && loss.detail.contains("Boolean scope")),
             "{scope:?}: {:?}",
             report.losses()
         );
+        let feature = review::design_operation(&model.ir, "scoped");
+        assert_eq!(feature["kind"], "extrude");
+        assert_eq!(feature["value"]["output"]["boolean"]["kind"], "new_body");
     }
+}
+
+#[test]
+fn a_boolean_scope_that_misses_a_body_stays_refused() {
+    let (_, report) = read(&two_body_scope("REMOVE", &["body", "elsewhere"])).unwrap();
+    assert!(
+        report.losses().iter().any(|loss| {
+            loss.code.as_deref() == Some("onshape/history.not-supported")
+                && loss.detail.contains("Boolean scope")
+        }),
+        "{:?}",
+        report.losses()
+    );
+}
+
+#[test]
+fn a_boolean_scope_that_repeats_a_body_selects_it_once() {
+    let (model, _) = read(&two_body_scope("REMOVE", &["body", "body"])).unwrap();
+    let feature = review::design_operation(&model.ir, "scoped");
+    let boolean = &feature["value"]["output"]["boolean"];
+    assert_eq!(boolean["kind"], "apply", "{boolean}");
+    let picks = boolean["targets"]["picks"]["value"].as_array().unwrap();
+    assert_eq!(picks.len(), 1, "{boolean}");
 }
 
 #[test]
@@ -1116,8 +1140,31 @@ fn elliptical_curves_with_unresolved_axes_or_bounds_leave_a_named_loss() {
 
 use crate::test_support::regions as region_fixture;
 
+/// Whether the extrude takes the half of the frame that holds its hole, bounded by `divider`.
+fn takes_the_half_with_the_hole(ir: &cadmpeg_ir::CadIr, divider: &str) -> bool {
+    let operation = review::design_operation(ir, "raised-plate");
+    let region = &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    let bounds = |name: &str| {
+        region["outer"].as_array().is_some_and(|edges| {
+            edges.iter().any(|edge| {
+                edge["entity"]
+                    .as_str()
+                    .is_some_and(|entity| entity.ends_with(&format!("/{name}")))
+            })
+        })
+    };
+    operation["kind"] == "extrude"
+        && ["frame0", "frame2", "frame3", divider]
+            .iter()
+            .all(|name| bounds(name))
+        && !bounds("frame1")
+        && region["holes"]
+            .as_array()
+            .is_some_and(|holes| holes.len() == 1)
+}
+
 #[test]
-fn an_open_divider_cannot_expand_the_selected_frame_face() {
+fn a_divider_leaves_the_half_of_the_frame_that_holds_the_listed_hole() {
     for divider in [false, true] {
         let bytes = changed(&fixture("default-plane-regions"), |path, value| {
             if path.ends_with("features.json") {
@@ -1125,13 +1172,9 @@ fn an_open_divider_cannot_expand_the_selected_frame_face() {
             }
         });
         let (model, report) = read(&bytes).unwrap();
-        if !divider {
-            assert_eq!(design_kinds(&model), ["sketch", "extrude"]);
-        }
+        assert_eq!(design_kinds(&model), ["sketch", "extrude"]);
         assert_eq!(
-            report.losses().iter().any(|l| l.code.as_deref()
-                == Some("onshape/history.not-supported")
-                && l.detail.contains("open divider")),
+            takes_the_half_with_the_hole(&model.ir, "divider"),
             divider,
             "{:?}",
             report.losses()
@@ -1147,10 +1190,11 @@ fn repeated_exterior_consumers_exhaust_the_bundle_budget_early() {
         }
         region_fixture::frame(value, false);
         let entities = value["features"][0]["entities"].as_array_mut().unwrap();
-        for i in 0..128 {
+        // Each consumer writes more than 256 of the 20 000 boundary uses of a bundle.
+        for i in 0..256 {
             entities.push(json!({"btType":"BTMSketchCurve-4","entityId":format!("small-hole-{i}"),"geometry":{
                 "btType":"BTCurveGeometryCircle-115","radius":0.00005,
-                "xCenter":0.011 + f64::from(i % 16)*0.0004,"yCenter":0.001 + f64::from(i / 16)*0.0004,"xDir":1.0}}));
+                "xCenter":0.011 + f64::from(i % 32)*0.00019,"yCenter":0.001 + f64::from(i / 32)*0.0004,"xDir":1.0}}));
         }
         let template = value["features"][1].clone();
         let features = value["features"].as_array_mut().unwrap();
@@ -1235,10 +1279,11 @@ fn isolated_arcs_do_not_partition_a_face_but_an_attached_arc_does() {
         });
         let (model, report) = read(&bytes).unwrap();
         if attached {
-            assert!(report
-                .losses()
-                .iter()
-                .any(|l| l.detail.contains("open divider")));
+            assert!(
+                takes_the_half_with_the_hole(&model.ir, "curved-divider"),
+                "{:?}",
+                report.losses()
+            );
         } else {
             let operation = review::design_operation(&model.ir, "raised-plate");
             assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
@@ -1260,17 +1305,18 @@ fn isolated_arcs_do_not_partition_a_face_but_an_attached_arc_does() {
 }
 
 #[test]
-fn overlapping_dividers_are_not_lost_as_a_zero_area_ring() {
+fn a_divider_drawn_twice_bounds_the_half_with_the_hole_once() {
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if path.ends_with("features.json") {
             region_fixture::coincident_dividers(value);
         }
     });
-    let (_, report) = read(&bytes).unwrap();
-    assert!(report
-        .losses()
-        .iter()
-        .any(|l| l.detail.contains("open divider")));
+    let (model, report) = read(&bytes).unwrap();
+    assert!(
+        takes_the_half_with_the_hole(&model.ir, "divider"),
+        "{:?}",
+        report.losses()
+    );
 }
 
 #[test]
@@ -1482,8 +1528,38 @@ fn filtered_refusal(report: &Report, detail: &str) -> bool {
 }
 
 #[test]
-fn an_island_inside_a_filtered_hole_keeps_the_extrude_native() {
-    let bytes = filtered_region_bytes(|value| {
+fn the_stored_ids_decide_whether_a_filtered_query_takes_the_island_in_a_hole() {
+    for ids in 1..=3_usize {
+        let bytes = island_bytes(ids);
+        let (model, report) = read(&bytes).unwrap();
+        if ids == 3 {
+            assert!(
+                filtered_refusal(&report, "do not match the count of the outer regions"),
+                "{:?}",
+                report.losses()
+            );
+            continue;
+        }
+        let operation = review::design_operation(&model.ir, "raised-plate");
+        assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
+        let mut holes: Vec<usize> = operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pick| {
+                let holes = &pick["target"]["value"]["region"]["holes"];
+                holes.as_array().map_or(0, Vec::len)
+            })
+            .collect();
+        holes.sort_unstable();
+        assert_eq!(holes, if ids == 1 { vec![1] } else { vec![0, 1] });
+    }
+}
+
+fn island_bytes(ids: usize) -> Vec<u8> {
+    filtered_region_bytes(|value| {
+        let ids: Vec<_> = (0..ids).map(|id| json!(format!("region{id}"))).collect();
+        value["features"][1]["parameters"][2]["queries"][0]["deterministicIds"] = json!(ids);
         value["features"][0]["entities"]
             .as_array_mut()
             .unwrap()
@@ -1491,13 +1567,7 @@ fn an_island_inside_a_filtered_hole_keeps_the_extrude_native() {
             "btType":"BTMSketchCurve-4","entityId":"island","geometry":{
             "btType":"BTCurveGeometryCircle-115","radius":0.001,"xCenter":0.005,
             "yCenter":0.01,"xDir":1.0}}));
-    });
-    let (_, report) = read(&bytes).unwrap();
-    assert!(
-        filtered_refusal(&report, "nested more than one level"),
-        "{:?}",
-        report.losses()
-    );
+    })
 }
 
 #[test]

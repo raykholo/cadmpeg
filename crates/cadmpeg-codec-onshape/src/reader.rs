@@ -14,6 +14,7 @@ mod features;
 mod helix;
 mod history;
 mod intersection;
+mod made_body;
 mod operation;
 mod parameter;
 mod parameter_usage;
@@ -21,6 +22,7 @@ mod planes;
 pub(super) mod query;
 mod refusal;
 mod regions;
+mod scope_body;
 mod selection;
 pub(in crate::reader) mod sketch;
 mod snapshot;
@@ -28,6 +30,7 @@ mod solved;
 mod sweep;
 mod thin;
 pub(super) mod topology;
+mod union_bodies;
 mod variables;
 
 use operation::Operation;
@@ -466,6 +469,9 @@ pub(super) fn read(
     bundle.admit_microversions(ctx, &mid, &mut report.notes, &mut report.parts)?;
     bundle.admit_topology(ctx, &mut report.notes, &mut report.parts)?;
     configured_suppression::apply_to_bundle(&mut bundle, report)?;
+    scope_body::apply_to_bundle(&mut bundle, report);
+    made_body::apply_to_bundle(&mut bundle, report);
+    union_bodies::apply_to_bundle(&mut bundle, report);
     solved::apply_to_bundle(&mut bundle, report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;
@@ -876,11 +882,18 @@ fn studio_in(
             resolved_records.get(ordinal),
         ) {
             (Some(resolved), Some(slot)) => {
-                for key in &resolved.keys {
+                for key in &resolved.faces {
+                    report.push_coded(
+                        name,
+                        OnshapeLossCode::SweptFaceAssumed,
+                        format!("{key} names a face by the sketch curve or the loft section that made it and stores no face id; the reader takes the one stored face that lies there"),
+                    );
+                }
+                for key in &resolved.edges {
                     report.push_coded(
                         name,
                         OnshapeLossCode::SweptEdgeAssumed,
-                        format!("{key} names an edge by the two sketch curves it was swept from and stores no edge id; the reader takes the one stored edge that the common end of the curves sweeps to"),
+                        format!("{key} names an edge by the sketch curves that made it and stores no edge id; the reader takes the one stored edge that lies there"),
                     );
                 }
                 slot.get_or_init(|| resolved.record)
@@ -995,8 +1008,7 @@ fn studio_in(
                     }
                 }
             }
-        } else if has_derived
-            && feature.get("featureType").and_then(Value::as_str) == Some(derived::BOOLEAN_TYPE)
+        } else if feature.get("featureType").and_then(Value::as_str) == Some(derived::BOOLEAN_TYPE)
         {
             derived::boolean(feature, ordinal, &inputs, &history)
         } else if skipped_replay {

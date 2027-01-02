@@ -3,11 +3,12 @@
 
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::selection::{NativeOwner, OrderedSelection, PickTarget, Picked};
+use cadmpeg_ir::scalar::Angle;
 
 use super::{
     kinds, picks, Construction, ConstructionInput, Context, Datum, DatumElement, FeatureOperation,
-    InputReference, InputRole, NativeOptions, PlaneValue, Read, Reading, Refusal, Relation, Source,
-    Subject,
+    InputReference, InputRole, NativeOptions, PlaneValue, Read, Reading, Refusal, Relation,
+    ScalarDimension, Source, Subject,
 };
 use crate::reader::design::options;
 use crate::reader::planes::{self, Target};
@@ -116,12 +117,24 @@ fn construction(
         .ok_or("the construction needs a source orientation or solution selector")??;
     let operands: Vec<_> = references.iter().map(|reference| reference.kind).collect();
     let mut inputs = Vec::new();
+    let angle = if kind == "LINE_ANGLE" {
+        let angle = source.quantity("angle", Angle::new)?;
+        Some(ScalarDimension::Angle(super::bound(
+            source.owned_parameter("Angle"),
+            angle,
+        )))
+    } else {
+        None
+    };
     for (indices, relation) in roles(kind, &operands)? {
         let picked = indices
             .into_iter()
             .map(|index| target(source, context, &references[index].target))
             .collect::<picks::Mapping<Vec<_>>>()?;
-        inputs.push(related(relation, picks::selection(picked)?));
+        inputs.push(ConstructionInput {
+            value: angle.clone().filter(|_| relation == Relation::Angle),
+            ..related(relation, picks::selection(picked)?)
+        });
     }
     Ok(datum(
         source,
@@ -187,6 +200,19 @@ fn roles(kind: &str, operands: &[&str]) -> Reading<Vec<(Vec<usize>, Relation)>> 
     }
     if kind == "MID_PLANE" && operands == ["plane", "plane"] {
         return Ok(vec![(vec![0, 1], Relation::Midway)]);
+    }
+    if kind == "LINE_ANGLE" {
+        return match operands {
+            ["line", "plane"] => Ok(vec![
+                (vec![0], Relation::Coincident),
+                (vec![1], Relation::Angle),
+            ]),
+            ["plane", "line"] => Ok(vec![
+                (vec![0], Relation::Angle),
+                (vec![1], Relation::Coincident),
+            ]),
+            _ => Err("the construction needs one line and one plane".into()),
+        };
     }
     let support = match kind {
         "PLANE_POINT" => "plane",

@@ -59,9 +59,19 @@ pub(super) fn coplanar(frame: &SketchFrame, other: &SketchFrame) -> bool {
             <= COINCIDENT_TOLERANCE_MM
 }
 
-/// The planes that satisfy the construction `kind`: one plane, or the two bisectors of two
-/// inclined planes. The sense of each normal and the in-plane origin and axis are not stored.
-pub(super) fn planes(kind: &str, references: &[Reference]) -> Result<Vec<SketchFrame>, Unsolved> {
+/// Whether the two frames lie in one plane and their normals point the same way.
+pub(in crate::reader) fn one_side(frame: &SketchFrame, other: &SketchFrame) -> bool {
+    coplanar(frame, other) && dot(frame.normal, other.normal) > 0.0
+}
+
+/// The planes that satisfy the construction `kind`: one plane, the two bisectors of two
+/// inclined planes, or the two planes through a line at `angle` (radians) to a plane. The sense
+/// of each normal and the in-plane origin and axis are not stored.
+pub(super) fn planes(
+    kind: &str,
+    references: &[Reference],
+    angle: f64,
+) -> Result<Vec<SketchFrame>, Unsolved> {
     let kinds: Vec<_> = references.iter().map(|reference| reference.kind).collect();
     let fits = match kind {
         "MID_PLANE" => kinds == ["plane", "plane"],
@@ -69,6 +79,7 @@ pub(super) fn planes(kind: &str, references: &[Reference]) -> Result<Vec<SketchF
         "PLANE_POINT" => pairs(&kinds, &["plane"]),
         "LINE_POINT" => pairs(&kinds, &["line"]),
         "CURVE_POINT" => pairs(&kinds, &["line", "curve"]),
+        "LINE_ANGLE" => matches!(kinds.as_slice(), ["line", "plane"] | ["plane", "line"]),
         _ => false,
     };
     if !fits {
@@ -88,6 +99,10 @@ pub(super) fn planes(kind: &str, references: &[Reference]) -> Result<Vec<SketchF
             x_axis,
         }, Geometry::Plane { origin, normal, .. }] => {
             midway((*first_origin, *first_normal, *x_axis), (*origin, *normal))
+        }
+        [Geometry::Line { origin, direction }, Geometry::Plane { normal, .. }]
+        | [Geometry::Plane { normal, .. }, Geometry::Line { origin, direction }] => {
+            about(*origin, *direction, *normal, angle)
         }
         [Geometry::Point(point), support] | [support, Geometry::Point(point)] => {
             let (normal, x_axis) = match support {
@@ -119,6 +134,39 @@ pub(super) fn planes(kind: &str, references: &[Reference]) -> Result<Vec<SketchF
 /// Whether the references are one point and one support of a kind in `supports`.
 fn pairs(kinds: &[&str], supports: &[&str]) -> bool {
     matches!(kinds, ["point", support] | [support, "point"] if supports.contains(support))
+}
+
+/// The planes through the line at `angle` to the plane normal to `support`. The angle counts
+/// about the line from the plane whose normal is `support` projected across the line. The stored
+/// data does not state its sense.
+fn about(
+    origin: Vector,
+    direction: Vector,
+    support: Vector,
+    angle: f64,
+) -> Result<Vec<SketchFrame>, Unsolved> {
+    let along = dot(support, direction);
+    let across: Vector = std::array::from_fn(|i| support[i] - along * direction[i]);
+    if length(across) <= PARALLEL_TOLERANCE {
+        return Err(Unsolved::Degenerate(
+            "the selected line is perpendicular to the selected plane",
+        ));
+    }
+    let zero = topology::unit(across).map_err(Unsolved::Unread)?;
+    let quarter = topology::cross(direction, zero);
+    let (sine, cosine) = angle.sin_cos();
+    let senses: &[f64] = if sine.abs() <= PARALLEL_TOLERANCE {
+        &[1.0]
+    } else {
+        &[1.0, -1.0]
+    };
+    senses
+        .iter()
+        .map(|sense| {
+            let normal = std::array::from_fn(|i| cosine * zero[i] + sense * sine * quarter[i]);
+            frame(origin, normal, Some(direction)).map_err(Unsolved::Unread)
+        })
+        .collect()
 }
 
 fn through(a: Vector, b: Vector, c: Vector) -> Result<SketchFrame, Unsolved> {

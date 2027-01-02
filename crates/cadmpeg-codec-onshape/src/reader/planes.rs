@@ -12,7 +12,7 @@ use super::refusal::{Cause, Reading, Refusal};
 use super::{features, sketch, topology, Mapping, Report};
 use crate::loss::OnshapeLossCode;
 
-mod construction;
+pub(super) mod construction;
 mod references;
 pub(super) use references::Target;
 
@@ -184,7 +184,12 @@ fn constructed(
         return Ok(None);
     };
     let stored = attachment(native, inputs);
-    let solved = construction::planes(kind, &references);
+    let angle = if kind == "LINE_ANGLE" {
+        features::quantity(features::parameter(feature, "angle")?, true, history)?
+    } else {
+        0.0
+    };
+    let solved = construction::planes(kind, &references, angle);
     let plane = match (solved, stored) {
         (Err(construction::Unsolved::Unmatched), _) => return Ok(None),
         (Ok(_), Err(reason)) => Err(reason),
@@ -195,6 +200,7 @@ fn constructed(
             .ok_or_else(|| ATTACHMENT_CONTRADICTS.to_owned()),
         (Ok(planes), Ok(None)) => match planes.as_slice() {
             [plane] => Ok((*plane, Assumed::Frame)),
+            _ if kind == "LINE_ANGLE" => Err(ANGLE_SENSE_UNPROVEN.to_owned()),
             _ => Err(BISECTOR_UNPROVEN.to_owned()),
         },
         (Err(construction::Unsolved::Unread(_)), Ok(Some(stored))) => {
@@ -391,6 +397,7 @@ const FRAME_ASSUMED: &str = "no sketch on the construction plane stores a frame,
 
 const OFFSET_SIDE_UNPROVEN: &str = "the support plane has an assumed normal sense, and no sketch on the offset plane stores a frame that proves the offset side (ONSHAPE-046)";
 const BISECTOR_UNPROVEN: &str = "two inclined planes have two bisector planes, and no sketch on the plane stores a frame that selects one (ONSHAPE-046)";
+const ANGLE_SENSE_UNPROVEN: &str = "two planes through the line make the angle with the selected plane, and no sketch on the plane stores a frame that selects one (ONSHAPE-046)";
 const ATTACHMENT_CONTRADICTS: &str =
     "the stored frame of a sketch on the plane is not on the plane that the selected references determine";
 
@@ -408,7 +415,15 @@ const FACE_ORIENTATION_UNPROVEN: &str = "the offset support face orientation and
 fn unsupported(feature: &Value) -> Reading<Option<String>> {
     if !matches!(
         features::value(feature, "cplaneType"),
-        Some("OFFSET" | "PLANE_POINT" | "LINE_POINT" | "THREE_POINT" | "MID_PLANE" | "CURVE_POINT")
+        Some(
+            "OFFSET"
+                | "PLANE_POINT"
+                | "LINE_ANGLE"
+                | "LINE_POINT"
+                | "THREE_POINT"
+                | "MID_PLANE"
+                | "CURVE_POINT"
+        )
     ) {
         let kind = features::value(feature, "cplaneType").unwrap_or("<missing>");
         return Ok(Some(format!(

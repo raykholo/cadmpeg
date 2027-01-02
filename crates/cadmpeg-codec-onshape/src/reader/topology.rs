@@ -8,6 +8,7 @@ use std::rc::Rc;
 use cadmpeg_core::json;
 use serde_json::Value;
 
+mod capped;
 mod evaluations;
 mod next;
 mod start;
@@ -248,6 +249,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) plane_references: std::cell::RefCell<BTreeMap<usize, super::planes::References>>,
     /// The reason of each refused query text, by the position of its feature.
     refused_queries: std::cell::RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
+    /// For each sketch on a region of another sketch, the rollback index of that sketch.
+    region_hosts: std::cell::RefCell<BTreeMap<usize, usize>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -386,6 +389,7 @@ impl<'a> Inputs<'a> {
             assumed_sketch_frames: std::cell::RefCell::default(),
             plane_references: std::cell::RefCell::default(),
             refused_queries: std::cell::RefCell::default(),
+            region_hosts: std::cell::RefCell::default(),
         }
     }
 
@@ -492,6 +496,13 @@ impl<'a> Inputs<'a> {
             .iter()
             .find(|source| source.get("entityId").and_then(Value::as_str) == Some(entity))
             .ok_or_else(|| "the region's source sketch entity is missing".into())
+    }
+
+    /// Whether the studio is stored in another configuration than its default one.
+    pub(in crate::reader) fn is_not_default(&self) -> bool {
+        self.bundle
+            .json(&format!("{}/configuration.json", self.prefix))
+            .is_ok_and(super::configured_suppression::is_not_default)
     }
 
     /// Whether `sketches.json` reports the entity `entity` of the sketch `sketch`.
@@ -858,7 +869,9 @@ impl<'a> Inputs<'a> {
                         return Err(reason);
                     }
                 };
-                provenance.observe(*index, current)?;
+                let interval = provenance.through.unwrap_or(0)..*index;
+                let changing = !self.body_features_in(&interval)?.is_empty();
+                provenance.observe(*index, current, changing)?;
             }
         }
         Ok(provenance)
@@ -1052,6 +1065,46 @@ impl<'a> Inputs<'a> {
         Ok(true)
     }
 
+    /// The free solid bodies of the state before the feature at `ordinal`.
+    pub(in crate::reader) fn solids(&self, ordinal: usize) -> Mapping<Vec<&Value>> {
+        let parts = self.parts(ordinal)?;
+        let response = self
+            .bundle
+            .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
+            .map_err(|_| format!("bodydetails for rollback index {ordinal} is unreadable"))?;
+        let mut solids = Vec::new();
+        for body in rows(response, "bodies")? {
+            if parts.contains_key(text(body, "id")?) {
+                solids.push(body);
+            }
+        }
+        Ok(solids)
+    }
+
+    /// The solid bodies that the feature at `ordinal` adds to the bodies before it.
+    pub(in crate::reader) fn new_solids(&self, ordinal: usize) -> Mapping<Vec<&Value>> {
+        let before = self.parts(ordinal)?;
+        let mut kept = 0;
+        let mut added = Vec::new();
+        let after = ordinal
+            .checked_add(1)
+            .ok_or("the feature ordinal overflows")?;
+        for body in self.solids(after)? {
+            if before.contains_key(text(body, "id")?) {
+                kept = usize::checked_add(kept, 1).ok_or("the count of bodies overflows")?;
+            } else {
+                added.push(body);
+            }
+        }
+        if kept != before.len() {
+            return Err("the feature changes a body that it should leave alone".into());
+        }
+        if added.is_empty() {
+            return Err("the feature adds no solid body".into());
+        }
+        Ok(added)
+    }
+
     pub(crate) fn solid_parts_across(&self, ordinal: usize) -> Mapping<(Parts, Parts)> {
         let others = |at: usize| -> Mapping<BTreeMap<String, String>> {
             let response = self
@@ -1215,7 +1268,10 @@ struct Provenance<'a> {
 }
 
 impl<'a> Provenance<'a> {
-    fn observe(&mut self, at: usize, mut current: Operands<'a>) -> Mapping<()> {
+    /// Records the entities that the state at `at` adds, changes or lacks. Without a feature
+    /// that can change bodies since the last state, a stored entity that differs is the same
+    /// entity measured again.
+    fn observe(&mut self, at: usize, mut current: Operands<'a>, changing: bool) -> Mapping<()> {
         for (kind, previous) in &self.previous {
             for native in previous.keys() {
                 if current
@@ -1246,12 +1302,11 @@ impl<'a> Provenance<'a> {
                         .ok_or("feature dependency boundary has no stored edge revision")?
                         .at;
                 }
-                if self
+                let before = self
                     .previous
                     .get(&kind)
-                    .and_then(|values| values.get(*native))
-                    != Some(value)
-                {
+                    .and_then(|values| values.get(*native));
+                if before.is_none() || changing && before != Some(value) {
                     self.history
                         .entry(kind)
                         .or_default()
@@ -1974,9 +2029,7 @@ impl State {
                 let native = native
                     .as_str()
                     .ok_or("a Boolean scope id is not a string")?;
-                if !selected.insert(native) {
-                    return Err("a Boolean scope repeats a deterministic id".into());
-                }
+                selected.insert(native);
             }
         }
         if selected.is_empty() || !selected.is_subset(&bodies) {

@@ -10,6 +10,7 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -20,6 +21,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::evaluation::{CurrentState, EvaluationStatus};
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm, Planar, SketchEntity};
 use cadmpeg_ir::design::options::{BodyForm, NativeOption, NativeOptions};
 use cadmpeg_ir::design::refs::Member;
 use cadmpeg_ir::design::scope::DesignScope;
@@ -518,7 +520,10 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("pitch", "TwistPitch", Length),
             ("scaleFactor", "ScaleFactor", Scalar),
         ],
-        Some("cPlane") => &[("offset", "OffsetDistance", Length)],
+        Some("cPlane") => &[
+            ("offset", "OffsetDistance", Length),
+            ("angle", "Angle", Angle),
+        ],
         Some("loft") => &[
             ("startMagnitude", "StartMagnitude", Scalar),
             ("endMagnitude", "EndMagnitude", Scalar),
@@ -645,6 +650,7 @@ impl Source<'_> {
                         }
             }
             (Some("cPlane"), "offset") => tag("cplaneType") == Some("OFFSET"),
+            (Some("cPlane"), "angle") => tag("cplaneType") == Some("LINE_ANGLE"),
             (Some("loft"), "startMagnitude") => tag("startCondition") == Some("NORMAL_TO_PROFILE"),
             (Some("loft"), "endMagnitude") => tag("endCondition") == Some("NORMAL_TO_PROFILE"),
             _ => true,
@@ -737,6 +743,38 @@ fn note(notes: &mut Vec<LossNote>, code: OnshapeLossCode, subject: &str, detail:
     notes.push(code.note(format!("{detail}; subject: {subject}")));
 }
 
+/// Reads the profiles of the solid extrudes and revolves, so that each sketch states the edges of
+/// its face that a selected region takes. The profiles stay with `inputs`; a refused one is
+/// reported with the operation of its feature.
+fn read_regions(sources: &Sources<'_>, inputs: &topology::Inputs<'_>) {
+    for source in &sources.features {
+        if source.suppressed != Some(true)
+            && matches!(source.kind(), Some("extrude" | "revolve"))
+            && features::value(source.record, "bodyType") == Some("SOLID")
+            && features::body_face_profile(source.record, "entities") == Ok(false)
+        {
+            drop(features::profile(source.record, "entities", inputs));
+        }
+    }
+}
+
+/// The entities that can bound a region. A text is stored without its outlines, so its letters
+/// divide no region of the sketch.
+fn without_texts(entities: &[SketchEntity<Planar>]) -> Cow<'_, [SketchEntity<Planar>]> {
+    let is_text = |entity: &SketchEntity<Planar>| {
+        matches!(&entity.definition, EntityDefinition::Defined { form, .. }
+            if matches!(form.as_ref(), EntityForm::Text(_)))
+    };
+    if !entities.iter().any(is_text) {
+        return Cow::Borrowed(entities);
+    }
+    entities
+        .iter()
+        .filter(|entity| !is_text(entity))
+        .cloned()
+        .collect()
+}
+
 pub(super) fn project<'a>(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -757,6 +795,7 @@ pub(super) fn project<'a>(
     let malformed = |reason: String| CodecError::malformed(reason);
     super::reserve_history(&mut ir.design.features, sources.features.len())
         .map_err(CodecError::from)?;
+    read_regions(sources, inputs);
     let sketched = sketches::project(ctx, ir, inputs, sources)?;
     for (constraint, reason) in &sketched.native {
         note(
@@ -799,6 +838,7 @@ pub(super) fn project<'a>(
         .collect();
     let (parameters, texts) = parameters::project(&history.parameters, &definition, sources);
     let arrangements = cadmpeg_ir::design::regions::Arrangements::default();
+    let curves = without_texts(&ir.design.sketch_entities);
     let mut designed = Vec::with_capacity(sources.features.len());
     let mut preceding = BTreeSet::new();
     let mut seeds = BTreeSet::new();
@@ -812,7 +852,7 @@ pub(super) fn project<'a>(
             entities: &stated_entities,
             preceding: &preceding,
             seeds: &seeds,
-            curves: &ir.design.sketch_entities,
+            curves: &curves,
             arrangements: &arrangements,
             topology: inputs,
             history,

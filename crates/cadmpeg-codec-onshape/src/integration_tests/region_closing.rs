@@ -318,6 +318,8 @@ enum OnFace {
     AlsoLoft,
     /// `Divider`, where only the sections of a loft take the region.
     OnlyLoft,
+    /// `Divider` with an extrude to both sides of the sketch.
+    TwoSided,
     /// Lines that close a region inside the face and run past its corners.
     Closed,
     /// `Closed` on a face with one edge whose curve is not read.
@@ -328,6 +330,15 @@ enum OnFace {
     ClosedCap,
     /// `Closed` with a line across the region that ends 0.0001 mm before `divider`.
     ClosedShort,
+    /// A rectangle from x = 2 mm to x = 30 mm with the circles `near` at x = 6 mm on the face and
+    /// `far` at x = 26 mm beside it.
+    Overhang,
+    /// A trapezoid whose line `bottom` covers the lower face edge and runs the way of the edge.
+    Seated,
+    /// The circle `far` of radius 3 mm about (10, 1) mm, which leaves the face at the lower edge.
+    Overlap,
+    /// `Seated` with `bottom` from the end of the face edge to its start.
+    SeatedAgainst,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -364,6 +375,39 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
                 line("left", [4.0, 1.0], [4.0, 9.0]),
                 line("bottom", [8.0, 2.0], [3.0, 2.0]),
             ]
+        } else if form == OnFace::Overhang {
+            let circle = |name: &str, x: f64| {
+                let mut circle = bore(name);
+                circle["geometry"]["xCenter"] = json!(x / 1000.0);
+                circle["geometry"]["yCenter"] = json!(0.005);
+                circle
+            };
+            vec![
+                line("bottom", [2.0, 2.0], [30.0, 2.0]),
+                line("right", [30.0, 2.0], [30.0, 8.0]),
+                line("top", [30.0, 8.0], [2.0, 8.0]),
+                line("left", [2.0, 8.0], [2.0, 2.0]),
+                circle("near", 6.0),
+                circle("far", 26.0),
+            ]
+        } else if form == OnFace::Overlap {
+            let mut circle = bore("far");
+            circle["geometry"]["radius"] = json!(0.003);
+            circle["geometry"]["yCenter"] = json!(0.001);
+            vec![circle]
+        } else if matches!(form, OnFace::Seated | OnFace::SeatedAgainst) {
+            let ends = [[0.0, 0.0], [20.0, 0.0]];
+            let [from, to] = if form == OnFace::Seated {
+                ends
+            } else {
+                [ends[1], ends[0]]
+            };
+            vec![
+                line("bottom", from, to),
+                line("right", [20.0, 0.0], [16.0, 4.0]),
+                line("top", [16.0, 4.0], [4.0, 4.0]),
+                line("left", [4.0, 4.0], [0.0, 0.0]),
+            ]
         } else {
             vec![line("divider", [8.0, 0.0], [8.0, 10.0])]
         };
@@ -390,6 +434,15 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         boss["featureId"] = json!("boss");
         boss["name"] = json!("boss");
         boss["parameters"][2]["queries"][0]["queryString"] = query.clone();
+        if form == OnFace::TwoSided {
+            boss["parameters"].as_array_mut().unwrap().extend([
+                json!({"parameterId":"hasSecondDirection","value":true}),
+                json!({"parameterId":"secondDirectionBound","value":"BLIND"}),
+                json!({"parameterId":"secondDirectionDepth","expression":"3 mm"}),
+                json!({"parameterId":"secondDirectionOppositeDirection","value":true}),
+                json!({"parameterId":"secondDirectionOppositeExtrudeDirection","value":true}),
+            ]);
+        }
         let mut whole = boss.clone();
         whole["featureId"] = json!("whole");
         whole["name"] = json!("whole");
@@ -516,6 +569,16 @@ fn a_loft_section_takes_only_the_face_edges_that_the_sketch_states() {
     review::validate(result);
 }
 
+// The history refuses the second side before it reads the region; the design states both.
+#[test]
+fn a_two_sided_extrude_takes_the_face_edges_that_close_its_region() {
+    let result = on_face(OnFace::TwoSided, 1);
+    let boss = review::design_operation(result.ir(), "boss");
+    assert_eq!(boss["kind"], "extrude", "{:?}", result.report().losses);
+    assert_eq!(projected(&result).len(), 3);
+    review::validate(result);
+}
+
 // The line cuts the lower and the upper face edge, so on its left the region has the left face
 // edge whole and a part of the two edges; on its right it has the right face edge whole.
 #[test]
@@ -541,6 +604,282 @@ fn a_line_across_the_sketched_face_bounds_a_region_with_the_face_edges() {
                 .iter()
                 .any(|definition| definition.to_string().contains(&format!("\"{edge}\""))),
             "{projected:?}"
+        );
+        review::validate(result);
+    }
+}
+
+// The right edge of the face at x = 20 mm divides the rectangle. The space around `near` lies on
+// the face and the space around `far` beside it.
+#[test]
+fn a_face_edge_divides_the_region_around_a_circle() {
+    for (circle, end) in [("near", "left"), ("far", "right")] {
+        let query = region("side-sketch", &listed("side-sketch", circle, &[]), -1);
+        let result = on_face_with(OnFace::Overhang, &query);
+        let expected = named(
+            "side-sketch",
+            &[
+                ("bottom", true),
+                ("top", true),
+                (end, false),
+                ("face-edge/rim1", true),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{circle}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        assert_eq!(projected(&result).len(), 1, "{circle}");
+        review::validate(result);
+    }
+}
+
+/// The lower line of the rectangle states one end. The right edge of the face divides the line, so
+/// the end tells on which side of that edge the region lies.
+#[test]
+fn a_stated_end_names_the_part_that_a_face_edge_divides() {
+    for (end, side) in [("left", -1), ("right", 1)] {
+        let mut edge = listed("side-sketch", "bottom", &[(end, 0, side)]);
+        edge["disambiguationData"][0]["entities"][0][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("disambiguationData");
+        let result = on_face_with(OnFace::Overhang, &region("side-sketch", &edge, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("bottom", true),
+                ("top", true),
+                (end, false),
+                ("face-edge/rim1", true),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{end}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        review::validate(result);
+    }
+}
+
+/// The line runs up through a ring and the disc inside it, and meets the inner circle at y = 0 and
+/// y = 10 mm. The order counts the two points along the line for both ends of a part.
+#[test]
+fn the_order_of_two_points_on_a_line_counts_along_the_line() {
+    let circle = |name: &str, radius: f64| {
+        let mut circle = bore(name);
+        circle["geometry"]["radius"] = json!(radius);
+        circle
+    };
+    let entities = json!([
+        circle("inner", 0.005),
+        circle("outer", 0.008),
+        line("cut", [10.0, -10.0], [10.0, 20.0]),
+    ]);
+    let disc = named("drawn-profile", &[("cut", true), ("inner", true)]);
+    let ring = named(
+        "drawn-profile",
+        &[
+            ("cut", true),
+            ("cut", true),
+            ("inner", true),
+            ("outer", true),
+        ],
+    );
+    for (order, side, expected) in [(0, -1, &disc), (0, 1, &ring), (1, -1, &ring), (1, 1, &disc)] {
+        let edge = listed("drawn-profile", "cut", &[("inner", order, side)]);
+        let result = picked(&entities, &edge, -1);
+        assert_eq!(outer(&result, "raised-plate"), *expected, "{order} {side}");
+        assert!(has(&result, OnshapeLossCode::RegionCrossingOrderAssumed));
+        review::validate(result);
+    }
+}
+
+/// The circle meets the lower face edge at 199.5 and 340.5 degrees. The order counts the two
+/// points along the circle, for a part that starts at the vertex and for one that ends there.
+#[test]
+fn a_vertex_on_a_face_edge_names_a_part_of_a_circle() {
+    for (order, side, below) in [(0, -1, true), (0, 1, false), (1, -1, false), (1, 1, true)] {
+        let mut edge = listed("side-sketch", "far", &[("far", order, side)]);
+        edge["disambiguationData"][0]["entities"][0][0]["derivedFrom"][0] = json!({
+            "entityType":"EDGE","historyType":"CREATION","queryType":"SWEPT_EDGE",
+            "operationId":["raised-plate.opExtrude"]});
+        let result = on_face_with(OnFace::Overlap, &region("side-sketch", &edge, 1));
+        assert_eq!(
+            outer(&result, "boss"),
+            named("side-sketch", &[("far", true), ("face-edge/rim0", true)])
+        );
+        let boss = review::design_operation(result.ir(), "boss");
+        let region = &boss["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+        let arc = region["outer"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|usage| usage["entity"].as_str().unwrap().ends_with("/far"))
+            .unwrap();
+        let start = arc["fragment"]["ends"][0]["u"].as_f64().unwrap();
+        assert_eq!(start < 10.0, below, "{order} {side}: {arc}");
+        assert!(has(&result, OnshapeLossCode::RegionCrossingOrderAssumed));
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        review::validate(result);
+    }
+}
+
+/// The line `wall` divides a rectangle, so the whole lower line borders two regions. A query
+/// without an id takes both, and one id can name only one of them.
+#[test]
+fn a_whole_line_without_an_id_names_each_region_beside_it() {
+    let entities = json!([
+        line("bottom", [0.0, 0.0], [20.0, 0.0]),
+        line("right", [20.0, 0.0], [20.0, 10.0]),
+        line("top", [20.0, 10.0], [0.0, 10.0]),
+        line("left", [0.0, 10.0], [0.0, 0.0]),
+        line("wall", [8.0, 0.0], [8.0, 10.0]),
+    ]);
+    let query = region("drawn-profile", &listed("drawn-profile", "bottom", &[]), 1);
+    let decode = |ids: &Value| {
+        review::decode(&changed(
+            &fixture("default-plane-regions"),
+            |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["constraints"] = json!([]);
+                    value["features"][0]["entities"] = entities.clone();
+                    let pick = &mut value["features"][1]["parameters"][2]["queries"][0];
+                    pick["queryString"] = query.clone();
+                    pick["deterministicIds"] = ids.clone();
+                }
+            },
+        ))
+    };
+    let result = decode(&json!([]));
+    let operation = review::design_operation(result.ir(), "raised-plate");
+    assert_eq!(operation["kind"], "extrude", "{:?}", result.report().losses);
+    let picks = operation["value"]["profile"]["picks"]["value"]
+        .as_array()
+        .unwrap();
+    let mut outlines: Vec<String> = picks
+        .iter()
+        .map(|pick| pick["target"]["value"]["region"]["outer"].to_string())
+        .collect();
+    outlines.sort();
+    outlines.dedup();
+    assert_eq!(outlines.len(), 2);
+    for (side, count) in [("/left", 1), ("/right", 1), ("/wall", 2), ("/bottom", 2)] {
+        let held = outlines
+            .iter()
+            .filter(|outer| outer.contains(&format!("{side}\"")))
+            .count();
+        assert_eq!(held, count, "{side}");
+    }
+    assert!(has(&result, OnshapeLossCode::RegionSharedEdgeAssumed));
+    review::validate(result);
+    let result = decode(&json!(["region-pick"]));
+    assert!(!has(&result, OnshapeLossCode::RegionSharedEdgeAssumed));
+    assert_ne!(
+        review::design_operation(result.ir(), "raised-plate")["kind"],
+        "extrude"
+    );
+}
+
+/// The line at x = 8 mm divides the face. The query names one side of it by the end edge of the
+/// outline that the face keeps. The stored face edges run counterclockwise.
+#[test]
+fn an_edge_of_the_sketched_face_names_the_region_beside_it() {
+    let end_edge = |curve: &str| {
+        json!({"entityType":"EDGE","historyType":"CREATION","queryType":"CAP_EDGE",
+            "isStart":false,"operationId":["raised-plate.opExtrude"],
+            "disambiguationData":[{"disambiguationType":"ORIGINAL_DEPENDENCY","originals":[
+                {"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+                    "operationId":["drawn-profile.wireOp"],"sketchEntityId":curve}]}]})
+    };
+    let beside = |curve: &str, trim: bool, side: i64| {
+        let mut edge = listed("side-sketch", "divider", &[]);
+        if trim {
+            edge["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":[]}]);
+        }
+        edge["derivedFrom"] = end_edge(curve);
+        region("side-sketch", &edge, side)
+    };
+    for (curve, edge) in [("outline.side1", "rim1"), ("outline.side3", "rim3")] {
+        let result = on_face_with(OnFace::Divider, &beside(curve, false, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("divider", false),
+                ("face-edge/rim0", true),
+                ("face-edge/rim2", true),
+                (&format!("face-edge/{edge}"), false),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{curve}");
+        assert!(has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+        assert!(has(&result, OnshapeLossCode::RegionArrangementAssumed));
+        review::validate(result);
+    }
+    // The lower edge is merged with a longer history, and `divider` cuts it at x = 8 mm.
+    for (ends_there, whole) in [(1, "face-edge/rim3"), (-1, "face-edge/rim1")] {
+        let mut edge = listed("side-sketch", "divider", &[("divider", 0, ends_there)]);
+        let merged = json!({"entityType":"EDGE","historyType":"CREATION","queryType":"MERGE",
+            "operationId":["raised-plate.boolean.opBoolean"],"derivedFrom":[
+                {"entityType":"EDGE","historyType":"CREATION","queryType":"SWEPT_EDGE",
+                    "operationId":["raised-plate.opExtrude"]},
+                end_edge("outline.side0")]});
+        edge["derivedFrom"] = merged.clone();
+        let vertex = &mut edge["disambiguationData"][0]["entities"][0][0];
+        vertex["derivedFrom"][0] = merged;
+        vertex.as_object_mut().unwrap().remove("disambiguationData");
+        let result = on_face_with(OnFace::Divider, &region("side-sketch", &edge, 1));
+        let expected = named(
+            "side-sketch",
+            &[
+                ("divider", false),
+                ("face-edge/rim0", true),
+                ("face-edge/rim2", true),
+                (whole, false),
+            ],
+        );
+        assert_eq!(outer(&result, "boss"), expected, "{ends_there}");
+        review::validate(result);
+    }
+    let part = "a part of an edge of the sketched face";
+    for (form, query, reason) in [
+        (
+            OnFace::Divider,
+            beside("outline.side1", false, -1),
+            "no bounded region lies on the stated side of the face edge",
+        ),
+        (OnFace::Divider, beside("outline.side0", false, 1), part),
+        (OnFace::Divider, beside("outline.side1", true, 1), part),
+        (
+            OnFace::Divider,
+            beside("outline.gone", false, 1),
+            "has no resolved geometry",
+        ),
+        (
+            OnFace::Traced,
+            beside("outline.side0", false, 1),
+            "a sketch curve covers the face edge",
+        ),
+        (
+            OnFace::NotImprinted,
+            beside("outline.side1", false, 1),
+            "no edge of the sketched face runs along",
+        ),
+    ] {
+        let result = on_face_with(form, &query);
+        assert!(refused(&result, reason), "{:?}", result.report().losses);
+    }
+}
+
+/// The side of a listed line that covers a face edge counts along the edge.
+#[test]
+fn a_line_on_a_face_edge_takes_its_side_from_the_edge() {
+    for (form, assumed) in [(OnFace::Seated, false), (OnFace::SeatedAgainst, true)] {
+        let query = region("side-sketch", &listed("side-sketch", "bottom", &[]), 1);
+        let result = on_face_with(form, &query);
+        let sides = ["bottom", "left", "right", "top"].map(|name| (name, false));
+        assert_eq!(outer(&result, "boss"), named("side-sketch", &sides));
+        assert_eq!(
+            has(&result, OnshapeLossCode::RegionArrangementAssumed),
+            assumed,
+            "{:?}",
+            result.report().losses
         );
         review::validate(result);
     }
@@ -650,14 +989,54 @@ fn bore(name: &str) -> Value {
 }
 
 #[test]
-fn a_circle_drawn_twice_inside_the_arranged_region_is_refused() {
+fn a_circle_drawn_twice_inside_the_arranged_region_is_one_hole() {
     let mut entities = bay(0.0, false);
     let curves = entities.as_array_mut().unwrap();
     curves.extend([bore("bore"), bore("again")]);
     let result = picked(&entities, &listed("drawn-profile", "base", &[]), 1);
-    assert!(
-        refused(&result, "two sketch curves lie on one another"),
+    let pad = review::design_operation(result.ir(), "raised-plate");
+    let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert_eq!(
+        region["holes"].as_array().map(Vec::len),
+        Some(1),
         "{:?}",
         result.report().losses
     );
+    review::validate(result);
+}
+
+// The line y = 3 mm touches the circle `bore` of radius 3 mm and crosses the circle `rim` of
+// radius 4 mm. Below the line the region between the circles meets itself where the line touches.
+#[test]
+fn a_region_that_meets_itself_at_a_point_is_one_walk() {
+    let circle = |name: &str, radius: f64| {
+        json!({"btType":"BTMSketchCurve-4","entityId":name,"geometry":{
+            "btType":"BTCurveGeometryCircle-115","xCenter":0.0,"yCenter":0.0,
+            "radius":radius / 1000.0,"xDir":1.0,"yDir":0.0}})
+    };
+    let entities = json!([
+        circle("rim", 4.0),
+        circle("bore", 3.0),
+        line("cut", [-10.0, 3.0], [10.0, 3.0]),
+    ]);
+    let edge = listed("drawn-profile", "rim", &[("cut", 0, -1)]);
+    let result = picked(&entities, &edge, 1);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named(
+            "drawn-profile",
+            &[("bore", false), ("cut", true), ("cut", true), ("rim", true)]
+        )
+    );
+    let pad = review::design_operation(result.ir(), "raised-plate");
+    let region = &pad["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert!(region["holes"].as_array().is_none_or(Vec::is_empty));
+    review::validate(result);
+    // The inside of the circle is a region of its own.
+    let result = picked(&entities, &listed("drawn-profile", "bore", &[]), 1);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named("drawn-profile", &[("bore", false)])
+    );
+    review::validate(result);
 }

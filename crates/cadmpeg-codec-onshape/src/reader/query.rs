@@ -13,7 +13,10 @@ use super::refusal::{Reading, Refusal};
 
 mod script;
 mod swept;
-pub(super) use swept::{swept_edge, SweptEdge};
+pub(super) use swept::{
+    body_maker, cap_edge, cap_face, region_sketch, swept_edge, swept_face, CapEdge, CapFace,
+    SweptEdge, SweptFace,
+};
 
 const BYTES: usize = 1024 * 1024;
 const CACHE_BYTES: usize = 4 * BYTES;
@@ -34,6 +37,32 @@ pub(super) fn is_plain_dummy(query: &Value) -> bool {
         .is_some_and(script::is_script)
         && resolved(query)
             .is_ok_and(|query| query.get("queryType").and_then(Value::as_str) == Some("DUMMY"))
+}
+
+/// Whether the compressed query names a face of a body, and not a region of a sketch.
+pub(super) fn names_body_face(query: &Value) -> bool {
+    let word = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_default()
+    };
+    resolved(query).is_ok_and(|face| {
+        word(&face, "entityType") == "FACE"
+            && match word(&face, "queryType").as_str() {
+                "CAP_FACE" | "SWEPT_FACE" => true,
+                // A piece, a union or a copy of a face has a source of its own.
+                "SPLIT" | "MERGE" | "COPY" => match face.get("derivedFrom") {
+                    Some(Value::Array(sources)) => sources
+                        .iter()
+                        .all(|source| word(source, "queryType") != "IMPRINT"),
+                    Some(source) => word(source, "queryType") != "IMPRINT",
+                    None => false,
+                },
+                _ => false,
+            }
+    })
 }
 
 pub(super) fn needs_deterministic_ids(query: &Value) -> bool {
@@ -355,6 +384,10 @@ impl Reader<'_> {
         let mut height: usize = 0;
         let value = match tag {
             'S' => Value::String(self.string()?),
+            'E' => {
+                let index = self.count()?;
+                Value::String(self.strings.get(index).cloned().ok_or_else(refused)?)
+            }
             // A boolean takes no slot in the value dictionary. The size is its JSON length.
             'T' | 'F' => {
                 return Ok(Expanded {

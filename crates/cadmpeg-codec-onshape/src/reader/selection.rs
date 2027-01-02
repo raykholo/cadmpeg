@@ -26,9 +26,20 @@ pub(super) enum Profile {
         /// solid curve of the sketch.
         every_curve: bool,
     },
+    /// Regions of different sketches in one plane.
+    Several(Vec<Profile>),
 }
 
 impl Profile {
+    /// The sketch of the profile, or the first of its sketches.
+    pub(super) fn sketch(&self) -> Option<&SketchId> {
+        match self {
+            Self::Sketch(sketch) | Self::Regions { sketch, .. } => Some(sketch),
+            Self::Entities(entities) => Some(&entities.sketch),
+            Self::Several(parts) => parts.first()?.sketch(),
+        }
+    }
+
     /// The profile of a feature that takes curves or points: the sketch where the query selects
     /// it as a whole.
     pub(super) fn into_curves(self) -> Self {

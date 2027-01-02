@@ -596,7 +596,23 @@ fn source_profile(
         return picks::face_profile(source, context);
     }
     let profile = features::profile(source.record, key, context.topology)?;
-    let picks = picks::profile(&profile, context)?;
+    let mixed = if key == "entities" {
+        features::mixed_profile(source.record)?
+    } else {
+        None
+    };
+    let picks = if let Some([_, faces]) = mixed {
+        if source.tag("endBound") == Some("UP_TO_NEXT") {
+            return Err(Refusal::new(
+                Cause::BodyFaceProfile,
+                "UP_TO_NEXT from a body face is not supported yet",
+            ));
+        }
+        let faces = features::mixed_faces(&faces, &profile, source.ordinal, context.topology)?;
+        picks::mixed_profile(source, &profile, &faces, context)?
+    } else {
+        picks::profile(&profile, context)?
+    };
     source.usage.account(&[key]);
     Ok(picks)
 }
@@ -1198,10 +1214,11 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
     };
     let axis = axis_construction(&axis)?;
     source.usage.account(&["axis"]);
-    let reverse = source.peek_flag("oppositeDirection")?;
+    let revolve_type = source.peek_tag("revolveType");
+    let centered = revolve_type == Some("SYMMETRIC");
+    let reverse = source.peek_flag("oppositeDirection")? && !centered;
     let angle =
         |key, role, reverse| signed_angle(source, key, source.owned_parameter(role), reverse);
-    let revolve_type = source.peek_tag("revolveType");
     let end_bound = source.peek_tag("endBound");
     let extent = features::revolve_extent(source.record)?;
     let full = matches!(extent, features::RevolveExtent::Full);
@@ -1227,7 +1244,7 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         }
         Limit::ThroughAll
     } else {
-        if revolve_type == Some("ONE_DIRECTION") {
+        if matches!(revolve_type, Some("ONE_DIRECTION" | "SYMMETRIC")) {
             source.usage.account(&["revolveType"]);
         }
         if end_bound == Some("BLIND") {
@@ -1242,7 +1259,7 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         }
     };
     let span = match end {
-        Limit::Amount(total) if source.flag("symmetric")? => {
+        Limit::Amount(total) if centered || source.flag("symmetric")? => {
             source
                 .usage
                 .account(&["hasStartBound", "startBound", "angleBack"]);
@@ -1783,6 +1800,11 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             }
             let profile =
                 features::profile_queries(item, "guideEntities", "EDGE", context.topology)?;
+            let profile = crate::reader::sweep::solid_curves(
+                profile,
+                features::queries(item, "guideEntities")?,
+                &context.topology.sketches.borrow(),
+            )?;
             if !matches!(profile, crate::reader::selection::Profile::Entities(_)) {
                 return Err(Refusal::form(format!(
                     "guidesArray[{index}].guideEntities: an ordered sketch curve path is required"
@@ -1811,6 +1833,19 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
     source
         .usage
         .account(&[array, "bodyType", "startCondition", "endCondition"]);
+    source.account_inactive_quantities();
+    // `addSections` and `matchConnections` are false here, and a solid loft uses no surface row.
+    source
+        .usage
+        .account(&["sectionCount", "spine", "connections"]);
+    if body == BodyForm::Solid {
+        source.usage.account(&[
+            "wireProfilesArray",
+            "surfaceOperationType",
+            "defaultSurfaceScope",
+            "booleanSurfaceScope",
+        ]);
+    }
     Ok(FeatureOperation::Loft(Box::new(Loft {
         sections,
         guides,

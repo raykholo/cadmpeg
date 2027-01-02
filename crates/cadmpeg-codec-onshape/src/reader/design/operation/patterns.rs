@@ -36,12 +36,15 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
         let angle = source.quantity("angle", Angle::new)?;
         let equal = source.required_flag("equalSpace")?;
         let full_turn = equal && features::is_full_turn(angle.get());
-        let state = features::load(context.topology, source.ordinal, source.record)?;
-        let axis = if full_turn {
-            state.full_turn_axis(source.record, "axis")?
-        } else {
-            state.axis(source.record, "axis")?
-        };
+        let drawn = features::sketch_axis(source.record, &context.topology.sketches.borrow());
+        let axis = drawn.or_else(|_| {
+            let state = features::load(context.topology, source.ordinal, source.record)?;
+            if full_turn {
+                state.full_turn_axis(source.record, "axis")
+            } else {
+                state.axis(source.record, "axis")
+            }
+        })?;
         source.usage.account(&["axis"]);
         source.usage.ignore_false(&["skipInstances"]);
         let count = count(source, "instanceCount")?;
@@ -61,8 +64,11 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 pitch: angle,
             }
         };
+        let in_sketch = axis.line.is_some();
         let mut axis = axis_construction(&axis)?;
-        axis.inputs = inputs(source, "axis")?;
+        if !in_sketch {
+            axis.inputs = inputs(source, "axis")?;
+        }
         if source.flag("oppositeDirection")? {
             axis = axis.flipped(Dimension::Literal(true));
         }
@@ -79,14 +85,13 @@ fn seeds(
     context: &Context<'_, '_>,
     state: impl Fn() -> Option<std::rc::Rc<InputState>>,
 ) -> Reading<PatternSeeds> {
-    Ok(
-        match source
-            .tag("patternType")
-            .ok_or_else(|| absent("patternType"))?
-        {
-            "PART" if source.kind() == Some("curvePattern") => curve_bodies(source)?,
-            "PART" => {
-                match source.tag("operationType").ok_or_else(|| absent("operationType"))? {
+    let kind = source
+        .tag("patternType")
+        .ok_or_else(|| absent("patternType"))?;
+    let seeds = match kind {
+        "PART" if source.kind() == Some("curvePattern") => curve_bodies(source)?,
+        "PART" => {
+            match source.tag("operationType").ok_or_else(|| absent("operationType"))? {
                     "NEW" => {},
                     "ADD" if empty_merge_scope(source) => {
                         source.usage.account(&["defaultScope", "booleanScope"]);
@@ -96,38 +101,59 @@ fn seeds(
                     "INTERSECT" => return Err("PART INTERSECT requires an intersection that PatternSeeds::Bodies cannot state".into()),
                     _ => return Err("unknown part pattern operationType".into()),
             }
-                PatternSeeds::Bodies {
-                    bodies: picks::selected(source, "entities")?,
-                    join: Some(false),
-                }
+            PatternSeeds::Bodies {
+                bodies: picks::selected(source, "entities")?,
+                join: Some(false),
             }
-            "FACE" => {
-                let key = if crate::reader::rows(source.record, "parameters")?
-                    .iter()
-                    .any(|row| row.get("parameterId").and_then(Value::as_str) == Some("faces"))
-                {
-                    "faces"
-                } else {
-                    "entities"
-                };
-                PatternSeeds::Faces(picks::selected_in(source, key, state().as_deref())?)
+        }
+        "FACE" => {
+            let key = if crate::reader::rows(source.record, "parameters")?
+                .iter()
+                .any(|row| row.get("parameterId").and_then(Value::as_str) == Some("faces"))
+            {
+                "faces"
+            } else {
+                "entities"
+            };
+            PatternSeeds::Faces(picks::selected_in(source, key, state().as_deref())?)
+        }
+        "FEATURE" => {
+            let seeds = feature_seeds(source, context)?;
+            if crate::reader::rows(source.record, "parameters")?
+                .iter()
+                .any(|row| {
+                    row.get("parameterId").and_then(Value::as_str) == Some("fullFeaturePattern")
+                })
+                && source.peek_flag("fullFeaturePattern")?
+            {
+                source.usage.account(&["fullFeaturePattern"]);
             }
-            "FEATURE" => {
-                let seeds = feature_seeds(source, context)?;
-                if crate::reader::rows(source.record, "parameters")?
-                    .iter()
-                    .any(|row| {
-                        row.get("parameterId").and_then(Value::as_str) == Some("fullFeaturePattern")
-                    })
-                    && source.peek_flag("fullFeaturePattern")?
-                {
-                    source.usage.account(&["fullFeaturePattern"]);
-                }
-                seeds
-            }
-            _ => return Err("unknown patternType".into()),
-        },
-    )
+            seeds
+        }
+        _ => return Err("unknown patternType".into()),
+    };
+    account_unused_seeds(source, kind);
+    Ok(seeds)
+}
+
+/// Accounts for the rows that only another `patternType` than `kind` reads.
+pub(super) fn account_unused_seeds(source: &Source<'_>, kind: &str) {
+    source.usage.account(match kind {
+        "PART" => &["faces", "instanceFunction"],
+        "FACE" => &["entities", "instanceFunction"],
+        _ => &["entities", "faces"],
+    });
+    if kind != "FEATURE" {
+        source.usage.ignore_false(&["fullFeaturePattern"]);
+    }
+    if source.tag("operationType").is_none_or(|tag| tag == "NEW") {
+        source.usage.account(&["operationType", "defaultScope"]);
+        if kind == "PART" {
+            source.usage.account(&["booleanScope"]);
+        } else {
+            source.usage.ignore_empty_queries(&["booleanScope"]);
+        }
+    }
 }
 
 /// The seed bodies of a curve pattern. `join` states a merge of each copy with

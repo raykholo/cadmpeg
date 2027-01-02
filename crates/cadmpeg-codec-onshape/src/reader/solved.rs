@@ -207,6 +207,9 @@ fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<Sett
             .and_then(Value::as_object_mut)
             .ok_or("the sketch entity has no geometry")?;
         write(geometry, changes.geometry)?;
+        if let Some(points) = changes.through {
+            geometry.insert("interpolationPoints".to_owned(), points.into());
+        }
         if changes.counterclockwise {
             geometry.insert("clockwise".to_owned(), Value::Bool(false));
         }
@@ -235,6 +238,8 @@ struct Settled {
 struct Changes {
     entity: Vec<(&'static str, f64)>,
     geometry: Vec<(&'static str, f64)>,
+    /// The coordinates of the points that an interpolated spline passes.
+    through: Option<Vec<f64>>,
     /// The solved ends prove that the curve runs counterclockwise against its
     /// listed `clockwise`.
     counterclockwise: bool,
@@ -310,6 +315,11 @@ fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Change
         (Some("BTCurveGeometryCircle-115"), Some("skArc"), true) => {
             arc(entity, listed, row, geometry, solution)
         }
+        (
+            Some("BTCurveGeometryInterpolatedSpline-116"),
+            Some("skInterpolatedSplineSegment"),
+            true,
+        ) => interpolated(entity, listed, row, geometry, solution),
         (Some("BTCurveGeometryEllipse-1189"), Some("skEllipticalArc"), true) => {
             ellipse(entity, listed, row, geometry, solution)
         }
@@ -389,6 +399,7 @@ fn ellipse(
             .any(|offset| offset[axis].abs() > SOLVED_END_TOLERANCE_M)
     };
     Ok(Changes {
+        through: None,
         entity: span,
         geometry: vec![("xCenter", x), ("yCenter", y), ("xDir", dx), ("yDir", dy)],
         counterclockwise: clockwise && forward && !mirrored,
@@ -422,6 +433,54 @@ fn spline(entity: &Value, listed: &Value, row: &Value, solution: &Solved<'_>) ->
     } else {
         Err("the solved spline ends at other points and states no control points".into())
     }
+}
+
+/// A spline through points. Its solved row states the points, the end derivatives and the
+/// handles, which are the whole curve.
+fn interpolated(
+    entity: &Value,
+    listed: &Value,
+    row: &Value,
+    geometry: &Value,
+    solution: &Solved<'_>,
+) -> Mapping<Changes> {
+    let through = rows(geometry, "interpolationPoints2d")?
+        .iter()
+        .map(|at| Ok([coordinate(at, "x")?, coordinate(at, "y")?]))
+        .collect::<Mapping<Vec<_>>>()?;
+    if through.len().checked_mul(2) != Some(rows(listed, "interpolationPoints")?.len()) {
+        return Err("the solved spline has another count of points".into());
+    }
+    let ([first, ..], [.., last]) = (through.as_slice(), through.as_slice()) else {
+        return Err("the solved spline has no points".into());
+    };
+    let [start, end] = ends(entity, row, solution)?;
+    if !meets(*first, start) || !meets(*last, end) {
+        return Err("the solved spline does not end at its end points".into());
+    }
+    let [from, to, leaves, arrives] = [
+        "startDerivative2d",
+        "endDerivative2d",
+        "startHandlePosition2d",
+        "endHandlePosition2d",
+    ]
+    .map(|key| pair(geometry, key));
+    let ([fx, fy], [tx, ty], [lx, ly], [ax, ay]) = (from?, to?, leaves?, arrives?);
+    Ok(Changes {
+        entity: parameters(row)?,
+        geometry: vec![
+            ("startDerivativeX", fx),
+            ("startDerivativeY", fy),
+            ("endDerivativeX", tx),
+            ("endDerivativeY", ty),
+            ("startHandleX", lx),
+            ("startHandleY", ly),
+            ("endHandleX", ax),
+            ("endHandleY", ay),
+        ],
+        through: Some(through.concat()),
+        ..Changes::default()
+    })
 }
 
 /// Whether the solved points of a line segment or circular arc without a solved

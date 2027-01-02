@@ -97,6 +97,47 @@ fn rotated_ellipse_endpoints_near_extrema_keep_crossing_parity() {
 }
 
 #[test]
+fn a_point_level_with_a_tangent_arc_end_stays_inside() {
+    // A column of half width 2 with a rounded arm on its right between the heights -r and r.
+    let radius = 3.4875_f64;
+    let nudged =
+        |value: f64, steps: i64| f64::from_bits(value.to_bits().wrapping_add_signed(steps));
+    let line = |name: &str, [a, b]: [f64; 2], [c, d]: [f64; 2]| {
+        edge(
+            name,
+            &json!({"kind":"line","start":{"u":a,"v":b},"end":{"u":c,"v":d}}),
+        )
+    };
+    for turn in -4..=4 {
+        for lift in -4..=4 {
+            let arc = edge(
+                "arc",
+                &json!({"kind":"arc","center":{"u":7.75,"v":0.0},"radius":radius,
+                    "start_angle":nudged(-FRAC_PI_2, turn),"end_angle":nudged(FRAC_PI_2, turn)}),
+            );
+            let ring = Ring {
+                edges: vec![
+                    (line("low", [2.0, -9.0], [2.0, -radius]), false),
+                    (line("under", [2.0, -radius], arc.a), false),
+                    (line("over", arc.b, [2.0, radius]), false),
+                    (line("high", [2.0, radius], [2.0, 9.0]), false),
+                    (line("top", [2.0, 9.0], [-2.0, 9.0]), false),
+                    (line("left", [-2.0, 9.0], [-2.0, -9.0]), false),
+                    (line("bottom", [-2.0, -9.0], [2.0, -9.0]), false),
+                    (arc, false),
+                ],
+            };
+            for level in [-radius, radius] {
+                let v = nudged(level, lift);
+                assert!(ring.contains([0.0, v]), "turn {turn}, height {v:e}");
+                assert!(!ring.contains([-3.0, v]), "turn {turn}, height {v:e}");
+                assert!(!ring.contains([12.0, v]), "turn {turn}, height {v:e}");
+            }
+        }
+    }
+}
+
+#[test]
 fn isolation_projections_keep_roundoff_near_translated_contacts_unproven() {
     let origin = 1_000_000_000.0;
     let arc = edge(
@@ -570,6 +611,32 @@ fn a_shifted_biquadratic_keeps_its_four_roots() {
     assert_eq!(roots.len(), 4);
 }
 
+/// A line that misses or enters a unit circle by the rounding of its coordinates touches it once.
+/// A gap above the roundoff keeps its own reading.
+#[test]
+fn a_line_that_touches_a_circle_within_roundoff_has_one_contact() {
+    let round = circle("round", [0.0; 2], 1.0);
+    for (height, contacts) in [
+        (1.0 + 4.0 * f64::EPSILON, 1),
+        (1.0 - 4.0 * f64::EPSILON, 1),
+        (1.0 + 1e-9, 0),
+        (1.0 - 1e-9, 2),
+    ] {
+        let line = edge(
+            "line",
+            &json!({"kind":"line","start":{"u":-1.5,"v":height},"end":{"u":2.0,"v":height}}),
+        );
+        let points = intersections(&line, &round).unwrap();
+        assert_eq!(points.len(), contacts, "{height}: {points:?}");
+        if let [point] = points.as_slice() {
+            assert!(
+                distance(*point, [0.0, 1.0]) < EPS_CONIC_RESIDUAL,
+                "{point:?}"
+            );
+        }
+    }
+}
+
 const EPS_CONIC_RESIDUAL: f64 = 1e-12;
 
 #[test]
@@ -916,13 +983,73 @@ fn picked(
     name: &str,
     left: bool,
 ) -> Mapping<TrimmedRegion> {
+    picked_with(sketch, name, left, &mut Recovery::default())
+}
+
+fn picked_with(
+    sketch: &super::super::sketch::SolvedSketch,
+    name: &str,
+    left: bool,
+    recovery: &mut Recovery,
+) -> Mapping<TrimmedRegion> {
     let curve = SketchEntityId::mint(id("entity", &format!("{NATIVE}/{name}"))).unwrap();
     let named = construction::Named {
         source: name.to_owned(),
         curve,
         left,
     };
-    construction::select(sketch, &[named], &mut Recovery::default())
+    construction::select(sketch, &[named], recovery)
+}
+
+#[test]
+fn the_picks_of_one_sketch_share_its_arrangement() {
+    let sketch = square_and(vec![("round", round(2.0))]);
+    let mut recovery = Recovery::default();
+    let mut spent = Vec::new();
+    for (name, left) in [("bottom", true), ("round", true), ("round", false)] {
+        let before = recovery.budget.work.remaining();
+        let region = picked_with(&sketch, name, left, &mut recovery).unwrap();
+        spent.push(before - recovery.budget.work.remaining());
+        let alone = picked(&sketch, name, left).unwrap();
+        assert_eq!(region, alone, "{name} {left}");
+    }
+    // Five curves cost 25 pairs once. A later pick compares them and reads its region.
+    assert!(spent[0] >= 25, "{spent:?}");
+    assert!(spent[1] < 25 && spent[2] < 25, "{spent:?}");
+}
+
+#[test]
+fn a_sketch_with_other_curves_has_its_own_arrangement() {
+    let mut recovery = Recovery::default();
+    for radius in [2.0, 3.0, 2.0] {
+        let sketch = square_and(vec![("round", round(radius))]);
+        let disk = picked_with(&sketch, "round", true, &mut recovery).unwrap();
+        let alone = picked(&sketch, "round", true).unwrap();
+        assert_eq!(disk, alone, "{radius}");
+    }
+    let kept: usize = recovery.nets.values().map(Vec::len).sum();
+    assert_eq!(kept, 2);
+}
+
+#[test]
+fn a_line_whose_ends_are_one_point_bounds_no_region() {
+    for at in [[10.0, 0.0], [5.0, 5.0], [5.0, 0.0]] {
+        let sketch = square_and(vec![("dot", line(at, at))]);
+        let region = picked(&sketch, "bottom", true).unwrap();
+        assert_eq!(
+            names(&region.outer),
+            ["bottom", "left", "right", "top"],
+            "{at:?}"
+        );
+        assert!(region.holes.is_empty(), "{at:?}");
+        // The point itself has no side, so a pick of it names no region.
+        let refusal = picked(&sketch, "dot", true).unwrap_err();
+        assert!(refusal.contains("no present region borders"), "{refusal}");
+    }
+    // A line with a length too short to place reliably still refuses.
+    let sketch = square_and(vec![("short", line([5.0, 5.0], [5.0, 5.0005]))]);
+    let refusal = picked(&sketch, "bottom", true).unwrap_err();
+    assert!(refusal.contains("degenerate curve"), "{refusal}");
 }
 
 fn names(ring: &[RingUse]) -> Vec<&str> {
@@ -963,6 +1090,85 @@ fn a_piece_with_a_free_end_does_not_split_the_boundary() {
 }
 
 #[test]
+fn a_line_that_joins_an_inner_loop_to_the_outer_loop_bounds_nothing() {
+    let whole = square_and(vec![("round", round(2.0))]);
+    for links in [
+        vec![("link", line([7.0, 5.0], [10.0, 5.0]))],
+        // The line starts inside the circle, as its free end.
+        vec![("link", line([5.0, 5.0], [10.0, 5.0]))],
+        vec![
+            ("link", line([7.0, 5.0], [8.0, 6.0])),
+            ("next", line([8.0, 6.0], [10.0, 6.0])),
+        ],
+    ] {
+        let mut curves = vec![("round", round(2.0))];
+        curves.extend(links);
+        let sketch = square_and(curves);
+        for (name, left) in [("bottom", true), ("round", false), ("round", true)] {
+            let region = picked(&sketch, name, left).unwrap();
+            let plain = picked(&whole, name, left).unwrap();
+            assert_eq!(names(&region.outer), names(&plain.outer), "{name} {left}");
+            assert_eq!(region.holes.len(), plain.holes.len(), "{name} {left}");
+        }
+        // Both sides of the line are one region, so a pick of the line names none.
+        assert!(picked(&sketch, "link", true).is_err());
+    }
+    // A second line cuts the ring in two.
+    let sketch = square_and(vec![
+        ("round", round(2.0)),
+        ("link", line([7.0, 5.0], [10.0, 5.0])),
+        ("other", line([0.0, 5.0], [3.0, 5.0])),
+    ]);
+    let lower = picked(&sketch, "bottom", true).unwrap();
+    assert!(lower.holes.is_empty());
+    assert_eq!(
+        names(&lower.outer),
+        ["bottom", "left", "link", "other", "right", "round"]
+    );
+}
+
+/// The line `again` runs against `across`, from the other end; `part` runs along its lower half.
+#[test]
+fn a_curve_drawn_twice_bounds_once_under_each_of_its_names() {
+    let sketch = square_and(vec![
+        ("across", line([5.0, 0.0], [5.0, 10.0])),
+        ("again", line([5.0, 10.0], [5.0, 0.0])),
+        ("part", line([5.0, 0.0], [5.0, 4.0])),
+        (
+            "one",
+            json!({"kind":"circle","center":{"u":2.5,"v":5.0},"radius":1.0}),
+        ),
+        (
+            "two",
+            json!({"kind":"circle","center":{"u":2.5,"v":5.0},"radius":1.0}),
+        ),
+    ]);
+    for (name, left, side, holes) in [
+        ("across", true, "left", 1),
+        ("across", false, "right", 0),
+        ("again", true, "right", 0),
+        ("again", false, "left", 1),
+        ("part", true, "left", 1),
+        ("part", false, "right", 0),
+        ("one", false, "left", 1),
+        ("two", false, "left", 1),
+    ] {
+        let region = picked(&sketch, name, left).unwrap();
+        assert_eq!(
+            names(&region.outer),
+            ["across", "bottom", side, "top"],
+            "{name} {left}"
+        );
+        assert_eq!(region.holes.len(), holes, "{name} {left}");
+    }
+    for name in ["one", "two"] {
+        let disk = picked(&sketch, name, true).unwrap();
+        assert_eq!(names(&disk.outer), ["one"], "{name}");
+        assert!(disk.holes.is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn an_arrangement_that_cannot_be_read_refuses_the_pick() {
     for (more, reason) in [
         (
@@ -970,7 +1176,7 @@ fn an_arrangement_that_cannot_be_read_refuses_the_pick() {
             "ends too close to another curve",
         ),
         (
-            vec![("one", round(2.0)), ("two", round(2.0))],
+            vec![("one", round(2.0)), ("two", round(2.0005))],
             "lie on one another",
         ),
         (
@@ -1159,4 +1365,388 @@ fn many_interior_segments_stay_inside_the_work_limit() {
         .collect();
     let arrangement = Arrangement::with_cuts(&entities, &solved.id, 1e-9, &[]).unwrap();
     assert!(arrangement.faces().is_ok());
+}
+
+/// A listed boundary: the curve `name` with the stored vertices of its part, and its side.
+fn bounded(name: &str, vertices: &[(&[&str], Option<u64>, i64)], side: i64) -> Value {
+    let mut edge = json!({"entityType":"EDGE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":[format!("{NATIVE}.imprint")],"derivedFrom":source_edge(name)});
+    if !vertices.is_empty() {
+        let entities: Vec<_> = vertices
+            .iter()
+            .map(|&(curves, order, end)| json!([intersect_vertex(curves, order), end]))
+            .collect();
+        edge["disambiguationData"] = json!([{"disambiguationType":"TOPOLOGY","entities":entities}]);
+    }
+    json!([edge, side])
+}
+
+fn face_beside(
+    mut sketch: super::super::sketch::SolvedSketch,
+    boundaries: &[Value],
+) -> Mapping<FaceRegion> {
+    sketch.id = SketchId::mint(id("sketch", NATIVE)).unwrap();
+    let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":[format!("{NATIVE}.imprint")],
+        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":boundaries}]});
+    face_region(&query, &[sketch], &mut Recovery::default())
+}
+
+fn two_dividers() -> super::super::sketch::SolvedSketch {
+    square_and(vec![
+        ("v4", line([4.0, 0.0], [4.0, 10.0])),
+        ("v7", line([7.0, 0.0], [7.0, 10.0])),
+    ])
+}
+
+// The bottom runs to the right, so its left side is inside the square. The top runs to the left.
+#[test]
+fn one_vertex_and_its_end_name_one_piece_of_a_line() {
+    let left = ["bottom", "left", "top", "v4"];
+    let middle = ["bottom", "top", "v4", "v7"];
+    let right = ["bottom", "right", "top", "v7"];
+    for (curve, partner, end, expected) in [
+        ("bottom", "v4", -1, middle),
+        ("bottom", "v4", 1, left),
+        ("bottom", "v7", -1, right),
+        ("bottom", "v7", 1, middle),
+        ("top", "v7", -1, middle),
+        ("top", "v7", 1, right),
+    ] {
+        let boundary = bounded(curve, &[(&[curve, partner], None, end)], 1);
+        let face = face_beside(two_dividers(), &[boundary]).unwrap_or_else(|reason| {
+            panic!("{curve} {partner} {end}: {reason}");
+        });
+        assert_eq!(
+            names(&face.region.outer),
+            expected,
+            "{curve} {partner} {end}"
+        );
+        assert!(face.region.holes.is_empty());
+        assert!(face.arrangement_assumed && !face.crossing_order_assumed);
+    }
+}
+
+#[test]
+fn listed_edges_that_border_no_common_region_refuse() {
+    let reason = |boundaries: &[Value]| face_beside(two_dividers(), boundaries).err().unwrap();
+    let start = bounded("bottom", &[(&["bottom", "v4"], None, -1)], 1);
+    // The left side of the square does not border the middle region.
+    let refusal = reason(&[start.clone(), bounded("left", &[], 1)]);
+    assert!(refusal.contains("no region of the sketch"), "{refusal}");
+    // Nothing lies below the bottom.
+    let below = bounded("bottom", &[(&["bottom", "v4"], None, -1)], -1);
+    let refusal = reason(&[below]);
+    assert!(refusal.contains("no region of the sketch"), "{refusal}");
+    // The dividers do not meet.
+    let apart = bounded("v4", &[(&["v4", "v7"], None, -1)], 1);
+    let refusal = reason(&[apart]);
+    assert!(refusal.contains("do not meet at one point"), "{refusal}");
+}
+
+// The line crosses the circle at the angles 0 and pi. A counterclockwise circle whose angles
+// count from 0 meets the point at 0 first. A piece that ends at the vertex counts along the
+// circle, and one that starts there counts against it.
+#[test]
+fn an_ordered_vertex_names_one_arc_of_a_circle_that_a_line_crosses_twice() {
+    use super::super::sketch::ConicFrame;
+    let sketch = |clockwise: bool| {
+        let mut sketch = trim_sketch(&[
+            ("round", round(3.0)),
+            ("cut", line([0.0, 5.0], [10.0, 5.0])),
+        ]);
+        sketch.entities[0].conic = Some(ConicFrame {
+            angle: 0.0,
+            clockwise,
+            swapped: false,
+            open_side: false,
+        });
+        sketch
+    };
+    let upper = [0.0, PI];
+    let lower = [PI, TAU];
+    for (clockwise, order, end, expected) in [
+        (false, 0, -1, lower),
+        (false, 0, 1, lower),
+        (false, 1, -1, upper),
+        (false, 1, 1, upper),
+        (true, 0, -1, upper),
+        (true, 1, -1, lower),
+    ] {
+        // The inside is to the left of a counterclockwise circle and to the right of a
+        // clockwise one, and the arc is a part of the border of its half in both cases.
+        let side = if clockwise { -1 } else { 1 };
+        let boundary = bounded("round", &[(&["round", "cut"], Some(order), end)], side);
+        let label = format!("{clockwise} {order} {end}");
+        let face = face_beside(sketch(clockwise), &[boundary])
+            .unwrap_or_else(|reason| panic!("{label}: {reason}"));
+        assert_eq!(names(&face.region.outer), ["cut", "round"], "{label}");
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]).rem_euclid(TAU);
+        assert!(
+            (middle - f64::midpoint(expected[0], expected[1])).abs() < 1e-9,
+            "{label}: {:?}",
+            arc.interval
+        );
+        assert!(face.crossing_order_assumed, "{label}");
+        assert_eq!(face.arc_sense == ArcSense::Assumed, clockwise, "{label}");
+    }
+    // The line meets the circle at x = 2 and then at x = 8. Only the part between them borders a
+    // region, and the order counts along the line for both ends.
+    for (order, end, inside) in [(0, -1, true), (0, 1, false), (1, -1, false), (1, 1, true)] {
+        let part = bounded("cut", &[(&["cut", "round"], Some(order), end)], 1);
+        let face = face_beside(sketch(false), &[part]);
+        if inside {
+            let face = face.unwrap_or_else(|reason| panic!("{order} {end}: {reason}"));
+            assert_eq!(names(&face.region.outer), ["cut", "round"]);
+            assert!(face.crossing_order_assumed);
+        } else {
+            let refusal = face.err().unwrap();
+            assert!(refusal.contains("no region of the sketch"), "{refusal}");
+        }
+    }
+    let unordered = bounded("round", &[(&["round", "cut"], None, -1)], 1);
+    let line_part = bounded("cut", &[(&["cut", "round"], None, -1)], 1);
+    let refusal = face_beside(sketch(false), &[line_part, unordered])
+        .err()
+        .unwrap();
+    assert!(refusal.contains("order is ambiguous"), "{refusal}");
+}
+
+// A duct joins the right side of a square between 3 and 7. The pick of the square lists the
+// right side below and above the duct only. The lines of the duct close that gap too, around
+// the square and the duct.
+#[test]
+fn a_gap_in_a_listed_boundary_closes_without_a_further_region() {
+    let sketch = trim_sketch(&[
+        ("bottom", line([0.0, 0.0], [10.0, 0.0])),
+        ("lower", line([10.0, 0.0], [10.0, 5.0])),
+        ("upper", line([10.0, 5.0], [10.0, 10.0])),
+        ("top", line([10.0, 10.0], [0.0, 10.0])),
+        ("left", line([0.0, 10.0], [0.0, 0.0])),
+        ("low", line([10.0, 3.0], [20.0, 3.0])),
+        ("end", line([20.0, 3.0], [20.0, 7.0])),
+        ("high", line([20.0, 7.0], [10.0, 7.0])),
+    ]);
+    let boundaries = [
+        bounded("bottom", &[], 1),
+        bounded(
+            "lower",
+            &[
+                (&["lower", "bottom"], None, 1),
+                (&["lower", "low"], None, -1),
+            ],
+            1,
+        ),
+        bounded(
+            "upper",
+            &[(&["upper", "high"], None, 1), (&["upper", "top"], None, -1)],
+            1,
+        ),
+        bounded("top", &[], 1),
+        bounded("left", &[], 1),
+    ];
+    let face = face_beside(sketch, &boundaries).unwrap();
+    assert!(face.boundary_inferred);
+    let mut outer = names(&face.region.outer);
+    outer.dedup();
+    assert_eq!(outer, ["bottom", "left", "lower", "top", "upper"]);
+}
+
+// The circle around (5, 5) starts at (8, 5).
+#[test]
+fn the_start_of_a_circle_names_the_piece_that_starts_or_ends_there() {
+    use super::super::sketch::ConicFrame;
+    let sketch = |cut: Value, clockwise: bool| {
+        let mut sketch = trim_sketch(&[("round", round(3.0)), ("cut", cut)]);
+        sketch.entities[0].conic = Some(ConicFrame {
+            angle: 0.0,
+            clockwise,
+            swapped: false,
+            open_side: false,
+        });
+        sketch
+    };
+    let start = |end: i64, order: Option<u64>, side: i64| {
+        let mut boundary = bounded("round", &[(&["round", "cut"], order, end)], side);
+        let vertex = &mut boundary[0]["disambiguationData"][0]["entities"][0][0];
+        vertex["queryType"] = json!("IMPRINT");
+        vertex["derivedFrom"] = source_edge("round");
+        boundary
+    };
+    let across = || line([0.0, 5.0], [8.0, 5.0]);
+    for (clockwise, end, order, upper) in [
+        (false, -1, None, true),
+        (false, 1, None, false),
+        (false, -1, Some(0), true),
+        (true, -1, None, false),
+        (true, 1, Some(0), true),
+    ] {
+        let side = if clockwise { -1 } else { 1 };
+        let label = format!("{clockwise} {end} {order:?}");
+        let face = face_beside(sketch(across(), clockwise), &[start(end, order, side)])
+            .unwrap_or_else(|reason| panic!("{label}: {reason}"));
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]).rem_euclid(TAU);
+        assert_eq!(middle < PI, upper, "{label}: {:?}", arc.interval);
+        assert!(!face.crossing_order_assumed, "{label}");
+    }
+    let touching = line([8.0, 5.0], [12.0, 5.0]);
+    for end in [-1, 1] {
+        let face = face_beside(sketch(touching.clone(), false), &[start(end, None, 1)]).unwrap();
+        assert_eq!(names(&face.region.outer), ["round"]);
+    }
+    // A line that meets the circle elsewhere leaves one piece on both sides of the start.
+    let elsewhere = line([5.0, 0.0], [5.0, 10.0]);
+    for end in [-1, 1] {
+        let face =
+            face_beside(sketch(elsewhere.clone(), false), &[start(end, Some(0), 1)]).unwrap();
+        assert_eq!(names(&face.region.outer), ["cut", "round"]);
+        let arc = face
+            .region
+            .outer
+            .iter()
+            .find(|usage| usage.entity.as_str().ends_with("round"))
+            .unwrap();
+        let middle = f64::midpoint(arc.interval[0], arc.interval[1]);
+        assert!(middle.cos() > 1.0 - 1e-9, "{:?}", arc.interval);
+    }
+    let second = face_beside(sketch(across(), false), &[start(-1, Some(1), 1)]);
+    assert!(second.is_err_and(|refusal| refusal.contains("trimming is not supported")));
+}
+
+/// A square from 0 to 4 with a spline from corner to corner, and `more` lines.
+fn square_with_spline(
+    bow: f64,
+    more: &[([f64; 2], [f64; 2])],
+) -> Vec<super::super::sketch::SolvedSketch> {
+    let mut sketches = frame_sketches();
+    let sketch = &mut sketches[0];
+    let template = sketch.entities[0].clone();
+    sketch.entities.clear();
+    let corners = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+    let mut geometries: Vec<_> = (0..4)
+        .map(|at| geometry_from_json(&line(corners[at], corners[(at + 1) % 4])))
+        .collect();
+    geometries.extend(more.iter().map(|(a, b)| geometry_from_json(&line(*a, *b))));
+    geometries.push(super::super::sketch::SolvedGeometry::Nurbs {
+        degree: json!(3),
+        knots: [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+            .map(|knot| json!(knot))
+            .to_vec(),
+        points: [[0.0, 0.0], [1.0, 1.0 + bow], [3.0, 3.0 + bow], [4.0, 4.0]]
+            .map(|[u, v]| cadmpeg_ir::math::Point2::new(u, v))
+            .to_vec(),
+    });
+    for (at, geometry) in geometries.into_iter().enumerate() {
+        let mut entity = template.clone();
+        entity.id = SketchEntityId::mint(format!("synthetic:model:sketch-entity#{at}")).unwrap();
+        entity.geometry = geometry;
+        sketch.entities.push(entity);
+    }
+    sketches
+}
+
+#[test]
+fn a_spline_between_two_corners_divides_a_whole_sketch_into_two_regions() {
+    for bow in [0.6, -0.6] {
+        let sketches = square_with_spline(bow, &[]);
+        let mut recovery = Recovery::default();
+        let (_, regions) = whole_regions(
+            sketches[0].id.as_str(),
+            true,
+            Some(2),
+            &sketches,
+            &mut recovery,
+        )
+        .unwrap();
+        let mut reversed = Vec::new();
+        for region in &regions {
+            assert!(region.holes.is_empty());
+            // Two sides of the square and one use of the whole spline.
+            assert_eq!(region.outer.len(), 3, "{region:?}");
+            let spline = region
+                .outer
+                .iter()
+                .find(|usage| usage.entity.as_str().ends_with("#4"))
+                .unwrap();
+            assert_eq!(spline.interval, [0.0, 1.0]);
+            reversed.push(spline.reversed);
+        }
+        reversed.sort_unstable();
+        assert_eq!(reversed, [false, true]);
+        // At `x = 3 u + 3 u² - 2 u³` the spline lies `3 u (1 - u) bow` above the diagonal. The
+        // integral of that over `x` is `2.1 bow`.
+        let net = construction::Net::of(&sketches[0], &[], &mut recovery).unwrap();
+        let mut areas = [0, 1].map(|face| net.face_area(face).unwrap());
+        areas.sort_by(f64::total_cmp);
+        let under = 2.1 * 0.6;
+        assert!((areas[0] - (8.0 - under)).abs() < 1e-3, "{areas:?}");
+        assert!((areas[1] - (8.0 + under)).abs() < 1e-3, "{areas:?}");
+    }
+}
+
+#[test]
+fn a_curve_that_meets_a_spline_between_its_ends_refuses_the_sketch() {
+    // The spline leaves its first corner in the direction (1, 1.6) and turns clockwise.
+    let (sin, cos) = (1.6f64.atan2(1.0) + 0.006).sin_cos();
+    let knee = [2.0 * cos, 2.0 * sin];
+    for (more, reason) in [
+        (vec![([0.0, 4.0], [4.0, 0.0])], "between its ends"),
+        (
+            vec![([0.0, 0.0], knee), (knee, [0.0, 4.0])],
+            "along the spline",
+        ),
+    ] {
+        let sketches = square_with_spline(0.6, &more);
+        let error = whole_regions(
+            sketches[0].id.as_str(),
+            true,
+            None,
+            &sketches,
+            &mut Recovery::default(),
+        )
+        .unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn a_text_divides_no_picked_region_and_refuses_the_whole_sketch() {
+    let mut sketches = square_with_spline(0.6, &[]);
+    let mut text = sketches[0].entities[0].clone();
+    text.id = SketchEntityId::mint("synthetic:model:sketch-entity#text").unwrap();
+    text.geometry = super::super::sketch::SolvedGeometry::Text {
+        anchor: cadmpeg_ir::math::Point2::new(0.5, 2.0),
+        content: cadmpeg_ir::design::ops::sketch::TextContent::new(
+            cadmpeg_core::text::NonBlankString::new("A").unwrap(),
+        ),
+    };
+    sketches[0].entities.push(text);
+    let mut recovery = Recovery::default();
+    let sketch = &sketches[0];
+    let picked = construction::select(
+        sketch,
+        &[construction::Named {
+            source: "0".into(),
+            curve: sketch.entities[0].id.clone(),
+            left: true,
+        }],
+        &mut recovery,
+    )
+    .unwrap();
+    assert_eq!(picked.outer.len(), 3);
+    let error =
+        whole_regions(sketch.id.as_str(), true, None, &sketches, &mut recovery).unwrap_err();
+    assert!(error.contains("text curve"), "{error}");
 }

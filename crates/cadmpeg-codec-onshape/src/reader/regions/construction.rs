@@ -6,15 +6,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
+use std::rc::Rc;
 
 use serde_json::Value;
 
+use super::chords::{chords, Bent};
 use super::closing::undivided;
 use super::{
     id, kind, operation, rows, sketch, text, Edge, EdgeKind, FaceRegion, Mapping, Recovery, Ring,
     RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
-use crate::reader::sketch::FaceEdge;
+use crate::reader::sketch::{FaceEdge, SolvedEntity};
+
+mod outline;
+
+pub(in crate::reader) use outline::{other_sides, profile as outline_profile};
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";
@@ -25,6 +31,13 @@ pub(super) const MEET: f64 = 1e-6;
 const APART: f64 = 1e-3;
 /// Directions closer than this, in radians, are tangent at their vertex.
 const TANGENT: f64 = 1e-7;
+/// A curve that leaves the end of a spline this close to it, in radians, can lie on either side of
+/// its first chord.
+const ALONG_CHORD: f64 = 1e-2;
+/// How near the end of a spline, in millimetres, a curve from that end may be close to it.
+const NEAR_END: f64 = 0.1;
+/// The refusal of a curve that meets a spline between its ends.
+const MET_SPLINE: &str = "a sketch curve meets a spline between its ends, or comes too close to it";
 /// The refusal of two curves that run along one another.
 const OVERLAID: &str = "two sketch curves lie on one another";
 
@@ -84,19 +97,13 @@ pub(super) fn bordering_all(
 ) -> Mapping<Vec<usize>> {
     let mut candidates: Option<BTreeSet<usize>> = None;
     for named in named {
-        recovery.budget.work(net.owner.len())?;
-        let bordering: BTreeSet<usize> = net
-            .owner
-            .iter()
-            .enumerate()
-            .filter_map(|(half, face)| {
-                let piece = net.pieces.get(half / 2)?;
-                let edge = net.edges.get(piece.edge)?;
-                (edge.id == named.curve && (half % 2 == 0) == named.left)
-                    .then_some(*face)
-                    .flatten()
-            })
-            .collect();
+        recovery.budget.work(
+            net.owner
+                .len()
+                .checked_add(net.repeated.len())
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let bordering = net.beside(named.left, |edge, _| edge.id == named.curve);
         candidates = Some(match candidates {
             Some(known) => known.intersection(&bordering).copied().collect(),
             None => bordering,
@@ -160,7 +167,7 @@ pub(super) fn select(
     if named.is_empty() {
         return Err(refused("no curve of the query bounds a present region"));
     }
-    let net = Net::new(solved, &[], recovery).map_err(unarranged)?;
+    let net = Net::of(solved, &[], recovery).map_err(unarranged)?;
     net.require_clear_ends(recovery).map_err(unarranged)?;
     let names = named
         .iter()
@@ -211,14 +218,20 @@ struct Face {
 /// The planar arrangement of the sketch curves that bound regions. Half edge
 /// `2 * piece` runs along its curve and `2 * piece + 1` against it.
 pub(super) struct Net {
-    /// The curves of the sketch, then the edges of the sketched face.
+    /// The curves of the sketch, then the edges of the sketched face. A spline is the run of its
+    /// chords.
     edges: Vec<Edge>,
+    bent: Vec<Bent>,
+    /// The sketch holds a text, whose letters are not in the arrangement.
+    lettered: bool,
     vertices: Vec<[f64; 2]>,
     /// The vertices at which one piece ends and nothing else meets it, before such pieces go.
     loose: Vec<usize>,
     /// The connected part of the sketch that each vertex belongs to, before such pieces go.
     parts: Vec<usize>,
     pieces: Vec<Piece>,
+    /// Each piece of a sketch curve that runs along an earlier piece, and that piece.
+    repeated: Vec<[Piece; 2]>,
     faces: Vec<Face>,
     /// The face to the left of each half edge; none for the outside.
     owner: Vec<Option<usize>>,
@@ -357,14 +370,26 @@ fn line_circle(line: &Edge, center: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
     }
 }
 
-/// Whether two whole circles are too close to be told apart.
-fn coincident(first: &Edge, second: &Edge) -> bool {
+/// Whether the circles of two curves are no more than `within` apart.
+fn coincident(first: &Edge, second: &Edge, within: f64) -> bool {
     match (circle(first), circle(second)) {
         (Some((from, one)), Some((to, other))) => {
-            gap(from, to) <= APART && (one - other).abs() <= APART
+            gap(from, to) <= within && (one - other).abs() <= within
         }
         _ => false,
     }
+}
+
+/// Whether `piece` of `edge` lies in the part `listed` of that curve.
+fn within(listed: &Edge, edge: &Edge, piece: &Piece) -> bool {
+    let [from, to] = listed.range;
+    let middle = f64::midpoint(piece.range[0], piece.range[1]);
+    edge.id == listed.id
+        && if matches!(edge.kind, EdgeKind::Line) {
+            from <= middle && middle <= to
+        } else {
+            (middle - from).rem_euclid(TAU) <= to - from
+        }
 }
 
 fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
@@ -378,6 +403,47 @@ fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
         })
 }
 
+/// Refuses a spline that another curve, or the spline itself, meets or nears between its ends.
+fn require_free_run(
+    edges: &[Edge],
+    cuts: &[BTreeSet<usize>],
+    spline: &Bent,
+    recovery: &mut Recovery,
+) -> Mapping<()> {
+    let run = edges.get(spline.edges.clone()).ok_or(BUDGET_LOSS)?;
+    let ([first, ..], [.., last]) = (run, run) else {
+        return Err(BUDGET_LOSS.into());
+    };
+    let ends = [first.a, last.b];
+    if gap(first.a, last.b) <= APART {
+        return Err("the sketch has a closed spline, which this reading does not cover".into());
+    }
+    let own = cuts.get(spline.edges.clone()).ok_or(BUDGET_LOSS)?;
+    if own.iter().any(|cut| cut.len() != 2) {
+        return Err(MET_SPLINE.into());
+    }
+    recovery
+        .budget
+        .work(run.len().checked_mul(edges.len()).ok_or(BUDGET_LOSS)?)?;
+    for (at, other) in edges.iter().enumerate() {
+        if spline.edges.contains(&at) {
+            continue;
+        }
+        let from = ends.map(|end| parameter(other, end).is_some());
+        let met = run.iter().skip(1).map(|chord| chord.a).any(|joint| {
+            let beside_end = ends
+                .iter()
+                .zip(from)
+                .any(|(end, meets)| meets && gap(*end, joint) <= NEAR_END);
+            !beside_end && clearance(other, joint) <= APART
+        });
+        if met {
+            return Err(MET_SPLINE.into());
+        }
+    }
+    Ok(())
+}
+
 fn root(parents: &[usize], mut node: usize) -> usize {
     while let Some(&parent) = parents.get(node) {
         if parent == node {
@@ -388,15 +454,57 @@ fn root(parents: &[usize], mut node: usize) -> usize {
     node
 }
 
+/// The arrangement of one sketch, with the curves and the face edges that it was built from.
+pub(super) struct Built {
+    entities: Vec<SolvedEntity>,
+    face: Vec<FaceEdge>,
+    net: Mapping<Rc<Net>>,
+}
+
 impl Net {
     /// The arrangement of the solid curves of `solved` with the edges `face` of the body face
-    /// that carries the sketch. A face edge that runs along a sketch curve gives way to it.
-    pub(super) fn new(
+    /// that carries the sketch. The picks of one sketch share it.
+    pub(super) fn of(
         solved: &SolvedSketch,
         face: &[FaceEdge],
         recovery: &mut Recovery,
-    ) -> Mapping<Self> {
+    ) -> Mapping<Rc<Self>> {
+        recovery.check()?;
+        let known = recovery
+            .nets
+            .get(solved.id.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let work = solved
+            .entities
+            .len()
+            .checked_add(face.len())
+            .and_then(|curves| curves.checked_mul(known.len()))
+            .ok_or(BUDGET_LOSS)?;
+        recovery.budget.work(work)?;
+        if let Some(built) = known
+            .iter()
+            .find(|built| built.entities == solved.entities && built.face == face)
+        {
+            return built.net.clone();
+        }
+        let net = Self::new(solved, face, recovery).map(Rc::new);
+        recovery
+            .nets
+            .entry(solved.id.as_str().to_owned())
+            .or_default()
+            .push(Built {
+                entities: solved.entities.clone(),
+                face: face.to_vec(),
+                net: net.clone(),
+            });
+        net
+    }
+
+    /// A face edge that runs along a sketch curve gives way to it.
+    fn new(solved: &SolvedSketch, face: &[FaceEdge], recovery: &mut Recovery) -> Mapping<Self> {
         let mut edges = Vec::new();
+        let mut bent = Vec::new();
+        let mut lettered = false;
         let mut drawn = 0_usize;
         for (entity, of_face) in solved
             .entities
@@ -408,12 +516,32 @@ impl Net {
             if entity.construction || curve == "point" {
                 continue;
             }
+            if curve == "text" {
+                lettered = true;
+                continue;
+            }
+            if curve == "nurbs" && !of_face {
+                let (run, domain) = chords(entity)?;
+                recovery.budget.work(run.len())?;
+                let start = edges.len();
+                edges.extend(run);
+                drawn = edges.len();
+                bent.push(Bent {
+                    edges: start..drawn,
+                    domain,
+                });
+                continue;
+            }
             if !matches!(curve, "line" | "circle" | "arc") {
                 return Err(format!(
                     "the sketch also has a {curve} curve, which this reading does not cover"
                 ));
             }
             let edge = Edge::from_solved(entity, None)?;
+            // A line with one vertex for both ends bounds and divides nothing.
+            if !of_face && matches!(edge.kind, EdgeKind::Line) && gap(edge.a, edge.b) <= MEET {
+                continue;
+            }
             let empty = match circle(&edge) {
                 Some((_, radius)) => radius <= APART,
                 None => gap(edge.a, edge.b) <= APART,
@@ -442,7 +570,12 @@ impl Net {
             }
             for (j, second) in edges.iter().enumerate().skip(i).skip(1) {
                 // A face edge that runs along a sketch circle gives way to it below.
-                if j < drawn && first.closed && second.closed && coincident(first, second) {
+                if j < drawn
+                    && first.closed
+                    && second.closed
+                    && coincident(first, second, APART)
+                    && !coincident(first, second, MEET)
+                {
                     return Err(OVERLAID.into());
                 }
                 let mut points = crossings(first, second);
@@ -465,6 +598,9 @@ impl Net {
                     }
                 }
             }
+        }
+        for spline in &bent {
+            require_free_run(&edges, &cuts, spline, recovery)?;
         }
         recovery.budget.work(
             vertices
@@ -518,10 +654,13 @@ impl Net {
         }
         let mut net = Self {
             edges,
+            bent,
+            lettered,
             vertices,
             loose: Vec::new(),
             parts: Vec::new(),
             pieces,
+            repeated: Vec::new(),
             faces: Vec::new(),
             owner: Vec::new(),
         };
@@ -531,41 +670,70 @@ impl Net {
         Ok(net)
     }
 
-    /// Drops the pieces of face edges that run along a piece of one of the first `drawn` curves.
+    fn spline(&self, edge: usize) -> Option<&Bent> {
+        self.bent.iter().find(|spline| spline.edges.contains(&edge))
+    }
+
+    /// Refuses a sketch with a text where the reading takes every region of the sketch.
+    pub(super) fn require_no_text(&self) -> Mapping<()> {
+        if self.lettered {
+            Err("the sketch also has a text curve, which this reading does not cover".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Refuses a sketch with a spline or a text where the reading compares whole curves.
+    fn require_plain(&self) -> Mapping<()> {
+        self.require_no_text()?;
+        if self.bent.is_empty() {
+            Ok(())
+        } else {
+            Err("the sketch also has a nurbs curve, which this reading does not cover".into())
+        }
+    }
+
+    /// Keeps one piece of those that run along one another, so that each stretch bounds once.
+    /// A piece of one of the first `drawn` curves that goes stays known by its curve.
     fn drop_repeated(&mut self, drawn: usize, recovery: &mut Recovery) -> Mapping<()> {
-        let (own, face): (Vec<Piece>, Vec<Piece>) = self
-            .pieces
-            .iter()
-            .copied()
-            .partition(|piece| piece.edge < drawn);
-        recovery
-            .budget
-            .work(own.len().checked_mul(face.len()).ok_or(BUDGET_LOSS)?)?;
-        let middle = |piece: &Piece| -> Mapping<[f64; 2]> {
-            let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
-            Ok(along(edge, f64::midpoint(piece.range[0], piece.range[1])))
-        };
+        let mut kept: Vec<Piece> = Vec::with_capacity(self.pieces.len());
+        for &piece in &self.pieces {
+            recovery.budget.work(kept.len())?;
+            let mut along = None;
+            for &known in &kept {
+                if self.same_stretch(&known, &piece)? {
+                    along = Some(known);
+                    break;
+                }
+            }
+            match along {
+                Some(known) if piece.edge < drawn => self.repeated.push([piece, known]),
+                Some(_) => {}
+                None => kept.push(piece),
+            }
+        }
+        self.pieces = kept;
+        Ok(())
+    }
+
+    /// Whether two pieces have the same ends and the same run between them.
+    fn same_stretch(&self, first: &Piece, second: &Piece) -> Mapping<bool> {
         let sorted = |piece: &Piece| {
             piece
                 .ends
                 .map(|[start, end]| [start.min(end), start.max(end)])
         };
-        let mut pieces = own.clone();
-        for piece in face {
-            let at = middle(&piece)?;
-            let mut repeated = false;
-            for known in &own {
-                if sorted(known) == sorted(&piece) && gap(middle(known)?, at) <= MEET {
-                    repeated = true;
-                    break;
-                }
-            }
-            if !repeated {
-                pieces.push(piece);
-            }
+        if sorted(first) != sorted(second) {
+            return Ok(false);
         }
-        self.pieces = pieces;
-        Ok(())
+        let [one, other] = [first, second].map(|piece| self.edges.get(piece.edge));
+        let [one, other] = [one.ok_or(BUDGET_LOSS)?, other.ok_or(BUDGET_LOSS)?];
+        let middle =
+            |edge: &Edge, piece: &Piece| along(edge, f64::midpoint(piece.range[0], piece.range[1]));
+        // A whole circle has at most one vertex, so its middle alone does not state its size.
+        let whole = first.ends.is_none_or(|[start, end]| start == end);
+        Ok(gap(middle(one, first), middle(other, second)) <= MEET
+            && (!whole || coincident(one, other, MEET)))
     }
 
     /// Refuses a free curve end that comes too close to another curve to be called free.
@@ -648,40 +816,157 @@ impl Net {
         Ok(area)
     }
 
-    /// The pieces of the part `listed` of a sketch curve that can bound a region.
-    fn pieces_of<'a>(&'a self, listed: &'a Edge) -> impl Iterator<Item = usize> + 'a {
-        let [from, to] = listed.range;
-        self.pieces
+    /// The half edges that run along the pieces of the curves that `of` takes. A piece that
+    /// gave way to another curve runs along the piece of that curve.
+    fn runs(&self, of: impl Fn(&Edge, &Piece) -> bool) -> Vec<usize> {
+        let takes = |piece: &Piece| {
+            self.edges
+                .get(piece.edge)
+                .is_some_and(|edge| of(edge, piece))
+        };
+        let own = (0..self.pieces.len())
+            .filter(|&index| self.pieces.get(index).is_some_and(takes))
+            .filter_map(|index| index.checked_mul(2));
+        let given = self.repeated.iter().filter_map(|[piece, known]| {
+            if !takes(piece) {
+                return None;
+            }
+            let index = self
+                .pieces
+                .iter()
+                .position(|at| at.edge == known.edge && at.range == known.range)?;
+            // Circles run counterclockwise, so only lines can run against one another.
+            let against = piece.ends != known.ends;
+            index.checked_mul(2)?.checked_add(usize::from(against))
+        });
+        own.chain(given).collect()
+    }
+
+    /// The faces on one side of the pieces of the curves that `of` takes.
+    fn beside(&self, left: bool, of: impl Fn(&Edge, &Piece) -> bool) -> BTreeSet<usize> {
+        self.runs(of)
+            .into_iter()
+            .filter_map(|half| {
+                self.owner
+                    .get(if left { half } else { half ^ 1 })
+                    .copied()
+                    .flatten()
+            })
+            .collect()
+    }
+
+    /// The faces on one side of the curve `id`.
+    pub(super) fn along(&self, id: &SketchEntityId, left: bool) -> BTreeSet<usize> {
+        self.beside(left, |edge, _| edge.id == *id)
+    }
+
+    /// The faces on one side of the piece of the curve `id` that starts at `vertex`, or that
+    /// ends there.
+    pub(super) fn at_vertex(
+        &self,
+        id: &SketchEntityId,
+        vertex: usize,
+        start: bool,
+        left: bool,
+    ) -> BTreeSet<usize> {
+        self.beside(left, |edge, piece| {
+            edge.id == *id
+                && piece
+                    .ends
+                    .is_some_and(|[from, to]| (if start { from } else { to }) == vertex)
+        })
+    }
+
+    /// The faces on one side of the piece of the circle `id` that holds the point at `angle`.
+    pub(super) fn at_angle(&self, id: &SketchEntityId, angle: f64, left: bool) -> BTreeSet<usize> {
+        self.beside(left, |edge, piece| {
+            let [from, to] = piece.range;
+            edge.id == *id && (angle - from).rem_euclid(TAU) <= to - from
+        })
+    }
+
+    /// Whether the curve `id` is in the arrangement. A face edge along a sketch curve is not.
+    pub(super) fn holds(&self, id: &SketchEntityId) -> bool {
+        self.edges.iter().any(|edge| edge.id == *id)
+    }
+
+    /// The vertices that lie on the curve `id` and on each of `partners`, with the parameter on
+    /// the curve: the fraction of a line, or the angle on a circle.
+    pub(super) fn shared(
+        &self,
+        id: &SketchEntityId,
+        partners: &[SketchEntityId],
+        recovery: &mut Recovery,
+    ) -> Mapping<Vec<(f64, usize)>> {
+        recovery.budget.work(
+            self.edges
+                .len()
+                .checked_add(self.vertices.len())
+                .zip(partners.len().checked_add(1))
+                .and_then(|(places, rounds)| places.checked_mul(rounds))
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let find = |id: &SketchEntityId| {
+            self.edges
+                .iter()
+                .find(|edge| edge.id == *id)
+                .ok_or("a sketch-region trimming curve is not in the arrangement")
+        };
+        for (at, edge) in self.edges.iter().enumerate() {
+            if (edge.id == *id || partners.contains(&edge.id)) && self.spline(at).is_some() {
+                return Err("a sketch-region trimming curve is a spline".into());
+            }
+        }
+        let own = find(id)?;
+        let partners = partners.iter().map(find).collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .vertices
             .iter()
             .enumerate()
-            .filter(move |(_, piece)| {
-                let middle = f64::midpoint(piece.range[0], piece.range[1]);
-                self.edges.get(piece.edge).is_some_and(|edge| {
-                    edge.id == listed.id
-                        && if matches!(edge.kind, EdgeKind::Line) {
-                            from <= middle && middle <= to
-                        } else {
-                            (middle - from).rem_euclid(TAU) <= to - from
-                        }
-                })
+            .filter(|(_, point)| {
+                partners
+                    .iter()
+                    .all(|partner| parameter(partner, **point).is_some())
             })
-            .map(|(index, _)| index)
+            .filter_map(|(at, point)| Some((parameter(own, *point)?, at)))
+            .collect())
+    }
+
+    /// The vertex at the start of the whole circle `id`, whose reference direction is at `angle`.
+    pub(super) fn circle_start(
+        &self,
+        id: &SketchEntityId,
+        angle: f64,
+        recovery: &mut Recovery,
+    ) -> Mapping<Option<usize>> {
+        recovery.budget.work(
+            self.edges
+                .len()
+                .checked_add(self.vertices.len())
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let own = self
+            .edges
+            .iter()
+            .find(|edge| edge.id == *id)
+            .ok_or("a sketch-region trimming curve is not in the arrangement")?;
+        let start = along(own, angle);
+        Ok(self
+            .vertices
+            .iter()
+            .position(|point| gap(*point, start) <= MEET && parameter(own, *point).is_some()))
     }
 
     /// Whether a part of `listed` bounds a region on either side.
     pub(super) fn bounds(&self, listed: &Edge) -> bool {
-        self.pieces_of(listed).next().is_some()
+        !self
+            .runs(|edge, piece| within(listed, edge, piece))
+            .is_empty()
     }
 
     /// The faces that border the part `listed` of a sketch curve on its stated side.
     pub(super) fn bordering(&self, listed: &Edge) -> BTreeSet<usize> {
-        let side = usize::from(listed.side < 0);
-        self.pieces_of(listed)
-            .filter_map(|index| {
-                let half = index.checked_mul(2)?.checked_add(side)?;
-                self.owner.get(half).copied().flatten()
-            })
-            .collect()
+        self.beside(listed.side >= 0, |edge, piece| within(listed, edge, piece))
     }
 
     /// The loose end nearest to another curve, among the curves joined to `listed`, and its
@@ -769,6 +1054,23 @@ impl Net {
             .into_iter()
             .map(|(at, mut star)| {
                 star.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let close = |from: &(f64, f64, usize), to: &(f64, f64, usize), turn: f64| {
+                    to.0 + turn - from.0 <= ALONG_CHORD
+                        && [from.2, to.2].iter().any(|half| {
+                            self.pieces
+                                .get(half / 2)
+                                .is_some_and(|piece| self.spline(piece.edge).is_some())
+                        })
+                };
+                let wraps = matches!(star.as_slice(), [first, .., last] if close(last, first, TAU));
+                if star.len() > 2
+                    && (wraps
+                        || star
+                            .windows(2)
+                            .any(|pair| matches!(pair, [a, b] if close(a, b, 0.0))))
+                {
+                    return Err("a sketch curve leaves the end of a spline along the spline".into());
+                }
                 let mut ordered = Vec::with_capacity(star.len());
                 for group in star.chunk_by_mut(|a, b| b.0 - a.0 <= TANGENT) {
                     group.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -824,7 +1126,90 @@ impl Net {
         Ok(Ring { edges })
     }
 
-    fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+    /// The links that join the vertices of each connected part.
+    fn parents(&self) -> Mapping<Vec<usize>> {
+        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
+        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
+            let [start, end] = [start, end].map(|at| root(&parents, at));
+            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
+        }
+        Ok(parents)
+    }
+
+    /// The connected part that `cycle` runs along: a vertex of it, or a circle without one.
+    fn component(&self, parents: &[usize], cycle: &[usize]) -> (bool, usize) {
+        let half = cycle.first().copied().unwrap_or_default();
+        match self.tail(half) {
+            Some(at) => (false, root(parents, at)),
+            None => (true, half / 2),
+        }
+    }
+
+    /// The faces that touch the outside of the sketch along an edge or at a vertex, or every face.
+    pub(super) fn whole(&self, outermost: bool, recovery: &mut Recovery) -> Mapping<Vec<usize>> {
+        recovery.budget.work(
+            self.pieces
+                .len()
+                .checked_add(self.faces.len())
+                .ok_or(BUDGET_LOSS)?,
+        )?;
+        let parents = self.parents()?;
+        let enclosed: BTreeSet<_> = self
+            .faces
+            .iter()
+            .flat_map(|face| &face.holes)
+            .map(|hole| self.component(&parents, hole))
+            .collect();
+        let outside: BTreeSet<usize> = self
+            .owner
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| face.is_none())
+            .filter_map(|(half, _)| self.tail(half))
+            .collect();
+        Ok(self
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| {
+                !outermost
+                    || (!enclosed.contains(&self.component(&parents, &face.outer))
+                        && face.outer.iter().any(|&half| {
+                            self.owner.get(half ^ 1) == Some(&None)
+                                || self.tail(half).is_some_and(|at| outside.contains(&at))
+                        }))
+            })
+            .map(|(index, _)| index)
+            .collect())
+    }
+
+    /// The boundary loops of the pieces. A piece with one region on both sides, as where a line
+    /// joins an inner loop to an outer loop, bounds nothing: it goes, and the loops close
+    /// without it.
+    fn cycles(&mut self, recovery: &mut Recovery) -> Mapping<Vec<Vec<usize>>> {
+        loop {
+            let cycles = self.walk(recovery)?;
+            recovery.budget.work(self.pieces.len())?;
+            let mut loops: Vec<Option<usize>> =
+                self.pieces.iter().flat_map(|_| [None, None]).collect();
+            for (index, cycle) in cycles.iter().enumerate() {
+                for &half in cycle {
+                    *loops.get_mut(half).ok_or(BUDGET_LOSS)? = Some(index);
+                }
+            }
+            let mut sides = loops.chunks_exact(2);
+            let before = self.pieces.len();
+            self.pieces.retain(|piece| {
+                let same = matches!(sides.next(), Some([left, right]) if left == right);
+                piece.ends.is_none() || !same
+            });
+            if self.pieces.len() == before {
+                return Ok(cycles);
+            }
+        }
+    }
+
+    fn walk(&self, recovery: &mut Recovery) -> Mapping<Vec<Vec<usize>>> {
         let stars = self.stars()?;
         let halves = self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)?;
         let mut seen: Vec<bool> = (0..halves).map(|_| false).collect();
@@ -857,18 +1242,14 @@ impl Net {
                 cycles.push(cycle);
             }
         }
-        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
-        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
-            let [start, end] = [start, end].map(|at| root(&parents, at));
-            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
-        }
-        let component = |cycle: &[usize]| {
-            let half = cycle.first().copied().unwrap_or_default();
-            match self.tail(half) {
-                Some(at) => (false, root(&parents, at)),
-                None => (true, half / 2),
-            }
-        };
+        Ok(cycles)
+    }
+
+    fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+        let cycles = self.cycles(recovery)?;
+        let halves = self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)?;
+        let parents = self.parents()?;
+        let component = |cycle: &[usize]| self.component(&parents, cycle);
         let mut outers = Vec::new();
         let mut inners = Vec::new();
         for cycle in cycles {
@@ -891,20 +1272,30 @@ impl Net {
             })
             .collect();
         for (of, cycle) in inners {
-            let half = *cycle.first().ok_or(BUDGET_LOSS)?;
-            let [from, to] = self.piece(half)?.0.range;
-            let witness = self.point(half, from + (to - from) / 2.0)?;
-            let mut holder: Option<(f64, usize)> = None;
-            for (index, (area, other, ring, _)) in outers.iter().enumerate() {
-                recovery.budget.work(ring.edges.len())?;
-                if *other != of
-                    && holder.is_none_or(|(least, _)| *area < least)
-                    && ring.contains(witness)
-                {
-                    holder = Some((*area, index));
+            let mut held = Vec::new();
+            for (half, share) in [(cycle.first(), 0.5), (cycle.get(cycle.len() / 2), 0.2)] {
+                let half = *half.ok_or(BUDGET_LOSS)?;
+                let [from, to] = self.piece(half)?.0.range;
+                let witness = self.point(half, from + (to - from) * share)?;
+                let mut holder: Option<(f64, usize)> = None;
+                for (index, (area, other, ring, _)) in outers.iter().enumerate() {
+                    recovery.budget.work(ring.edges.len())?;
+                    if *other != of
+                        && holder.is_none_or(|(least, _)| *area < least)
+                        && ring.contains(witness)
+                    {
+                        holder = Some((*area, index));
+                    }
                 }
+                held.push(holder.map(|(_, index)| index));
             }
-            if let Some((_, index)) = holder {
+            let [holder, second] = held.as_slice() else {
+                return Err(BUDGET_LOSS.into());
+            };
+            if holder != second {
+                return Err("the region around an inner loop of the sketch is not certain".into());
+            }
+            if let Some(index) = *holder {
                 faces.get_mut(index).ok_or(BUDGET_LOSS)?.holes.push(cycle);
             }
         }
@@ -919,17 +1310,26 @@ impl Net {
         Ok(())
     }
 
-    /// The curve uses of one loop. Consecutive pieces of one curve are one use.
+    /// The curve uses of one loop. Consecutive pieces of one curve are one use. Where the loop
+    /// meets itself at a vertex, the vertex divides the uses.
     fn ring(&self, cycle: &[usize], recovery: &mut Recovery) -> Mapping<Vec<RingUse>> {
         let mut met = BTreeSet::new();
+        let mut pinched = false;
+        let halves: BTreeSet<usize> = cycle.iter().copied().collect();
         let mut runs: Vec<(usize, bool, [f64; 2])> = Vec::new();
         for &half in cycle {
-            if self.tail(half).is_some_and(|at| !met.insert(at)) {
-                return Err("the present region touches itself".into());
+            if halves.contains(&(half ^ 1)) {
+                return Err("the present region lies on both sides of a curve".into());
             }
+            pinched |= self.tail(half).is_some_and(|at| !met.insert(at));
             let (piece, _) = self.piece(half)?;
-            let next = (piece.edge, half % 2 == 1, piece.range);
+            // The chords of a spline are one use of it.
+            let spline = self.spline(piece.edge);
+            let next = spline.map_or((piece.edge, half % 2 == 1, piece.range), |spline| {
+                (spline.edges.start, half % 2 == 1, spline.domain)
+            });
             match runs.last_mut() {
+                Some(run) if spline.is_some() && run.0 == next.0 && run.1 == next.1 => {}
                 Some(run) if run.0 == next.0 && run.1 == next.1 => extend(&mut run.2, next),
                 _ => runs.push(next),
             }
@@ -938,8 +1338,10 @@ impl Net {
             if first.0 == last.0 && first.1 == last.1 {
                 let next = *first;
                 runs.remove(0);
-                let run = runs.last_mut().ok_or(BUDGET_LOSS)?;
-                extend(&mut run.2, next);
+                if self.spline(next.0).is_none() {
+                    let run = runs.last_mut().ok_or(BUDGET_LOSS)?;
+                    extend(&mut run.2, next);
+                }
             }
         }
         runs.into_iter()
@@ -949,7 +1351,8 @@ impl Net {
                 let interval = if circle(edge).is_none() {
                     [from, to]
                 } else if edge.closed && to - from >= TAU - TANGENT {
-                    [0.0, TAU]
+                    let start = if pinched { from.rem_euclid(TAU) } else { 0.0 };
+                    [start, start + TAU]
                 } else if edge.closed {
                     let start = from.rem_euclid(TAU);
                     [start, start + (to - from)]

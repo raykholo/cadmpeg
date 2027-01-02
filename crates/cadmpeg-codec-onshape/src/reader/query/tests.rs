@@ -86,6 +86,21 @@ fn a_string_of_three_fragments_joins_them_and_caches_the_whole() {
 }
 
 #[test]
+fn a_string_reference_names_a_fragment_and_takes_a_slot_in_the_value_dictionary() {
+    // The strings are a, edge, end, edge.end and b; the values are a, edge.end, b and edge.
+    let value = query::resolved(&compressed("%M3S1$aS4.3$edgeendS1$bE1S1$cR3")).unwrap();
+    assert_eq!(value["a"], "edge.end");
+    assert_eq!(value["b"], "edge");
+    assert_eq!(value["c"], "edge");
+    for outside in ["%M1S1$aE1", "%M1S1$aE-1", "%M1S1$aE"] {
+        assert!(matches!(
+            query::resolved(&compressed(outside)),
+            Err(refusal) if refusal.to_string().contains("compressed query encoding")
+        ));
+    }
+}
+
+#[test]
 fn a_boolean_takes_no_slot_in_the_value_dictionary() {
     // The integer takes slot 0 and the string takes slot 1.
     let value = query::resolved(&compressed("%A6D7FTS1$xR0R1")).unwrap();

@@ -382,3 +382,42 @@ fn an_elliptical_arc_without_proof_of_its_sense_runs_counterclockwise() {
     assert_eq!(assumed(&report), 1);
     assert_eq!(charged(&report), 0);
 }
+
+#[test]
+fn an_interpolated_spline_takes_the_solved_points_derivatives_and_handles() {
+    let listed = listed_segment(
+        0.0,
+        1.0,
+        &json!({"btType":"BTCurveGeometryInterpolatedSpline-116","isPeriodic":false,
+            "interpolationPoints":[0.0,0.0,0.01,0.0],"startDerivativeX":0.01,"endDerivativeX":0.01}),
+    );
+    let vector = |x: f64, y: f64| json!({"btType":"BTVector2d-1812","x":x,"y":y});
+    for (end, agrees) in [(0.02, true), (0.021, false)] {
+        let solved = [
+            point("curve.start", 0.0, 0.0),
+            point("curve.end", end, 0.0),
+            segment(
+                "skInterpolatedSplineSegment",
+                0.0,
+                1.0,
+                &json!({"interpolationPoints2d":[vector(0.0, 0.0), vector(0.02, 0.0)],
+                    "startDerivative2d":vector(0.03, 0.006),"endDerivative2d":vector(0.03, -0.006),
+                    "startHandlePosition2d":vector(0.01, 0.002),
+                    "endHandlePosition2d":vector(0.01, 0.002)}),
+            ),
+        ];
+        let (entity, report) = applied(&listed, &solved, false);
+        assert_eq!(charged(&report), usize::from(!agrees));
+        if agrees {
+            let geometry = &entity["geometry"];
+            assert_eq!(
+                geometry["interpolationPoints"],
+                json!([0.0, 0.0, 0.02, 0.0])
+            );
+            assert_eq!(geometry["startDerivativeY"], 0.006);
+            assert_eq!(geometry["endHandleX"], 0.01);
+        } else {
+            assert_eq!(entity, listed);
+        }
+    }
+}

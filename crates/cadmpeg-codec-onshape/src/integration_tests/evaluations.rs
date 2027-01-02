@@ -5,6 +5,7 @@ use crate::test_support::{
 };
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
+use serde_json::Value;
 
 fn bundle(states: &[serde_json::Value]) -> Vec<u8> {
     bundle_of("hole", states)
@@ -300,6 +301,128 @@ fn rollback_missing_edge_keeps_only_the_proven_loops() {
 }
 
 #[test]
+fn a_loop_without_edges_on_a_plane_is_the_vertex_that_lies_on_it() {
+    let touched = |vertices: Value| {
+        json!([{"id":"block","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"top","orientation":true,
+                "surface":{"type":"PLANE","origin":[0.005,0.0,0.002],"normal":[0.0,0.0,1.0]},
+                "loops":[{"isOuter":false,"coedges":[]},
+                    {"isOuter":true,"coedges":[{"edgeId":"rim","orientation":true}]}]}]}])
+    };
+    for (vertices, whole) in [
+        (json!([{"id":"touch","point":[0.001,0.0,0.002]}]), true),
+        (json!([{"id":"touch","point":[0.001,0.0,0.003]}]), false),
+        (
+            json!([{"id":"touch","point":[0.001,0.0,0.002]},
+                {"id":"second","point":[0.0,0.001,0.002]}]),
+            false,
+        ),
+    ] {
+        let result = decode(&bundle(&[touched(vertices.clone())]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{vertices}");
+        let lone = records
+            .loops
+            .iter()
+            .filter(|row| json::to_value(row).unwrap()["boundary"]["kind"] == "vertex")
+            .count();
+        assert_eq!(lone, usize::from(whole), "{vertices}");
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_loop_without_edges_on_an_unstated_surface_is_the_one_vertex_left() {
+    let dome = |kind: &str, vertices: Value, bare: usize| {
+        let mut loops = vec![json!({"isOuter":true,"coedges":[
+            {"edgeId":"rim","orientation":true}]})];
+        loops.extend(vec![json!({"isOuter":false,"coedges":[]}); bare]);
+        json!([{"id":"dome","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.0],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"cap","orientation":true,"surface":{"type":kind},"loops":loops}]}])
+    };
+    let one = json!([{"id":"pole","point":[0.0,0.0,0.001]}]);
+    let two = json!([{"id":"pole","point":[0.0,0.0,0.001]},
+        {"id":"second","point":[0.0,0.0,0.002]}]);
+    for (kind, vertices, bare, whole) in [
+        ("OTHER", one.clone(), 1, true),
+        ("OTHER", two, 1, false),
+        ("OTHER", one.clone(), 2, false),
+        ("OTHER", json!([]), 1, false),
+        ("CONE", one, 1, false),
+    ] {
+        let result = decode(&bundle(&[dome(kind, vertices.clone(), bare)]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        let case = format!("{kind} {vertices} {bare}");
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{case}");
+        let lone = records
+            .loops
+            .iter()
+            .filter(|row| json::to_value(row).unwrap()["boundary"]["kind"] == "vertex")
+            .count();
+        assert_eq!(lone, usize::from(whole), "{case}");
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_loop_without_edges_on_a_cone_is_its_tip() {
+    // The cone has radius 2 mm at height 2 mm and a half angle of 45 degrees.
+    let cone = |vertices: Value| {
+        json!([{"id":"spike","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"side","orientation":true,
+                "surface":{"type":"CONE","origin":[0.0,0.0,0.002],"axis":[0.0,0.0,1.0],
+                    "radius":0.002,"halfAngle":std::f64::consts::FRAC_PI_4},
+                "loops":[{"isOuter":false,"coedges":[]},
+                    {"isOuter":true,"coedges":[{"edgeId":"rim","orientation":true}]}]}]}])
+    };
+    for (vertices, whole) in [
+        (json!([{"id":"tip","point":[0.0,0.0,0.0]}]), true),
+        (json!([{"id":"tip","point":[0.0,0.0,0.001]}]), false),
+        (json!([]), false),
+    ] {
+        let result = decode(&bundle(&[cone(vertices.clone())]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{vertices}");
+        let loops: Vec<Value> = records
+            .loops
+            .iter()
+            .map(|row| json::to_value(row).unwrap()["boundary"]["kind"].clone())
+            .collect();
+        assert_eq!(loops.contains(&json!("vertex")), whole, "{vertices}");
+        assert_eq!(loops.len(), 1 + usize::from(whole), "{vertices}");
+        let shell = json::to_value(&records.shells[0]).unwrap();
+        let free = shell["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|member| member["kind"] == "free_vertex");
+        assert_eq!(free, vertices.as_array().unwrap().len() == 1 && !whole);
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
 fn rollback_point_body_has_a_free_vertex_shell() {
     let state =
         json!([{"id":"point-body","type":"POINT","vertices":[{"id":"tip","point":[0.0,0.0,0.0]}]}]);
@@ -488,4 +611,125 @@ fn rollback_evaluation_resolves_combine_and_extrude_body_picks() {
         json!([{"kind": "body", "value": "onshape:model:body#body"}]),
         "{pocket}"
     );
+}
+
+/// The middle point selects one of the two arcs between the vertices. The parameter increases from
+/// the first vertex to the second one, about the reversed normal for a clockwise edge.
+#[test]
+fn rollback_arcs_take_their_range_from_the_stored_points() {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let point = |angle: f64, major: f64, minor: f64| {
+        json!([major * angle.cos(), minor * angle.sin(), 0.002])
+    };
+    for (kind, minor) in [("CIRCLE", 0.01), ("ELLIPSE", 0.004)] {
+        for (sweep, moved, stated) in [
+            (quarter, 0.0, true),
+            (-3.0 * quarter, 0.0, true),
+            (3.0 * quarter, 0.0, true),
+            (-quarter, 0.0, true),
+            (quarter, 1e-5, false),
+        ] {
+            let at = |angle: f64| point(angle, 0.01, minor);
+            let (first, last) = (0.3, 0.3 + sweep);
+            let mut state = body(0.002);
+            state[0]["vertices"] = json!([
+                {"id":"a","point":at(first)},{"id":"b","point":at(last)}]);
+            state[0]["edges"] = json!([{"id":"arc","vertices":["a","b"],
+                "curve":{"type":kind,"origin":[0.0,0.0,0.002],"normal":[0.0,0.0,1.0],
+                    "radius":0.01,"majorAxis":[1.0,0.0,0.0],"majorRadius":0.01,"minorRadius":minor},
+                "geometry":{"startPoint":at(first),"endPoint":at(last),
+                    "midPoint":point(first + sweep / 2.0, 0.01 + moved, minor + moved)}}]);
+            let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+            let evaluations = &result.ir().design.evaluations;
+            let records = evaluations
+                .iter()
+                .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+                .find(|records| !records.edges.is_empty())
+                .unwrap();
+            let range = records.edges[0].param_range();
+            assert_eq!(range.is_some(), stated, "{kind} {sweep} {moved}");
+            let charged = result.report().losses.iter().any(|loss| {
+                loss.code.to_string() == "onshape/history.evaluation-arc-range-unstated"
+            });
+            assert_eq!(charged, !stated, "{kind} {sweep} {moved}");
+            if let Some(range) = range {
+                let [from, to] = range.get();
+                assert!((to - from - sweep.abs()).abs() < 1e-9, "{kind} {sweep}");
+                let curve = json::to_value(&records.curves[0]).unwrap();
+                let axis = curve["geometry"]["value"]["axis"]["z"].as_f64().unwrap();
+                assert_eq!(axis, sweep.signum(), "{kind} {sweep}");
+            }
+            crate::test_support::review::validate(result);
+        }
+    }
+}
+
+#[test]
+fn a_whole_circle_of_a_rollback_state_starts_at_its_stored_start_point() {
+    let at = |angle: f64| json!([0.01 * angle.cos(), 0.01 * angle.sin(), 0.002]);
+    let (start, half) = (2.1_f64, std::f64::consts::PI);
+    for (vertices, middle, turned) in [
+        (json!([]), start + half, true),
+        (json!(["a"]), start + half, true),
+        (json!([]), start + 1.0, false),
+        (json!(["b"]), start + half, false),
+    ] {
+        let mut state = body(0.002);
+        state[0]["vertices"] = json!([
+            {"id":"a","point":at(start)},{"id":"b","point":at(start + 1.0)}]);
+        state[0]["edges"] = json!([{"id":"rim","vertices":vertices,
+            "curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],"normal":[0.0,0.0,1.0],"radius":0.01},
+            "geometry":{"startPoint":at(start),"endPoint":at(start),"midPoint":at(middle)}}]);
+        let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+        let evaluations = &result.ir().design.evaluations;
+        let records = evaluations
+            .iter()
+            .map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records)
+            .find(|records| !records.edges.is_empty())
+            .unwrap();
+        let curve = json::to_value(&records.curves[0]).unwrap();
+        let zero = &curve["geometry"]["value"]["ref_direction"];
+        let gap = (zero["x"].as_f64().unwrap() - start.cos())
+            .hypot(zero["y"].as_f64().unwrap() - start.sin());
+        assert_eq!(gap < 1e-12, turned, "{vertices} {middle}");
+        let range = records.edges[0]
+            .param_range()
+            .map(cadmpeg_ir::scalar::FiniteVector::get);
+        let whole = turned && vertices != json!([]);
+        assert_eq!(
+            range,
+            whole.then_some([0.0, 2.0 * half]),
+            "{vertices} {middle}"
+        );
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
+fn a_stored_state_states_the_area_of_its_solids_and_sheets() {
+    use cadmpeg_ir::declared_measures::{DeclaredQuantity, DeclaredTarget};
+    let areas = |kind: &str, area: &Value| {
+        let mut state = body(0.002);
+        state[0]["type"] = json!(kind);
+        state[0]["faces"][0]["area"] = area.clone();
+        decode(&bundle(&[json!([]), json!([]), state]))
+            .ir()
+            .model
+            .declared_measures
+            .iter()
+            .map(|measure| {
+                assert!(matches!(&measure.target, DeclaredTarget::State(_)));
+                match &measure.quantity {
+                    DeclaredQuantity::SolidArea { value } => ("solid", value.get().round()),
+                    DeclaredQuantity::SheetArea { value } => ("sheet", value.get().round()),
+                    _ => ("another", 0.0),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    // 240 square millimetres, stated in square metres.
+    let stated = json!(240.0e-6);
+    assert_eq!(areas("SOLID", &stated), [("solid", 240.0)]);
+    assert_eq!(areas("SHEET", &stated), [("sheet", 240.0)]);
+    assert_eq!(areas("SOLID", &Value::Null), []);
 }

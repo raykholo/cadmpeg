@@ -364,6 +364,22 @@ fn a_sketch_text_ascent_that_is_not_positive_states_no_height() {
 }
 
 #[test]
+fn the_em_of_an_open_sans_text_follows_from_its_ascent() {
+    for (font, capitals) in [("OpenSans-Regular.ttf", 1462.0 / 2048.0), ("Arial", 0.72)] {
+        // The em is 10 mm.
+        let result = text_with(|text| {
+            text["ascent"] = json!(0.0072);
+            text["fontName"] = json!(font);
+        });
+        let Some(Dimension::Literal(height)) = &text_content(&result).height else {
+            panic!("{font} states no height")
+        };
+        assert!((height.get() - 10.0 * capitals).abs() < 1e-12, "{font}");
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
 fn a_text_anchor_does_not_take_the_id_of_a_stored_entity() {
     let result = decode(&edit(&bundle(false), |path, document| {
         if path == "partstudios/studio/features.json" {

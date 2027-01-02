@@ -91,7 +91,7 @@ fn add_stored_padding(output: &mut zip::ZipWriter<Cursor<Vec<u8>>>) {
         )
         .unwrap();
     let chunk = [0; 8192];
-    for _ in 0..128 {
+    for _ in 0..256 {
         output.write_all(&chunk).unwrap();
     }
 }
@@ -367,7 +367,7 @@ fn oversized_step_is_omitted_before_or_after_history() {
                 )
                 .unwrap();
             let chunk = [b' '; 8192];
-            for _ in 0..38400 {
+            for _ in 0..76800 {
                 output.write_all(&chunk).unwrap();
             }
         };
@@ -534,8 +534,8 @@ fn remaining_capacity_omits_the_later_member_in_both_orders() {
         let mut output = zip::ZipWriter::new(Cursor::new(Vec::new()));
         add_stored_padding(&mut output);
         let mut order = [
-            ("notes/padding.bin", 200),
-            ("partstudios/studio/export.step", 60),
+            ("notes/padding.bin", 400),
+            ("partstudios/studio/export.step", 120),
         ];
         if step_first {
             order.reverse();
@@ -575,7 +575,7 @@ fn remaining_capacity_omits_the_later_member_in_both_orders() {
         let arena = DecodeArena::new();
         let (ctx, root) =
             DecodeContext::from_root_bytes(&bytes, &arena, &DecodePolicy::default()).unwrap();
-        assert!(ctx.per_expand_allowance() >= (200 << 20));
+        assert!(ctx.per_expand_allowance() >= (400 << 20));
         let bundle = crate::archive::Bundle::open(&ctx, root).unwrap();
         assert!(bundle.losses.is_empty());
         assert_eq!(bundle.given_up.len(), 1);

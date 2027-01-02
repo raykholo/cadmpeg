@@ -100,6 +100,59 @@ fn a_sketch_states_the_input_face_that_supports_it() {
     );
 }
 
+// The step before the second sketch replaces the face that carries the host sketch.
+#[test]
+fn a_sketch_on_a_region_keeps_the_plane_of_a_face_that_a_later_step_replaces() {
+    use crate::test_support::regions::query_string;
+    use crate::test_support::review::{edit, members};
+    let bytes = edit(&face_sketch_bundle([0.0, 0.0, 1.0], true), |path, value| {
+        if path.ends_with("bodydetails/index.json") {
+            *value = json!([0, 1, 2, 3]);
+        }
+        if path.ends_with("/features.json") {
+            let features = value["features"].as_array_mut().unwrap();
+            let mut second = features[2].clone();
+            second["featureId"] = json!("on-region");
+            second["parameters"][0]["queries"] = json!([{"btType":"BTMIndividualQuery-138",
+                "deterministicIds":["region"],"queryString":query_string(&json!({
+                    "entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+                    "operationId":["side-sketch.imprint"]}))}]);
+            features.push(second);
+            value["rollbackIndex"] = json!(4);
+        }
+    });
+    let bytes = members(&bytes, |members| {
+        let path = |at: usize| format!("partstudios/studio/bodydetails/{at}.json");
+        let mut later: Value = json::from_slice(&members[&path(2)]).unwrap();
+        later["bodies"][0]["faces"][0]["id"] = json!("other");
+        members.insert(path(3), json::to_vec(&later).unwrap());
+    });
+    let rows = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":IDENTITY},
+        {"featureId":"on-region","sketchMatrix":IDENTITY}]});
+    let bytes = with_sketches_bytes(bytes, &json::to_vec(&rows).unwrap());
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude", "sketch", "sketch"],
+        "{:?}",
+        report.losses()
+    );
+    let frames: Vec<_> = ["side-sketch", "on-region"]
+        .map(|name| {
+            let sketch = model
+                .ir
+                .design
+                .sketches
+                .iter()
+                .find(|sketch| sketch.id.as_str() == id("sketch", name))
+                .unwrap();
+            json::to_value(sketch).unwrap()["plane"]["resolved"].clone()
+        })
+        .into();
+    assert!(frames[0].is_object(), "{frames:?}");
+    assert_eq!(frames[0], frames[1]);
+}
+
 fn with_sketches_bytes(bytes: Vec<u8>, member: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new_append(Cursor::new(bytes)).unwrap();
     zip.start_file(
@@ -600,4 +653,60 @@ fn a_sketch_on_a_face_admits_the_normal_that_an_offset_plane_on_it_admits() {
             report.losses()
         );
     }
+}
+
+// The height of the face differs between the two options of `Kind`, and the response states the
+// frames of the default one.
+#[test]
+fn a_frame_of_the_default_configuration_moves_onto_the_face_of_the_current_one() {
+    let matrix = json!([
+        0.0, -1.0, 0.0, 0.02, 1.0, 0.0, 0.0, 0.03, 0.0, 0.0, 1.0, 0.006, 0.0, 0.0, 0.0, 1.0
+    ]);
+    let bundle = |default: &str, matrix: &Value| {
+        let bytes = with_sketch_matrix(face_sketch_bundle([0.0, 0.0, 1.0], true), matrix);
+        crate::test_support::review::members(&bytes, |members| {
+            let manifest: Value = json::from_slice(&members["manifest.json"]).unwrap();
+            let table = json!({"btType":"BTConfigurationResponse-2019",
+                "sourceMicroversion":manifest["document"]["microversion"],
+                "configurationParameters":[{"btType":"BTMConfigurationParameterEnum-105",
+                    "parameterId":"Kind","enumName":"Kind_conf","defaultValue":default}],
+                "currentConfiguration":[{"btType":"BTMParameterEnum-145",
+                    "parameterId":"Kind","enumName":"Kind_conf","value":"High"}]});
+            members.insert(
+                "partstudios/studio/configuration.json".to_owned(),
+                json::to_vec(&table).unwrap(),
+            );
+        })
+    };
+    let (model, report) = read(&bundle("Low", &matrix)).unwrap();
+    assert_eq!(
+        design_kinds(&model),
+        ["sketch", "extrude", "sketch"],
+        "{:?}",
+        report.losses()
+    );
+    let frame = sketch_frame(&model);
+    let origin = ["x", "y", "z"].map(|axis| frame["origin"][axis].as_f64().unwrap());
+    for (found, expected) in origin.into_iter().zip([20.0, 30.0, 5.0]) {
+        assert!((found - expected).abs() < 1e-9, "{origin:?}");
+    }
+    assert_eq!(frame["x_axis"], json!({"x":0.0,"y":1.0,"z":0.0}));
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/sketch.plane-assumed")));
+    let off = "contradicts its planar face";
+    assert_native(&bundle("High", &matrix), off);
+    // The stored frame is that of the lower face of the default option.
+    let below = json!([
+        1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, -0.006, 0.0, 0.0, 0.0, 1.0
+    ]);
+    let (model, _) = read(&bundle("Low", &below)).unwrap();
+    let frame = sketch_frame(&model);
+    assert_eq!(frame["x_axis"], json!({"x":1.0,"y":0.0,"z":0.0}));
+    assert_eq!(frame["z_axis"]["z"], json!(1.0));
+    assert_eq!(frame["origin"]["z"], json!(5.0));
+    let inclined =
+        json!([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.005, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_native(&bundle("Low", &inclined), off);
 }
