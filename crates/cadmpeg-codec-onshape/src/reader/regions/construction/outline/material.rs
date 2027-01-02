@@ -321,6 +321,35 @@ fn same(first: &Spans, second: &Spans) -> bool {
             .all(|(a, b)| (a - b).abs() <= NEAR)
 }
 
+impl Sample {
+    /// Whether a part that no face decides lies in the reach of the step.
+    fn hides(&self, reach: [f64; 2]) -> bool {
+        self.blind
+            .iter()
+            .any(|[from, to]| *from < reach[1] && *to > reach[0])
+    }
+
+    /// Whether the step takes the line. None where the decided part of its reach has nothing
+    /// that the step can change: free space for an addition, material for a cut.
+    fn taken(&self, reach: [f64; 2], adds: bool) -> Mapping<Option<bool>> {
+        let free = without(&vec![reach], &self.before);
+        let open = if adds {
+            free
+        } else {
+            without(&vec![reach], &free)
+        };
+        let open = without(&open, &self.blind);
+        if open.is_empty() {
+            return Ok(None);
+        }
+        let taken = same(&self.changed, &open);
+        if !taken && !self.changed.is_empty() {
+            return Err(UNCLEAR.into());
+        }
+        Ok(Some(taken))
+    }
+}
+
 /// The distance from `from` along the unit vector `run` to the nearest sketch curve.
 fn reach(net: &Net, from: [f64; 2], run: [f64; 2]) -> Option<f64> {
     let mut nearest: Option<f64> = None;
@@ -473,31 +502,21 @@ pub(super) fn selected(
         .ok_or("the step changes no material over a sketch region")?;
     let mut selected = Vec::new();
     for (face, samples) in read.iter().enumerate() {
-        // The step can change only the free part, or the solid part, of its reach.
         let mut shown = None;
-        for sample in samples {
-            // A part that is not decided matters only where the step can reach.
-            if sample
-                .blind
-                .iter()
-                .any(|[from, to]| *from < reach[1] && *to > reach[0])
-            {
-                continue;
+        // A line with an undecided part in the reach counts only where no other line decides.
+        for partly in [false, true] {
+            if shown.is_some() {
+                break;
             }
-            let solid = without(&vec![reach], &without(&vec![reach], &sample.before));
-            let open = if adds {
-                without(&vec![reach], &sample.before)
-            } else {
-                solid
-            };
-            if open.is_empty() {
-                continue;
+            for sample in samples.iter().filter(|s| s.hides(reach) == partly) {
+                let Some(taken) = sample.taken(reach, adds)? else {
+                    continue;
+                };
+                if shown.is_some_and(|known| known != taken) {
+                    return Err(UNCLEAR.into());
+                }
+                shown = Some(taken);
             }
-            let taken = same(&sample.changed, &open);
-            if !taken && !sample.changed.is_empty() || shown.is_some_and(|known| known != taken) {
-                return Err(UNCLEAR.into());
-            }
-            shown = Some(taken);
         }
         match shown {
             Some(true) => selected.push(face),
@@ -535,6 +554,31 @@ mod tests {
                 vec![[1.0, 3.0], [5.0, hull[0]], [hull[1], 30.0]],
                 Some(hull)
             ))
+        );
+    }
+
+    #[test]
+    fn a_line_with_an_undecided_part_in_the_reach_counts_by_its_other_part() {
+        let sample = |before: [f64; 2], changed: &[[f64; 2]], blind: [f64; 2]| Sample {
+            before: vec![before],
+            changed: changed.to_vec(),
+            blind: vec![blind],
+        };
+        let reach = [0.0, 6.0];
+        // The body begins at 7, and no face decides the line from 5 to 7.
+        let added = |changed| sample([7.0, 9.0], changed, [5.0, 7.0]).taken(reach, true);
+        assert!(sample([7.0, 9.0], &[], [5.0, 7.0]).hides(reach));
+        assert_eq!(added(&[[0.0, 5.0]]), Ok(Some(true)));
+        assert_eq!(added(&[]), Ok(Some(false)));
+        assert_eq!(added(&[[0.0, 3.0]]), Err(UNCLEAR.into()));
+        // A cut takes the material below the undecided part.
+        let cut = |changed| sample([2.0, 5.0], changed, [5.0, 7.0]).taken(reach, false);
+        assert_eq!(cut(&[[2.0, 5.0]]), Ok(Some(true)));
+        assert_eq!(cut(&[]), Ok(Some(false)));
+        // Nothing is left to decide.
+        assert_eq!(
+            sample([7.0, 9.0], &[], [-1.0, 7.0]).taken(reach, true),
+            Ok(None)
         );
     }
 

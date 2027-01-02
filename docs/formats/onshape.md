@@ -2362,8 +2362,9 @@ reach that the selected regions share. Planar faces and cylinders decide a line.
 A line meets a cylinder that does not run along the normal at two points at most,
 and the edges of the face, each on the surface of the face beside it, tell which
 of them the face holds. A line is not decided where it meets a face near an edge,
-and along the extent of a face of another kind. Such a line counts only when that
-part lies outside the reach of the step. The pick refuses when no line decides a
+and along the extent of a face of another kind. Where that part lies in the reach of
+the step, the line counts by the rest of the reach, and only for a region that no other
+line decides. The pick refuses when no line decides a
 region that borders a curve of the queries. The edges of the sketched face are part
 of the arrangement when a query lists an edge that is no sketch curve, or when the sketch curves alone give
 no selection.
