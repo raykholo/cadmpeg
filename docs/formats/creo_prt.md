@@ -6532,8 +6532,11 @@ instructions that have one. Later instructions start after `e3`. Identifiers,
 counts and types use compact integers, including `c0..df XX YY`. An identifier
 operand is an integer, `f6` for null, or `f5 <int>` for a reserved value.
 Instruction values use the frame scalar lane with `0d` for 0.25 and `0e` for
-0.5. A following `f2 f7 <class> f8 <count> f7 <same-class> fb e3` array bounds
-the instruction list. Its contents remain unread for placement. All declared
+0.5. The transform array `f2 f7 <class> f8 <count> f7 <same-class> fb e3` bounds
+the instruction list. Its first transform is
+`[f7 <member>] <type> <key> <entity> <twelve scalars>`; each later one starts
+after `[f1] [f7 <class>] e3`. The key and the entity are identifier operands.
+The twelve scalars have the layout of the placement frame. All declared
 instructions must be read, including those whose values do not place the hole.
 An incomplete instruction list or repeated placement instruction leaves the
 entry unread. Duplicate entry keys leave the array unread.
@@ -6553,14 +6556,50 @@ the axis. Without 5528, the origin is already on the axis. Add the profile
 length along +y to obtain the start. The drilling direction is −y. The profile
 length is a placement input here; it supplies no hole depth by itself.
 
+One instruction names the geometry that the hole starts on, in `geometry1`. Its
+value is zero.
+
+| Start instruction | `geometry1` |
+|---|---|
+| 5 | The face that the hole is placed on. |
+| 26 | The datum plane that the hole starts on. |
+
+A null or reserved `geometry1`, another value, or more than one start
+instruction names no start. A transform of type 29 is a frame on the plane that
+its entity names; its z column is the plane normal. A frame of the named
+geometry agrees when its plane holds the start of the hole and its normal is
+parallel to the drilling direction. A frame that does not agree leaves the start
+unread. Without a frame, the named face is the start face. Instruction 98 names
+in `geometry1` the plane that mirrored the hole. A mirrored hole can keep the
+face of its source, so an entry with instruction 98 needs an agreeing frame. A
+type-26 start always needs one. An incomplete transform array leaves the start
+unread and keeps the placement.
+
+A transform of type 20 marks a pattern copy. The type-12 transform of the entry
+is then the placement frame of the pattern leader, and instruction 5 names the
+start face of the leader. Without a type-29 frame of that face, the copy has this
+start face only if its start lies in the plane through the start of the leader,
+normal to the same drilling direction. A copy that moves along the drilling
+direction, or that turns it, does not start there. A named start that is left
+unread, on a hole that has no other start face, records
+`feature.hole-start-operands-unread`.
+
+The start identifier of type 5 names a visible surface row when one has it. An
+identifier that only a hidden or datum row has names the datum plane feature
+that owns the row, when that feature comes before the hole. Any other identifier
+stays a native pick of the hole: it names a face that no later body has. The
+stored start fills a missing start face. A generated start face at the same
+start stays.
+
 A stored placement fills a missing position. It replaces a generated placement
 only when both axes are the same line, independent of sense. It then supplies
 the stored drilling sense without `feature.hole-direction-assumed`. A different
 axis keeps the generated placement and records `feature.hole-placement-conflict`.
 When the generated placement is directed and has another start, its entry face is
-not the start face and is left out. The depth of that bore then goes from the
-stored start to the far end of the generated bore, along the stored sense. A
-bore that lies behind the stored start leaves no depth. An operand that is left
+not the start face. The named start replaces it, or it is left out. The depth of
+that bore then goes from the stored start to the far end of the generated bore,
+along the stored sense. A bore that lies behind the stored start leaves no
+depth. An operand that is left
 out records `feature.hole-start-operands-unread`. A depth, an entry face or a
 counterbore without a generated start stays as it is.
 Apply this placement only to a feature in the model with current visible
@@ -6795,9 +6834,10 @@ states. In both forms, the ordered table identifiers equal the entry
 identifiers. This structure establishes the simple cylindrical form
 independently of whether the cylinder parameters are evaluable. A complete
 positional cylinder frame supplies the stored hole-axis position, axis, blind
-length, and diameter. The table does not identify a placement face. When no agreeing keyed
-definition placement is read, the design projection assumes that the cylinder
-axis sign is the drilling sense and records `feature.hole-direction-assumed`.
+length, and diameter. The table does not identify a placement face; the keyed
+definition entry can name it. When no agreeing keyed definition placement is
+read, the design projection assumes that the cylinder axis sign is the drilling
+sense and records `feature.hole-direction-assumed`.
 
 A class-917 circular section sweep uses the same four-entry order: first cap
 plane, second cap plane, first cylinder use, and second cylinder use. The cap

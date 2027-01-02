@@ -474,3 +474,45 @@ fn through_all_hole_has_no_blind_extent_or_bottom() {
 }
 
 mod class_steps;
+
+#[test]
+fn a_hole_start_outside_the_visible_rows_picks_its_datum_plane_or_stays_native() {
+    let datum = |key| PickTarget::Datum {
+        feature: feature(key),
+        part: None,
+    };
+    // Surface 7 is a visible face of step 10; the hidden entity 7 is not.
+    for (step, target) in [
+        (Some(feature(10)), datum(10)),
+        (Some(feature(60)), PickTarget::Native { within: None }),
+        (None, PickTarget::Native { within: None }),
+    ] {
+        let projected = project(Operation::Hole(Hole {
+            entry: Some(Operand::Hidden {
+                id: 7,
+                datum: step,
+                native: "creo:featdefs:hole_start#50:7".to_owned(),
+            }),
+            placements: Vec::new(),
+            direction_from_axis: false,
+            form: HoleForm::Simple,
+            diameter: None,
+            depth: None,
+            flat_bottom: false,
+            extent: crate::decode::operation::HoleExtent::Stored,
+        }));
+        let FeatureOperation::Hole(hole) = projected.operation else {
+            panic!("hole");
+        };
+        let start = hole.start.as_ref().expect("a start");
+        let Picks::Named(picks) = &start.picks else {
+            panic!("a named start");
+        };
+        let [pick] = picks.as_slice() else {
+            panic!("one start");
+        };
+        assert_eq!(pick.target, target);
+        assert_eq!(pick.native, Some(super::super::names::native(7)));
+        assert!(start.native.is_some());
+    }
+}

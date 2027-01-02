@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reconcile a stored hole placement with its generated axis.
 
+use std::collections::BTreeSet;
+
+use cadmpeg_core::decode::exactly_one;
+use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::NonZeroLength;
 
-use super::super::operation::{Hole, HoleExtent, HolePlacement};
+use super::super::operation::{Faces, Hole, HoleExtent, HolePlacement, Operation};
 use super::super::sketch::equations_coordinate::approximately_equal;
 use crate::container::ContainerScan;
 use crate::decode::feature_history::outputs::has_rejected_state;
 use crate::decode::source_carriers::SourceUnitCarriers;
-use crate::feature::hole_places::HolePlace;
+use crate::feature::hole_places::{HolePlace, HoleStart};
 use crate::loss::CreoLossCode;
 use crate::vecmath::{add, dot, normalize, scale, sub};
 
@@ -59,7 +64,60 @@ fn depth_from_start(
     NonZeroLength::new(far).filter(|_| far > 0.0 && !approximately_equal(far, 0.0))
 }
 
-fn apply(hole: &mut Hole, stored: &HolePlace) -> Option<CreoLossCode> {
+/// The step of the one datum plane with the geometry identifier `id`, where it
+/// comes before the hole that is read now.
+fn datum_step(
+    scan: &ContainerScan<'_>,
+    carriers: &SourceUnitCarriers,
+    id: u32,
+) -> Option<FeatureId> {
+    let rows = scan
+        .surfaces
+        .rows
+        .iter()
+        .chain(&scan.surfaces.nonvisible_rows)
+        .chain(scan.planes.datum_frames.iter().map(|plane| &plane.row))
+        .filter(|row| row.id == id)
+        .map(|row| row.feature_id);
+    let datums = scan
+        .planes
+        .datums
+        .iter()
+        .filter(|datum| datum.id == id)
+        .map(|datum| datum.feature_id);
+    let owner = exactly_one(rows.chain(datums).collect::<BTreeSet<_>>().into_iter())?;
+    carriers
+        .features()
+        .iter()
+        .find(|record| {
+            matches!(record.operation, Operation::DatumPlane(_))
+                && crate::identity::numbered_identity(record.id.as_str(), "creo:model:feature#")
+                    == Some(owner)
+        })
+        .map(|record| record.id.clone())
+}
+
+fn start_selection(
+    scan: &ContainerScan<'_>,
+    carriers: &SourceUnitCarriers,
+    feature_id: u32,
+    start: HoleStart,
+    visible_face: impl FnOnce(u32) -> Result<Faces, CodecError>,
+) -> Result<Faces, CodecError> {
+    let id = match start {
+        HoleStart::Face(id) if scan.surfaces.rows.iter().any(|row| row.id == id) => {
+            return visible_face(id);
+        }
+        HoleStart::Face(id) | HoleStart::DatumPlane(id) => id,
+    };
+    Ok(Faces::Hidden {
+        id,
+        datum: datum_step(scan, carriers, id),
+        native: format!("creo:featdefs:hole_start#{feature_id}:{id}"),
+    })
+}
+
+fn apply(hole: &mut Hole, stored: &HolePlace, start: Option<Faces>) -> Option<CreoLossCode> {
     let agrees = match hole.placements.as_slice() {
         [] => true,
         [found] => on_axis(found, stored),
@@ -79,7 +137,7 @@ fn apply(hole: &mut Hole, stored: &HolePlace) -> Option<CreoLossCode> {
         let position = position.get().into();
         let direction = normalize(Vector3::from(*direction).into());
         if !same_point(position, stored.position.get().into()) {
-            dropped |= hole.entry.take().is_some();
+            dropped |= hole.entry.take().is_some() && start.is_none();
         }
         if let Some(depth) = hole.depth.take() {
             let previous = Some(depth);
@@ -96,6 +154,7 @@ fn apply(hole: &mut Hole, stored: &HolePlace) -> Option<CreoLossCode> {
         direction: stored.direction,
     }];
     hole.direction_from_axis = false;
+    hole.entry = hole.entry.take().or(start);
     dropped.then_some(CreoLossCode::FeatureHoleStartOperandsUnread)
 }
 
@@ -104,7 +163,8 @@ pub(in crate::decode) fn with_stored_placement(
     carriers: &SourceUnitCarriers,
     feature_id: u32,
     mut hole: Hole,
-) -> Hole {
+    visible_face: impl FnOnce(u32) -> Result<Faces, CodecError>,
+) -> Result<Hole, CodecError> {
     if !scan.features.ids.contains(&feature_id)
         || has_rejected_state(scan, feature_id)
         || !scan
@@ -113,15 +173,25 @@ pub(in crate::decode) fn with_stored_placement(
             .iter()
             .any(|row| row.feature_id == feature_id)
     {
-        return hole;
+        return Ok(hole);
     }
-    let stored = cadmpeg_core::decode::exactly_one(
+    let Some(stored) = exactly_one(
         scan.features
             .hole_places
             .iter()
             .filter(|place| place.feature_id == feature_id),
-    );
-    if let Some(code) = stored.and_then(|stored| apply(&mut hole, stored)) {
+    ) else {
+        return Ok(hole);
+    };
+    let start = stored
+        .start
+        .map(|start| start_selection(scan, carriers, feature_id, start, visible_face))
+        .transpose()?;
+    let code = apply(&mut hole, stored, start);
+    if code.is_none() && stored.start_unconfirmed && hole.entry.is_none() {
+        hole.entry = Some(Faces::Unread);
+    }
+    if let Some(code) = code {
         let detail = match code {
             CreoLossCode::FeatureHolePlacementConflict => "stored placement and generated axis disagree; generated placement retained",
             _ => "the stored start is not the generated one; an entry face or a depth that belongs to the generated start is left out",
@@ -134,7 +204,7 @@ pub(in crate::decode) fn with_stored_placement(
                 )),
         );
     }
-    hole
+    Ok(hole)
 }
 
 #[cfg(test)]
