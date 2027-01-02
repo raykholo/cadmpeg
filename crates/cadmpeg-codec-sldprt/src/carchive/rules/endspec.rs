@@ -719,6 +719,10 @@ fn endspec_body(r: &mut Reader<'_>, place: &mut Place) -> Res<V> {
         }
         return Ok(list(vec![V::from("depth"), V::from(typ)]));
     }
+    if typ == 4 && isclass(r, r.p, super::feature::dimension::DISPLAY)? {
+        // No surface: the display object of a dimension stands in place of the two bytes.
+        return Ok(list(vec![V::from("up-to-surface"), V::from(typ)]));
+    }
     if typ == 4 && r.zeros(r.p, 2) && r.p.checked_add(2).is_some_and(|at| objat(r, at)) {
         // No surface: two zero bytes before the next object.
         r.skip(2);
@@ -1385,6 +1389,32 @@ mod tests {
             push_fields(&mut bytes, "f64:-1 f64:1 f64:1 f64:-1");
             assert_eq!(read_with(&bytes, None, |reader| gaps_lead(reader)), lead);
         }
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: end type `4` with no surface, before an object or before the
+    /// display object of a dimension.
+    #[test]
+    fn a_surface_end_without_a_surface_can_hold_a_dimension() {
+        let end = |rest: &str, class: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "00*2 u32:1 00*10 u32:4 00*4");
+            let body = bytes.len();
+            push_fields(&mut bytes, rest);
+            let classes = HashMap::from([(1, class.into())]);
+            read_with_classes(&bytes, classes, 2, Some(6000), |reader| {
+                let value = endspec(reader).ok()?;
+                let target = reader.end_specs.pop()?.target;
+                Some((value, reader.p - body, target))
+            })
+        };
+        let read = |taken: usize| {
+            let form = V::List(vec![V::from("up-to-surface"), V::from(4_u32)]);
+            Some((form, taken, None))
+        };
+        let object = "01 80 00*40";
+        assert_eq!(end(object, "moDisplayDistanceDim_c"), read(0));
+        assert_eq!(end("00 00 01 80 00*40", "moFromEndSpec_c"), read(2));
+        assert_eq!(end(object, "moFromEndSpec_c"), None);
     }
 
     const TWO_DIRECTIONS: &str = "00*16";

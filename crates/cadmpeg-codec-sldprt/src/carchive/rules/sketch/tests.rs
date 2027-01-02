@@ -155,20 +155,24 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
     assert!(read(4, &several(12)).is_err());
     // A chain whose own first word, the count of its identifiers, is zero. A counted list follows
     // its values.
-    let chain = |count: u16| {
+    let chain = |count: u16, rest: &[u8]| {
         let mut bytes = Vec::new();
         cadmpeg_test_support::bytes::push_fields(
             &mut bytes,
             "u32:0 u32:1 u32:1 u32:2 f64:0.5 f64:0.25 f64:0 f64:0.5 f64:0.25 f64:0",
         );
         bytes.extend(count.to_le_bytes());
-        bytes.extend([1, 0x80]);
+        bytes.extend(rest);
         bytes
     };
-    assert_eq!(read(4, &chain(1)), Ok(44));
-    assert_eq!(read(4, &chain(5)), Ok(44));
-    assert_ne!(read(4, &chain(0)), Ok(44));
-    assert_ne!(read_in(9000, 4, &chain(1)), Ok(44));
+    let object = [1, 0x80];
+    assert_eq!(read(4, &chain(1, &object)), Ok(44));
+    assert_eq!(read(4, &chain(5, &object)), Ok(44));
+    assert_ne!(read(4, &chain(0, &object)), Ok(44));
+    assert_ne!(read_in(9000, 4, &chain(1, &object)), Ok(44));
+    // The last chain of a group can hold no handles.
+    assert_eq!(read(4, &chain(0, &[0, 0, 0, 0, 2, 0, 1, 0])), Ok(44));
+    assert_ne!(read(4, &chain(0, &[0, 0, 0, 0, 3, 0, 1, 0])), Ok(44));
 }
 
 /// `docs/formats/sldprt.md`, "Sketch objects": the zero bytes between the version word of a named

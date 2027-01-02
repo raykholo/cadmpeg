@@ -3188,7 +3188,8 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
 }
 
 /// Whether a chain without identifiers stands at `at`: u32 `0`, a number from 1 to 4095, a flag, a
-/// number below 256, six f64 and a counted list of objects with at least one member.
+/// number below 256, six f64 and a counted list of objects. A chain with an empty list stands only
+/// before the end of its group.
 fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
     let word = |delta| off(at, delta).and_then(|q| r.pu32(q).ok());
     word(0) == Some(0)
@@ -3197,8 +3198,14 @@ fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
         && word(12).is_some_and(|number| number < 256)
         && off(at, 64)
             .and_then(|count| r.pu16(count).ok())
-            .is_some_and(|count| (1..4096).contains(&count))
-        && off(at, 66).is_some_and(|object| objat(r, object))
+            .is_some_and(|count| match count {
+                0 => {
+                    off(at, 66).is_some_and(|end| r.zeros(end, 4))
+                        && off(at, 70).is_some_and(|end| r.eq(end, &GROUP_END_HEAD))
+                }
+                1..4096 => off(at, 66).is_some_and(|object| objat(r, object)),
+                _ => false,
+            })
 }
 
 /// The most numbers that the list of a sketch's references is searched for.
