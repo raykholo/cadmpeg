@@ -267,6 +267,17 @@ fn a_cap_edge_query_without_one_edge_at_its_end_refuses() {
             "{reason}"
         );
     }
+    // An edge on the line of the curve, past its end.
+    let mut beside = level("beside", 0.021, 0.0);
+    for (key, x) in [
+        ("startPoint", 0.021),
+        ("midPoint", 0.025),
+        ("endPoint", 0.029),
+    ] {
+        beside["geometry"][key]["x"] = json!(x);
+    }
+    let reason = refusal(&start, &[beside]);
+    assert!(reason.contains("0 input edges of the extrude"), "{reason}");
     // The two curves are not on one line, so no edge lies over both.
     let reason = refusal(
         &query(&capped(&["line0", "line1"], true)),

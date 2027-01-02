@@ -399,7 +399,14 @@ fn records(
             .filter_map(|(native, place)| Some((*native, (*place)?)))
             .collect();
         let faces = optional_rows(body, "faces")?;
-        let lone = boundaries::lone_vertices(faces, &loose);
+        let (lone, left) = boundaries::lone_vertices(faces, &loose);
+        if let Some(face) = left {
+            report.push_coded(
+                face,
+                OnshapeLossCode::EvaluationBoundaryVertexAssumed,
+                "a loop of the rollback face has no coedges, and its surface states no equation; the one vertex of the body that no edge ends on is read as the loop",
+            );
+        }
         let bounding: BTreeSet<&str> = lone.values().copied().collect();
         for vertex in optional_rows(body, "vertices")? {
             let native = text(vertex, "id")?;

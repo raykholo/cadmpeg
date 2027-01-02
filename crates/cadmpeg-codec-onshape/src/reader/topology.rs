@@ -17,6 +17,8 @@ pub(in crate::reader) use start::StartGap;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
+/// A face that is tilted less than this against a plane can lie in it.
+const NEAR_PLANE_TILT: f64 = 1e-6;
 /// The most boundary edges one face point test reads.
 const ROWS_PER_FACE: usize = 10_000;
 
@@ -2462,6 +2464,35 @@ impl State {
             return Err("the sketched face stores no edges".into());
         }
         Ok(edges)
+    }
+
+    /// The stored edges of every flat face within `slack` millimetres of the plane through `origin`
+    /// across the unit vector `normal`, each once.
+    pub(in crate::reader) fn level_edges(
+        &self,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        slack: f64,
+    ) -> Mapping<Vec<Value>> {
+        let mut edges = BTreeMap::new();
+        for (id, face) in &self.faces {
+            let Some(surface) = face
+                .get("surface")
+                .filter(|surface| surface.get("type").and_then(Value::as_str) == Some("PLANE"))
+            else {
+                continue;
+            };
+            let stored = |key: &str| surface.get(key).ok_or("a stored plane is incomplete");
+            let tilt = cross(unit(vector(stored("normal")?, 1.0)?)?, normal);
+            let aside = sub(vector(stored("origin")?, MM_PER_METRE)?, origin);
+            let height: f64 = aside.iter().zip(normal).map(|(a, b)| a * b).sum();
+            if tilt.iter().all(|part| part.abs() <= NEAR_PLANE_TILT) && height.abs() <= slack {
+                for edge in self.face_edges(id)? {
+                    edges.insert(text(&edge, "id")?.to_owned(), edge);
+                }
+            }
+        }
+        Ok(edges.into_values().collect())
     }
 
     /// The stored orientation of the face: `false` reverses its surface normal.

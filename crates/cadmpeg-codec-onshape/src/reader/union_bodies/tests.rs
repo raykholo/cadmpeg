@@ -83,6 +83,20 @@ fn the_bodies_that_a_union_changes_are_its_tools() {
 }
 
 #[test]
+fn a_union_into_a_body_that_keeps_its_faces_stays_unread() {
+    let two = union(&[&[], &[]], &[]);
+    // The lid and the rib lie inside another body, which shows no change.
+    let after: &[(&str, &[&str])] = &[("aside", &["a"]), ("plate", &["d"])];
+    assert_eq!(read(&two, Some(after), false), None);
+    // A new body holds both.
+    let after: &[(&str, &[&str])] = &[("aside", &["a"]), ("plate", &["d"]), ("whole", &["b", "e"])];
+    assert_eq!(
+        read(&two, Some(after), false),
+        Some(named(&[(0, &["lid"]), (1, &["rib"])]))
+    );
+}
+
+#[test]
 fn another_boolean_or_a_kept_tool_leaves_the_queries_unread() {
     let after: &[(&str, &[&str])] = &[("aside", &["a"]), ("plate", &["d", "f"])];
     for (key, value, reads) in [

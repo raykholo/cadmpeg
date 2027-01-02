@@ -20,7 +20,7 @@ use crate::reader::sketch::{FaceEdge, SolvedEntity};
 
 mod outline;
 
-pub(in crate::reader) use outline::{other_sides, profile as outline_profile};
+pub(in crate::reader) use outline::{charge_rings, other_sides, profile as outline_profile, Sides};
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";
@@ -221,6 +221,8 @@ pub(super) struct Net {
     /// The curves of the sketch, then the edges of the sketched face. A spline is the run of its
     /// chords.
     edges: Vec<Edge>,
+    /// The count of the edges that are curves of the sketch.
+    drawn: usize,
     bent: Vec<Bent>,
     /// The sketch holds a text, whose letters are not in the arrangement.
     lettered: bool,
@@ -654,6 +656,7 @@ impl Net {
         }
         let mut net = Self {
             edges,
+            drawn,
             bent,
             lettered,
             vertices,
@@ -814,6 +817,38 @@ impl Net {
             area += self.area(hole)?;
         }
         Ok(area)
+    }
+
+    /// Whether an edge of the sketched face parts one of `faces` from a region that is not one of
+    /// them.
+    fn parts_at_face_edge(&self, faces: &[usize]) -> bool {
+        let taken = |half: Option<&Option<usize>>| {
+            half.copied()
+                .flatten()
+                .is_some_and(|face| faces.contains(&face))
+        };
+        self.pieces
+            .iter()
+            .zip(self.owner.chunks(2))
+            .any(|(piece, sides)| {
+                piece.edge >= self.drawn && taken(sides.first()) != taken(sides.get(1))
+            })
+    }
+
+    /// Whether `id` is a whole circle or ellipse that no other curve meets, with a region on each
+    /// side.
+    fn is_ring(&self, id: &SketchEntityId) -> bool {
+        self.pieces
+            .iter()
+            .zip(self.owner.chunks(2))
+            .any(|(piece, sides)| {
+                piece.ends.is_none()
+                    && sides.iter().all(Option::is_some)
+                    && self
+                        .edges
+                        .get(piece.edge)
+                        .is_some_and(|edge| edge.id == *id)
+            })
     }
 
     /// The half edges that run along the pieces of the curves that `of` takes. A piece that

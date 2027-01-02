@@ -16,10 +16,17 @@ use crate::archive::Bundle;
 use crate::error::Error;
 use crate::loss::OnshapeLossCode;
 
-/// The options that a bundle states for each configuration parameter, the most
-/// likely one first. A configuration response can state two: the current one and
-/// the default one.
-type Saved = BTreeMap<String, Vec<String>>;
+/// The options that a bundle states for each configuration parameter.
+type Saved = BTreeMap<String, Options>;
+
+/// The options of one parameter, the most likely one first. A configuration
+/// response can state two: the current one and the default one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Options {
+    stated: Vec<String>,
+    /// The first option is the current one and not the default one.
+    current: bool,
+}
 
 /// The current and the default options of a configuration response.
 fn saved(table: &Value) -> Saved {
@@ -35,9 +42,10 @@ fn saved(table: &Value) -> Saved {
                 _ => continue,
             };
             if let Ok(parameter) = text(row, "parameterId") {
-                let stated = options.entry(parameter.to_owned()).or_default();
-                if !stated.contains(&option) {
-                    stated.push(option);
+                let known = options.entry(parameter.to_owned()).or_default();
+                known.current |= list == "currentConfiguration";
+                if !known.stated.contains(&option) {
+                    known.stated.push(option);
                 }
             }
         }
@@ -47,7 +55,9 @@ fn saved(table: &Value) -> Saved {
 
 /// Whether a configuration response states a current option that is not the default one.
 pub(super) fn is_not_default(table: &Value) -> bool {
-    saved(table).values().any(|options| options.len() > 1)
+    saved(table)
+        .values()
+        .any(|options| options.stated.len() > 1)
 }
 
 /// Applies the configuration that the bundle states for each Part Studio to
@@ -66,7 +76,13 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) -> R
         if let Some(folder) = path.strip_suffix("/features.json") {
             let mut options = tables.get(folder).cloned().unwrap_or_default();
             for (parameter, option) in external::configured(&manifest, folder) {
-                options.insert(parameter, vec![option]);
+                options.insert(
+                    parameter,
+                    Options {
+                        stated: vec![option],
+                        current: true,
+                    },
+                );
             }
             apply(history, &options, report);
         }
@@ -159,11 +175,12 @@ fn parameters(feature: &mut Value) -> impl Iterator<Item = &mut Value> {
 }
 
 /// The node that `state` lists for the first option of its parameter in
-/// `configuration`, and the assumption it rests on where another option of the
-/// parameter does not list the same one.
+/// `configuration`, and the assumption it rests on where the bundle states no
+/// current option, or another option does not list the same node.
 fn selected<'a>(state: &'a Value, configuration: &Saved) -> Mapping<(&'a Value, Option<String>)> {
     let parameter = text(state, "configurationParameterId")?;
-    let mut options = configuration.get(parameter).into_iter().flatten();
+    let known = configuration.get(parameter);
+    let mut options = known.into_iter().flat_map(|known| &known.stated);
     let first = options
         .next()
         .ok_or_else(|| format!("the bundle states no value of {parameter}"))?;
@@ -171,12 +188,16 @@ fn selected<'a>(state: &'a Value, configuration: &Saved) -> Mapping<(&'a Value, 
     let differs = options.any(|option| {
         !listed(state, parameter, option).is_ok_and(|other| content(other) == content(value))
     });
-    Ok((
-        value,
+    let assumption = if known.is_some_and(|known| known.current) {
         differs.then(|| {
             format!("its rows differ for the current and the default value of {parameter}; assumed the current value")
-        }),
-    ))
+        })
+    } else {
+        Some(format!(
+            "the bundle states no current value of {parameter}; assumed the default value"
+        ))
+    };
+    Ok((value, assumption))
 }
 
 /// The node in the one row of `state` for `option`.
@@ -230,10 +251,11 @@ mod tests {
     #[test]
     fn one_row_selects_the_suppression() {
         let state = |rows: Vec<Value>| json!({"configurationParameterId":"Size","values":rows});
-        let configuration = |options: &[&str]| {
-            let options = options.iter().map(|option| (*option).to_owned()).collect();
-            Saved::from([("Size".to_owned(), options)])
+        let stated = |options: &[&str], current: bool| {
+            let stated = options.iter().map(|option| (*option).to_owned()).collect();
+            Saved::from([("Size".to_owned(), Options { stated, current })])
         };
+        let configuration = |options: &[&str]| stated(options, true);
         let switch = state(vec![row(false, true), row(true, false)]);
         let list = state(vec![
             list_row("S", true),
@@ -254,6 +276,9 @@ mod tests {
             assert_eq!(read["value"], json!(suppressed), "{options:?}");
             assert_eq!(assumption.is_some(), assumed, "{options:?}");
         }
+        let (read, assumption) = selected(&switch, &stated(&["true"], false)).unwrap();
+        assert_eq!(read["value"], json!(false));
+        assert!(assumption.unwrap().contains("no current value of Size"));
         for (state, configuration, reason) in [
             (&switch, configuration(&["Large"]), "do not list the value"),
             (&list, configuration(&["XL"]), "do not list the value"),
@@ -277,15 +302,18 @@ mod tests {
             "configurationParameters":[
                 {"parameterId":"Size","defaultValue":"S"},
                 {"parameterId":"Rounded","defaultValue":true},
+                {"parameterId":"Finish","defaultValue":"Plain"},
                 {"parameterId":"Depth","rangeAndDefault":{"defaultValue":4.0}}]});
-        let options = |options: &[&str]| -> Vec<String> {
-            options.iter().map(|option| (*option).to_owned()).collect()
+        let options = |options: &[&str], current: bool| Options {
+            stated: options.iter().map(|option| (*option).to_owned()).collect(),
+            current,
         };
         assert_eq!(
             saved(&table),
             Saved::from([
-                ("Rounded".to_owned(), options(&["true"])),
-                ("Size".to_owned(), options(&["M", "S"])),
+                ("Finish".to_owned(), options(&["Plain"], false)),
+                ("Rounded".to_owned(), options(&["true"], true)),
+                ("Size".to_owned(), options(&["M", "S"], true)),
             ])
         );
     }

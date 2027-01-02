@@ -137,6 +137,47 @@ fn a_query_takes_the_one_body_that_the_feature_it_names_made() {
     }
 }
 
+/// The query of a body is read only where its maker can have made no other one.
+#[test]
+fn a_new_body_beside_one_that_joined_another_stays_unread() {
+    for (operation, regions, read) in [
+        ("NEW", 1, true),
+        ("NEW", 2, true),
+        ("ADD", 1, true),
+        ("ADD", 2, false),
+    ] {
+        let bytes = members(
+            &pattern(&["old"], &["old", "body"], "SWEPT_BODY", "Ring.opRevolve"),
+            |members| {
+                let member = members.get_mut("partstudios/studio/features.json").unwrap();
+                let mut history: Value = json::from_slice(member).unwrap();
+                let ring = history["features"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|feature| feature["featureId"] == "Ring")
+                    .unwrap();
+                for row in ring["parameters"].as_array_mut().unwrap() {
+                    if row["parameterId"] == "operationType" {
+                        row["value"] = json!(operation);
+                    }
+                    if row["parameterId"] == "entities" {
+                        let ids: Vec<_> = (0..regions).map(|at| format!("region{at}")).collect();
+                        row["queries"][0]["deterministicIds"] = json!(ids);
+                    }
+                }
+                *member = json::to_vec(&history).unwrap();
+            },
+        );
+        let result = decode(&bytes);
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::MadeBodyAssumed.matches(loss));
+        assert_eq!(charged, read, "{operation} {regions}: {losses:?}");
+    }
+}
+
 #[test]
 fn a_circular_pattern_turns_about_a_sketch_line() {
     let result = decode(&pattern(&[], &["body"], "SWEPT_BODY", "Ring.opRevolve"));

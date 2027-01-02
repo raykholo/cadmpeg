@@ -291,9 +291,16 @@ pub(in crate::reader) fn region_sketch(query: &Value) -> Reading<Option<String>>
     operation(&face, "IMPRINT", ".imprint").map(Some)
 }
 
-/// The feature whose operation made the body that `query` names: a body swept from sketch curves,
-/// or a copy of a body by a pattern. `None` where the query is of another form.
-pub(in crate::reader) fn body_maker(query: &Value) -> Reading<Option<String>> {
+/// The feature whose operation made a body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::reader) struct BodyMaker {
+    pub(in crate::reader) feature: String,
+    /// The body is a copy by a pattern, and not swept from sketch curves.
+    pub(in crate::reader) copied: bool,
+}
+
+/// The maker of the body that `query` names. `None` where the query is of another form.
+pub(in crate::reader) fn body_maker(query: &Value) -> Reading<Option<BodyMaker>> {
     if !super::is_expression(text(query, "queryString")?) {
         return Ok(None);
     }
@@ -303,7 +310,11 @@ pub(in crate::reader) fn body_maker(query: &Value) -> Reading<Option<String>> {
         return Ok(None);
     }
     if states("queryType", "COPY") {
-        return operation(&body, "COPY", ".opPattern").map(Some);
+        let feature = operation(&body, "COPY", ".opPattern")?;
+        return Ok(Some(BodyMaker {
+            feature,
+            copied: true,
+        }));
     }
     if !states("queryType", "SWEPT_BODY") {
         return Ok(None);
@@ -316,7 +327,12 @@ pub(in crate::reader) fn body_maker(query: &Value) -> Reading<Option<String>> {
     }
     operation(&body, "SWEPT_BODY", ".opExtrude")
         .or_else(|_| operation(&body, "SWEPT_BODY", ".opRevolve"))
-        .map(Some)
+        .map(|feature| {
+            Some(BodyMaker {
+                feature,
+                copied: false,
+            })
+        })
 }
 
 /// The sketch and the curve that `original` names.

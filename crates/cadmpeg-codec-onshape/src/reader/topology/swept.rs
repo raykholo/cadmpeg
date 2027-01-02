@@ -276,24 +276,22 @@ impl Inputs<'_> {
             ));
         }
         let drawn = self.drawn_curve(swept)?;
-        let along = if swept.turned {
-            None
-        } else if features::enabled(record, "hasDraft")?
-            || features::enabled(record, "hasExtrudeDirection")?
+        if !swept.turned
+            && (features::enabled(record, "hasDraft")?
+                || features::enabled(record, "hasExtrudeDirection")?)
         {
             return Err("the extrude of the SWEPT_FACE query turns its side faces".into());
-        } else {
-            Some(drawn.normal)
-        };
+        }
         let response = self.state_before(ordinal)?;
         let mut candidates = Vec::new();
         for body in rows(response, "bodies")? {
             for face in optional_rows(body, "faces")? {
-                let fits = drawn.points.iter().all(|point| {
+                // At its sketch curve, a swept face stands upright on the sketch. The tip of a cone
+                // has no normal; the middle of the curve has one.
+                let fits = drawn.points.iter().enumerate().all(|(at, point)| {
                     carrier_gap(face, *point).is_ok_and(|gap| gap <= SWEPT_FACE_TOLERANCE_MM)
-                        && along.is_none_or(|along| {
-                            carrier_normal(face, *point)
-                                .is_ok_and(|normal| dot(normal, along).abs() <= SIDE_TOLERANCE)
+                        && carrier_normal(face, *point).map_or(at != 1, |normal| {
+                            dot(normal, drawn.normal).abs() <= SIDE_TOLERANCE
                         })
                 });
                 if fits {
@@ -373,7 +371,8 @@ impl Inputs<'_> {
         }
     }
 
-    /// Points of the sketch curve of `swept` that fix its face, and the normal of the sketch.
+    /// Three points of the sketch curve of `swept`, the second inside it, that fix its face, and the
+    /// normal of the sketch.
     fn drawn_curve(&self, swept: &SweptFace) -> Mapping<DrawnCurve> {
         let sketches = self.sketches.borrow();
         let sketch_id = id("sketch", &swept.sketch);
@@ -400,7 +399,11 @@ impl Inputs<'_> {
                 .to_vec()
         };
         let flat = match geometry {
-            SolvedGeometry::Line { start, end } => vec![[start.u, start.v], [end.u, end.v]],
+            SolvedGeometry::Line { start, end } => vec![
+                [start.u, start.v],
+                [f64::midpoint(start.u, end.u), f64::midpoint(start.v, end.v)],
+                [end.u, end.v],
+            ],
             SolvedGeometry::Circle { center, radius } => round(center, *radius, [0.0, 2.0, 4.0]),
             SolvedGeometry::Arc {
                 center,

@@ -183,14 +183,34 @@ fn a_pick_that_several_regions_fit_follows_the_material_that_the_step_changes() 
             case,
         );
     }
-    // The right region holds material before and after, so the pick can name it or not.
+    // The right region holds material before and after, so the bodies do not show whether the pick
+    // names it. Each id of the pick names one region.
     let hidden = bundle(
         "extrude",
         "ADD",
         Some(&block(12.0, 20.0)),
         &block(0.0, 20.0),
     );
-    assert_regions(&hidden, None, "hidden");
+    for (ids, expected) in [
+        (vec!["left"], Some(1)),
+        (vec!["left", "right"], Some(2)),
+        (vec!["left", "right", "gone"], None),
+    ] {
+        let picked = edit(&hidden, |path, value| {
+            if path.ends_with("/features.json") {
+                let queries = &mut value["features"][1]["parameters"][2]["queries"];
+                let mut query = queries[0].clone();
+                *queries = ids
+                    .iter()
+                    .map(|id| {
+                        query["deterministicIds"] = json!([id]);
+                        query.clone()
+                    })
+                    .collect();
+            }
+        });
+        assert_regions(&picked, expected, &format!("hidden {ids:?}"));
+    }
 }
 
 /// The plate with a line across it and a circle in its left part, and a filtered pick of the
@@ -275,15 +295,19 @@ fn a_whole_circle_picked_alone_takes_the_side_that_the_bodies_show() {
             }
         })
     };
-    for (case, state, turned) in [
-        ("around", hubbed(3.0, 0.0), true),
-        ("hub", hubbed(0.0, 3.0), false),
+    for (case, state, turned, assumed) in [
+        ("around", hubbed(3.0, 0.0), true, false),
+        ("hub", hubbed(0.0, 3.0), false, false),
         // One query names one region, so the bodies do not show its side.
-        ("both", hubbed(3.0, 3.0), false),
-        ("against", hubbed(-2.0, 0.0), false),
+        ("both", hubbed(3.0, 3.0), false, true),
+        ("against", hubbed(-2.0, 0.0), false, true),
     ] {
         let result = decode(&picked(&state));
         let losses = &result.report().losses;
+        let side = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::RegionRingSideAssumed.matches(loss));
+        assert_eq!(side, assumed, "{case}: {losses:?}");
         let charged = losses
             .iter()
             .any(|loss| OnshapeLossCode::RegionResultAssumed.matches(loss));

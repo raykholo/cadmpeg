@@ -121,6 +121,23 @@ fn a_sketch_curve_selects_the_face_that_it_sweeps_to() {
     }
 }
 
+#[test]
+fn a_round_face_through_the_ends_of_a_line_is_not_its_swept_face() {
+    // A cylinder about (10, 5) mm through the two ends of the lower side of the plate.
+    let round = json!({"id":"round","orientation":true,"loops":[],"surface":{"type":"CYLINDER",
+        "origin":{"x":0.01,"y":0.005,"z":0.0},"axis":{"x":0.0,"y":0.0,"z":1.0},
+        "radius":10.0_f64.hypot(5.0) / 1000.0}});
+    let result = shelled("line0", "Plate.opExtrude", &[round]);
+    let losses = &result.report().losses;
+    assert!(
+        !losses
+            .iter()
+            .any(|loss| OnshapeLossCode::SweptFaceAssumed.matches(loss)),
+        "{losses:?}"
+    );
+    validate(result);
+}
+
 /// A compressed query of a cap, and of the pieces or the union of body faces, is a face profile.
 #[test]
 fn a_compressed_query_of_a_body_face_gives_an_extrude_its_face_profile() {

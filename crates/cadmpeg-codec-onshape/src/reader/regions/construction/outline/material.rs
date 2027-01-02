@@ -426,13 +426,15 @@ struct Sample {
 }
 
 /// The regions whose material the step changes: it adds to `before`, or removes from it.
-/// `doubtful` are the regions that the queries can name.
+/// `doubtful` are the regions that the queries can name, and `count` is the number of the regions
+/// that they select, where it is known. This number decides the regions that no line decides.
 pub(super) fn selected(
     net: &Net,
     sketch: &Plane,
     states: [&[&Value]; 2],
     adds: bool,
     doubtful: &BTreeSet<usize>,
+    count: Option<usize>,
     recovery: &mut Recovery,
 ) -> Mapping<Vec<usize>> {
     let [before, after] = states.map(|bodies| {
@@ -504,6 +506,7 @@ pub(super) fn selected(
         })
         .ok_or("the step changes no material over a sketch region")?;
     let mut selected = Vec::new();
+    let mut open = Vec::new();
     for (face, samples) in read.iter().enumerate() {
         let mut shown = None;
         // A line with an undecided part in the reach counts only where no other line decides.
@@ -524,9 +527,21 @@ pub(super) fn selected(
         match shown {
             Some(true) => selected.push(face),
             Some(false) => {}
-            None if doubtful.contains(&face) => return Err(UNCLEAR.into()),
+            None if doubtful.contains(&face) => open.push(face),
             None => {}
         }
+    }
+    if open.is_empty() {
+        return Ok(selected);
+    }
+    let missing = count
+        .filter(|_| selected.iter().all(|face| doubtful.contains(face)))
+        .and_then(|count| count.checked_sub(selected.len()));
+    if missing == Some(open.len()) {
+        selected.extend(open);
+        selected.sort_unstable();
+    } else if missing != Some(0) {
+        return Err(UNCLEAR.into());
     }
     Ok(selected)
 }

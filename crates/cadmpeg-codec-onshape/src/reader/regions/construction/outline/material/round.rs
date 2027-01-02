@@ -21,6 +21,8 @@ const TRACED: f64 = 1e-9;
 const TOUCHING: f64 = 1e-6;
 /// The paths along which a face counts its edges: how far each turns, in millimetres, for each
 /// millimetre along the axis. Another path serves where one runs through the end of an edge.
+/// Past this many turns about the axis, roundoff hides where a path meets an edge.
+const MOST_TURNS: f64 = 1e6;
 const PATHS: [f64; 4] = [0.0, 0.31, -0.23, 0.47];
 /// A path this close to the end of an edge, in radians, runs through it. The stored ends of the
 /// edges at one corner can lie this far apart.
@@ -234,7 +236,6 @@ impl Round {
         PATHS
             .into_iter()
             .find_map(|path| self.count(angle, height, path / self.radius))
-            .map(|count| !count.is_multiple_of(2))
     }
 
     fn pieces(&self) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
@@ -245,10 +246,10 @@ impl Round {
         })
     }
 
-    /// The edges that the path from a point up the axis meets; none where it runs through the
+    /// Whether the path from a point up the axis meets the edges an odd number of times; none where it runs through the
     /// end of one.
-    fn count(&self, angle: f64, height: f64, turn: f64) -> Option<usize> {
-        let mut count = 0;
+    fn count(&self, angle: f64, height: f64, turn: f64) -> Option<bool> {
+        let mut odd = false;
         for [from, to] in self.pieces() {
             let start = short(from[0] - angle - turn * (from[1] - height));
             let run = short(to[0] - from[0]) - turn * (to[1] - from[1]);
@@ -258,17 +259,24 @@ impl Round {
             {
                 return None;
             }
-            let [low, high] = [start.min(start + run), start.max(start + run)];
-            let mut whole = (low / TAU).ceil() * TAU;
-            while whole < high {
-                let at = (whole - start) / run;
-                if from[1] + at * (to[1] - from[1]) > height {
-                    count = usize::checked_add(count, 1)?;
-                }
-                whole += TAU;
+            // The part of the edge above the point, as the turns about the axis at its ends.
+            let [low, high] = [from[1] - height, to[1] - height];
+            let turns = |at: f64| (start + at * run) / TAU;
+            let level = low / (low - high);
+            let above = match (low > 0.0, high > 0.0) {
+                (true, true) => [turns(0.0), turns(1.0)],
+                (true, false) => [turns(0.0), turns(level)],
+                (false, true) => [turns(level), turns(1.0)],
+                (false, false) => continue,
+            };
+            if !above.iter().all(|turn| turn.abs() <= MOST_TURNS) {
+                return None;
             }
+            // The path meets the edge once at each whole turn between them.
+            let met = above[0].max(above[1]).ceil() - above[0].min(above[1]).ceil();
+            odd ^= met % 2.0 != 0.0;
         }
-        Some(count)
+        Some(odd)
     }
 
     /// Adds to `line` the distances from `start` along the unit vector `run` at which it meets the

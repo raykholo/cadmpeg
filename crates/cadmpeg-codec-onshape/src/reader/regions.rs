@@ -1046,11 +1046,21 @@ pub(super) fn outline(feature: &Value, inputs: &topology::Inputs<'_>) -> Mapping
 
 /// `profile`, or the regions on the other side of curves that a query lists alone, where the
 /// stored bodies show them.
-pub(super) fn sided(feature: &Value, profile: Profile, inputs: &topology::Inputs<'_>) -> Profile {
-    match construction::other_sides(feature, &profile, inputs) {
-        Ok(Some(shown)) => shown,
-        Ok(None) | Err(_) => profile,
+pub(super) fn sided(
+    feature: &Value,
+    key: &str,
+    profile: Profile,
+    inputs: &topology::Inputs<'_>,
+) -> Profile {
+    if key == "entities" {
+        match construction::other_sides(feature, &profile, inputs) {
+            Ok(construction::Sides::Other(shown)) => return shown,
+            Ok(construction::Sides::Stated) => return profile,
+            Ok(construction::Sides::Unproven) | Err(_) => {}
+        }
     }
+    construction::charge_rings(feature, key, &profile, inputs);
+    profile
 }
 
 /// Marks the edges of the sketched face that `regions` run along, so that the sketch states them

@@ -337,6 +337,9 @@ enum OnFace {
     Seated,
     /// The circle `far` of radius 3 mm about (10, 1) mm, which leaves the face at the lower edge.
     Overlap,
+    /// The triangle with the corners (5, 5), (10, -1) and (15, 5) mm, whose tip leaves the face at
+    /// the lower edge.
+    Pointed,
     /// `Seated` with `bottom` from the end of the face edge to its start.
     SeatedAgainst,
 }
@@ -350,6 +353,10 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
 
 /// `on_face` with an extrude of the region that `query` names.
 fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
+    review::decode(&on_face_bytes(form, query))
+}
+
+fn on_face_bytes(form: OnFace, query: &Value) -> Vec<u8> {
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if !path.ends_with("features.json") {
             return;
@@ -395,6 +402,12 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
             circle["geometry"]["radius"] = json!(0.003);
             circle["geometry"]["yCenter"] = json!(0.001);
             vec![circle]
+        } else if form == OnFace::Pointed {
+            vec![
+                line("left", [5.0, 5.0], [10.0, -1.0]),
+                line("right", [10.0, -1.0], [15.0, 5.0]),
+                line("top", [15.0, 5.0], [5.0, 5.0]),
+            ]
         } else if matches!(form, OnFace::Seated | OnFace::SeatedAgainst) {
             let ends = [[0.0, 0.0], [20.0, 0.0]];
             let [from, to] = if form == OnFace::Seated {
@@ -515,7 +528,7 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
         // Without this list the file does not show that it holds no curve `gone`.
         matrix["sketches"][0]["entities"] = json!([]);
     }
-    let bytes = review::members(&bytes, |members| {
+    review::members(&bytes, |members| {
         let mut put = |name: &str, value: &Value| {
             members.insert(
                 format!("partstudios/studio/{name}"),
@@ -527,8 +540,215 @@ fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
             put(&format!("bodydetails/{at}.json"), &state);
         }
         put("sketches.json", &matrix);
-    });
-    review::decode(&bytes)
+    })
+}
+
+/// A solid with a level face inside each outline, at its height in millimetres. The upright faces
+/// are left out.
+fn levels(id: &str, outlines: &[(&str, f64, &[[f64; 2]])]) -> Value {
+    let [mut vertices, mut edges, mut faces] = [vec![], vec![], vec![]];
+    for &(face, height, corners) in outlines {
+        let at = |[x, y]: [f64; 2]| json!({"x":x / 1000.0,"y":y / 1000.0,"z":height / 1000.0});
+        let mut coedges = Vec::new();
+        let mut area = 0.0;
+        for (i, &[a, b]) in corners.iter().enumerate() {
+            let next = (i + 1) % corners.len();
+            let [c, d] = corners[next];
+            let length = (c - a).hypot(d - b);
+            area += (a * d - c * b) / 2.0e6;
+            vertices.push(json!({"id":format!("{face}-corner{i}"),"point":at([a, b])}));
+            coedges.push(json!({"edgeId":format!("{face}{i}"),"orientation":true}));
+            edges.push(json!({"id":format!("{face}{i}"),
+                "vertices":[format!("{face}-corner{i}"),format!("{face}-corner{next}")],
+                "curve":{"type":"LINE","origin":at([a, b]),"direction":{
+                    "x":(c - a) / length,"y":(d - b) / length,"z":0.0}},
+                "geometry":{"btType":"BTExportModelEdgeGeometry-1125",
+                    "startPoint":at([a, b]),"endPoint":at([c, d]),
+                    "midPoint":at([f64::midpoint(a, c), f64::midpoint(b, d)])}}));
+        }
+        faces.push(json!({"id":face,"orientation":true,"area":area,
+            "loops":[{"type":"OUTER","coedges":coedges}],
+            "surface":{"type":"PLANE","origin":at([0.0, 0.0]),
+                "normal":{"x":0.0,"y":0.0,"z":1.0}}}));
+    }
+    json!({"btType":"BTExportModelBody-1272","id":id,"type":"SOLID","consumedByComposite":false,
+        "vertices":vertices,"edges":edges,"faces":faces})
+}
+
+// The lower edge of the face divides the triangle, and the step changes only the part on the
+// face. No sample point of the whole triangle lies in the tip beside the face. The query lists
+// the two sides that both parts border.
+#[test]
+fn stored_bodies_do_not_overrule_a_face_edge_that_divides_the_region() {
+    let sides: Vec<_> = ["left", "right"]
+        .iter()
+        .map(|name| json!([listed("side-sketch", name, &[]), 1]))
+        .collect();
+    let query = region_beside("side-sketch", &json!(sides));
+    let bytes = on_face_bytes(OnFace::Pointed, &query);
+    let plate: &[[f64; 2]] = &[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
+    // The sides of the triangle cross y = 0 at 5/6 mm beside its tip.
+    let [from, to] = [[10.0 - 5.0 / 6.0, 0.0], [10.0 + 5.0 / 6.0, 0.0]];
+    let part: &[[f64; 2]] = &[from, to, [15.0, 5.0], [5.0, 5.0]];
+    let rest: &[[f64; 2]] = &[
+        [0.0, 0.0],
+        from,
+        [5.0, 5.0],
+        [15.0, 5.0],
+        to,
+        [20.0, 0.0],
+        [20.0, 10.0],
+        [0.0, 10.0],
+    ];
+    let base = levels("body", &[("under", 0.0, plate), ("side", 5.0, plate)]);
+    let stepped = |height: f64| {
+        json!([levels(
+            "body",
+            &[
+                ("under", 0.0, plate),
+                ("rest", 5.0, rest),
+                ("step", height, part)
+            ]
+        )])
+    };
+    let made = levels("made", &[("start", 5.0, part), ("end", 8.0, part)]);
+    for (operation, after) in [
+        ("ADD", stepped(8.0)),
+        ("REMOVE", stepped(3.0)),
+        ("NEW", json!([base.clone(), made])),
+    ] {
+        for unread in [false, true] {
+            let bytes = review::members(&bytes, |members| {
+                let mut edit = |name: &str, change: &dyn Fn(&mut Value)| {
+                    let member = members
+                        .get_mut(&format!("partstudios/studio/{name}"))
+                        .unwrap();
+                    let mut value = json::from_slice(member).unwrap();
+                    change(&mut value);
+                    *member = json::to_vec(&value).unwrap();
+                };
+                for at in 2..5 {
+                    edit(&format!("bodydetails/{at}.json"), &|state| {
+                        state["bodies"] = if at == 4 {
+                            after.clone()
+                        } else {
+                            json!([base])
+                        };
+                        if at == 2 && unread {
+                            state["bodies"][0]["edges"][5]["curve"] = json!({"type":"OTHER"});
+                        }
+                    });
+                }
+                edit("features.json", &|history| {
+                    let parameters = &mut history["features"][3]["parameters"];
+                    parameters[1]["value"] = json!(operation);
+                    // The step removes the material below the sketch.
+                    parameters.as_array_mut().unwrap().push(json!({
+                        "parameterId":"oppositeDirection","value":operation == "REMOVE"}));
+                });
+            });
+            let result = review::decode(&bytes);
+            let case = format!("{operation} {unread} {:?}", result.report().losses);
+            // No material lies in the tip, so a cut does not show whether its region is selected.
+            // The query stores one id, and the part on the face is one region.
+            let shown = !unread;
+            assert_eq!(
+                has(&result, OnshapeLossCode::RegionResultAssumed),
+                shown,
+                "{case}"
+            );
+            if shown {
+                assert_eq!(
+                    outer(&result, "boss"),
+                    named(
+                        "side-sketch",
+                        &[
+                            ("left", true),
+                            ("right", true),
+                            ("top", false),
+                            ("face-edge/side0", true),
+                        ]
+                    ),
+                    "{case}"
+                );
+            } else {
+                let step = review::design_operation(result.ir(), "boss");
+                assert_ne!(step["kind"], "extrude", "{case}");
+            }
+        }
+    }
+}
+
+// The sketch states its plane and not which stored face it lies on. One flat face lies in that
+// plane. Where the step adds material over the whole triangle, no edge of the face matters. Where
+// it does so on one side of such an edge only, nothing shows that this is an edge of the sketched
+// face.
+#[test]
+fn an_unknown_sketched_face_leaves_a_region_that_no_edge_in_its_plane_divides() {
+    let sides: Vec<_> = ["left", "right"]
+        .iter()
+        .map(|name| json!([listed("side-sketch", name, &[]), 1]))
+        .collect();
+    let query = region_beside("side-sketch", &json!(sides));
+    let bytes = on_face_bytes(OnFace::Pointed, &query);
+    let triangle: &[[f64; 2]] = &[[10.0, -1.0], [15.0, 5.0], [5.0, 5.0]];
+    let part: &[[f64; 2]] = &[
+        [10.0 - 5.0 / 6.0, 0.0],
+        [10.0 + 5.0 / 6.0, 0.0],
+        [15.0, 5.0],
+        [5.0, 5.0],
+    ];
+    for (bottom, used, divided) in [
+        (-5.0, triangle, false),
+        (0.0, triangle, false),
+        (0.0, part, true),
+    ] {
+        let plate: &[[f64; 2]] = &[[0.0, bottom], [20.0, bottom], [20.0, 10.0], [0.0, 10.0]];
+        let base = levels("body", &[("under", 0.0, plate), ("other", 5.0, plate)]);
+        let made = levels("made", &[("start", 5.0, used), ("end", 10.0, used)]);
+        let bytes = review::members(&bytes, |members| {
+            for at in 2..5 {
+                let member = members
+                    .get_mut(&format!("partstudios/studio/bodydetails/{at}.json"))
+                    .unwrap();
+                let mut state: Value = json::from_slice(member).unwrap();
+                state["bodies"] = if at == 4 {
+                    json!([base, made])
+                } else {
+                    json!([base])
+                };
+                *member = json::to_vec(&state).unwrap();
+            }
+            let member = members.get_mut("partstudios/studio/features.json").unwrap();
+            let mut history: Value = json::from_slice(member).unwrap();
+            history["features"][3]["parameters"][1]["value"] = json!("ADD");
+            let sketch = &mut history["features"][2];
+            sketch["parameters"][0]["queries"][0] = json!({
+                "queryString":query_string(&json!({"entityType":"FACE","historyType":"CREATION",
+                    "queryType":"CAP_FACE","isStart":false,
+                    "operationId":["raised-plate.opExtrude"]}))});
+            sketch["plane"] = json!({"origin":{"x":0.0,"y":0.0,"z":0.005},
+                "normal":{"x":0.0,"y":0.0,"z":1.0},"x":{"x":1.0,"y":0.0,"z":0.0}});
+            *member = json::to_vec(&history).unwrap();
+        });
+        let result = review::decode(&bytes);
+        let case = format!("{bottom} {divided} {:?}", result.report().losses);
+        let assumed = has(&result, OnshapeLossCode::RegionResultAssumed);
+        assert_eq!(assumed, !divided, "{case}");
+        let step = review::design_operation(result.ir(), "boss");
+        if divided {
+            assert_ne!(step["kind"], "extrude", "{case}");
+        } else {
+            assert_eq!(
+                outer(&result, "boss"),
+                named(
+                    "side-sketch",
+                    &[("left", false), ("right", false), ("top", false)]
+                ),
+                "{case}"
+            );
+        }
+    }
 }
 
 /// The curves of the side sketch that are projections of body edges.

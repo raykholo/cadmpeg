@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The stored edge that a query names as the end of an extrude over its sketch curves.
+use std::f64::consts::TAU;
+
 use serde_json::Value;
 
 use super::{cross, dot, sub, unit, vector, Inputs, OperandKind};
@@ -10,22 +12,57 @@ use crate::reader::{features, id, optional_rows, rows, text, Mapping};
 /// How far a cap edge can lie from the projection of its sketch curve, in millimetres.
 const CAP_EDGE_TOLERANCE_MM: f64 = 1e-5;
 
-/// The line or circle of a sketch curve, in sketch coordinates.
+/// A line, a circle or an arc of a sketch, in sketch coordinates.
 enum Course {
-    Line { from: [f64; 2], along: [f64; 2] },
-    Circle { center: [f64; 2], radius: f64 },
+    Line {
+        from: [f64; 2],
+        along: [f64; 2],
+        length: f64,
+    },
+    Circle {
+        center: [f64; 2],
+        radius: f64,
+        /// The start angle and the counterclockwise sweep of an arc.
+        arc: Option<[f64; 2]>,
+    },
 }
 
 impl Course {
+    /// Whether a point of the line or circle lies between the ends of the curve.
+    fn reaches(&self, [u, v]: [f64; 2]) -> bool {
+        match self {
+            Self::Line {
+                from: [x, y],
+                along: [dx, dy],
+                length,
+            } => {
+                let at = (u - x) * dx + (v - y) * dy;
+                (-CAP_EDGE_TOLERANCE_MM..=length + CAP_EDGE_TOLERANCE_MM).contains(&at)
+            }
+            Self::Circle { arc: None, .. } => true,
+            Self::Circle {
+                center: [x, y],
+                radius,
+                arc: Some([start, sweep]),
+            } => {
+                let near = CAP_EDGE_TOLERANCE_MM / radius;
+                let turn = ((v - y).atan2(u - x) - start).rem_euclid(TAU);
+                turn <= sweep + near || turn >= TAU - near
+            }
+        }
+    }
+
     fn gap(&self, [u, v]: [f64; 2]) -> f64 {
         match self {
             Self::Line {
                 from: [x, y],
                 along: [dx, dy],
+                ..
             } => ((u - x) * dy - (v - y) * dx).abs(),
             Self::Circle {
                 center: [x, y],
                 radius,
+                ..
             } => ((u - x).hypot(v - y) - radius).abs(),
         }
     }
@@ -87,7 +124,8 @@ impl Inputs<'_> {
                     let at = axes.map(|axis| dot(offset, axis));
                     over &= courses
                         .iter()
-                        .all(|course| course.gap(at) <= CAP_EDGE_TOLERANCE_MM);
+                        .all(|course| course.gap(at) <= CAP_EDGE_TOLERANCE_MM)
+                        && courses.iter().any(|course| course.reaches(at));
                     let height = dot(offset, normal);
                     heights.push(if reversed { -height } else { height });
                 }
@@ -152,14 +190,24 @@ fn course(geometry: &SolvedGeometry) -> Mapping<Course> {
             Ok(Course::Line {
                 from: [start.u, start.v],
                 along: [x / length, y / length],
+                length,
             })
         }
-        SolvedGeometry::Circle { center, radius } | SolvedGeometry::Arc { center, radius, .. } => {
-            Ok(Course::Circle {
-                center: [center.u, center.v],
-                radius: *radius,
-            })
-        }
+        SolvedGeometry::Circle { center, radius } => Ok(Course::Circle {
+            center: [center.u, center.v],
+            radius: *radius,
+            arc: None,
+        }),
+        SolvedGeometry::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } => Ok(Course::Circle {
+            center: [center.u, center.v],
+            radius: *radius,
+            arc: Some([*start_angle, end_angle - start_angle]),
+        }),
         other => Err(format!(
             "the CAP_EDGE query names a sketch curve of kind {}, whose edge is not read",
             other.kind()

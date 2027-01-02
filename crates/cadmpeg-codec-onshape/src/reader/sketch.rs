@@ -30,7 +30,7 @@ mod face;
 mod interpolated;
 mod outside;
 mod record;
-pub(in crate::reader) use face::FaceEdge;
+pub(in crate::reader) use face::{boundary as face_boundary, FaceEdge};
 use outside::Outside;
 pub(in crate::reader) use record::{
     find, find_entity, mint_entity, Against, Aligned, ConicFrame, External, Located, Locus,

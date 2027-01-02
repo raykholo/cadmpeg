@@ -14,8 +14,8 @@ use super::refusal::{Reading, Refusal};
 mod script;
 mod swept;
 pub(super) use swept::{
-    body_maker, cap_edge, cap_face, region_sketch, swept_edge, swept_face, CapEdge, CapFace,
-    SweptEdge, SweptFace,
+    body_maker, cap_edge, cap_face, region_sketch, swept_edge, swept_face, BodyMaker, CapEdge,
+    CapFace, SweptEdge, SweptFace,
 };
 
 const BYTES: usize = 1024 * 1024;

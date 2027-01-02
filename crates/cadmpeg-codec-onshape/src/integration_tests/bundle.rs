@@ -1140,6 +1140,15 @@ fn elliptical_curves_with_unresolved_axes_or_bounds_leave_a_named_loss() {
 
 use crate::test_support::regions as region_fixture;
 
+fn charged(report: &Report, code: &str) -> bool {
+    report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some(code))
+}
+
+const ARRANGED: &str = "onshape/sketch.region-arrangement-assumed";
+
 /// Whether the extrude takes the half of the frame that holds its hole, bounded by `divider`.
 fn takes_the_half_with_the_hole(ir: &cadmpeg_ir::CadIr, divider: &str) -> bool {
     let operation = review::design_operation(ir, "raised-plate");
@@ -1179,6 +1188,7 @@ fn a_divider_leaves_the_half_of_the_frame_that_holds_the_listed_hole() {
             "{:?}",
             report.losses()
         );
+        assert_eq!(charged(&report, ARRANGED), divider, "{:?}", report.losses());
     }
 }
 
@@ -1278,6 +1288,12 @@ fn isolated_arcs_do_not_partition_a_face_but_an_attached_arc_does() {
             }
         });
         let (model, report) = read(&bytes).unwrap();
+        assert_eq!(
+            charged(&report, ARRANGED),
+            attached,
+            "{:?}",
+            report.losses()
+        );
         if attached {
             assert!(
                 takes_the_half_with_the_hole(&model.ir, "curved-divider"),
@@ -1317,6 +1333,7 @@ fn a_divider_drawn_twice_bounds_the_half_with_the_hole_once() {
         "{:?}",
         report.losses()
     );
+    assert!(charged(&report, ARRANGED), "{:?}", report.losses());
 }
 
 #[test]
@@ -1540,6 +1557,11 @@ fn the_stored_ids_decide_whether_a_filtered_query_takes_the_island_in_a_hole() {
             );
             continue;
         }
+        assert!(
+            charged(&report, "onshape/sketch.region-boundary-inferred"),
+            "{:?}",
+            report.losses()
+        );
         let operation = review::design_operation(&model.ir, "raised-plate");
         assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
         let mut holes: Vec<usize> = operation["value"]["profile"]["picks"]["value"]

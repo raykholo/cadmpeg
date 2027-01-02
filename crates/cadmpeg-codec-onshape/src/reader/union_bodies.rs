@@ -116,6 +116,10 @@ fn tools(
                 .filter(|(id, faces)| after.get(*id) != Some(*faces))
                 .map(|(id, _)| *id)
                 .partition(|id| after.contains_key(id));
+            // The body that holds the merged ones keeps its faces, and nothing tells which it is.
+            if kept.is_empty() && after.keys().all(|id| before.contains_key(id)) {
+                return None;
+            }
             kept.into_iter().chain(gone).collect()
         }
         // No state follows the last step. Each query selects a body of its own.

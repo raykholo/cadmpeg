@@ -374,6 +374,10 @@ fn a_loop_without_edges_on_an_unstated_surface_is_the_one_vertex_left() {
             .filter(|row| json::to_value(row).unwrap()["boundary"]["kind"] == "vertex")
             .count();
         assert_eq!(lone, usize::from(whole), "{case}");
+        let assumed = result.report().losses.iter().any(|loss| {
+            crate::loss::OnshapeLossCode::EvaluationBoundaryVertexAssumed.matches(loss)
+        });
+        assert_eq!(assumed, whole, "{case}");
         crate::test_support::review::validate(result);
     }
 }

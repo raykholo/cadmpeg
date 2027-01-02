@@ -30,7 +30,7 @@ pub(in crate::reader) struct FaceEdge {
 }
 
 /// The stored face edges `edges` as curves of the sketch `native` in `frame`.
-pub(super) fn boundary(
+pub(in crate::reader) fn boundary(
     native: &str,
     frame: SketchFrame,
     edges: &[Value],

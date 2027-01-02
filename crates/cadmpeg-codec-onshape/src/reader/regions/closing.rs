@@ -15,7 +15,7 @@ use super::{
 
 /// Two readings of one region are the same where their areas differ by no more than this part of
 /// the area.
-const EPS_SAME_AREA: f64 = 1e-9;
+pub(super) const EPS_SAME_AREA: f64 = 1e-9;
 
 const DIVIDED: &str =
     "the edges of the sketched face divide the region that the sketch curves close";
@@ -177,13 +177,13 @@ fn beside_all(net: &Net, listed: &[Edge]) -> Vec<usize> {
 
 /// The part that borders `listed` of a region that the source loops gave, where the edges of the
 /// sketched face divide that region. None where they do not, or where the arrangement does not
-/// hold each curve and face edge.
+/// hold each curve and face edge. Refuses where an edge of the face has no reading.
 pub(super) fn imprinted(
     solved: &SolvedSketch,
     listed: &[Edge],
     recovery: &mut Recovery,
 ) -> Mapping<Option<TrimmedRegion>> {
-    if !solved.face.as_ref().is_ok_and(|edges| !edges.is_empty()) {
+    if solved.face.as_ref().is_ok_and(Vec::is_empty) {
         return Ok(None);
     }
     let within = |reason: String| {
@@ -201,7 +201,11 @@ pub(super) fn imprinted(
         return Ok(None);
     };
     if let Err(reason) = with_face(solved, recovery) {
-        return within(reason);
+        return if solved.face.is_err() {
+            Err(reason)
+        } else {
+            within(reason)
+        };
     }
     part(solved, drawn.face_area(face)?, listed, recovery)
 }

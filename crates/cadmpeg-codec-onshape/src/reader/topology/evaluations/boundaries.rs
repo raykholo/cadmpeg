@@ -13,11 +13,12 @@ const LONE_TOLERANCE_MM: f64 = 1e-6;
 /// The vertex that is the one loop without coedges of a face: the tip of a cone, or the point
 /// where another part of the body touches a plane. On a surface without a stored equation, it is
 /// the one vertex that is left for the one such loop that is left. The face by its id, then the
-/// vertex. `loose` holds the vertices that no edge of the body ends on.
+/// vertex; and the face whose vertex is only the one left. `loose` holds the vertices that no edge
+/// of the body ends on.
 pub(super) fn lone_vertices<'a>(
     faces: &'a [Value],
     loose: &[(&'a str, [f64; 3])],
-) -> BTreeMap<&'a str, &'a str> {
+) -> (BTreeMap<&'a str, &'a str>, Option<&'a str>) {
     let mut lone = BTreeMap::new();
     for face in faces {
         let Some(native) = face.get("id").and_then(Value::as_str) else {
@@ -58,10 +59,9 @@ pub(super) fn lone_vertices<'a>(
         .filter(|vertex| !seen.insert(*vertex))
         .collect();
     lone.retain(|_, vertex| !shared.contains(vertex));
-    if let Some((face, vertex)) = remaining(faces, loose, &lone) {
-        lone.insert(face, vertex);
-    }
-    lone
+    let left = remaining(faces, loose, &lone);
+    lone.extend(left);
+    (lone, left.map(|(face, _)| face))
 }
 
 /// The one loop without coedges and the one vertex that `lone` does not pair, where the face of

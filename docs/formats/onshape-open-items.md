@@ -240,9 +240,7 @@ Need: Create text with flat capital letters and ascenders. Change its font, heig
 
 Conflict: Font ascent and cap height can differ.
 
-Known for Open Sans: The glyph outlines have the scale `ascent` / (0.72 × 2048) for each font unit. Other fonts are not compared.
-
-Note: For a font other than Open Sans the decoder reads ascent in metres as cap height. It reads the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
+Note: The glyph outlines of Open Sans have the scale `ascent` / (0.72 × 2048) for each font unit. For another font the decoder reads ascent in metres as cap height. It reads the baseline vector in the text advance direction, and the font name as the IR font identifier. It charges `sketch.text-assumed`.
 
 ## ONSHAPE-4065 — Sweep scale interpolation law
 
@@ -384,15 +382,19 @@ Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the in
 
 ## ONSHAPE-070 — Region pick that names a construction curve
 
-**Known.** A face query of a sketch region lists its boundary curves, a side for each, and trim vertices that name the curves that meet there. A listed boundary curve or trimming partner can be construction geometry in the solved sketch. `onshape.md` §4 reads such a pick as the one present region that borders, on the stated side, every listed boundary curve that is not construction geometry, and records `sketch.region-construction-assumed`.
+Question: Which present face does a stored region query select after one of its curves became construction geometry? Do the stored trim vertices constrain it? For a sketch on a face, do the edges of that face also divide the region?
 
-**Unknown.** Which present face the stored query resolves to after the curve became construction geometry, whether the stored trim vertices constrain it, and, for a sketch on a face, whether edges of that face also divide the region.
+Known: A face query of a sketch region lists its boundary curves, a side for each, and trim vertices that name the curves that meet there. A listed boundary curve or trimming partner can be construction geometry in the solved sketch. `onshape.md` §4 reads such a pick as the one present region that borders, on the stated side, every listed boundary curve that is not construction geometry, and records `sketch.region-construction-assumed`.
+
+Need: Save an extrude of a region beside a line, make the line construction geometry, and save again without a new pick. Do this once with a region on each side of the line, and once on a body face whose edge crosses the region. Compare the end faces with the regions.
 
 ## ONSHAPE-075 — Order of two crossings on an edge with one stored end
 
-**Known.** A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along a directed conic edge where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`. On a line edge the count runs along the directed line for both ends. Where the crossing curve is an edge of the sketched face, the count runs along the conic edge for both ends.
+Question: Does the count of two crossings on a face edge follow the sketch curve or the face edge? Does the count on a conic edge follow the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`?
 
-**Unknown.** Whether the count on a face edge follows the sketch curve or the face edge. Whether the count on a conic edge follows the same rule on a clockwise curve, on an ellipse, and on an edge that lists two vertices with an `ORDER`.
+Known: A boundary edge can list one `INTERSECT` vertex with a curve that crosses it twice, and an `ORDER` of 0 or 1. `onshape.md` §4 counts the crossings along a directed conic edge where the edge ends at the vertex and against it where the edge starts there, and records `sketch.region-crossing-order-assumed`. On a line edge the count runs along the directed line for both ends. Where the crossing curve is an edge of the sketched face, the count runs along the conic edge for both ends.
+
+Need: Save region picks on a line, an arc drawn in each direction and an ellipse that one circle crosses twice, each with one and with two listed vertices, and one pick where a face edge crosses an arc twice. Compare each `ORDER` with the end face of an extrude.
 
 ## ONSHAPE-4065F — Extrude termination on a selected face
 
@@ -588,13 +590,13 @@ Note: The decoder reads the regions that the stored bodies show as the selection
 
 Question: Which body does a `SWEPT_BODY` or `COPY` query without a deterministic id select when the feature that it names made several bodies?
 
-Known: A query with an id that names a feature that made one body selects that body. A `COPY` query with an id selects one of the bodies that the pattern made.
+Known: A query with an id that names a feature that made one body selects that body. A feature with the operation `ADD` can make a new body beside one that joins an earlier body. A `COPY` query with an id selects one of the bodies that the pattern made.
 
 Need: An extrude of two separate regions and a pattern with three instances, each followed by a Boolean on one of the new bodies, saved so that its query stores no id.
 
 Conflict: A wrong body changes another part.
 
-Note: The decoder reads the body where the named feature made one body, and charges `history.made-body-assumed`. With several bodies the query stays unread.
+Note: The decoder reads the body where the named feature made one new body and no other body of it can have joined an earlier one, and charges `history.made-body-assumed`. Otherwise the query stays unread.
 
 ## ONSHAPE-079 — Bodies of a union whose queries store no id
 
@@ -631,6 +633,30 @@ Need: Extrude single characters of a text of several characters, a character wit
 Conflict: A number can count the curves of an outline, the outlines of a character or the characters of the text.
 
 Note: The decoder reads stroke `0` of a one-character text on side `-1`, charges `sketch.region-boundary-inferred`, and refuses every other stroke pick.
+
+## ONSHAPE-082 — Side of a whole circle between two regions
+
+Question: Which region does a query select that lists one whole circle that no other curve meets, with side `1` or `-1`?
+
+Known: The side `1` and the side `-1` can both name the region around the circle.
+
+Need: A sketch with a circle inside a rectangle, with the circle drawn about its center and through three points, and one extrude of the disc and one of the region around it for each. Compare the stored sides with the end faces.
+
+Conflict: The disc and the region around it are two different profiles.
+
+Note: The decoder takes the region that the stored bodies show. Where they show none, it takes the disc for `1` and the region around it for `-1`, and charges `sketch.region-ring-side-assumed`.
+
+## ONSHAPE-083 — Loop without coedges on a surface without an equation
+
+Question: Which vertex is the loop without coedges of a face whose surface type is `OTHER`?
+
+Known: On a cone, the loop without coedges is the tip. On a plane, it is a point where another part of the body touches the face.
+
+Need: A body with a pointed face of type `OTHER` and a second point that no edge ends on. Compare the two vertices with the tip of the face.
+
+Conflict: A vertex that belongs to another shell of the body can be the only one left.
+
+Note: The decoder reads the one vertex that is left as the one loop that is left, and charges `history.evaluation-boundary-vertex-assumed`.
 
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 

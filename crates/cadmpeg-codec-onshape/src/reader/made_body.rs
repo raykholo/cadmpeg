@@ -70,6 +70,40 @@ pub(super) fn apply_to_bundle(bundle: &mut Bundle<'_>, report: &mut Report) {
     }
 }
 
+/// Whether the one new body after `maker` is every body that its operation made. A new body of
+/// another operation can stand beside one that joined an earlier body, and then the query can name
+/// that one.
+fn made_one(maker: &Value, copied: bool) -> bool {
+    let value = |key: &str| features::value(maker, key);
+    if copied && value("patternType") != Some("PART") {
+        return false;
+    }
+    let operation = if value("bodyType") == Some("SURFACE") {
+        "surfaceOperationType"
+    } else {
+        "operationType"
+    };
+    if value(operation) == Some("NEW") {
+        return true;
+    }
+    let one_seed = match features::queries(maker, "entities") {
+        Ok([seed]) => rows(seed, "deterministicIds").is_ok_and(|ids| ids.len() == 1),
+        _ => false,
+    };
+    one_seed && (!copied || one_copy(maker))
+}
+
+/// Whether a pattern of bodies makes one copy of its seed.
+fn one_copy(maker: &Value) -> bool {
+    if text(maker, "featureType") == Ok("mirror") {
+        return true;
+    }
+    let count = features::parameter(maker, "instanceCount")
+        .ok()
+        .and_then(|count| text(count, "expression").ok());
+    count.map(str::trim) == Some("2") && features::enabled(maker, "hasSecondDir") == Ok(false)
+}
+
 fn in_history(members: &BTreeMap<String, Value>, folder: &str, history: &Value) -> Vec<Found> {
     let features = rows(history, "features").unwrap_or_default();
     let bodies = |at: usize| -> Option<Vec<&str>> {
@@ -77,16 +111,16 @@ fn in_history(members: &BTreeMap<String, Value>, folder: &str, history: &Value) 
         let bodies = rows(state, "bodies").ok()?;
         bodies.iter().map(|body| text(body, "id").ok()).collect()
     };
-    let made = |maker: &str, before: usize| -> Option<String> {
+    let made = |maker: &query::BodyMaker, before: usize| -> Option<String> {
         let mut at = features
             .iter()
             .enumerate()
-            .filter(|(_, feature)| text(feature, "featureId") == Ok(maker))
+            .filter(|(_, feature)| text(feature, "featureId") == Ok(maker.feature.as_str()))
             .map(|(at, _)| at);
         let (Some(at), None) = (at.next(), at.next()) else {
             return None;
         };
-        if at >= before {
+        if at >= before || !made_one(features.get(at)?, maker.copied) {
             return None;
         }
         let earlier = bodies(at)?;

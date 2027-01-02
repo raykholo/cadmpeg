@@ -238,8 +238,9 @@ states the current option in `currentConfiguration` and the default option in
 `configurationParameters`. The decoder takes the row of the stated option. Where the
 rows of the current and the default option differ, it takes the row of the
 current option and charges `history.suppression-configuration-assumed`
-(ONSHAPE-066). Where the bundle states no option, or the rows do not list it
-once, it takes `suppressed` and charges the same loss.
+(ONSHAPE-066). Where the response states a default option and no current one, it takes the
+row of the default option and charges the same loss. Where the bundle states no option,
+or the rows do not list it once, it takes `suppressed` and charges the same loss.
 
 A parameter whose value depends on the configuration has the `btType`
 `BTMParameterConfigured-2222`. It states `configurationParameterId` and `values`
@@ -247,7 +248,8 @@ as `suppressionState` does; `value` in a row is a parameter with an empty
 `parameterId`. The decoder replaces the configured parameter with the parameter
 in the row of the stated option and keeps its `parameterId`. Where the rows of
 the current and the default option differ, it takes the current option and charges
-`history.parameter-configuration-assumed` (ONSHAPE-066). Where no option selects
+`history.parameter-configuration-assumed` (ONSHAPE-066). It charges the same loss where
+it takes the default option because the response states no current one. Where no option selects
 one row, the parameter stays configured, and the operation of a feature that needs
 it stays unresolved.
 
@@ -371,10 +373,9 @@ The same form with `queryType` `SWEPT_FACE` and `entityType` `FACE` names a side
 face. Its `operationId` is `<extrude>.opExtrude` or `<revolve>.opRevolve`, and
 its `originals` are one line, arc or circle of a sketch. Exactly one face of the
 rollback state before the consuming feature must have a plane, cylinder, cone or
-torus carrier that holds the sketch curve, and the stored states must prove that
-the named feature made that face. The carrier of a face from an extrude must run
-along the sketch normal, so an extrude with a draft or a direction of its own
-refuses. The reader charges `history.swept-face-assumed`.
+torus carrier that holds both ends and the middle of the sketch curve, and the stored
+states must prove that the named feature made that face. At the curve the carrier must be
+normal to the sketch plane, so an extrude with a draft or a direction of its own refuses. The reader charges `history.swept-face-assumed`.
 
 A `CAP_FACE` query with the `operationId` `<loft>.opLoft` names an end face of a
 loft. Its `originals` are one `IMPRINT` face query of a section sketch,
@@ -390,7 +391,7 @@ on the sketch plane, or behind it for a symmetric extrude; the other end lies ah
 of it. A `COPY` query with the `operationId` `<extrude>.boolean.opBoolean` and a
 `CAP_EDGE` of the same extrude as `derivedFrom` names the same edge after the
 Boolean of the extrude. Exactly one edge of the rollback state must lie over the
-curves, parallel to the sketch, at the named end, and the stored states must prove
+curves and between their ends, parallel to the sketch, at the named end, and the stored states must prove
 that the extrude made it. An extrude with a draft, a direction of its own, a second
 side or a start offset refuses. The reader charges `history.swept-edge-assumed`.
 
@@ -898,13 +899,12 @@ normal; the matrix stores the sign of the normal. The reader applies the stored 
 tangential translation, the x axis retains in-plane rotation and the normal
 carries the attachment sense.
 
-The sketch response can state the frames of the default configuration while the
-feature list and the bodies state the current one. Where the current option of
+The bundle does not state the configuration of the frames in the sketch response. Where the current option of
 a parameter is not its default option, and the stored frame is parallel to the
 sketched face and not on it, the reader moves the frame along its normal onto
 the face and charges `sketch.plane-assumed` (ONSHAPE-080). In each stored frame
 on a face, the origin is the foot of the perpendicular from the world origin,
-so the move keeps that property. The normal of each stored frame on a face leads
+so the move keeps that property. The reader takes the normal of a frame on a face as leading
 out of the material. The x axis is world x on a face normal to world z, and the
 cross product of world z and the normal on a face parallel to world z. Where the
 current option is not the default one and the normal leads into the material, the
@@ -1119,9 +1119,12 @@ query has `entityType` `BODY`, `historyType` `CREATION` and one `operationId`.
 With `queryType` `SWEPT_BODY` and one `ORIGINAL_DEPENDENCY` disambiguation, the
 operation is the `opExtrude` or `opRevolve` of a feature. With `queryType`
 `COPY` it is the `opPattern` of a pattern. Where the bodydetails states before
-and after that feature show that it made one body, and that body is present at
+and after that feature show one new body, and that body is present at
 the rollback index of the consumer, the decoder reads that body and charges
-`onshape/history.made-body-assumed` (ONSHAPE-078). Where the feature made no
+`onshape/history.made-body-assumed` (ONSHAPE-078). The feature must have the operation
+`NEW`, or use one region or one seed with one copy. Otherwise another body that it made can
+have joined an earlier body, and the query stays unread. A pattern must have the
+`patternType` `PART`. Where the feature made no
 body or several bodies, the query stays unread.
 
 A `booleanBodies` feature with `operationType` `UNION` and `keepTools` false
@@ -1132,7 +1135,9 @@ other faces are its tools. At the last feature, no state follows. There the
 decoder reads every body as a tool if the number of bodies is equal to the
 number of stored ids and queries without an id. Each reading charges
 `onshape/history.union-bodies-assumed` (ONSHAPE-079). The queries stay unread
-where a stored id names an unchanged body, or fewer than two bodies change.
+where a stored id names an unchanged body, or fewer than two bodies change. They also stay
+unread where bodies are absent after the feature and no other body is new or has other
+faces, because the states do not show which body holds them.
 
 `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
@@ -2326,8 +2331,9 @@ The pick stays refused in these cases:
 - No boundary curve of the query is non-construction.
 - No region, or more than one region, borders all the listed curves on their
   sides.
-- The sketch has a non-construction curve that is not a point, line, circle or
-  arc. An ellipse is such a curve.
+- The sketch has a non-construction curve that is not a point, line, circle,
+  arc or spline. An ellipse is such a curve.
+- Another curve meets or nears a spline between its ends, or a spline is closed.
 - A curve is degenerate. A sketch line whose two ends are one vertex is not a
   curve of the arrangement: it bounds and divides nothing.
 - Two curves lie along one another between 1e-6 mm and 1e-3 mm apart. Curves that
@@ -2373,10 +2379,18 @@ and the edges of the face, each on the surface of the face beside it, tell which
 of them the face holds. A line is not decided where it meets a face near an edge,
 and along the extent of a face of another kind. Where that part lies in the reach of
 the step, the line counts by the rest of the reach, and only for a region that no other
-line decides. The pick refuses when no line decides a
-region that borders a curve of the queries. The edges of the sketched face are part
-of the arrangement when a query lists an edge that is no sketch curve, or when the sketch curves alone give
-no selection.
+line decides. No line decides a region where the step changes nothing, such as an addition over
+material. Each deterministic id names one region. Where the decided regions are as many as the ids,
+the undecided regions that border a curve of the queries are not selected. Where the decided and
+these undecided regions together are as many as the ids, all are selected. Any other count, and a
+query without an id, refuses. The edges of the sketched face are part
+of the arrangement when a query lists an edge that is no sketch curve, when the sketch curves
+alone give no selection, and when the material differs across such an edge inside a region of the
+sketch curves. Where an edge of the face has no reading, or no stored face is known to be
+the sketched one, the reader takes the edges of every flat face in the plane of the sketch. The
+material then gives the selection only when it does not differ across any of these edges inside a
+region. Where one of them has no reading, or no flat face lies in the plane, this material gives no
+selection.
 
 A query of the whole sketch lists no curves. When its count of ids fits no reading, the
 same states show its regions, and the pick refuses when they leave any region of the
@@ -2452,9 +2466,11 @@ change the region. A loop deeper inside lies in a hole of the region and does
 not change it.
 
 The stored side of a whole circle that no other curve meets does not tell its inside
-from its outside: in one selection, circles with the tags `1` and `-1` both name the
-region around them. The reader takes the region inside for the tag `1` and the region
-outside for `-1`. An arc that a query lists alone can also state the side on which the
+from its outside: the tags `1` and `-1` can both name the region around the circle. The
+reader takes the region inside for the tag `1` and the region outside for `-1`. Where a
+query lists such a circle or ellipse alone, a region borders it on each side, and the stored
+bodies do not show which one the feature uses, the reader records
+`sketch.region-ring-side-assumed` (ONSHAPE-082). An arc that a query lists alone can also state the side on which the
 step used no region. Where queries of an extrude each list one curve, the stored bodies
 can show as many regions as the selection has, and differ from it only in regions on the
 other side of these curves. The regions of the stored bodies are then the selection, and
@@ -2465,7 +2481,7 @@ edge lies on no closed loop or on several, its loop has ties, or its side lies
 outside its loop. The edge can be one trimmed part of a conic, or a whole circle
 in a sketch whose other curves have ties: the circle alone would hide the loops
 inside it. The reader then
-arranges the non-construction lines, circles and arcs of the sketch: each
+arranges the non-construction lines, circles, arcs and splines of the sketch: each
 curve splits where another curve crosses it, ends on it or touches it. A line
 and a conic that touch within arithmetic roundoff touch at one point. A piece
 with an end that no other piece meets bounds no region. The region is the one
@@ -2473,8 +2489,10 @@ face that borders the listed edge on its stated side, with the loops inside it
 as holes. Each boundary use names its source curve and an interval of that
 curve. The reader records `sketch.region-boundary-inferred` and
 `sketch.region-arrangement-assumed`. The query refuses when more than one face
-borders the listed edge on that side, when no face does, when the sketch has a
-curve of another kind. Where sketch curves lie on one another within 1e-6 mm,
+borders the listed edge on that side, when no face does, and when the sketch has a
+curve that is not a line, a circle, an arc or a spline. A spline counts as the chords between points on it, and only its two ends can meet another
+curve. A spline that another curve meets or nears between its ends refuses, and so does a closed
+spline. Where sketch curves lie on one another within 1e-6 mm,
 they bound once: the stretch that they share is one edge of the arrangement, the
 query can list any of them, and the region names the first of them in the
 sketch. Curves that run along one another with a wider gap refuse. Points
@@ -2743,8 +2761,9 @@ that is not a `POINT` body, it also charges
 A face can store one loop without coedges. Where one vertex without a retained
 edge lies at the tip of the cone, or on the plane, of that face, the vertex is
 that loop and no free vertex. A surface of type `OTHER` states no equation. Its
-loop without coedges is the vertex without a retained edge where the body has
-one such loop and one such vertex left. Otherwise the boundary stays partial.
+loop without coedges is read as the vertex without a retained edge where the body has
+one such loop and one such vertex left, and the reader records
+`history.evaluation-boundary-vertex-assumed` on the face (ONSHAPE-083). Otherwise the boundary stays partial.
 Each retained edge that no retained face loop uses is a wire member of its
 body shell. Each retained face
 names that shell. These ownership rules also apply to stored rollback states.
