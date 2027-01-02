@@ -51,7 +51,7 @@ use cadmpeg_ir::report::decode::{Coverage, CoverageKey};
 type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 
 use crate::container::ContainerScan;
-use crate::declaration::{declarations, Declaration};
+use crate::declaration::{declaration_at, declarations, Declaration};
 use crate::word::{
     class_tag_at, class_tag_before, word_at, Word, CLASS_TAG_BIT, LONG_TAG_WORD, TAG_LEN,
 };
@@ -1204,8 +1204,30 @@ fn name_tag_first_index(payload: &[u8]) -> Option<i64> {
     best.and_then(|(index, _)| i64::from(index).checked_sub(NAME_CLASS_ABOVE_FIRST_INDEX))
 }
 
+/// The first map index of a part whose object opens with its creation log (`sldprt.md` §2.3). The
+/// tag of the log's second string list names the third class of the stream.
+fn log_first_index(payload: &[u8]) -> Option<i64> {
+    const CLASSES_BEFORE: i64 = 2;
+    const FIRST_WORD: usize = 4;
+    let body = |at: usize, name: &str| {
+        declaration_at(payload, at)
+            .filter(|found| found.name == name)?
+            .body()
+    };
+    let header = body(0, "moPart_c")?.checked_add(FIRST_WORD)?;
+    let strings = body(body(header, "moHeader_c")?, "su_CStringArray")?;
+    let count = View::u16_le_at(payload, strings)?;
+    let mut at = strings.checked_add(2)?;
+    for _ in 0..count {
+        at = text_range(payload, at)?.end;
+    }
+    let (index, _) = class_tag_at(payload, at)?;
+    i64::from(index).checked_sub(CLASSES_BEFORE.checked_mul(DECLARATION_INDICES)?)
+}
+
 pub(crate) fn first_map_index(payload: &[u8]) -> u32 {
-    name_tag_first_index(payload)
+    log_first_index(payload)
+        .or_else(|| name_tag_first_index(payload))
         .or_else(|| declared_first_index(payload))
         .and_then(|first| u32::try_from(first).ok())
         .or_else(|| u32::try_from(FALLBACK_FIRST_INDEX).ok())

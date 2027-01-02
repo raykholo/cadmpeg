@@ -144,7 +144,9 @@ fn early_head(r: &mut Reader<'_>) -> Res<u32> {
         r.skip(EARLY_BOX_LEN);
         r.expect_zeros(4, "early part u32 0 after the box")?;
     }
-    r.u32()
+    let version = r.u32()?;
+    r.mark();
+    Ok(version)
 }
 
 /// `moExtObjectList_c`: a u16 count and that many `moExtObject_c` objects.
@@ -1591,9 +1593,9 @@ pub(crate) fn selfolder(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{documents, early_head, visual_body, wordtoken};
+    use super::{documents, visual_body, wordtoken};
     use crate::carchive::reader::{Reader, Stop};
-    use crate::test_support::carchive::{read_with, read_with_classes};
+    use crate::test_support::carchive::{declaration, read_with, read_with_classes};
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
 
@@ -1618,9 +1620,10 @@ mod tests {
         });
     }
 
-    fn document(bytes: &mut Vec<u8>, kind: u16, path: &str) {
-        push_fields(bytes, path);
-        push_fields(bytes, "ff fe ff 01 41 00 05 80 ff fe ff 01 42 00");
+    fn document(bytes: &mut Vec<u8>, kind: u16, handle: &str) {
+        push_fields(bytes, "ff fe ff 01 41 00");
+        push_fields(bytes, handle);
+        push_fields(bytes, "ff fe ff 01 42 00");
         bytes.extend(kind.to_le_bytes());
         push_fields(
             bytes,
@@ -1628,60 +1631,54 @@ mod tests {
         );
     }
 
-    /// `docs/formats/sldprt.md` §2.3: the head of a part that opens with its creation log.
+    /// `docs/formats/sldprt.md` §2.3: the head of a part that opens with its creation log. The
+    /// map of its stream starts at the index that the tags of the log state.
     #[test]
     fn an_early_part_head_ends_at_its_version_with_and_without_a_box() {
-        let head = |list: &str, rest: &str| {
-            let mut bytes = Vec::new();
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let head = |rest: &str| {
+            let mut bytes = declaration("moPart_c");
+            bytes.extend(1_u32.to_le_bytes());
+            bytes.extend(declaration("moHeader_c"));
+            bytes.extend(declaration("su_CStringArray"));
+            push_fields(&mut bytes, "01 00 ff fe ff 01 43 00 05 80 00 00");
+            bytes.extend(declaration("suObList"));
+            push_fields(&mut bytes, "01 00");
+            bytes.extend(declaration("moLogs_c"));
+            push_fields(&mut bytes, "01 00");
+            bytes.extend(declaration("moStamp_c"));
             push_fields(
                 &mut bytes,
-                "01 80 02 80 01 00 ff fe ff 01 43 00 02 80 00 00",
+                "00 00 u32:0 u32:9 ff fe ff 01 44 00 u32:3 ff fe ff 01 45 00 u32:10 u32:4 00 00 \
+                 u32:11",
             );
+            bytes.extend(declaration("moExtObject_c"));
+            bytes.extend(declaration("moCStringHandle_c"));
+            document(&mut bytes, 2, "10 80");
             push_fields(
                 &mut bytes,
-                "03 80 01 00 04 80 01 00 06 80 00 00 u32:0 u32:9",
-            );
-            push_fields(
-                &mut bytes,
-                "ff fe ff 01 44 00 u32:3 ff fe ff 01 45 00 u32:10 u32:4",
-            );
-            push_fields(&mut bytes, list);
-            push_fields(&mut bytes, "u32:11");
-            document(&mut bytes, 2, "07 80 05 80");
-            push_fields(
-                &mut bytes,
-                "u32:12 00*8 u32:7 00*18 u32:4 u32:8 03 80 00 00 00*4",
+                "u32:12 00*8 u32:7 00*18 u32:4 u32:8 08 80 00 00 00*4",
             );
             push_fields(&mut bytes, rest);
-            let len = bytes.len();
-            let classes = HashMap::from([
-                (1, "moHeader_c".into()),
-                (2, "su_CStringArray".into()),
-                (3, "suObList".into()),
-                (4, "moLogs_c".into()),
-                (5, "moCStringHandle_c".into()),
-                (6, "moStamp_c".into()),
-                (7, "moExtObject_c".into()),
-            ]);
-            read_with_classes(&bytes, classes, 8, Some(8000), |r| {
-                early_head(r).map(|version| (version, r.p == len))
-            })
+            let end = bytes.len();
+            let first = crate::archive::first_map_index(&bytes);
+            let mut r = Reader::new(&ctx, &bytes, 0, HashMap::new(), first, Some(8000));
+            assert!(r.ptr(Some(&["moPart_c"])).is_err());
+            let read = r.checkpoints.last();
+            read.is_some_and(|read| read.at == end && read.counter == 20)
         };
         let boxed = "00*4 u32:1 f64:1 f64:2 f64:3 f64:4 f64:5 f64:6 f64:7 f64:8 f64:9 f64:10 00*4";
-        assert_eq!(head("00 00", "u32:3100"), Ok((3100, true)));
-        assert_eq!(
-            head("00 00", &format!("{boxed} u32:8000")),
-            Ok((8000, true))
-        );
-        assert!(head("00 00", "00*4 u32:2 00*84 u32:8000").is_err());
+        assert!(head("u32:3100"));
+        assert!(head(&format!("{boxed} u32:8000")));
+        assert!(!head("00*4 u32:2 00*84 u32:8000"));
     }
 
     /// `docs/formats/sldprt.md` §2.3: a listed document is a part or an assembly.
     #[test]
     fn a_document_list_holds_parts_and_assemblies() {
         let read = |kind: u16| {
-            let mut bytes = vec![1, 0];
-            document(&mut bytes, kind, "07 80 05 80");
+            let mut bytes = vec![1, 0, 7, 0x80, 5, 0x80];
+            document(&mut bytes, kind, "05 80");
             let classes =
                 HashMap::from([(5, "moCStringHandle_c".into()), (7, "moExtObject_c".into())]);
             read_with_classes(&bytes, classes, 8, Some(7000), |r| {
