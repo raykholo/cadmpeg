@@ -2444,10 +2444,11 @@ not change it.
 The stored side of a whole circle that no other curve meets does not tell its inside
 from its outside: in one selection, circles with the tags `1` and `-1` both name the
 region around them. The reader takes the region inside for the tag `1` and the region
-outside for `-1`. Where an extrude lists such circles alone, and the stored bodies show
-as many regions as the queries name and differ only in regions along these circles, the
-regions of the stored bodies are the selection, and the reader records
-`sketch.region-result-assumed`.
+outside for `-1`. An arc that a query lists alone can also state the side on which the
+step used no region. Where queries of an extrude each list one curve, the stored bodies
+can show as many regions as the selection has, and differ from it only in regions on the
+other side of these curves. The regions of the stored bodies are then the selection, and
+the reader records `sketch.region-result-assumed`.
 
 A region query can list one edge whose source loops do not give the face: the
 edge lies on no closed loop or on several, its loop has ties, or its side lies

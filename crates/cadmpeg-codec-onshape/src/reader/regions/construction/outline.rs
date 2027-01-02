@@ -18,9 +18,9 @@ use crate::reader::features::{
     enabled, queries, region_query, sketch_axis, value, whole_sketch_region_query,
 };
 use crate::reader::regions::{
-    conic_ids, operation, same_region, state_face_edges, Recovery, BUDGET_LOSS,
+    conic_ids, interval_close, operation, same_region, state_face_edges, Recovery, BUDGET_LOSS,
 };
-use crate::reader::selection::{Axis, Profile, TrimmedRegion};
+use crate::reader::selection::{Axis, Profile, RingUse, TrimmedRegion};
 use crate::reader::sketch::{self, SketchFrame};
 use crate::reader::topology::{self, cross, sub, unit, vector};
 use crate::reader::{id, number, optional_rows, query, rows, text, Mapping};
@@ -804,19 +804,30 @@ pub(in crate::reader) fn profile(
     })
 }
 
-/// Whether a whole circle of `circles` is a ring of `region`.
-fn borders(region: &TrimmedRegion, circles: &BTreeSet<String>) -> bool {
-    std::iter::once(&region.outer)
-        .chain(&region.holes)
-        .any(|ring| match ring.as_slice() {
-            [only] => circles.contains(only.entity.as_str()),
-            _ => false,
-        })
+/// The uses of the curves `alone` on the boundary of `region`, each with its place on a hole.
+fn uses<'a>(
+    region: &'a TrimmedRegion,
+    alone: &'a BTreeSet<String>,
+) -> impl Iterator<Item = (bool, &'a RingUse)> {
+    std::iter::once((false, &region.outer))
+        .chain(region.holes.iter().map(|hole| (true, hole)))
+        .flat_map(|(hole, ring)| ring.iter().map(move |used| (hole, used)))
+        .filter(|(_, used)| alone.contains(used.entity.as_str()))
 }
 
-/// The profile of an extrude with the regions on the other side of circles that its queries list
-/// alone, where the stored bodies show those. The stored side of a whole circle does not tell
-/// its inside from its outside.
+/// Whether `first` and `second` lie on the two sides of one part of a curve of `alone`.
+fn opposite(first: &TrimmedRegion, second: &TrimmedRegion, alone: &BTreeSet<String>) -> bool {
+    uses(first, alone).any(|(inner, one)| {
+        uses(second, alone).any(|(outer, other)| {
+            one.entity == other.entity
+                && interval_close(one.interval, other.interval, true)
+                && (one.reversed != other.reversed || inner != outer)
+        })
+    })
+}
+
+/// The profile of an extrude with the regions on the other side of curves that its queries list
+/// alone, where the stored bodies show those.
 pub(in crate::reader) fn other_sides(
     feature: &Value,
     profile: &Profile,
@@ -832,7 +843,12 @@ pub(in crate::reader) fn other_sides(
         return Ok(None);
     }
     let named = Named::new(feature)?;
-    if named.beyond || named.whole || !regions.iter().any(|region| borders(region, &named.alone)) {
+    if named.beyond
+        || named.whole
+        || !regions
+            .iter()
+            .any(|region| uses(region, &named.alone).next().is_some())
+    {
         return Ok(None);
     }
     let (ordinal, _) = inputs
@@ -846,21 +862,23 @@ pub(in crate::reader) fn other_sides(
         .regions
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
-    let net = Net::of(solved, &[], &mut recovery)?;
-    net.require_plain()?;
-    net.require_clear_ends(&mut recovery)?;
-    let shown = changed(
-        feature,
-        ordinal,
-        &net,
-        &plane,
-        &BTreeSet::new(),
-        inputs,
-        &mut recovery,
-    )?
-    .into_iter()
-    .map(|face| net.region(face, &mut recovery))
-    .collect::<Mapping<Vec<_>>>()?;
+    let shown = recovery.attempt(|recovery| {
+        let net = Net::of(solved, &[], recovery)?;
+        net.require_plain()?;
+        net.require_clear_ends(recovery)?;
+        changed(
+            feature,
+            ordinal,
+            &net,
+            &plane,
+            &BTreeSet::new(),
+            inputs,
+            recovery,
+        )?
+        .into_iter()
+        .map(|face| net.region(face, recovery))
+        .collect::<Mapping<Vec<_>>>()
+    })?;
     let conic = conic_ids(&sketches, sketch);
     let missing = |from: &[TrimmedRegion], list: &[TrimmedRegion]| -> Vec<TrimmedRegion> {
         from.iter()
@@ -872,17 +890,21 @@ pub(in crate::reader) fn other_sides(
     if new.is_empty()
         || gone.len() != new.len()
         || shown.len() != regions.len()
-        || !gone
-            .iter()
-            .chain(&new)
-            .all(|region| borders(region, &named.alone))
+        || !gone.iter().all(|region| {
+            new.iter()
+                .any(|other| opposite(region, other, &named.alone))
+        })
+        || !new.iter().all(|region| {
+            gone.iter()
+                .any(|other| opposite(region, other, &named.alone))
+        })
     {
         return Ok(None);
     }
     inputs.sampling_report.borrow_mut().push_coded(
         sketch.as_str(),
         crate::loss::OnshapeLossCode::RegionResultAssumed,
-        "a sketch-region query lists one whole circle, whose stored side does not tell its inside from its outside; the stored bodies after the feature show the region on the other side",
+        "a sketch-region query lists one curve, and the stored bodies after the feature show the region on the other side of it",
     );
     Ok(Some(Profile::Regions {
         sketch: sketch.clone(),

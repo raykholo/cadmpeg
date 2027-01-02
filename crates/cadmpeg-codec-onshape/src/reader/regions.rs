@@ -103,6 +103,17 @@ impl Recovery {
         self.budget.exhausted
     }
 
+    /// Runs `read` on a quarter of the work that is left. A reading that needs more fails, and
+    /// leaves the rest of the work to the selections after it.
+    fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Mapping<T>) -> Mapping<T> {
+        let share = self.budget.work / 4;
+        let mut own = Self::default();
+        own.budget.work = share;
+        let result = read(&mut own);
+        self.budget.work -= share - own.budget.work;
+        result
+    }
+
     pub(super) fn check(&self) -> Mapping<()> {
         if self.exhausted() {
             Err(BUDGET_LOSS.into())
@@ -999,7 +1010,8 @@ pub(super) fn outline(feature: &Value, inputs: &topology::Inputs<'_>) -> Mapping
     construction::outline_profile(feature, inputs)
 }
 
-/// `profile`, or the regions on the other side of whole circles where the stored bodies show them.
+/// `profile`, or the regions on the other side of curves that a query lists alone, where the
+/// stored bodies show them.
 pub(super) fn sided(feature: &Value, profile: Profile, inputs: &topology::Inputs<'_>) -> Profile {
     match construction::other_sides(feature, &profile, inputs) {
         Ok(Some(shown)) => shown,

@@ -299,6 +299,55 @@ fn a_whole_circle_picked_alone_takes_the_side_that_the_bodies_show() {
     }
 }
 
+#[test]
+fn a_line_picked_alone_takes_the_side_that_the_bodies_show() {
+    let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
+    for (case, [left, right], turned) in [
+        ("left", [3.0, 0.0], false),
+        ("right", [0.0, 3.0], true),
+        // One query names one region, so the bodies do not show its side.
+        ("both", [3.0, 3.0], false),
+        ("against", [0.0, -2.0], false),
+    ] {
+        let state = slabs(&[(0.0, 20.0, -5.0), (0.0, 12.0, left), (12.0, 20.0, right)]);
+        let bytes = edit(
+            &bundle("extrude", "ADD", Some(&plate), &state),
+            |path, value| {
+                if path.ends_with("/features.json") {
+                    let line = json!({"entityType":"EDGE","historyType":"CREATION",
+                        "queryType":"IMPRINT","operationId":[format!("{SKETCH}.imprint")],
+                        "derivedFrom":curve("across")});
+                    let region = json!({"entityType":"FACE","historyType":"CREATION",
+                        "queryType":"IMPRINT","operationId":[format!("{SKETCH}.imprint")],
+                        "disambiguationData":[{"disambiguationType":"TOPOLOGY",
+                            "entities":[[line,1]]}]});
+                    value["features"][1]["parameters"][2]["queries"][0]["queryString"] =
+                        json!(query_string(&region));
+                }
+            },
+        );
+        let result = decode(&bytes);
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::RegionResultAssumed.matches(loss));
+        assert_eq!(charged, turned, "{case}: {losses:?}");
+        let operation = design_operation(result.ir(), "raised-plate");
+        let picks = operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap();
+        assert_eq!(picks.len(), 1, "{case}");
+        let outer = picks[0]["target"]["value"]["region"]["outer"]
+            .as_array()
+            .unwrap();
+        let across = outer
+            .iter()
+            .find(|used| used["entity"].as_str().unwrap().ends_with("/across"))
+            .unwrap();
+        assert_eq!(across["reversed"], json!(turned), "{case}: {outer:?}");
+    }
+}
+
 /// Whether the pick reads as `expected` regions from the stored bodies, or refuses.
 fn assert_regions(
     bytes: &[u8],
