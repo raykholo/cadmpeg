@@ -108,9 +108,12 @@ fn the_chains_of_a_sketch_can_follow_a_lead_of_three_words() {
     };
     assert_eq!(found([1, 0, 0, 3, 3], 1), Some((20, 3)));
     assert_eq!(found([1, 0, 0, 2, 1], 1), Some((20, 1)));
+    // Chains can share a group number, so there can be more of them than the next free number.
+    assert_eq!(found([1, 0, 0, 2, 3], 1), Some((20, 3)));
     for (words, class) in [
         ([1, 0, 0, 3, 3], 2),
-        ([1, 0, 0, 2, 3], 1),
+        ([1, 0, 0, 0, 3], 1),
+        ([1, 0, 0, 3, 4096], 1),
         ([1, 0, 0, 3, 0], 1),
         ([1, 0, 7, 3, 3], 1),
         ([2, 0, 0, 3, 3], 1),

@@ -4,7 +4,8 @@
 use crate::carchive::reader::{Ptr, Reader, Stop, V};
 use crate::carchive::reader::{WalkedEntry, WalkedForm, WalkedOffset, WalkedRow};
 use crate::carchive::rules::sketch::{
-    bound_member, core, direction_after_two_words, linpatt, offset_dimension, polygon, slot, Rel,
+    bound_member, core, direction_after_two_words, linpatt, next_dimension_group_at,
+    offset_dimension, polygon, slot, splinetangency, Rel,
 };
 use crate::test_support::carchive::read_with_classes;
 use cadmpeg_test_support::bytes::push_fields;
@@ -278,4 +279,62 @@ fn the_values_of_a_pattern_direction_end_at_the_count_dimension() {
     assert!(doubled(8, 0.1, dimension));
     // Without a count dimension behind either reading, the zero bytes alone decide.
     assert!(doubled(4, 0.125, "00*3 02 00 00*4"));
+}
+
+/// A placeholder handle of a linear pattern ends with i32 `-1` in a file below `swVersion` 7000,
+/// and no u32 `0` follows it.
+#[test]
+fn an_early_linear_entry_reads_its_placeholder_handles() {
+    let mut bytes = words(&[12, 0, 14, 0, 0, 0, 0, 2, 7, 0, 0, 0, 1]);
+    for value in [0.6_f64, 0.8, 0.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    push_fields(
+        &mut bytes,
+        "01 80 7f 77 i32:-2 i32:-1 01 80 7f 77 i32:-2 i32:-1 00*2 00*8 00*2 f64:0.25 u16:1",
+    );
+    let known = HashMap::from([(1, "sgLineHandle".into()), (2, "sgPointHandle".into())]);
+    let left = |version| {
+        read_with_classes(&bytes, known.clone(), 3, Some(version), |reader| {
+            linpatt(reader, 5).map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(6000), Ok(0));
+    assert!(left(VERSION).is_err());
+}
+
+/// A tangency control of a file below `swVersion` 7000 writes no u32 behind each i32 `-1`.
+#[test]
+fn an_early_tangency_control_writes_no_words_behind_its_references() {
+    let left = |version: u32, gap: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!("05 00 00*2 ff*4 {gap} 03 00 ff*4 {gap} f64:1 f64:2 f64:3 f64:4 f64:5 f64:6"),
+        );
+        read_with_classes(&bytes, HashMap::new(), 9, Some(version), |reader| {
+            splinetangency(reader).map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(6000, ""), Ok(0));
+    assert_eq!(left(VERSION, "00*4"), Ok(0));
+    assert!(left(VERSION, "").is_err());
+}
+
+/// The count of the next dimension group and its first dimension end the last dimension of a group.
+#[test]
+fn a_dimension_group_starts_with_its_count_and_a_dimension() {
+    let starts = |fields: &str| {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, fields);
+        bytes.extend_from_slice(&[0; 32]);
+        let known = HashMap::from([(1, "sgPntPntDist".into()), (2, "sgPointHandle".into())]);
+        read_with_classes(&bytes, known, 9, Some(5000), |reader| {
+            next_dimension_group_at(reader, 0)
+        })
+    };
+    assert_eq!(starts("u16:15 01 80"), Ok(true));
+    assert_eq!(starts("u16:0 u16:15 01 80"), Ok(true));
+    assert_eq!(starts("u16:15 02 80"), Ok(false));
+    assert_eq!(starts("u16:5000 01 80"), Ok(false));
 }

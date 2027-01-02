@@ -1805,18 +1805,21 @@ pub(crate) fn helper_word(r: &Reader<'_>, at: usize) -> bool {
 
 fn polygon_h(r: &mut Reader<'_>) -> Res<Ptr> {
     let x = r.ptr(None)?;
-    if !is_placeholder(&x) {
-        return Ok(x);
+    if is_placeholder(&x) {
+        placeholder_end(r, "polygon placeholder u32 0")?;
     }
-    if !handle_word(r) && r.pu32(r.p).is_ok_and(|word| word == PLACEHOLDER_WORD) {
-        // A polygon's placeholder handle writes the u32 after its i32 in every save version, so in a
-        // file below `swVersion` 7000 the handle's six bytes end before that word and no zero bytes
-        // follow it.
-        r.u32()?;
-        return Ok(x);
-    }
-    r.expect_zeros(4, "polygon placeholder u32 0")?;
     Ok(x)
+}
+
+/// Reads what follows a placeholder handle of a polygon or pattern entry. Such a handle writes the
+/// u32 after its i32 in every save version, so in a file below `swVersion` 7000 the handle's six
+/// bytes end before that word and no zero bytes follow it.
+fn placeholder_end(r: &mut Reader<'_>, zeros: &str) -> Res<()> {
+    if !handle_word(r) && r.pu32(r.p).is_ok_and(|word| word == PLACEHOLDER_WORD) {
+        r.u32()?;
+        return Ok(());
+    }
+    r.expect_zeros(4, zeros)
 }
 
 /// The slot of the record that the handle `handle` names; `None` for a placeholder.
@@ -1935,7 +1938,7 @@ fn linpatt(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
     for _ in 0..2 {
         let h = r.ptr(None)?;
         if is_placeholder(&h) {
-            r.expect_zeros(4, "linear pattern u32 0")?;
+            placeholder_end(r, "linear pattern u32 0")?;
         } else if h.class() == Some("sgLineHandle") {
             line = line.or_else(|| handle_slot(&h));
         }
@@ -2739,7 +2742,7 @@ fn chains_behind_lead(reader: &Reader<'_>, base: usize) -> Res<Option<(usize, u3
         return Ok(None);
     }
     let (next, count) = (reader.pu32(next_at)?, reader.pu32(count_at)?);
-    Ok((0 < count && count <= next && next < LIMIT).then_some((first, count)))
+    Ok(((1..LIMIT).contains(&count) && (1..LIMIT).contains(&next)).then_some((first, count)))
 }
 
 pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
@@ -2817,7 +2820,13 @@ pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
                 .is_some_and(|p| reader.eq(p, &[3, 0, 0, 0]) || reader.eq(p, &[7, 0, 0, 0]))
         {
             reader.skip(at_off(zeros_, 8, "sketch tail skip")?);
-        } else if 0 < n2 && n2 <= a2 && a2 < 4096 && objat(reader, after_8) {
+        } else if 0 < n2
+            && a2 < 4096
+            && ((n2 <= a2 && objat(reader, after_8))
+                || (0 < a2 && n2 < 4096 && isclass(reader, after_8, SKETCH_CHAIN)?))
+        {
+            // The count is the second word: chains can share the number of their group, so there can
+            // be more chains than the first word, which is the next free number.
             reader.skip(at_off(zeros_, 8, "sketch tail skip")?);
             for _ in 0..n2 {
                 reader.ptr(None)?;
@@ -5304,10 +5313,16 @@ fn spline_control(
     let point = super::feature::short_or_long_ref(r)?;
     let slot = r.u16()?;
     r.expect_bytes(&[0xff; 4], head)?;
-    r.u32()?;
+    // Like a handle, each i32 `-1` has no u32 behind it below `swVersion` 7000.
+    let bare = !handle_word(r) && off(r.p, 2).is_some_and(|at| r.ffs(at, 4));
+    if !bare {
+        r.u32()?;
+    }
     let index = r.u16()?;
     r.expect_bytes(&[0xff; 4], index_head)?;
-    r.u32()?;
+    if !bare {
+        r.u32()?;
+    }
     let values = f64s(r, values)?;
     Ok(V::map([
         ("point", V::from(point)),
@@ -5496,6 +5511,28 @@ fn handles_before_short_tail(r: &Reader<'_>) -> Option<(usize, usize)> {
 /// The dimensions that write no bytes after their operands below `swVersion` 7000.
 const ENDS_AT_OPERANDS_BEFORE_7000: [&str; 2] = ["sgCircleDim", "sgSplineTanMagnitudeDim"];
 
+/// Whether the next dimension group of a sketch starts at `at`: an optional empty group (u16 `0`),
+/// then a u16 count and a dimension.
+fn next_dimension_group_at(r: &Reader<'_>, at: usize) -> Res<bool> {
+    const LARGEST: u16 = 4095;
+    for lead in [0_usize, 2] {
+        let (Some(count_at), Some(first)) = (
+            off(at, lead),
+            off(at, lead).and_then(|count_at| off(count_at, 2)),
+        ) else {
+            continue;
+        };
+        if r.zeros(at, lead)
+            && r.pu16(count_at)
+                .is_ok_and(|count| (1..=LARGEST).contains(&count))
+            && isdim(r, first)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
     let class = r.last_class();
     r.expect_zeros(4, "dim u32 0")?;
@@ -5514,7 +5551,9 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
         && class
             .as_deref()
             .is_some_and(|class| ENDS_AT_OPERANDS_BEFORE_7000.contains(&class))
-        && (isdim(r, r.p)? || (r.st.sk.dimlast() && okat(r, r.p)?))
+        && (isdim(r, r.p)?
+            || (r.st.sk.dimlast() && okat(r, r.p)?)
+            || next_dimension_group_at(r, r.p)?)
     {
         return Ok(V::from(p));
     }
