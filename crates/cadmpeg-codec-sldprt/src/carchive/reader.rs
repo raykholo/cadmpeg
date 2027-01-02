@@ -883,7 +883,7 @@ impl WalkedSketch {
 }
 
 /// A dimension of a sketch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkedDimension {
     /// Where the object starts and ends.
     pub(crate) at: usize,
@@ -891,6 +891,8 @@ pub(crate) struct WalkedDimension {
     pub(crate) class: String,
     /// The name of its parameter.
     pub(crate) name: String,
+    /// The value of its parameter, in metres or in radians.
+    pub(crate) value: Option<f64>,
     /// The relation code of what the parameter measures.
     pub(crate) measure: Option<u32>,
     /// Whether the sketch applies the dimension.
@@ -1587,6 +1589,8 @@ pub(crate) struct Reader<'b> {
     /// The file's `swVersion`.
     pub(crate) ver: Option<u32>,
     pub(crate) compact_base_body: bool,
+    /// Where the operands of the dimension read last end.
+    pub(crate) operands_end: Option<usize>,
     pub(crate) st: super::rules::State,
     pub(crate) parameters: Vec<ParameterRecord>,
     pub(crate) mates: Vec<V>,
@@ -1915,6 +1919,7 @@ snapshot_fields! {
         counter: u32,
         ver: Option<u32>,
         compact_base_body: bool,
+        operands_end: Option<usize>,
         favflag: Option<usize>,
         depth: usize,
         handle_value: Option<f64>,
@@ -2065,6 +2070,7 @@ impl<'b> Reader<'b> {
             trace: Vec::new(),
             ver,
             compact_base_body: false,
+            operands_end: None,
             st: super::rules::State::default(),
             parameters: Vec::new(),
             mates: Vec::new(),
@@ -3503,6 +3509,7 @@ impl<'b> Reader<'b> {
             end: self.p,
             class: class.to_owned(),
             name: name.clone(),
+            value: parameter.get("value").as_f64(),
             measure: word("measure"),
             applied: applied(parameter),
             sides: self.dimension_sides(start).filter(|_| operands.len() == 2),
@@ -3510,12 +3517,22 @@ impl<'b> Reader<'b> {
         })
     }
 
-    /// The two words after the last handle of the dimension that starts at `start`.
+    /// Keep that the operands of the dimension being read end at the position.
+    pub(crate) fn note_operands_end(&mut self) {
+        self.operands_end = Some(self.p);
+    }
+
+    /// Where the operands of the dimension that starts at `start` end, where `len` bytes of the
+    /// dimension follow them.
+    fn after_operands(&self, start: usize, len: usize) -> Option<usize> {
+        let after = self.operands_end.filter(|after| *after >= start)?;
+        (after.checked_add(len)? <= self.p).then_some(after)
+    }
+
+    /// The two words after the operands of the dimension that starts at `start`.
     fn dimension_sides(&self, start: usize) -> Option<[u16; 2]> {
-        let read = self.trace.iter().rev();
-        let mut read = read.take_while(|object| object.at >= start);
-        let last = read.find(|object| object.class.ends_with(HANDLE_SUFFIX))?;
-        let first = *self.ends.get(&last.at)?;
+        const WORDS_LEN: usize = 3 * size_of::<u16>();
+        let first = self.after_operands(start, WORDS_LEN)?;
         let second = first.checked_add(size_of::<u16>())?;
         let third = second.checked_add(size_of::<u16>())?;
         let word = |at| self.pu16(at).ok().filter(|word| SIDES.contains(word));

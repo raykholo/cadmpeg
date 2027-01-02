@@ -5278,6 +5278,7 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
     } else {
         r.obj(None)?
     };
+    r.note_operands_end();
     if !handle_word(r)
         && class.as_deref() == Some("sgCircleDim")
         && (isdim(r, r.p)? || (r.st.sk.dimlast() && okat(r, r.p)?))
@@ -5289,6 +5290,7 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
             for _ in 0..handles {
                 r.ptr(None)?;
             }
+            r.note_operands_end();
             if r.p != end {
                 return Err(bad(format!("dimension handles end at +{}", r.p)));
             }

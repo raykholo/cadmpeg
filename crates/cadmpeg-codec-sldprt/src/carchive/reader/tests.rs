@@ -1037,29 +1037,30 @@ fn a_loop_component_names_its_face_and_the_faces_around_it() {
     }
 }
 
+/// `docs/formats/sldprt.md`, "Sketch objects": the three side words stand after the operands of
+/// the dimension, and inside it.
 #[test]
-fn the_sides_of_a_distance_follow_its_last_handle() {
-    const HANDLES: [usize; 2] = [4, 16];
-    const END: usize = 28;
+fn the_sides_of_a_distance_follow_its_operands() {
+    const START: usize = 4;
+    const OPERANDS_END: usize = 28;
+    const WORDS_END: usize = OPERANDS_END + 6;
     for (words, expected) in [
         ([1_u16, 2, 1], Some([1, 2])),
         ([3, 1, 1], Some([3, 1])),
         ([0, 2, 1], None),
         ([1, 4, 1], None),
     ] {
-        let mut bytes = vec![0; END];
+        let mut bytes = vec![0; OPERANDS_END];
         bytes.extend(words.iter().flat_map(|word| word.to_le_bytes()));
         crate::test_support::carchive::read_with(&bytes, None, |reader| {
-            assert_eq!(reader.dimension_sides(0), None);
-            for at in HANDLES {
-                reader.trace.push(Trace {
-                    class: "sgArcHandle".into(),
-                    body: at + 2,
-                    at,
-                });
-                reader.ends.insert(at, at + 12);
-            }
-            assert_eq!(reader.dimension_sides(0), expected);
+            reader.p = WORDS_END;
+            assert_eq!(reader.dimension_sides(START), None);
+            reader.operands_end = Some(OPERANDS_END);
+            assert_eq!(reader.dimension_sides(START), expected);
+            // The operands of an earlier dimension, and words past the end of this one.
+            assert_eq!(reader.dimension_sides(OPERANDS_END + 1), None);
+            reader.p = WORDS_END - 1;
+            assert_eq!(reader.dimension_sides(START), None);
         });
     }
 }
