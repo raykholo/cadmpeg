@@ -338,3 +338,33 @@ fn a_dimension_group_starts_with_its_count_and_a_dimension() {
     assert_eq!(starts("u16:15 02 80"), Ok(false));
     assert_eq!(starts("u16:5000 01 80"), Ok(false));
 }
+
+/// Before `swVersion` 7000 the two handles of a pattern's member relation are four bytes shorter.
+#[test]
+fn a_pattern_ends_before_its_member_relations_of_either_length() {
+    let follow = |version: u32, word: &str| {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, "u16:2");
+        for slot in [4, 5] {
+            push_fields(
+                &mut bytes,
+                &format!(
+                    "00*8 ff*4 00*14 u32:57 u16:2 00*6 fe ff 00 00 01 80 u16:{slot} ff*4 {word} \
+                     01 80 u16:8 ff*4 {word} 00*6 u16:0 ff*8 00*24 u16:35 u16:1 00*16"
+                ),
+            );
+        }
+        let classes = std::collections::HashMap::from([(1, "sgLineHandle".into())]);
+        crate::test_support::carchive::read_with_classes(
+            &bytes,
+            classes,
+            9,
+            Some(version),
+            |reader| super::super::pattern_relations_follow(reader),
+        )
+    };
+    assert!(follow(6000, ""));
+    assert!(follow(8000, "00*4"));
+    assert!(!follow(6000, "00*4"));
+    assert!(!follow(8000, ""));
+}

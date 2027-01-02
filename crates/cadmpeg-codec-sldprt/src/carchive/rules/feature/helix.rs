@@ -62,9 +62,24 @@ pub(super) fn helix_flag(reader: &mut Reader<'_>) -> Res<u32> {
 /// bytes and an f64.
 const HELIX_FLAGS_LEAD: usize = 14;
 
+/// Skips the u16 `0` before the count of a helix's identity hops. An early file writes the count at
+/// once.
+fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<()> {
+    let counted = !reader.zeros(reader.p, 2)
+        && reader
+            .p
+            .checked_add(2)
+            .is_some_and(|at| super::objat(reader, at));
+    if counted && super::before_named_string(reader) {
+        return Ok(());
+    }
+    reader.expect_bytes(&[0, 0], "helix u16 0")?;
+    Ok(())
+}
+
 pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
     let count = feature(reader, "moHelix_c")?;
-    reader.expect_bytes(&[0, 0], "helix u16 0")?;
+    helix_hops_lead(reader)?;
     let found = reader.u16()?;
     ptrs(reader, usize::from(found))?;
     let mut length = 142_usize;
@@ -126,8 +141,23 @@ pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{helix_table, HELIX_RECORD_HEAD, HELIX_TABLE_MARK};
-    use crate::test_support::carchive::read_with;
+    use super::{helix_hops_lead, helix_table, HELIX_RECORD_HEAD, HELIX_TABLE_MARK};
+    use crate::test_support::carchive::{read_with, read_with_classes};
+
+    #[test]
+    fn the_hop_count_of_an_early_helix_has_no_zero_word_before_it() {
+        let lead = |version: u32, bytes: &[u8]| {
+            let classes = std::collections::HashMap::from([(1, "moWireEdgeIdRep_c".into())]);
+            read_with_classes(bytes, classes, 9, Some(version), |reader| {
+                helix_hops_lead(reader).ok().map(|()| reader.p)
+            })
+        };
+        let counted = [1, 0, 1, 0x80, 7, 7, 7, 7, 7, 7];
+        assert_eq!(lead(5000, &counted), Some(0));
+        assert_eq!(lead(12_000, &counted), None);
+        assert_eq!(lead(5000, &[0, 0, 1, 0, 1, 0x80, 7, 7, 7, 7]), Some(2));
+        assert_eq!(lead(5000, &[0, 0, 0, 0, 9, 9, 9, 9]), Some(2));
+    }
 
     #[test]
     fn helix_table_keeps_range_record_values() {

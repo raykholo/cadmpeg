@@ -1057,11 +1057,13 @@ fn cirpattern_end_at(r: &Reader<'_>, at: usize) -> Res<bool> {
 }
 
 /// Where the flag bytes of a circular pattern's end, each `0` or `1`, stop at `at` before the next
-/// object.
+/// object or at the end of the stream.
 fn flags_end(r: &Reader<'_>, at: usize) -> Option<usize> {
     (CIRPATTERN_FLAGS_MIN..=CIRPATTERN_FLAGS_MAX)
         .filter_map(|len| Some((len, at.checked_add(len)?)))
-        .find(|&(len, end)| r.slice(at, len).iter().all(|&byte| byte <= 1) && objat(r, end))
+        .find(|&(len, end)| {
+            r.slice(at, len).iter().all(|&byte| byte <= 1) && (end == r.len() || objat(r, end))
+        })
         .map(|(_, end)| end)
 }
 
@@ -1093,6 +1095,18 @@ mod tests {
         assert_eq!(end(&[1, 0, 0, 0, 0, 0, 0, 0, 0]), Some(9));
         assert_eq!(end(&[1, 0, 0, 0, 0, 0, 2, 0, 0]), None);
         assert_eq!(end(&[1, 0, 0]), None);
+    }
+
+    /// The stream can end behind the flag bytes.
+    #[test]
+    fn the_flag_bytes_of_a_circular_pattern_can_end_the_stream() {
+        let end = |flags: &[u8]| {
+            let ctx = service_decode_context();
+            flags_end(&Reader::new(&ctx, flags, 0, HashMap::new(), 2, None), 0)
+        };
+        assert_eq!(end(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some(13));
+        assert_eq!(end(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3]), None);
+        assert_eq!(end(&[0; 17]), None);
     }
 
     /// `docs/formats/sldprt.md`, feature patterns: the block before the fourth `suObList`.

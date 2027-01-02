@@ -67,10 +67,39 @@ fn pattern_handle_at(reader: &Reader<'_>, at: usize) -> bool {
     let Some(zero_tail) = cell.checked_add(handle_cell::ZERO_TAIL) else {
         return false;
     };
-    known_handle_at(reader, at) && reader.eq(sentinel, &[0xff; 4]) && reader.zeros(zero_tail, 4)
+    known_handle_at(reader, at)
+        && reader.eq(sentinel, &[0xff; 4])
+        && (!handle_word(reader) || reader.zeros(zero_tail, 4))
+}
+
+/// How many bytes shorter the two handle cells of a pattern's member relation are in a file whose
+/// handles write no u32 after their i32.
+const PATTERN_MEMBER_NARROW: usize = 8;
+
+/// The length of a pattern's member relation.
+fn pattern_member_len(reader: &Reader<'_>) -> usize {
+    if handle_word(reader) {
+        pattern_member::LEN
+    } else {
+        pattern_member::LEN - PATTERN_MEMBER_NARROW
+    }
 }
 
 fn pattern_member_at(reader: &Reader<'_>, at: usize) -> bool {
+    let (second_cell, narrow) = if handle_word(reader) {
+        (pattern_member::SECOND_HANDLE, 0)
+    } else {
+        (
+            pattern_member::SECOND_HANDLE - PATTERN_MEMBER_NARROW / 2,
+            PATTERN_MEMBER_NARROW,
+        )
+    };
+    let behind = |field: usize| {
+        field
+            .checked_sub(narrow)
+            .and_then(|delta| at.checked_add(delta))
+    };
+    let len = pattern_member_len(reader);
     let Some(head) = at.checked_add(pattern_member::HEAD) else {
         return false;
     };
@@ -97,16 +126,16 @@ fn pattern_member_at(reader: &Reader<'_>, at: usize) -> bool {
     let Some(first_handle) = at.checked_add(pattern_member::FIRST_HANDLE) else {
         return false;
     };
-    let Some(second_handle) = at.checked_add(pattern_member::SECOND_HANDLE) else {
+    let Some(second_handle) = at.checked_add(second_cell) else {
         return false;
     };
-    let Some(operand_zeros) = at.checked_add(pattern_member::OPERAND_ZEROS) else {
+    let Some(operand_zeros) = behind(pattern_member::OPERAND_ZEROS) else {
         return false;
     };
-    let Some(operand_ff) = at.checked_add(pattern_member::OPERAND_FF) else {
+    let Some(operand_ff) = behind(pattern_member::OPERAND_FF) else {
         return false;
     };
-    let Some(tail_zeros) = at.checked_add(pattern_member::TAIL_ZEROS) else {
+    let Some(tail_zeros) = behind(pattern_member::TAIL_ZEROS) else {
         return false;
     };
     reader.zeros(at, pattern_member::MINUS_ONE)
@@ -118,7 +147,7 @@ fn pattern_member_at(reader: &Reader<'_>, at: usize) -> bool {
         && reader.zeros(operand_zeros, 6)
         && reader.eq(operand_ff, &[0xff; 8])
         && reader.zeros(tail_zeros, 24)
-        && reader.slice(at, pattern_member::LEN).len() == pattern_member::LEN
+        && reader.slice(at, len).len() == len
 }
 
 fn pattern_relations_follow(reader: &Reader<'_>) -> bool {
@@ -138,7 +167,7 @@ fn pattern_relations_follow(reader: &Reader<'_>) -> bool {
         if !pattern_member_at(reader, at) {
             return false;
         }
-        let Some(next) = at.checked_add(pattern_member::LEN) else {
+        let Some(next) = at.checked_add(pattern_member_len(reader)) else {
             return false;
         };
         at = next;
