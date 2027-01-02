@@ -1331,6 +1331,7 @@ impl<'a> Builder<'a> {
             implicit_outer_bounds: FastMap::default(),
             seam_rings: FastMap::default(),
             placed_spheres: FastMap::default(),
+            profile_parts: FastMap::default(),
             collapsed_curveless_coedges: BTreeSet::new(),
             zero_area_faces: BTreeSet::new(),
             omitted_prototype_bodies: FastSet::default(),
@@ -1486,6 +1487,7 @@ impl<'a> Builder<'a> {
                 .seam_rings_parallel(self.context, workers, &support_feet)?;
         self.tables.zero_area_faces = self.tables.find_zero_area_faces();
         self.tables.placed_spheres = sphere_frame::placed_spheres(&self.tables);
+        self.tables.profile_parts = sphere_frame::profile_parts(&self.tables);
         Ok(())
     }
 
@@ -5408,7 +5410,9 @@ impl Builder<'_> {
             }
             if let Some(placed) = self.tables.placed_spheres.get(surface) {
                 unstated_sides += usize::from(!placed.states_side);
-            } else if sphere_frame::bounds_closed_profile(&self.tables, procedural) {
+            } else if !self.tables.profile_parts.contains_key(surface)
+                && sphere_frame::bounds_closed_profile(&self.tables, procedural)
+            {
                 whole_profiles += 1;
             }
         }

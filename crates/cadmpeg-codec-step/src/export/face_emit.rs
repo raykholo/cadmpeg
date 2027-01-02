@@ -30,7 +30,7 @@ use super::closed_surfaces::spindle::Spindle;
 use super::edge_split;
 use super::implicit_outer::{self, OuterBound};
 use super::pcurves;
-use super::sphere_frame::PlacedSphere;
+use super::sphere_frame::{self, PlacedSphere};
 use super::{
     single_vertex, will_emit_procedural_curve, will_emit_procedural_surface, FastMap, FastSet,
     PcurveEnds, PcurveUse, SeamRing, WrittenAnalyticSurface, WrittenSurface,
@@ -153,6 +153,9 @@ pub(crate) struct ModelTables<'a> {
     pub(super) seam_rings: FastMap<&'a str, SeamRing<'a>>,
     /// The spheres written in a frame of their own, by surface.
     pub(super) placed_spheres: FastMap<&'a str, PlacedSphere>,
+    /// The part of its closed profile that a revolution is written about, by
+    /// surface.
+    pub(super) profile_parts: FastMap<&'a str, [f64; 2]>,
     pub(super) collapsed_curveless_coedges: BTreeSet<&'a str>,
     pub(super) zero_area_faces: BTreeSet<&'a str>,
     pub(super) omitted_prototype_bodies: FastSet<BodyId>,
@@ -160,6 +163,14 @@ pub(crate) struct ModelTables<'a> {
 }
 
 impl<'a> ModelTables<'a> {
+    /// Whether `surface` is revolved about a part of its profile whose written
+    /// parameter is not the stored one.
+    pub(super) fn shifts_profile(&self, surface: &str) -> bool {
+        self.profile_parts
+            .get(surface)
+            .is_some_and(|&[start, _]| sphere_frame::shifts(start))
+    }
+
     /// The heights and section start of the net that writes the elliptical
     /// cone `cone` exactly, over the faces that use it.
     ///
@@ -1930,6 +1941,13 @@ fn emit_edge_curve_with<'a, S: EmitStore<'a>>(
             s.record_elliptical_cone_net_pcurve(pcurve_id);
         } else if s.tables().placed_spheres.contains_key(surface_id) {
             s.record_placed_sphere_pcurve(pcurve_id);
+        } else if s.tables().shifts_profile(surface_id) {
+            s.loss(
+                StepLossCode::PcurveCarrierUnwritable,
+                format!(
+                    "face {face_id} pcurve {pcurve_id} was omitted because its surface is revolved about a part of its profile that does not start at the profile's zero parameter"
+                ),
+            );
         } else if s.surface_chart(surface_id).is_some() {
             s.loss(
                 StepLossCode::PcurveCarrierUnwritable,
@@ -2032,6 +2050,10 @@ fn emit_pcurve_with<'a, S: EmitStore<'a>>(
     // A sphere written in a frame of its own has other parameters than the
     // stored surface.
     if s.tables().placed_spheres.contains_key(surface_id) {
+        return None;
+    }
+    // A trimmed profile runs on its local parameter, from zero at its start.
+    if s.tables().shifts_profile(surface_id) {
         return None;
     }
     let range = if let Some(&precomputed) = s
@@ -2180,7 +2202,8 @@ pub(super) fn emit_surface_with<'a, S: EmitStore<'a>>(
         }
         let emitted = procedural.and_then(|(id, definition)| {
             let mark = s.emitter().non_finite_mark();
-            let reference = emit_procedural_surface_with(s, solved, definition);
+            let part = s.tables().profile_parts.get(surface_id).copied();
+            let reference = emit_procedural_surface_with(s, solved, definition, part);
             if s.emitter().take_non_finite_since(mark) {
                 s.record_non_finite_construction(id);
                 return None;
@@ -2311,7 +2334,7 @@ pub(super) fn emit_spindle_surface_with<'a, S: EmitStore<'a>>(
     let def = ProceduralSurfaceDefinition::DegenerateTorus {
         select_outer: spindle.outer(),
     };
-    let reference = emit_procedural_surface_with(s, Some(solved), &def)?;
+    let reference = emit_procedural_surface_with(s, Some(solved), &def, None)?;
     s.insert_surface(
         surface_id,
         WrittenSurface {
@@ -2327,10 +2350,13 @@ pub(super) fn emit_spindle_surface_with<'a, S: EmitStore<'a>>(
     Some(reference)
 }
 
+/// Write the construction `definition`. `profile_part` is the interval of a
+/// closed profile that a revolution turns, where it turns only a part.
 pub(super) fn emit_procedural_surface_with<'a, S: EmitStore<'a>>(
     s: &mut S,
     solved: Option<&'a SolvedSurfaceGeometry>,
     definition: &ProceduralSurfaceDefinition,
+    profile_part: Option<[f64; 2]>,
 ) -> Option<Ref> {
     if !will_emit_procedural_surface(solved, definition) {
         return None;
@@ -2375,6 +2401,7 @@ pub(super) fn emit_procedural_surface_with<'a, S: EmitStore<'a>>(
                 s,
                 solved,
                 &ProceduralSurfaceDefinition::LinearSweep(sweep),
+                None,
             )
         }
         ProceduralSurfaceDefinition::AxisRevolution(definition_payload) => {
@@ -2385,7 +2412,18 @@ pub(super) fn emit_procedural_surface_with<'a, S: EmitStore<'a>>(
                 .copied()?
                 .id
                 .as_str();
-            let directrix = emit_curve_with(s, directrix_id)?;
+            let mut directrix = emit_curve_with(s, directrix_id)?;
+            if let Some([start, end]) = profile_part {
+                directrix = s.emitter().emit_entity("TRIMMED_CURVE", |out| {
+                    out.push_str("'',");
+                    push_ref(out, directrix);
+                    out.push_str(",(PARAMETER_VALUE(");
+                    Emitter::push_real(out, start);
+                    out.push_str(")),(PARAMETER_VALUE(");
+                    Emitter::push_real(out, end);
+                    out.push_str(")),.T.,.PARAMETER.");
+                });
+            }
             let origin = geometry::point(s.emitter(), definition_payload.axis_origin().get());
             let direction =
                 geometry::direction(s.emitter(), definition_payload.axis_direction().into());

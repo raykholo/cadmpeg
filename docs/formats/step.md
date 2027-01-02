@@ -1447,10 +1447,16 @@ the revolution with `geometry.revolved-sphere-side-unstated`. The pcurves of a
 face on such a sphere are omitted with `pcurve.on-placed-sphere`, and the face
 boundary stays exact through the 3D edge curves.
 
-`SURFACE_OF_REVOLUTION` names no part of its profile. A revolution whose
-bounds name a part of a circle or an ellipse, and that is not such a sphere,
-is written about the whole curve with
-`geometry.revolution-profile-bounds-omitted`.
+`SURFACE_OF_REVOLUTION` names no part of its profile, and an ellipse revolved
+about one of its own axes covers its ellipsoid twice with opposite normals. A
+revolution whose bounds name a part of a circle or an ellipse, and that is not
+such a sphere, is therefore written about a `TRIMMED_CURVE` of that part. The
+trim runs on a local parameter from zero at its start, so a part that starts
+elsewhere on the curve keeps no pcurves of its faces, which are omitted with
+`pcurve.carrier-unwritable`; the 3D edge curves stay exact. The whole curve is
+written with `geometry.revolution-profile-bounds-omitted` where the bounds are
+a native record that does not state the profile interval alone, and where
+another construction depends on the parameter that the trim would shift.
 
 A carrier that only constructs other geometry is not a shape loss when the
 file holds that geometry. The writer charges `geometry.construction-carrier-not-written`

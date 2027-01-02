@@ -228,7 +228,7 @@ pub(crate) enum StepLossCode {
     /// Elliptical cone surfaces were reduced to circular `CONICAL_SURFACE`.
     EllipticalConeReduced,
     /// Surfaces of revolution are written about the whole closed profile
-    /// although the construction bounds the part that is revolved.
+    /// although the construction's native bounds may name a part of it.
     RevolutionProfileBoundsOmitted,
     /// No opening of a bounded face states which side of a revolved circle's
     /// sphere it covers.

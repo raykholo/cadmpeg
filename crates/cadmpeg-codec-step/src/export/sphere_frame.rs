@@ -11,7 +11,9 @@
 //! A circle revolved about its own diameter is a sphere too. The whole circle
 //! covers that sphere twice, with one normal outward and one inward, so the
 //! record of the revolution states no side; the half that the construction
-//! uses does.
+//! uses does. An ellipse revolved about one of its own axes covers its
+//! ellipsoid twice in the same way, so its revolution is written about the
+//! part of the profile that the construction names.
 
 use cadmpeg_ir::geometry::analytic::{CircleCurve, SphereSurface};
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
@@ -39,17 +41,10 @@ pub(super) struct PlacedSphere {
     pub(super) states_side: bool,
 }
 
-/// The spheres to write in a frame of their own, by surface.
-///
-/// A sphere is placed only where no construction depends on its stored
-/// parameters. The record keeps no parameter-space curve, because a stored
-/// one states the parameters of the replaced frame.
-pub(super) fn placed_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, PlacedSphere> {
-    let mut faces: FastMap<&'a str, Vec<&'a Face>> = FastMap::default();
-    for face in &tables.ir.geometry.faces {
-        faces.entry(face.surface.as_str()).or_default().push(face);
-    }
-    let supports: FastSet<&str> = tables
+/// The surfaces that another construction is built on, by its stored
+/// parameters.
+fn support_surfaces<'a>(tables: &ModelTables<'a>) -> FastSet<&'a str> {
+    tables
         .procedural_surfaces
         .values()
         .filter_map(|procedural| match procedural.definition() {
@@ -61,7 +56,20 @@ pub(super) fn placed_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, P
             _ => None,
         })
         .map(SurfaceId::as_str)
-        .collect();
+        .collect()
+}
+
+/// The spheres to write in a frame of their own, by surface.
+///
+/// A sphere is placed only where no construction depends on its stored
+/// parameters. The record keeps no parameter-space curve, because a stored
+/// one states the parameters of the replaced frame.
+pub(super) fn placed_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, PlacedSphere> {
+    let mut faces: FastMap<&'a str, Vec<&'a Face>> = FastMap::default();
+    for face in &tables.ir.geometry.faces {
+        faces.entry(face.surface.as_str()).or_default().push(face);
+    }
+    let supports = support_surfaces(tables);
     faces
         .into_iter()
         .filter_map(|(surface, faces)| {
@@ -141,8 +149,39 @@ fn spun_sphere(tables: &ModelTables<'_>, procedural: &ProceduralSurface) -> Opti
     })
 }
 
+/// The part of its closed profile that each revolution is written about, as
+/// increasing profile parameters, by surface.
+///
+/// Only bounds that state the profile interval and nothing else name it. A
+/// full quartet is a native record whose positions have a meaning of their own.
+/// A part whose start shifts the written parameter is left whole where another
+/// construction depends on the stored one.
+pub(super) fn profile_parts<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, [f64; 2]> {
+    let supports = support_surfaces(tables);
+    tables
+        .procedural_surfaces
+        .iter()
+        .filter_map(|(&surface, procedural)| {
+            let [None, Some(start), None, Some(end)] = procedural.record_bounds()?.get() else {
+                return None;
+            };
+            let part = [start.min(end), start.max(end)];
+            (bounds_closed_profile(tables, procedural)
+                && !tables.placed_spheres.contains_key(surface)
+                && !(shifts(part[0]) && supports.contains(surface)))
+            .then_some((surface, part))
+        })
+        .collect()
+}
+
+/// Whether a trim that starts at the parameter `start` of its basis runs on
+/// another parameter than the basis.
+pub(super) fn shifts(start: f64) -> bool {
+    start.abs() > PARALLEL_SINE
+}
+
 /// Whether `procedural` revolves a part of a closed profile, by its bounds.
-/// `SURFACE_OF_REVOLUTION` names no such part.
+/// `SURFACE_OF_REVOLUTION` states that part only through a bounded profile.
 pub(super) fn bounds_closed_profile(
     tables: &ModelTables<'_>,
     procedural: &ProceduralSurface,

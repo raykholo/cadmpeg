@@ -2,20 +2,24 @@
 //! The placement of a sphere record under a bounded face.
 
 use cadmpeg_ir::geometry::analytic::{CircleCurve, EllipseCurve, SphereSurface};
+use cadmpeg_ir::geometry::pcurve::{LinePcurve, Pcurve, PcurveGeometry, PcurveMetadata};
+use cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
-use cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction;
+use cadmpeg_ir::geometry::surface_payloads::{
+    AxisRevolutionSurfaceConstruction, ParallelOffsetSurfaceConstruction,
+};
 use cadmpeg_ir::geometry::{
     Curve, CurveGeometry, ProceduralSurface, RecordBounds, SolvedCurveGeometry,
     SolvedSurfaceGeometry, Surface, SurfaceGeometry,
 };
 use cadmpeg_ir::ids::{
-    BodyId, CoedgeId, CurveId, EdgeId, FaceId, LoopId, PointId, ProceduralSurfaceId, RegionId,
-    ShellId, SurfaceId, VertexId,
+    BodyId, CoedgeId, CurveId, EdgeId, FaceId, LoopId, PcurveId, PointId, ProceduralSurfaceId,
+    RegionId, ShellId, SurfaceId, VertexId,
 };
-use cadmpeg_ir::math::{Point3, Vector3};
+use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::topology::{
     Body, BodyKind, Coedge, Edge, EdgeCarrier, EdgeEnds, Face, FaceLoops, Loop, LoopBoundary,
-    LoopRing, Point, Region, Sense, Shell, Vertex,
+    LoopRing, PcurveUse, Point, Region, Sense, Shell, Vertex,
 };
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::CadIr;
@@ -273,6 +277,12 @@ fn along(axis: [f64; 3], direction: Vector3) -> bool {
 /// The two-opening sheet on the circle about `normal`, revolved about its
 /// diameter along y between `limits`.
 fn spun_sheet(normal: Vector3, limits: Option<[f64; 2]>) -> CadIr {
+    let bounds = limits.map(|[start, end]| [None, Some(start), None, Some(end)]);
+    spun_sheet_in(normal, bounds)
+}
+
+/// The same sheet with every position of its record bounds.
+fn spun_sheet_in(normal: Vector3, bounds: Option<[Option<f64>; 4]>) -> CadIr {
     let mut ir = with_opening(cap_sheet(Y, X), X, Y);
     let profile = CurveId::mint("test:model:curve#profile").expect("identity grammar");
     ir.geometry.curves.push(Curve {
@@ -295,10 +305,7 @@ fn spun_sheet(normal: Vector3, limits: Option<[f64; 2]>) -> CadIr {
                 ProceduralSurfaceId::mint("test:model:procedural-surface#spun")
                     .expect("identity grammar"),
                 ProceduralSurfaceDefinition::AxisRevolution(revolution),
-                limits.map(|[start, end]| {
-                    RecordBounds::try_new([None, Some(start), None, Some(end)])
-                        .expect("finite bounds")
-                }),
+                bounds.map(|bounds| RecordBounds::try_new(bounds).expect("finite bounds")),
             ),
         )
         .expect("an admitted construction");
@@ -353,17 +360,41 @@ fn loss_codes(ir: &CadIr) -> Vec<cadmpeg_ir::report::loss::LossKind> {
     .collect()
 }
 
+/// The parameters between which the revolved profile is written, or `None`
+/// where the revolution names the closed profile itself.
+fn profile_interval(text: &str) -> Option<[f64; 2]> {
+    let record = |reference: &str| {
+        text.lines()
+            .find(|line| line.starts_with(&format!("{reference} = ")))
+            .expect("referenced record")
+    };
+    let revolution = text
+        .lines()
+        .find(|line| line.contains("= SURFACE_OF_REVOLUTION("))
+        .expect("revolution record");
+    let profile = record(revolution.split(',').nth(1).expect("directrix"));
+    if !profile.contains("= TRIMMED_CURVE(") {
+        assert!(profile.contains("= CIRCLE(") || profile.contains("= ELLIPSE("));
+        return None;
+    }
+    assert!(profile.contains(".T.,.PARAMETER."), "{profile}");
+    let mut values = profile.split("PARAMETER_VALUE(").skip(1).map(|part| {
+        let end = part.find(')').expect("closed value");
+        part[..end].parse::<f64>().expect("parameter")
+    });
+    let interval = [values.next().expect("start"), values.next().expect("end")];
+    assert!(values.next().is_none());
+    Some(interval)
+}
+
 #[test]
 fn a_revolved_circle_without_pole_bounds_stays_a_revolution() {
-    for (limits, lost) in [(None, false), (Some([0.0, 2.0]), true)] {
+    for limits in [None, Some([0.0, 2.0])] {
         let ir = spun_sheet(Z, limits);
         let text = written(&ir);
-        assert!(text.contains("SURFACE_OF_REVOLUTION"));
         assert!(!text.contains("SPHERICAL_SURFACE"));
-        assert_eq!(
-            loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()),
-            lost
-        );
+        assert_eq!(profile_interval(&text), limits);
+        assert!(!loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()));
     }
 }
 
@@ -380,19 +411,140 @@ fn with_profile(mut ir: CadIr, geometry: SolvedCurveGeometry) -> CadIr {
 }
 
 #[test]
-fn a_bounded_profile_that_makes_no_sphere_reports_its_bounds() {
-    let half = Some([0.0, std::f64::consts::PI]);
+fn a_bounded_profile_that_makes_no_sphere_is_written_between_its_bounds() {
+    use std::f64::consts::{PI, TAU};
     let ellipse = SolvedCurveGeometry::Ellipse(
         EllipseCurve::try_new(Point3::new(0.0, 0.0, 0.0), Z, Y, 5.0, 4.0).expect("ellipse"),
     );
     let beside = SolvedCurveGeometry::Circle(
         CircleCurve::try_new(Point3::new(3.0, 0.0, 0.0), Z, Y, 5.0).expect("circle"),
     );
-    for profile in [ellipse, beside] {
-        let ir = with_profile(spun_sheet(Z, half), profile);
-        assert!(written(&ir).contains("SURFACE_OF_REVOLUTION"));
-        assert!(loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()));
+    for (profile, limits, part) in [
+        (&ellipse, [0.0, PI], Some([0.0, PI])),
+        (&ellipse, [PI, TAU], Some([PI, TAU])),
+        (&ellipse, [TAU, PI], Some([PI, TAU])),
+        (&ellipse, [0.0, TAU], None),
+        (&beside, [0.0, PI], Some([0.0, PI])),
+    ] {
+        let ir = with_profile(spun_sheet(Z, Some(limits)), profile.clone());
+        assert_eq!(profile_interval(&written(&ir)), part, "{limits:?}");
+        assert!(!loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()));
     }
+}
+
+/// The revolved ellipse with its rim on the circle y = 3 and the rim's pcurve,
+/// at the height the profile reaches inside `limits`.
+fn rimmed_ellipsoid(limits: [f64; 2]) -> CadIr {
+    use std::f64::consts::{PI, TAU};
+    let ellipse = SolvedCurveGeometry::Ellipse(
+        EllipseCurve::try_new(Point3::new(0.0, 0.0, 0.0), Z, Y, 5.0, 4.0).expect("ellipse"),
+    );
+    let mut ir = with_profile(spun_sheet(Z, Some(limits)), ellipse);
+    let height = (0.6f64).acos();
+    // The first half of the profile runs over -x, the second over +x.
+    let start = if limits[0] < 1.0 {
+        Point2::new(PI, height)
+    } else {
+        Point2::new(0.0, TAU - height)
+    };
+    let rim = id(CurveId::mint, "curve");
+    for curve in &mut ir.geometry.curves {
+        if curve.id == rim {
+            curve.geometry = CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                CircleCurve::try_new(Point3::new(0.0, 3.0, 0.0), Y, X, 3.2).expect("circle"),
+            ));
+        }
+    }
+    let point = id(PointId::mint, "point");
+    for vertex in &mut ir.geometry.points {
+        if vertex.id == point {
+            vertex.set_position(FinitePoint3::new(Point3::new(3.2, 3.0, 0.0)).expect("position"));
+        }
+    }
+    let pcurve = id(PcurveId::mint, "pcurve");
+    ir.geometry.pcurves.push(Pcurve {
+        id: pcurve.clone(),
+        geometry: PcurveGeometry::Line(
+            LinePcurve::try_new(start, Point2::new(1.0, 0.0)).expect("line"),
+        ),
+        metadata: PcurveMetadata::default(),
+    });
+    let coedge = id(CoedgeId::mint, "coedge");
+    for used in &mut ir.geometry.coedges {
+        if used.id == coedge {
+            used.pcurves.push(PcurveUse {
+                pcurve: pcurve.clone(),
+                isoparametric: None,
+                parameter_range: Some(DirectedParameterRange::new([0.0, TAU]).expect("range")),
+            });
+        }
+    }
+    ir.finalize();
+    ir
+}
+
+#[test]
+fn a_profile_part_that_shifts_its_parameter_keeps_no_pcurve() {
+    use std::f64::consts::{PI, TAU};
+    for (limits, kept) in [([0.0, PI], true), ([PI, TAU], false)] {
+        let ir = rimmed_ellipsoid(limits);
+        let text = written(&ir);
+        assert_eq!(profile_interval(&text), Some(limits));
+        assert_eq!(text.contains("= PCURVE("), kept, "{limits:?}");
+        assert_eq!(
+            loss_codes(&ir).contains(&StepLossCode::PcurveCarrierUnwritable.kind()),
+            !kept
+        );
+    }
+}
+
+#[test]
+fn a_shifted_profile_part_stays_whole_under_an_offset() {
+    use std::f64::consts::{PI, TAU};
+    for (limits, part) in [([0.0, PI], Some([0.0, PI])), ([PI, TAU], None)] {
+        let mut ir = rimmed_ellipsoid(limits);
+        let offset = SurfaceId::mint("test:model:surface#offset").expect("identity grammar");
+        ir.geometry.surfaces.push(Surface {
+            id: offset.clone(),
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+            source_object: None,
+        });
+        ir.geometry
+            .add_procedural_surface(
+                &offset,
+                ProceduralSurface::new(
+                    ProceduralSurfaceId::mint("test:model:procedural-surface#offset")
+                        .expect("identity grammar"),
+                    ProceduralSurfaceDefinition::ParallelOffset(
+                        ParallelOffsetSurfaceConstruction::try_new(
+                            id(SurfaceId::mint, "surface"),
+                            1.0,
+                            None,
+                        )
+                        .expect("an admitted offset"),
+                    ),
+                    None,
+                ),
+            )
+            .expect("an admitted construction");
+        ir.finalize();
+        assert_eq!(profile_interval(&written(&ir)), part, "{limits:?}");
+        assert_eq!(
+            loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()),
+            part.is_none()
+        );
+    }
+}
+
+#[test]
+fn a_full_native_quartet_does_not_trim_the_profile() {
+    let ellipse = SolvedCurveGeometry::Ellipse(
+        EllipseCurve::try_new(Point3::new(0.0, 0.0, 0.0), Z, Y, 5.0, 4.0).expect("ellipse"),
+    );
+    let quartet = [Some(0.0), Some(1.0), Some(0.0), Some(2.0)];
+    let ir = with_profile(spun_sheet_in(Z, Some(quartet)), ellipse);
+    assert_eq!(profile_interval(&written(&ir)), None);
+    assert!(loss_codes(&ir).contains(&StepLossCode::RevolutionProfileBoundsOmitted.kind()));
 }
 
 #[test]
