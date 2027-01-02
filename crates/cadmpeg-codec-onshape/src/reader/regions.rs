@@ -586,7 +586,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             sampling.push_coded(
                 &pick,
                 crate::loss::OnshapeLossCode::RegionCrossingOrderAssumed,
-                "the sketch-region intersection vertex relies on canonical circle-angle crossing order",
+                "the sketch-region intersection vertex relies on an assumed order of the crossings along the circle or ellipse",
             );
         }
         for pick in assumed_sense_picks {
@@ -1996,8 +1996,8 @@ fn conic_interval(
                     .min(std::f64::consts::TAU - (angle_param - prev).abs());
                 gap > angular_tol
             }) {
-                // The crossings of an ellipse count from the sketch x axis, not from an axis of
-                // the ellipse.
+                // The crossings of an ellipse are read as counted from the sketch x axis, not
+                // from an axis of the ellipse (ONSHAPE-4065C).
                 let rank = if is_ellipse {
                     let world = (point[1] - cy)
                         .atan2(point[0] - cx)

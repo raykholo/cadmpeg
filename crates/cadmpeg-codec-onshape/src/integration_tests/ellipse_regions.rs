@@ -235,6 +235,15 @@ fn the_crossings_of_an_ellipse_count_from_the_sketch_x_axis() {
         }))
         .unwrap();
         assert_resolved_ellipse_region(&model, &report);
+        assert!(
+            report
+                .losses()
+                .iter()
+                .any(|loss| loss.code.as_deref()
+                    == Some("onshape/sketch.region-crossing-order-assumed")),
+            "{:?}",
+            report.losses()
+        );
         let sides: Vec<[f64; 2]> = extrude_region(&model)
             .outer
             .iter()

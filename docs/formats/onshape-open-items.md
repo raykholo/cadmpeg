@@ -296,11 +296,13 @@ Note: The decoder reads `endPoint`, takes its axial distance from the start as t
 
 ## ONSHAPE-4065C — Directed sketch region inference and tied-loop selection
 
-Question: Which stored query fields resolve ambiguous circle-angle `ORDER` crossings, partial boundary edge lists, whole-loop edge picks, and tied line nets without relying on geometric inference?
+Question: Which stored query fields resolve ambiguous circle and ellipse `ORDER` crossings, partial boundary edge lists, whole-loop edge picks, and tied line nets without relying on geometric inference?
 
-Known: `onshape.md` §4 documents canonical circle-angle `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count all-faces rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
+Known: `onshape.md` §4 documents canonical circle and ellipse `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count all-faces rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
 
-Need: Save sketches exercising each form with non-symmetric adjacent regions and changed sketch-entity order. Compare deterministic IDs and selected regions in rollback body details against the query payloads.
+Need: Save sketches exercising each form with non-symmetric adjacent regions and changed sketch-entity order. Compare deterministic IDs and selected regions in rollback body details against the query payloads. For `ORDER`, include ellipses whose major axis points along the negative sketch x axis and at an oblique angle, each cut by one line, in both line directions.
+
+Conflict: The crossings of an ellipse can count by the counterclockwise angle from the sketch x axis, by the angle from the major axis, by falling angle, or along the crossing line. The stored query does not state which. The decoder uses the angle from the sketch x axis and charges `sketch.region-crossing-order-assumed`.
 
 ## ONSHAPE-4065D — Unsupported solid, surface, and shell control conventions
 
