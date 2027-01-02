@@ -220,13 +220,27 @@ fn the_record_admits_a_one_byte_prefix_only_as_the_decoder_reads_it() {
         wire["attributed"]["ordinal_prefix_bytes"] = cadmpeg_core::json!(bytes);
         json::from_value::<DesignComponentOccurrence>(wire)
     };
+    assert!(with(0, 0).is_ok());
+    assert!(with(1, 0)
+        .unwrap_err()
+        .to_string()
+        .contains("zero-byte ordinal prefix"));
     assert!(with(0, 1).is_ok());
     assert!(with(1, 1).is_ok());
     assert!(with(2, 1).is_err());
     assert!(with(1, 2).is_ok());
-    for bytes in [0, 3] {
-        assert!(with(0, bytes).is_err());
-    }
+    assert!(with(0, 3)
+        .unwrap_err()
+        .to_string()
+        .contains("zero, one, or two bytes"));
+    let mut zero_marked = wire.clone();
+    zero_marked["attributed"]["ordinal_prefix"] = cadmpeg_core::json!(0);
+    zero_marked["attributed"]["ordinal_prefix_bytes"] = cadmpeg_core::json!(0);
+    zero_marked["attributed"]["guid_marker"] = cadmpeg_core::json!(1);
+    assert!(json::from_value::<DesignComponentOccurrence>(zero_marked)
+        .unwrap_err()
+        .to_string()
+        .contains("zero-byte ordinal prefix"));
     let mut missing = wire.clone();
     missing["attributed"]
         .as_object_mut()
@@ -317,13 +331,25 @@ fn a_library_component_key_identifies_the_occurrence() {
     for length in 0..bytes.len() {
         assert!(decode(&bytes[..length]).is_none(), "truncated at {length}");
     }
+    for key in [
+        "library||PACKAGE 4|1234|U7",
+        "Wurth_Connectors_WR-TBL Wire Protector|24746875|691101710002|24746886|24746888J1",
+    ] {
+        let spaced = decode(&keyed_frame(&locked, key)).unwrap();
+        assert_eq!(spaced.occurrence_guid.as_str(), key);
+        assert!(cadmpeg_ir::ids::is_valid_identity(
+            crate::record_ids::neutral_component_occurrence_id(&spaced.occurrence_guid).as_str()
+        ));
+    }
     for unread in [
         "library|PACKAGE_4|1234|U7",
         "library||PACKAGE_4|1234|U7|extra",
         "library|||1234|U7",
+        "library||   |1234|U7",
         "library||PACKAGE_4|1234|",
         "||PACKAGE_4|1234|U7",
-        "library||PACKAGE 4|1234|U7",
+        " |1|PACKAGE_4|1234|U7",
+        "library||PACKAGE\t4|1234|U7",
         "PACKAGE_4",
     ] {
         assert!(decode(&keyed_frame(&locked, unread)).is_none(), "{unread}");

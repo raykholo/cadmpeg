@@ -185,3 +185,36 @@ fn flagged_mesh_collection_rejects_overflowing_entry_offset() {
         .unwrap_err();
     assert!(error.contains("overflow"), "unexpected error: {error}");
 }
+
+#[test]
+fn occurrence_key_admits_spaces_and_encodes_injective_identity_keys() {
+    use crate::records::mesh::DesignOccurrenceKey;
+
+    let spaced = "Wurth_Connectors_WR-TBL Wire Protector|24746875|691101710002|24746886|24746888J1";
+    let key = DesignOccurrenceKey::try_from(spaced.to_owned()).unwrap();
+    assert_eq!(key.as_str(), spaced);
+    assert_eq!(
+        key.identity_key().as_str(),
+        "wurth_connectors_wr-tbl%20wire%20protector|24746875|691101710002|24746886|24746888j1"
+    );
+    let restored: DesignOccurrenceKey = json::from_value(json::to_value(&key).unwrap()).unwrap();
+    assert_eq!(restored, key);
+
+    let variants = [
+        "a b|1|fp|2|R1",
+        "a_b|1|fp|2|R1",
+        "a%20b|1|fp|2|R1",
+        "a:b|1|fp|2|R1",
+        "a#b|1|fp|2|R1",
+    ];
+    let encoded: std::collections::BTreeSet<String> = variants
+        .iter()
+        .map(|raw| {
+            let parsed = DesignOccurrenceKey::try_from((*raw).to_owned()).unwrap();
+            let id = crate::ids::occurrence_id(parsed.identity_key());
+            assert!(cadmpeg_ir::ids::is_valid_identity(id.as_str()), "{id}");
+            id.as_str().to_owned()
+        })
+        .collect();
+    assert_eq!(encoded.len(), variants.len());
+}

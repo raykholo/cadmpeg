@@ -66,8 +66,8 @@ pub(in crate::design::decode) fn fixed_relaxed_guid_text(
     Some((guid.try_into().ok()?, end))
 }
 
-/// Read an LP-UTF16 occurrence key: a positive decimal key or an exact
-/// 36-code-unit relaxed GUID.
+/// Read an LP-UTF16 occurrence key: a positive decimal key, a library
+/// component key, or an exact 36-code-unit relaxed GUID.
 pub(in crate::design::decode) fn occurrence_key_text(
     bytes: &[u8],
     count_at: usize,
@@ -75,8 +75,14 @@ pub(in crate::design::decode) fn occurrence_key_text(
     cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey,
     usize,
 )> {
-    if let Some((key, end)) = cadmpeg_f3d_native::bytes::lp_utf16_bounded(bytes, count_at, 1..=9) {
-        if cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey::is_decimal_key(&key) {
+    if let Some((key, end)) = cadmpeg_f3d_native::bytes::lp_utf16_bounded(
+        bytes,
+        count_at,
+        1..=cadmpeg_f3d_native::records::mesh::OCCURRENCE_KEY_UNIT_LIMIT,
+    ) {
+        if cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey::is_decimal_key(&key)
+            || cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey::is_library_key(&key)
+        {
             return Some((key.try_into().ok()?, end));
         }
     }
