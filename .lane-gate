@@ -1,0 +1,3 @@
+-p cadmpeg-codec-sldprt -p cadmpeg-layout-tables -p cadmpeg-parasolid
+all
+binary cadmpeg
