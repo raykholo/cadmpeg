@@ -15,9 +15,20 @@ use cadmpeg_ir::design::selection::{
 };
 use cadmpeg_ir::design::units::Quantity;
 use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::products::JointId;
-use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
+use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, UnitVector3};
 use cadmpeg_ir::transform::Transform;
+
+/// The origin and unit direction of `about` in `frame`.
+pub(crate) fn frame_axis(frame: &Transform, about: FrameAxis) -> Option<(Point3, Vector3)> {
+    let origin = frame.translation().get();
+    let basis = match about {
+        FrameAxis::X => Vector3::new(1.0, 0.0, 0.0),
+        FrameAxis::Y => Vector3::new(0.0, 1.0, 0.0),
+        FrameAxis::Z => Vector3::new(0.0, 0.0, 1.0),
+    };
+    let along = Vector3::from(UnitVector3::normalized(frame.apply_vector(basis)?.get())?);
+    Some((Point3::new(origin.x, origin.y, origin.z), along))
+}
 
 pub(crate) fn source_axis(letter: char) -> FrameAxis {
     match letter {
@@ -211,17 +222,32 @@ fn axis_limits(freedom: DriveAxis, limits: [Option<f64>; 2], scale: f64) -> Opti
     }
 }
 
-fn coupled(
-    joints: &[JointId],
-    feature: &dyn Fn(&JointId) -> Option<FeatureId>,
-) -> Option<OrderedSelection> {
-    if joints.len() != 2 {
+fn picked_feature(feature: FeatureId, axis: Option<DriveAxis>) -> Option<Picked> {
+    let mut pick = Picked::new(PickTarget::Feature(feature));
+    if let Some(axis) = axis {
+        let name = cadmpeg_core::text::NonBlankString::new(instance(axis).to_owned())?;
+        pick.native = Some(cadmpeg_ir::design::names::NativeName::text(
+            cadmpeg_ir::codec_id!("usd"),
+            name,
+        ));
+    }
+    Some(pick)
+}
+
+/// One resolved member of a USD coupling: its joint feature and optional
+/// freedom when targeting a step of a collapsed multi-DOF chain.
+pub(crate) type CoupledMember = (FeatureId, Option<DriveAxis>);
+
+fn coupled(members: [CoupledMember; 2]) -> Option<OrderedSelection> {
+    let [(first, first_axis), (second, second_axis)] = members;
+    let same = first == second;
+    if same && (first_axis.is_none() || first_axis == second_axis) {
         return None;
     }
-    let picks = joints
-        .iter()
-        .map(|joint| Some(Picked::new(PickTarget::Feature(feature(joint)?))))
-        .collect::<Option<Vec<_>>>()?;
+    let picks = vec![
+        picked_feature(first, same.then_some(first_axis).flatten())?,
+        picked_feature(second, same.then_some(second_axis).flatten())?,
+    ];
     Selection::named(Anchor::Current, picks).ok()
 }
 
@@ -240,7 +266,7 @@ pub(crate) fn from_source(
     scale: f64,
     sides: [Side; 2],
     drives: Vec<JointDrive>,
-    features: &dyn Fn(&JointId) -> Option<FeatureId>,
+    members: &dyn Fn(&str) -> Option<CoupledMember>,
 ) -> Option<Joint> {
     use crate::schema::physics::JointType;
     let axis = source_axis(data.axis);
@@ -289,14 +315,13 @@ pub(crate) fn from_source(
             motion(kind, limits, drives)
         }
         JointType::Gear | JointType::RackPinion => {
-            let ids: Vec<_> = data
-                .coupled
-                .iter()
-                .flatten()
-                .map(|path| crate::ids::joint(path))
-                .collect();
-            let joints = coupled(&ids, features);
-            if joints.is_none() && (world || !ids.is_empty()) {
+            let targets: Vec<&str> = data.coupled.iter().flatten().map(String::as_str).collect();
+            let resolved: Option<Vec<CoupledMember>> =
+                targets.iter().map(|path| members(path)).collect();
+            let joints = resolved
+                .and_then(|list| <[CoupledMember; 2]>::try_from(list).ok())
+                .and_then(coupled);
+            if joints.is_none() && (world || !targets.is_empty()) {
                 return None;
             }
             let ratio = data
@@ -335,11 +360,8 @@ pub(crate) fn linear_coupling(
     ratio: FiniteReal,
     offset: FiniteReal,
 ) -> Option<Joint> {
-    let picks = joints
-        .into_iter()
-        .map(|feature| Picked::new(PickTarget::Feature(feature)))
-        .collect();
-    let selection = Selection::named(Anchor::Current, picks).ok()?;
+    let [first_joint, second_joint] = joints;
+    let selection = coupled([(first_joint, Some(axes[0])), (second_joint, Some(axes[1]))])?;
     let [first, second] = sides;
     Some(Joint::new(
         [connector(first), connector(second)],

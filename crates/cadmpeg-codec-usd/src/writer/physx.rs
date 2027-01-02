@@ -28,6 +28,20 @@ pub(super) fn joint_placeholder(joint: &str) -> String {
     format!("{MARK}joint:{joint}{MARK}")
 }
 
+pub(super) fn joint_step_placeholder(
+    joint: &str,
+    freedom: cadmpeg_ir::design::ops::shared::DriveAxis,
+) -> String {
+    format!(
+        "{MARK}joint:{joint}:{}{MARK}",
+        crate::joint::instance(freedom)
+    )
+}
+
+pub(super) fn link_placeholder(joint: &str, after: usize) -> String {
+    format!("{MARK}link:{joint}:{after}{MARK}")
+}
+
 pub(super) fn resolve(text: &str, paths: &BTreeMap<String, String>) -> (String, usize) {
     let mut out = String::with_capacity(text.len());
     let mut dropped = 0;
