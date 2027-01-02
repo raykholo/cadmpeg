@@ -43,7 +43,7 @@ pub(super) struct PlacedSphere {
 
 /// The surfaces that another construction is built on, by its stored
 /// parameters.
-fn support_surfaces<'a>(tables: &ModelTables<'a>) -> FastSet<&'a str> {
+pub(super) fn support_surfaces<'a>(tables: &ModelTables<'a>) -> FastSet<&'a str> {
     tables
         .procedural_surfaces
         .values()

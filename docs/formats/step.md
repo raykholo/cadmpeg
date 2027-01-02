@@ -1458,6 +1458,12 @@ written with `geometry.revolution-profile-bounds-omitted` where the bounds are
 a native record that does not state the profile interval alone, and where
 another construction depends on the parameter that the trim would shift.
 
+A face that covers a whole surface of revolution has no edge. Where the profile
+is a circle or an ellipse clear of the axis, or a part of one between two
+poles, the surface is written as its exact rational B-spline surface, whose
+control points state the seams and poles that `SURFACE_OF_REVOLUTION` leaves to
+its construction.
+
 A carrier that only constructs other geometry is not a shape loss when the
 file holds that geometry. The writer charges `geometry.construction-carrier-not-written`
 at Info, in place of `geometry.carrier-not-written`, for a carrier that is
