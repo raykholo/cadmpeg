@@ -45,6 +45,9 @@ modules = [
     "src/triangulation.rs",
 ]
 
+[cadmpeg-cgr]
+exempt = "not yet migrated to clippy::indexing_slicing"
+
 [cadmpeg-check]
 exempt = "not yet migrated to clippy::indexing_slicing"
 
@@ -55,7 +58,8 @@ modules = [
     "src/material_xml.rs",
     "src/materials.rs",
     "src/tessellation.rs",
-    "src/views.rs",
+    "src/view_records.rs",
+    "src/view_stage.rs",
     "src/xml.rs",
     "src/xml_util.rs",
 ]
