@@ -1660,46 +1660,9 @@ fn place_contained_poses_in_members_cached(
                 ) else {
                     continue;
                 };
-                let mut stored = source_world
+                let stored = source_world
                     .compose(stored)
                     .map_err(|_| CodecError::malformed("F3Z contained source pose overflow"))?;
-                if independent
-                    && !keeps_own_place
-                    && owners.is_empty()
-                    && reference.current_pose.is_some()
-                    && reference.owned_poses.is_empty()
-                    && reference
-                        .placement_source
-                        .as_ref()
-                        .is_some_and(|placement| {
-                            xref::component_path_names_contained(
-                                &pose.frame_bytes,
-                                placement.carrier_record_index,
-                                pose.contained_record_index,
-                            )
-                        })
-                {
-                    if let Some(source) = crate::design::components::neutral_affine(
-                        crate::xref::pose_rows(reference.transform),
-                    ) {
-                        let source_pose = source_world
-                            .compose(source)
-                            .and_then(|source| source.compose(*below))
-                            .map_err(|_| {
-                                CodecError::malformed("F3Z contained source frame overflow")
-                            })?;
-                        if agree(source_pose, stored) {
-                            stored = source_world
-                                .compose(
-                                    ir.model.occurrences[instance].transform.unwrap_or_default(),
-                                )
-                                .and_then(|world| world.compose(*below))
-                                .map_err(|_| {
-                                    CodecError::malformed("F3Z contained current frame overflow")
-                                })?;
-                        }
-                    }
-                }
                 if let Some(occurrence) = ir.model.occurrences.get(*target) {
                     protected.insert(occurrence.id.clone());
                 }
