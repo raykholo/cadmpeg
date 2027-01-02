@@ -82,3 +82,34 @@ fn an_object_in_thread_data_takes_its_map_indices() {
         assert_eq!((bytes.len() - at, counter), (18, 5));
     }
 }
+
+/// The f64 values of a loft's block can hold the class tag of a component, whose body opens with an
+/// object.
+#[test]
+fn a_value_that_holds_the_tag_of_a_component_is_no_member_of_a_framed_block() {
+    const MEMBERS: &[&str] = &["moCompEntGroup_c"];
+    let classes = || {
+        HashMap::from([
+            (1, "moNodeName_c".into()),
+            (2, "suObList".into()),
+            (3, "moCompEntGroup_c".into()),
+            (4, "moUnitComponent_c".into()),
+        ])
+    };
+    let read = |open: &str| {
+        let mut bytes = vec![0; 8];
+        push_fields(&mut bytes, open);
+        push_fields(&mut bytes, "00*8 02 80 01 80 ff fe ff 01 61 00 00*16");
+        read_with_classes(&bytes, classes(), 5, Some(16_000), |reader| {
+            let mut parts = Vec::new();
+            framed_members(reader, &mut parts, MEMBERS, 512, false)
+                .map(|()| (parts.len(), bytes.len() - reader.p, reader.counter))
+        })
+    };
+    // The bytes of the tag of a group inside an f64.
+    assert_eq!(read("c3 03 80 eb 51 b8 7e 3f"), Ok((0, 26, 5)));
+    // A group of no members: its component, u32 `0` and u16 `0`.
+    let component = "02 00 00 00 00*39 ff*16 00*20";
+    let group = format!("03 80 04 80 {component} u32:0 u16:0");
+    assert_eq!(read(&group), Ok((1, 26, 7)));
+}

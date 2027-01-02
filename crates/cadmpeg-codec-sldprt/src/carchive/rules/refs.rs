@@ -2,7 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
-use super::super::reader::{bad, Ptr, Reader, Res, V};
+use super::super::reader::{bad, Ptr, Reader, Res, Stop, V};
 use super::feature::{
     before_named_string, is_version, isclass, objat, two_handle_at, M12345, TWO_HANDLE_RUN,
 };
@@ -10,6 +10,7 @@ use crate::layout::identity_reference_header as header;
 use crate::layout::three_sentinel_box_block as sentinel_box;
 use crate::stored::{marker_count, marker_header};
 use crate::word::LONG_TAG_WORD;
+use cadmpeg_core::decode::bounded_len;
 use cadmpeg_core::mfc_string::text_range;
 
 /// The zero bytes that end the entries of a reference in a file whose `swVersion` is below 10000.
@@ -427,18 +428,86 @@ fn vertex_trailer_at(r: &Reader<'_>, at: usize) -> bool {
     }) && zero_word(4)
 }
 
-/// The hop count of the edge reference whose header stands before the vertex reference that is
-/// being read.
-fn edge_hops_around_vertex(r: &Reader<'_>) -> Option<u32> {
+/// The hop count of the reference of class `class` whose header stands before the vertex
+/// reference that is being read.
+fn hops_around_vertex(r: &Reader<'_>, class: &str) -> Option<u32> {
     const COUNT_AT: usize = 8;
     let [.., (outer, _), (_, vertex)] = r.open.as_slice() else {
         return None;
     };
-    if &**outer != "moEdgeRef_c" {
+    if &**outer != class {
         return None;
     }
     let header = vertex.checked_sub(VERTEX_HEADER)?;
     r.pu32(header.checked_add(COUNT_AT)?).ok()
+}
+
+/// Whether the `further` hops before the reader's position, in a file whose `swVersion` is below
+/// 10000, are those of the face reference around the vertex reference: the face counts them, or
+/// them and the null pointer at the position, and zero bytes follow.
+fn face_hops_end(r: &Reader<'_>, further: u32) -> bool {
+    const NULL_HOP: usize = 2;
+    before_named_string(r)
+        && hops_around_vertex(r, "moFaceRef_c").is_some_and(|counted| {
+            let nulls = match counted.checked_sub(further) {
+                Some(0) => 0,
+                Some(1) => NULL_HOP,
+                _ => return false,
+            };
+            r.zeros(r.p, nulls)
+                && r.p
+                    .checked_add(nulls)
+                    .is_some_and(|at| r.zeros(at, TRAILER_LEAD))
+        })
+}
+
+/// The bytes of one point of a vertex reference: three f64.
+const VERTEX_POINT_BYTES: usize = 24;
+
+/// Whether a vertex reference of a file whose `swVersion` is below 10000 ends at the reader's
+/// position with four zero bytes and the point count `0`, before a structure that starts with
+/// u16 `0` and u32 `1`. A later structure of zero bytes takes its first four in the eight-byte
+/// trailer that [`vertexref`] reads.
+fn short_vertex_end(r: &Reader<'_>) -> bool {
+    const NEXT_ZEROS: usize = 2;
+    const NEXT_WORD: usize = SHORT_VERTEX_END + NEXT_ZEROS;
+    before_named_string(r)
+        && r.zeros(r.p, NEXT_WORD)
+        && r.p
+            .checked_add(NEXT_WORD)
+            .is_some_and(|at| r.eq(at, &[1, 0, 0, 0]))
+}
+
+/// Whether a vertex reference of a file whose `swVersion` is below 10000 ends at the reader's
+/// position with a u32 `1` to `3` and the point count `0`, before the hops that the edge reference
+/// around it counts.
+fn worded_vertex_end(r: &Reader<'_>) -> bool {
+    before_named_string(r)
+        && r.pu32(r.p)
+            .is_ok_and(|word| (1..=VERTEX_TRAILER_WORD_MAX).contains(&word))
+        && hops_around_vertex(r, "moEdgeRef_c").is_some_and(|counted| counted > 0)
+        && r.p
+            .checked_add(SHORT_VERTEX_END)
+            .is_some_and(|at| hop_at(r, at))
+}
+
+/// The first four bytes of that end and the point count.
+const SHORT_VERTEX_END: usize = REF_TRAILER_BEFORE_10000 + 4;
+
+/// Reads a vertex reference's point count and its points. The count must fit in the rest of the
+/// stream.
+fn vertex_points(r: &mut Reader<'_>) -> Res<()> {
+    let at = r.p;
+    let count = r.u32()?;
+    let left = r.len().checked_sub(r.p).ok_or(Stop::End(at))?;
+    let points = bounded_len(u64::from(count), VERTEX_POINT_BYTES, left)
+        .ok_or_else(|| bad(format!("vertex ref point count {count} at +{at}")))?;
+    for _ in 0..points {
+        r.f64()?;
+        r.f64()?;
+        r.f64()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
@@ -455,6 +524,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         r.ptr(None)?;
     }
     let mut own_hops = None;
+    let mut short_end = false;
     let mut further_hops = 0_u32;
     loop {
         let skip = if r.eq(r.p, &VERTEX_HOP_SEPARATOR)
@@ -474,6 +544,9 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         } else {
             break;
         };
+        if own_hops.is_none() {
+            short_end = skip == SHORT_VERTEX_END && r.zeros(r.p, SHORT_VERTEX_END);
+        }
         r.skip(skip);
         own_hops.get_or_insert_with(|| r.snapshot());
         while hop_at(r, r.p) {
@@ -482,6 +555,11 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
                 .checked_add(1)
                 .ok_or_else(|| bad("vertex ref hop count"))?;
         }
+    }
+    if let Some(end) = own_hops.take_if(|_| short_end && face_hops_end(r, further_hops)) {
+        // The vertex ends with four zero bytes and the point count 0 before the face's hops.
+        r.restore(end);
+        return Ok(V::from(cnt));
     }
     if r.eq(r.p, &LAST_HOP_SEPARATOR)
         && r.p
@@ -493,7 +571,7 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
     if !vertex_trailer_at(r, r.p) {
         if before_named_string(r)
             && r.zeros(r.p, REF_TRAILER_BEFORE_10000)
-            && edge_hops_around_vertex(r) == Some(further_hops)
+            && hops_around_vertex(r, "moEdgeRef_c") == Some(further_hops)
         {
             if let Some(end) = own_hops {
                 // The further hops and the four zero bytes after them are the edge's.
@@ -510,17 +588,16 @@ pub(crate) fn vertexref(r: &mut Reader<'_>) -> Res<V> {
         r.restore(end);
         return Ok(V::from(cnt));
     }
+    if short_vertex_end(r) || worded_vertex_end(r) {
+        r.skip(SHORT_VERTEX_END);
+        return Ok(V::from(cnt));
+    }
     r.skip(8);
     let nv = r.pu32(r.p)?;
     if is_version(nv) && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4)) {
         r.skip(8);
     }
-    let k = r.u32()?;
-    for _ in 0..k {
-        r.f64()?;
-        r.f64()?;
-        r.f64()?;
-    }
+    vertex_points(r)?;
     Ok(V::from(cnt))
 }
 
