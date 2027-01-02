@@ -124,7 +124,7 @@ fn the_chains_of_a_sketch_can_follow_a_lead_of_three_words() {
 
 #[test]
 fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
-    let read = |gap: usize, next: &[u8]| {
+    let read_in = |file: u32, gap: usize, next: &[u8]| {
         // u16 0 and no context, then the block: u32 0, an identifier and the -12345 pair.
         let mut bytes = vec![0; 8];
         bytes.extend(77_u32.to_le_bytes());
@@ -136,14 +136,20 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
         bytes.extend(next);
         bytes.extend([0x31; 64]);
         let classes = std::collections::HashMap::from([(1, "moSketchExtRef_w".into())]);
-        crate::test_support::carchive::read_with_classes(&bytes, classes, 2, Some(8000), |reader| {
+        crate::test_support::carchive::read_with_classes(&bytes, classes, 2, Some(file), |reader| {
             super::cseh_tail(reader, true).map(|_| reader.p)
         })
     };
+    let read = |gap: usize, next: &[u8]| read_in(8000, gap, next);
     assert_eq!(read(4, &[1, 0x80]), Ok(44));
     assert_eq!(read(4, &[1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]), Ok(44));
     assert!(read(4, &[7, 0x80]).is_err());
     assert!(read(4, &[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
+    // A number, u16 1 and the next object, in an early file only.
+    let counted = [5, 0, 0, 0, 1, 0, 1, 0x80];
+    assert_eq!(read(4, &counted), Ok(44));
+    assert!(read_in(9000, 4, &counted).is_err());
+    assert!(read(4, &[5, 0, 0, 0, 2, 0, 1, 0x80]).is_err());
 }
 
 /// `docs/formats/sldprt.md`, "Sketch objects": the zero bytes between the version word of a named

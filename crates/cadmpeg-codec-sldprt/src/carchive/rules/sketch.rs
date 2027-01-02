@@ -3187,6 +3187,13 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
     value(0).is_some_and(|v| v != 0.0) && (0..4).all(|index| value(index).is_some_and(plain))
 }
 
+/// Whether a u32 below 65536, u16 `1` and an object stand at `at`.
+fn counted_object_at(r: &Reader<'_>, at: usize) -> bool {
+    r.pu32(at).is_ok_and(|number| number <= u32::from(u16::MAX))
+        && off(at, 4).is_some_and(|count| r.eq(count, &[1, 0]))
+        && off(at, 6).is_some_and(|object| objat(r, object))
+}
+
 /// The bytes up to the four f64, when the block at the read position has the two-sentinel face
 /// form (EV-55), or its narrow form with a version number or a handle-block version when `narrow`.
 fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
@@ -4943,10 +4950,14 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
         if two
             && off(p, 32).is_some_and(|q| handle_version(r, q))
             && off(p, 36).is_some_and(|q| r.zeros(q, 4))
-            && off(p, 40).is_some_and(|q| objat(r, q) || r.eq(q, &[1, 0, 0, 0, 2, 0, 0, 0]))
+            && off(p, 40).is_some_and(|q| {
+                objat(r, q)
+                    || r.eq(q, &[1, 0, 0, 0, 2, 0, 0, 0])
+                    || (before_handle_gap(r) && counted_object_at(r, q))
+            })
         {
-            // Four zero bytes after the version, then the next object or the sketch's list of
-            // ascending numbers.
+            // Four zero bytes after the version, then the next object, the sketch's list of
+            // ascending numbers or, in an early file, a number and a counted object.
             r.skip(40);
             return Ok(V::List(vec![V::None, V::None]));
         }
