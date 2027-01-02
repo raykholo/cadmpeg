@@ -885,8 +885,8 @@ pub(super) fn silhouette_name_block(reader: &Reader<'_>) -> Option<usize> {
 /// The identifier and the point of the end point reference whose handle block with two i32
 /// `-12345` stands at `block`: u32 `1`, u32 `0`, the identifier, twelve zero bytes, the run,
 /// u32 `0`, the version, eight zero bytes, the point (three f64), the fraction along the edge
-/// (an f64) and u32 `0`. The last two bytes of that u32 open the extrusion's block.
-fn end_point_two_sentinels(reader: &Reader<'_>, block: usize) -> Option<(usize, usize)> {
+/// (an f64) and u32 `0`. The third offset is where that u32 ends.
+fn end_point_two_sentinels(reader: &Reader<'_>, block: usize) -> Option<(usize, usize, usize)> {
     const RUN: usize = 8;
     const POINT: usize = 24;
     let id_at = block.checked_add(8)?;
@@ -905,9 +905,20 @@ fn end_point_two_sentinels(reader: &Reader<'_>, block: usize) -> Option<(usize, 
         && reader
             .pf64(fraction_at)
             .is_ok_and(|fraction| (0.0..=1.0).contains(&fraction))
-        && reader.zeros(end.checked_sub(4)?, 4)
-        && reader.eq(end, &BLOCK_ANCHOR))
-    .then_some((id_at, point_at))
+        && reader.zeros(end.checked_sub(4)?, 4))
+    .then_some((id_at, point_at, end))
+}
+
+/// Where the handle block with two i32 `-12345` and the point of an end point reference end, when
+/// zero bytes at `at`, that block and the next object follow each other.
+pub(in crate::carchive::rules) fn end_point_block_end(
+    reader: &Reader<'_>,
+    at: usize,
+) -> Option<usize> {
+    let block = at.checked_add(reader.zero_run(at, CSEH_ZEROS))?;
+    end_point_two_sentinels(reader, block)
+        .map(|(_, _, end)| end)
+        .filter(|&end| objat(reader, end))
 }
 
 fn sketchextref_end_point_and_block(
@@ -974,9 +985,11 @@ fn sketchextref_end_point_and_block(
         ])));
     }
     if me == "moEndPointRef_w" && zeros_ >= 2 {
-        if let Some((id_at, point_at)) = at
+        // The last two bytes of the block's last u32 open the extrusion's block.
+        if let Some((id_at, point_at, _)) = at
             .checked_add(zeros_)
             .and_then(|block| end_point_two_sentinels(reader, block))
+            .filter(|&(_, _, end)| reader.eq(end, &BLOCK_ANCHOR))
         {
             let id = reader.pu32(id_at)?;
             reader.p = point_at;

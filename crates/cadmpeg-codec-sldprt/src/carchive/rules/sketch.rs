@@ -347,6 +347,7 @@ fn settings_zeros_behind(reader: &Reader<'_>) -> bool {
 }
 
 mod extref;
+pub(super) use extref::end_point_block_end;
 pub(crate) use extref::sketchextref;
 mod face_support;
 mod slot_cells;

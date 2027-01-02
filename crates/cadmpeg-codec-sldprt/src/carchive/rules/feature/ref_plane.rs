@@ -287,7 +287,7 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
                         };
                         continue;
                     }
-                    if led_axis_tail_at(r, r.p) {
+                    if axis_tail_at(r, r.p) {
                         break;
                     }
                     if byref_circle_tail_at(r, r.p) {
@@ -452,7 +452,9 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
             done.set("end", V::from(r.ptr(None)?));
             return Ok(done);
         }
-        let tail = if r.zeros(r.p, 4)
+        let tail = if bare_axis_tail_at(r, r.p) {
+            PLANE_REF_SHORT_TAIL
+        } else if r.zeros(r.p, 4)
             && r.p
                 .checked_add(const { 4 + 8 * PLANE_REF_TAIL_VALUES + PLANE_REF_TAIL })
                 .is_some_and(|at| objat(r, at))
@@ -753,13 +755,28 @@ pub(super) fn bare_face_end(r: &mut Reader<'_>) -> Res<Option<usize>> {
     })
 }
 
-/// Whether u32 `0` and the axis of a line reference stand at `at`. The values of the axis can hold
-/// the bytes of a class tag.
-fn led_axis_tail_at(r: &Reader<'_>, at: usize) -> bool {
-    r.zeros(at, 4)
+/// Whether the axis of the last line reference stands at `at`, behind u32 `0` or at once. The
+/// values of the axis can hold the bytes of a class tag.
+fn axis_tail_at(r: &Reader<'_>, at: usize) -> bool {
+    let led = r.zeros(at, 4)
         && at
             .checked_add(4)
-            .is_some_and(|at| super::axis::tail_at(r, at))
+            .is_some_and(|at| super::axis::tail_at(r, at));
+    led || bare_axis_tail_at(r, at)
+}
+
+/// Whether the axis of the last line reference and its 9-byte tail stand at `at`, before the next
+/// object.
+fn bare_axis_tail_at(r: &Reader<'_>, at: usize) -> bool {
+    const TAIL_AT: usize = 8 * PLANE_REF_TAIL_VALUES;
+    const TAIL: [u8; PLANE_REF_SHORT_TAIL] = [0, 0, 0, 0, 0, 1, 0, 0, 0];
+    super::axis::tail_at(r, at)
+        && at
+            .checked_add(TAIL_AT)
+            .is_some_and(|tail| r.eq(tail, &TAIL))
+        && at
+            .checked_add(const { TAIL_AT + PLANE_REF_SHORT_TAIL })
+            .is_some_and(|next| objat(r, next))
 }
 
 fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
@@ -771,7 +788,7 @@ fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
         if byref_tail_at(r, r.p).is_some()
             || byref_flag_tail_at(r, r.p)
             || byref_circle_tail_at(r, r.p)
-            || led_axis_tail_at(r, r.p)
+            || axis_tail_at(r, r.p)
         {
             break;
         }
@@ -815,6 +832,8 @@ fn byref_refs(r: &mut Reader<'_>) -> Res<usize> {
         }
         if let Some(len) = end_point_handle_len(r, r.p)? {
             r.skip(len);
+        } else if let Some(end) = sketch::end_point_block_end(r, r.p) {
+            r.p = end;
         }
         if !objat(r, r.p) {
             break;
@@ -1598,10 +1617,11 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 #[cfg(test)]
 mod tests {
     use super::{
-        byref_refs, plane_version_gap, point_surface_plane, refplndata, twopointaxis,
-        word_before_handle_run, BLOB_MARK,
+        bare_axis_tail_at, byref_refs, plane_version_gap, point_surface_plane, refplndata,
+        twopointaxis, word_before_handle_run, BLOB_MARK,
     };
     use crate::carchive::reader::{Stop, Trace, V};
+    use crate::carchive::rules::sketch::end_point_block_end;
     use crate::test_support::carchive::{read_with_classes, reader_over};
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
@@ -1702,6 +1722,33 @@ mod tests {
         assert_eq!(tail("f64:0.125", unit), Ok(10));
         assert_eq!(tail("00*4 01 80 a3 bf", unit), Ok(10));
         assert_ne!(tail("00*4 01 80 a3 bf", "f64:0 f64:0 f64:2"), Ok(10));
+    }
+
+    /// The point of an end-point reference stands behind a handle block of two handles, and the axis
+    /// of the line reference follows that reference at once.
+    #[test]
+    fn a_plane_reads_the_line_reference_behind_an_end_point_with_two_handles() {
+        const BLOCK: &str = "u32:1 00*4 u32:1193 00*12 i32:-12345 i32:-12345 00*4 u32:17000 00*8";
+        // Whether the next reference follows the block, and whether an axis ends the references.
+        let read = |fraction: &str, axis: &str| {
+            let mut bytes = Vec::new();
+            push_fields(
+                &mut bytes,
+                &format!("00*38 {BLOCK} f64:0.125 f64:0.25 f64:0 {fraction} 00*4 01 80 {axis}"),
+            );
+            push_fields(&mut bytes, "01 80 11*8");
+            let classes = HashMap::from([(1, "moLineRef_w".into())]);
+            read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+                end_point_block_end(reader, 0).map(|end| bare_axis_tail_at(reader, end + 2))
+            })
+        };
+        // The point of the axis holds the bytes of a known class tag.
+        let axis = "f64:0.05 00*4 01 80 a3 bf f64:0.25 f64:0 f64:0 f64:1 f64:0";
+        assert_eq!(read("f64:0.5", &format!("{axis} 00*5 u32:1")), Some(true));
+        assert_eq!(read("f64:2", &format!("{axis} 00*5 u32:1")), None);
+        assert_eq!(read("f64:0.5", &format!("{axis} 00*5 u32:2")), Some(false));
+        let long = axis.replace("f64:1 f64:0", "f64:2 f64:0");
+        assert_eq!(read("f64:0.5", &format!("{long} 00*5 u32:1")), Some(false));
     }
 
     /// The bytes left after a two-point axis with these references, or the stop.
