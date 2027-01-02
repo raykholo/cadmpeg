@@ -1341,7 +1341,7 @@ pub(crate) fn id_list_box_end(r: &Reader<'_>, values: &[V]) -> Res<Option<V>> {
 mod tests {
     use super::{
         directed_header, direction_axis, end_references, end_target, endspec, face_section,
-        gaps_lead,
+        gaps_lead, uptoface_tail,
     };
     use crate::carchive::reader::{Stop, Trace, WalkedEndTarget, WalkedEntity, V};
     use crate::test_support::carchive::{declaration, read_with, read_with_classes};
@@ -1504,7 +1504,7 @@ mod tests {
                 reader.open.push(("moEndSpec_c".into(), 0));
                 endspec(reader)?;
                 let targets = end_references(reader, [0; 3]).expect("no sketch");
-                Ok((bytes.len() - reader.p, targets.len()))
+                Ok::<_, Stop>((bytes.len() - reader.p, targets.len()))
             })
         };
         // The version of the block can be `0`, and a coordinate can be zero.
@@ -1539,7 +1539,7 @@ mod tests {
             let classes = HashMap::from([(2, "moFromEndSpec_c".into())]);
             read_with_classes(&bytes, classes, 9, Some(9000), |reader| {
                 uptoface_tail(reader)?;
-                Ok(bytes.len() - reader.p)
+                Ok::<_, Stop>(bytes.len() - reader.p)
             })
         };
         assert_eq!(left("01 00 00 f64:0.25 00*48 u32:1 00*8"), Ok(10));
