@@ -1,0 +1,2 @@
+-p cadmpeg-ir -p cadmpeg-layout-tables -p cadmpeg-measure -p cadmpeg-parasolid -p cadmpeg-protein
+all
