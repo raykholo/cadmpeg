@@ -10,6 +10,7 @@
 //! coordinates of the world. Any other model has a root link `world`.
 
 mod hull;
+mod ros2_control;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -24,8 +25,8 @@ use cadmpeg_ir::math::array;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::CadIr;
 use cadmpeg_mechanism::robot::{
-    At, Drive, Follower, Form, Freedom, Held, Hold, Inertial, Mesh, Motion, Names, On, Pose, Robot,
-    Shape, COVERAGE,
+    At, Follower, Form, Freedom, Held, Hold, Inertial, Mesh, Motion, Names, On, Pose, Robot, Shape,
+    COVERAGE,
 };
 
 use self::hull::{convex_hull_within, MAX_STL_TRIANGLES};
@@ -54,14 +55,38 @@ const LEAST: f64 = 1e-13;
 
 const WORLD: &str = "world";
 
+/// Options controlling URDF export.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WriteOptions<'a> {
+    /// Hardware plugin name written inside `<ros2_control><hardware><plugin>`.
+    pub(crate) hardware_plugin: &'a str,
+}
+
+impl Default for WriteOptions<'static> {
+    fn default() -> Self {
+        Self {
+            hardware_plugin: ros2_control::DEFAULT_HARDWARE_PLUGIN,
+        }
+    }
+}
+
 pub(crate) fn plan(
     ctx: &DecodeContext<'_>,
     ir: &CadIr,
     stem: Option<&str>,
 ) -> Result<ExportBody, CodecError> {
+    plan_with_options(ctx, ir, stem, WriteOptions::default())
+}
+
+pub(crate) fn plan_with_options(
+    ctx: &DecodeContext<'_>,
+    ir: &CadIr,
+    stem: Option<&str>,
+    options: WriteOptions<'_>,
+) -> Result<ExportBody, CodecError> {
     let (robot, mut losses) = Robot::of_at_rest(ctx, ir)?;
     let meshes = plan_meshes(&robot, stem);
-    let mut writer = Writer::new(&robot, &meshes);
+    let mut writer = Writer::with_options(&robot, &meshes, options);
     writer.write();
     losses.extend(writer.losses());
     let mut body = ExportBody::synthesized(
@@ -365,23 +390,38 @@ struct Step<'r> {
 struct Writer<'r> {
     robot: &'r Robot,
     meshes: &'r MeshPlan<'r>,
+    hardware_plugin: &'r str,
     out: String,
     links: Names,
     joints: Names,
     /// The frame of URDF in the coordinates of each link.
     frames: Vec<Pose>,
     followers: BTreeMap<At, &'r Follower>,
-    /// The joints with a drive that is no damper.
-    driven: Vec<&'r str>,
+    /// Tree joints recorded for `<ros2_control>`.
+    control_joints: Vec<ros2_control::ControlJoint<'r>>,
+    /// Tree joints whose drive could not be written to `<dynamics>` or
+    /// `<ros2_control>`.
+    drives_omitted: Vec<&'r str>,
+    /// Mimic tree joints whose drive was omitted because `<ros2_control>`
+    /// forbids command interfaces on mimic joints.
+    mimic_drives_omitted: Vec<&'r str>,
+    /// Tree joints whose `<ros2_control>` command interface was written
+    /// without controller stiffness, damping, or target setpoints.
+    drive_gains_omitted: Vec<&'r str>,
     /// The root link, where nothing holds it.
     loose: Option<&'r str>,
-    /// The joints that the document does not have at zero, each with its
-    /// coordinate.
+    /// Unwritten or decomposed joints that the document does not have at zero,
+    /// each with its coordinate.
     started: Vec<String>,
 }
 
 impl<'r> Writer<'r> {
+    #[cfg(test)]
     fn new(robot: &'r Robot, meshes: &'r MeshPlan<'r>) -> Self {
+        Self::with_options(robot, meshes, WriteOptions::default())
+    }
+
+    fn with_options(robot: &'r Robot, meshes: &'r MeshPlan<'r>, options: WriteOptions<'r>) -> Self {
         let holds = robot.links.iter().filter_map(|link| match &link.held {
             Held::By(hold) => Some(&hold.joint),
             Held::Free(_) => None,
@@ -396,21 +436,30 @@ impl<'r> Writer<'r> {
         Self {
             robot,
             meshes,
+            hardware_plugin: options.hardware_plugin,
             out: String::new(),
             links: Names::of(robot.links.iter().map(|link| link.name.as_str())),
             joints: Names::of(joints),
             frames: Vec::new(),
             followers: followers.map(|pair| (pair.follower, pair)).collect(),
-            driven: Vec::new(),
+            control_joints: Vec::new(),
+            drives_omitted: Vec::new(),
+            mimic_drives_omitted: Vec::new(),
+            drive_gains_omitted: Vec::new(),
             loose: None,
             started: Vec::new(),
         }
     }
 
+    fn push_attr(&mut self, value: &str) -> bool {
+        push_xml(&mut self.out, value, XmlPlace::Attribute)
+    }
+
     fn write(&mut self) {
         let robot = self.robot;
-        self.out.push_str("<?xml version=\"1.0\"?>\n");
-        put!(self.out, "<robot name=\"{}\">\n", robot.name);
+        self.out.push_str("<?xml version=\"1.0\"?>\n<robot name=\"");
+        self.push_attr(&robot.name);
+        self.out.push_str("\">\n");
         let bases = robot.links.iter().filter(|link| match &link.held {
             Held::Free(_) => true,
             Held::By(hold) => hold.parent.is_none(),
@@ -450,11 +499,19 @@ impl<'r> Writer<'r> {
                 }
             };
             self.frames.push(own);
-            put!(self.out, "  <link name=\"{}\">\n", link.name);
+            self.out.push_str("  <link name=\"");
+            self.push_attr(&link.name);
+            self.out.push_str("\">\n");
             self.inertial(&link.inertial, own);
             self.shapes(&link.shapes, own);
             self.out.push_str("  </link>\n");
         }
+        ros2_control::write_block(
+            &mut self.out,
+            &robot.name,
+            self.hardware_plugin,
+            &self.control_joints,
+        );
         self.out.push_str("</robot>\n");
     }
 
@@ -462,6 +519,18 @@ impl<'r> Writer<'r> {
     fn losses(&self) -> Vec<LossNote> {
         let robot = self.robot;
         let loops = robot.loops.iter().map(|(_, hold)| hold.joint.name.as_str());
+        let mut drives_omitted = self.drives_omitted.clone();
+        let mut started = self.started.clone();
+        for (_, hold) in &robot.loops {
+            for freedom in &hold.joint.freedoms {
+                if ros2_control::has_any_drive(freedom) {
+                    drives_omitted.push(&freedom.name);
+                }
+                if freedom.at.is_finite() && freedom.at.abs() > AT_ZERO {
+                    started.push(format!("{} at {}", freedom.name, freedom.at + 0.0));
+                }
+            }
+        }
         let on_loop = |(on, _): At| matches!(on, On::Loop(_));
         let open = robot.followers.iter();
         let open = open.filter(|pair| on_loop(pair.follower) || on_loop(pair.leader));
@@ -484,13 +553,23 @@ impl<'r> Writer<'r> {
             ),
             listed(
                 UrdfLossCode::JointDriveOmitted,
-                "joint(s) have a motor or a spring, which URDF does not have, and move freely",
-                &self.driven,
+                "joint(s) have a drive that URDF does not state, and move freely",
+                &drives_omitted,
+            ),
+            listed(
+                UrdfLossCode::JointDriveOmitted,
+                "mimic joint(s) have a drive that <ros2_control> forbids on a mimic joint",
+                &self.mimic_drives_omitted,
+            ),
+            listed(
+                UrdfLossCode::JointDriveOmitted,
+                "joint(s) have a <ros2_control> command interface, without the stiffness, damping, or target of the drive",
+                &self.drive_gains_omitted,
             ),
             listed(
                 UrdfLossCode::JointStartOmitted,
                 "joint(s) start at zero and not where the document has them, in radians and metres",
-                &self.started,
+                &started,
             ),
             listed(
                 UrdfLossCode::CouplingOmitted,
@@ -559,6 +638,13 @@ impl<'r> Writer<'r> {
                 Motion::Slide => step(name, "prismatic", freedom.axis, own),
                 // A turn with a drive or a limit is no ball.
                 Motion::Ball => {
+                    if ros2_control::has_any_drive(freedom) {
+                        self.drives_omitted.push(&freedom.name);
+                    }
+                    if freedom.at.is_finite() && freedom.at.abs() > AT_ZERO {
+                        self.started
+                            .push(format!("{} at {}", freedom.name, freedom.at + 0.0));
+                    }
                     for (letter, axis) in [
                         ("x", [1.0, 0.0, 0.0]),
                         ("y", [0.0, 1.0, 0.0]),
@@ -603,12 +689,13 @@ impl<'r> Writer<'r> {
     }
 
     fn joint(&mut self, step: &Step<'r>, above: &str, below: &str) {
-        put!(
-            self.out,
-            "  <joint name=\"{}\" type=\"{}\">\n    <parent link=\"{above}\"/>\n    <child link=\"{below}\"/>\n",
-            step.name,
-            step.kind
-        );
+        self.out.push_str("  <joint name=\"");
+        self.push_attr(&step.name);
+        put!(self.out, "\" type=\"{}\">\n    <parent link=\"", step.kind);
+        self.push_attr(above);
+        self.out.push_str("\"/>\n    <child link=\"");
+        self.push_attr(below);
+        self.out.push_str("\"/>\n");
         self.origin(&step.origin, "    ");
         if let Some(axis) = step.axis {
             put!(self.out, "    <axis xyz=\"{}\"/>\n", triple(axis));
@@ -632,34 +719,43 @@ impl<'r> Writer<'r> {
         let Some((freedom, at)) = freedom else {
             return;
         };
-        // The damping of URDF has no greatest force.
-        let damps = |drive: &&Drive| {
-            drive.stiffness == 0.0 && drive.velocity == 0.0 && drive.limit.is_none()
-        };
-        let damping: f64 = drives.iter().filter(damps).map(|drive| drive.damping).sum();
-        if damping > 0.0 {
+        let follows = self.followers.get(&at).copied();
+        let leader = follows.and_then(|pair| Some((pair, self.robot.freedom(pair.leader)?)));
+        let drive_plan = ros2_control::plan_drives(freedom, leader.is_some());
+        if drive_plan.passive_damping > 0.0 {
             put!(
                 self.out,
-                "    <dynamics damping=\"{damping}\" friction=\"0\"/>\n"
+                "    <dynamics damping=\"{}\" friction=\"0\"/>\n",
+                drive_plan.passive_damping
             );
         }
-        if !drives.iter().all(|drive| damps(&drive)) {
-            self.driven.push(&freedom.name);
+        if drive_plan.drive_omitted {
+            self.drives_omitted.push(&freedom.name);
         }
-        let follows = self.followers.get(&at);
-        let leader = follows.and_then(|pair| Some((pair, self.robot.freedom(pair.leader)?)));
+        if drive_plan.mimic_drive_omitted {
+            self.mimic_drives_omitted.push(&freedom.name);
+        }
+        if drive_plan.gains_omitted {
+            self.drive_gains_omitted.push(&freedom.name);
+        }
         if let Some((pair, leader)) = leader {
+            self.out.push_str("    <mimic joint=\"");
+            self.push_attr(&leader.name);
             put!(
                 self.out,
-                "    <mimic joint=\"{}\" multiplier=\"{}\" offset=\"{}\"/>\n",
-                leader.name,
+                "\" multiplier=\"{}\" offset=\"{}\"/>\n",
                 pair.rate,
                 pair.offset
             );
         }
-        if freedom.at.abs() > AT_ZERO {
-            let start = format!("{} at {}", freedom.name, freedom.at);
-            self.started.push(start);
+        let initial_position =
+            (freedom.at.is_finite() && freedom.at.abs() > AT_ZERO).then_some(freedom.at + 0.0);
+        if !drive_plan.commands.is_empty() || initial_position.is_some() {
+            self.control_joints.push(ros2_control::ControlJoint {
+                name: &freedom.name,
+                commands: drive_plan.commands,
+                initial_position,
+            });
         }
     }
 

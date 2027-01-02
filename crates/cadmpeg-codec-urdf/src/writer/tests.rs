@@ -8,7 +8,7 @@ use cadmpeg_mechanism::robot::{
 };
 
 use super::hull::{convex_hull_within, MAX_STL_TRIANGLES};
-use super::{even_chunks, files, plan_meshes, stl, Writer};
+use super::{even_chunks, files, plan_meshes, stl, WriteOptions, Writer};
 use crate::loss::UrdfLossCode;
 
 fn at(x: f64) -> Pose {
@@ -84,15 +84,30 @@ fn pair(base: Held, freedoms: Vec<Freedom>) -> Robot {
     }
 }
 
-/// The text of a model and the codes of its losses.
-fn write(robot: &Robot) -> (String, BTreeSet<String>) {
+/// The text of a model, its loss notes, and their local codes.
+fn write_with_options(
+    robot: &Robot,
+    options: WriteOptions<'_>,
+) -> (
+    String,
+    Vec<cadmpeg_ir::report::loss::LossNote>,
+    BTreeSet<String>,
+) {
     let meshes = plan_meshes(robot, None);
-    let mut writer = Writer::new(robot, &meshes);
+    let mut writer = Writer::with_options(robot, &meshes, options);
     writer.write();
     let losses = writer.losses();
-    let codes = losses.iter().map(|loss| loss.code.local_code().to_owned());
-    let codes = codes.collect();
-    (writer.out, codes)
+    let codes = losses
+        .iter()
+        .map(|loss| loss.code.local_code().to_owned())
+        .collect();
+    (writer.out, losses, codes)
+}
+
+/// The text of a model and the codes of its losses.
+fn write(robot: &Robot) -> (String, BTreeSet<String>) {
+    let (out, _, codes) = write_with_options(robot, WriteOptions::default());
+    (out, codes)
 }
 
 fn codes<const N: usize>(codes: [&str; N]) -> BTreeSet<String> {
@@ -292,18 +307,41 @@ fn drives_state_an_effort_and_a_damping_or_are_reported() {
     let model = roxmltree::Document::parse(&text).unwrap();
     let hinge = named(&model, "joint", "hinge");
     assert_eq!(numbers(inside(hinge, "dynamics"), "damping"), [3.0]);
+    assert!(
+        !model
+            .root_element()
+            .children()
+            .any(|node| node.has_tag_name("ros2_control")),
+        "pure passive damper must not emit <ros2_control>"
+    );
     assert_eq!(losses, codes(["link.free-omitted"]));
     let motor = Drive {
         velocity: 5.0,
         ..drive
     };
-    // A damper with a greatest force is a clutch.
-    for drive in [motor, drive] {
-        let (text, losses) = driven(vec![drive]);
-        assert!(!text.contains("dynamics"));
-        assert!(text.contains("effort=\"40\""));
-        assert_eq!(losses, codes(["joint.drive-omitted", "link.free-omitted"]));
-    }
+    let (motor_text, motor_losses) = driven(vec![motor]);
+    assert!(!motor_text.contains("dynamics"));
+    assert!(motor_text.contains("effort=\"40\""));
+    assert_eq!(
+        motor_losses,
+        codes(["joint.drive-omitted", "link.free-omitted"])
+    );
+    let motor_model = roxmltree::Document::parse(&motor_text).unwrap();
+    let motor_ctrl = inside(motor_model.root_element(), "ros2_control/joint");
+    assert_eq!(motor_ctrl.attribute("name"), Some("hinge"));
+    assert_eq!(
+        inside(motor_ctrl, "command_interface").attribute("name"),
+        Some("velocity")
+    );
+    // A damper with a greatest force is a clutch and gets no command interface.
+    let (clutch_text, clutch_losses) = driven(vec![drive]);
+    assert!(!clutch_text.contains("dynamics"));
+    assert!(clutch_text.contains("effort=\"40\""));
+    assert!(!clutch_text.contains("<ros2_control"));
+    assert_eq!(
+        clutch_losses,
+        codes(["joint.drive-omitted", "link.free-omitted"])
+    );
 }
 
 #[test]
@@ -390,11 +428,34 @@ fn what_urdf_does_not_state_is_reported() {
             friction: Some(0.3),
         }),
     });
-    let (_, losses) = write(&robot);
+    let (text, losses) = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let ctrl_joint = inside(model.root_element(), "ros2_control/joint");
+    assert_eq!(ctrl_joint.attribute("name"), Some("hinge"));
+    let init = inside(state_interface(ctrl_joint, "position"), "param");
+    assert_eq!(init.attribute("name"), Some("initial_value"));
+    assert_eq!(init.text(), Some("0.25"));
     assert_eq!(
         losses,
         codes([
             "contact.friction-omitted",
+            "link.free-omitted",
+            "scene.gravity-omitted"
+        ])
+    );
+
+    // Loop-closing joints are still omitted, so their start position is lost.
+    let mut closing_freedom = freedom("closing");
+    closing_freedom.at = 0.5;
+    robot
+        .loops
+        .push((1, hold(Some(0), [at(1.0), at(0.0)], vec![closing_freedom])));
+    let (_, loop_losses) = write(&robot);
+    assert_eq!(
+        loop_losses,
+        codes([
+            "contact.friction-omitted",
+            "joint.loop-omitted",
             "joint.start-omitted",
             "link.free-omitted",
             "scene.gravity-omitted"
@@ -921,4 +982,460 @@ fn derived_visual_and_hull_filenames_avoid_collisions_with_other_meshes() {
         .collect();
     assert_eq!(lower.len(), names.len());
     assert!(names.iter().all(|name| name.len() < 255));
+}
+
+fn ros2_control_joints<'a>(
+    model: &'a roxmltree::Document<'_>,
+) -> Option<(roxmltree::Node<'a, 'a>, Vec<roxmltree::Node<'a, 'a>>)> {
+    let ctrl = model
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("ros2_control"))?;
+    let joints = ctrl
+        .children()
+        .filter(|node| node.has_tag_name("joint"))
+        .collect();
+    Some((ctrl, joints))
+}
+
+fn state_interface<'a>(joint: roxmltree::Node<'a, 'a>, name: &str) -> roxmltree::Node<'a, 'a> {
+    joint
+        .children()
+        .find(|node| node.has_tag_name("state_interface") && node.attribute("name") == Some(name))
+        .unwrap_or_else(|| panic!("no state_interface {name}"))
+}
+
+#[test]
+fn plain_mechanism_without_drives_or_start_positions_omits_ros2_control() {
+    let robot = pair(Held::Free(Pose::default()), vec![freedom("hinge")]);
+    let (text, losses) = write(&robot);
+    assert!(!text.contains("ros2_control"));
+    assert_eq!(losses, codes(["link.free-omitted"]));
+
+    // Coordinates within AT_ZERO also omit <ros2_control>.
+    let near_zero = Freedom {
+        at: 1e-9,
+        ..freedom("hinge")
+    };
+    let (near_text, near_losses) = write(&pair(Held::Free(Pose::default()), vec![near_zero]));
+    assert_eq!(near_text, text);
+    assert_eq!(near_losses, losses);
+}
+
+#[test]
+fn four_bar_reproducer_writes_ros2_control_and_honest_losses() {
+    let motor = Freedom {
+        axis: [0.0, 1.0, 0.0],
+        at: 0.3,
+        drives: vec![Drive {
+            position: 0.0,
+            velocity: 0.0,
+            stiffness: 50.0,
+            damping: 2.0,
+            limit: None,
+        }],
+        ..freedom("motor")
+    };
+    let j2 = Freedom {
+        axis: [0.0, 1.0, 0.0],
+        ..freedom("j2")
+    };
+    let connect = Freedom {
+        motion: Motion::Ball,
+        ..freedom("connect")
+    };
+    let j3 = Freedom {
+        axis: [0.0, 1.0, 0.0],
+        ..freedom("j3")
+    };
+    let robot = Robot {
+        name: "four_bar".to_owned(),
+        links: vec![
+            link(
+                "crank",
+                Held::By(hold(None, [Pose::default(); 2], vec![motor])),
+            ),
+            link(
+                "coupler",
+                Held::By(hold(Some(0), [at(0.1), Pose::default()], vec![j2])),
+            ),
+            link(
+                "rocker",
+                Held::By(hold(Some(1), [at(0.1), Pose::default()], vec![connect])),
+            ),
+        ],
+        loops: vec![(2, hold(None, [at(0.2), Pose::default()], vec![j3]))],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+
+    let (text, loss_notes, loss_codes) = write_with_options(&robot, WriteOptions::default());
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let (ctrl, joints) = ros2_control_joints(&model).expect("expected <ros2_control>");
+    assert_eq!(ctrl.attribute("name"), Some("four_bar"));
+    assert_eq!(ctrl.attribute("type"), Some("system"));
+    assert_eq!(
+        inside(ctrl, "hardware/plugin").text(),
+        Some("mock_components/GenericSystem")
+    );
+    assert_eq!(joints.len(), 1);
+
+    let motor_ctrl = joints[0];
+    assert_eq!(motor_ctrl.attribute("name"), Some("motor"));
+    let cmd = inside(motor_ctrl, "command_interface");
+    assert_eq!(cmd.attribute("name"), Some("position"));
+    assert!(
+        !cmd.children().any(|node| node.is_element()),
+        "unlimited continuous joint must emit self-closing command_interface"
+    );
+
+    let states: Vec<_> = motor_ctrl
+        .children()
+        .filter(|node| node.has_tag_name("state_interface"))
+        .collect();
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0].attribute("name"), Some("position"));
+    let init = inside(states[0], "param");
+    assert_eq!(init.attribute("name"), Some("initial_value"));
+    assert_eq!(init.text(), Some("0.3"));
+    assert_eq!(states[1].attribute("name"), Some("velocity"));
+    assert!(!states[1].children().any(|node| node.is_element()));
+
+    assert!(
+        !loss_codes.contains("joint.start-omitted"),
+        "{loss_codes:?}"
+    );
+    assert!(loss_codes.contains("joint.loop-omitted"), "{loss_codes:?}");
+    assert!(loss_codes.contains("joint.drive-omitted"), "{loss_codes:?}");
+
+    let loop_note = loss_notes
+        .iter()
+        .find(|loss| loss.code.local_code() == "joint.loop-omitted")
+        .unwrap();
+    assert!(loop_note.message.contains("j3"));
+
+    let drive_note = loss_notes
+        .iter()
+        .find(|loss| loss.code.local_code() == "joint.drive-omitted")
+        .unwrap();
+    assert!(drive_note.message.contains("motor"));
+    assert!(drive_note.message.contains("ros2_control"));
+    assert!(!drive_note.message.contains("freely"));
+}
+
+#[test]
+fn ros2_control_position_limits_velocity_and_deduplication() {
+    let limited = Freedom {
+        limits: [Some(-1.25), Some(2.5)],
+        drives: vec![
+            Drive {
+                position: 0.5,
+                velocity: 0.0,
+                stiffness: 40.0,
+                damping: 1.0,
+                limit: Some(15.0),
+            },
+            // Second position drive must deduplicate to one command_interface.
+            Drive {
+                position: 0.0,
+                velocity: 0.0,
+                stiffness: 10.0,
+                damping: 0.0,
+                limit: None,
+            },
+        ],
+        ..freedom("shoulder")
+    };
+    let one_sided = Freedom {
+        motion: Motion::Slide,
+        limits: [Some(-0.2), None],
+        drives: vec![Drive {
+            position: 0.1,
+            velocity: 2.0,
+            stiffness: 20.0,
+            damping: 4.0,
+            limit: None,
+        }],
+        ..freedom("lift")
+    };
+    let wheel = Freedom {
+        drives: vec![
+            Drive {
+                position: 0.0,
+                velocity: 3.0,
+                stiffness: 0.0,
+                damping: 2.0,
+                limit: None,
+            },
+            Drive {
+                position: 0.0,
+                velocity: 6.0,
+                stiffness: 0.0,
+                damping: 1.0,
+                limit: None,
+            },
+        ],
+        ..freedom("wheel")
+    };
+    let robot = Robot {
+        name: "bot".to_owned(),
+        links: vec![
+            link("base", Held::By(hold(None, [Pose::default(); 2], vec![]))),
+            link(
+                "arm",
+                Held::By(hold(Some(0), [at(1.0), Pose::default()], vec![limited])),
+            ),
+            link(
+                "rail",
+                Held::By(hold(Some(1), [at(0.5), Pose::default()], vec![one_sided])),
+            ),
+            link(
+                "tire",
+                Held::By(hold(Some(2), [at(0.2), Pose::default()], vec![wheel])),
+            ),
+        ],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+
+    let (text, losses) = write(&robot);
+    assert!(!losses.contains("joint.start-omitted"));
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let (_, joints) = ros2_control_joints(&model).expect("expected <ros2_control>");
+    assert_eq!(joints.len(), 3);
+
+    // 1. shoulder: single deduplicated position command_interface with min & max.
+    assert_eq!(joints[0].attribute("name"), Some("shoulder"));
+    let shoulder_cmds: Vec<_> = joints[0]
+        .children()
+        .filter(|node| node.has_tag_name("command_interface"))
+        .collect();
+    assert_eq!(shoulder_cmds.len(), 1);
+    assert_eq!(shoulder_cmds[0].attribute("name"), Some("position"));
+    let params: Vec<_> = shoulder_cmds[0]
+        .children()
+        .filter(|node| node.has_tag_name("param"))
+        .map(|node| (node.attribute("name"), node.text()))
+        .collect();
+    assert_eq!(
+        params,
+        vec![(Some("min"), Some("-1.25")), (Some("max"), Some("2.5"))]
+    );
+    let shoulder_states: Vec<_> = joints[0]
+        .children()
+        .filter(|node| node.has_tag_name("state_interface"))
+        .collect();
+    assert_eq!(shoulder_states.len(), 2);
+    assert!(!shoulder_states[0].children().any(|node| node.is_element()));
+
+    // 2. lift: one-sided position limit + velocity command interface.
+    assert_eq!(joints[1].attribute("name"), Some("lift"));
+    let lift_cmds: Vec<_> = joints[1]
+        .children()
+        .filter(|node| node.has_tag_name("command_interface"))
+        .collect();
+    assert_eq!(lift_cmds.len(), 2);
+    assert_eq!(lift_cmds[0].attribute("name"), Some("position"));
+    let lift_params: Vec<_> = lift_cmds[0]
+        .children()
+        .filter(|node| node.has_tag_name("param"))
+        .map(|node| (node.attribute("name"), node.text()))
+        .collect();
+    assert_eq!(lift_params, vec![(Some("min"), Some("-0.2"))]);
+    assert_eq!(lift_cmds[1].attribute("name"), Some("velocity"));
+
+    // 3. wheel: single deduplicated velocity command_interface.
+    assert_eq!(joints[2].attribute("name"), Some("wheel"));
+    let wheel_cmds: Vec<_> = joints[2]
+        .children()
+        .filter(|node| node.has_tag_name("command_interface"))
+        .collect();
+    assert_eq!(wheel_cmds.len(), 1);
+    assert_eq!(wheel_cmds[0].attribute("name"), Some("velocity"));
+}
+
+#[test]
+fn driven_mimic_joint_has_no_command_interface_and_reports_drive_omitted() {
+    let drive = Drive {
+        position: 0.0,
+        velocity: 0.0,
+        stiffness: 30.0,
+        damping: 1.0,
+        limit: None,
+    };
+
+    // Case 1: mimic joint at zero with a drive -> no <ros2_control> entry at all.
+    let mut robot = pair(Held::Free(Pose::default()), vec![freedom("leader")]);
+    let mut follower_zero = freedom("follower");
+    follower_zero.drives.push(drive);
+    robot.links.push(link(
+        "hand",
+        Held::By(hold(
+            Some(1),
+            [at(1.0), Pose::default()],
+            vec![follower_zero],
+        )),
+    ));
+    robot.followers.push(Follower {
+        follower: (On::Link(2), 0),
+        leader: (On::Link(1), 0),
+        rate: -1.0,
+        offset: 0.0,
+    });
+    let (text, notes, loss_codes) = write_with_options(&robot, WriteOptions::default());
+    assert!(!text.contains("ros2_control"));
+    assert_eq!(
+        loss_codes,
+        codes(["joint.drive-omitted", "link.free-omitted"])
+    );
+    let drive_note = notes
+        .iter()
+        .find(|loss| loss.code.local_code() == "joint.drive-omitted")
+        .unwrap();
+    assert!(drive_note.message.contains("follower"));
+    assert!(drive_note.message.contains("mimic"));
+
+    // Case 2: mimic joint with non-zero start position AND a drive ->
+    // gets state_interface with initial_value, ZERO command_interface,
+    // reports joint.drive-omitted, does NOT report joint.start-omitted.
+    let Held::By(ref mut hand_hold) = robot.links[2].held else {
+        panic!("expected hand hold");
+    };
+    hand_hold.joint.freedoms[0].at = 0.4;
+    let (text2, _, loss_codes2) = write_with_options(&robot, WriteOptions::default());
+    let model2 = roxmltree::Document::parse(&text2).unwrap();
+    let (_, joints2) = ros2_control_joints(&model2).expect("expected <ros2_control>");
+    assert_eq!(joints2.len(), 1);
+    assert_eq!(joints2[0].attribute("name"), Some("follower"));
+    assert!(
+        !joints2[0]
+            .children()
+            .any(|node| node.has_tag_name("command_interface")),
+        "mimic joint must never have a command_interface"
+    );
+    let init = inside(state_interface(joints2[0], "position"), "param");
+    assert_eq!(init.attribute("name"), Some("initial_value"));
+    assert_eq!(init.text(), Some("0.4"));
+    assert!(!loss_codes2.contains("joint.start-omitted"));
+    assert!(loss_codes2.contains("joint.drive-omitted"));
+}
+
+#[test]
+fn start_position_only_joints_emit_state_interfaces_for_revolute_and_prismatic() {
+    let revolute = Freedom {
+        limits: [Some(-1.0), Some(1.0)],
+        at: -0.35,
+        ..freedom("elbow")
+    };
+    let prismatic = Freedom {
+        motion: Motion::Slide,
+        at: 0.125,
+        ..freedom("slider")
+    };
+    let robot = Robot {
+        name: "pose_only".to_owned(),
+        links: vec![
+            link("base", Held::By(hold(None, [Pose::default(); 2], vec![]))),
+            link(
+                "arm",
+                Held::By(hold(Some(0), [at(0.5), Pose::default()], vec![revolute])),
+            ),
+            link(
+                "tip",
+                Held::By(hold(Some(1), [at(0.5), Pose::default()], vec![prismatic])),
+            ),
+        ],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+
+    let (text, losses) = write(&robot);
+    assert!(losses.is_empty(), "{losses:?}");
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let (_, joints) = ros2_control_joints(&model).expect("expected <ros2_control>");
+    assert_eq!(joints.len(), 2);
+
+    for (joint, expected_name, expected_init) in [
+        (joints[0], "elbow", "-0.35"),
+        (joints[1], "slider", "0.125"),
+    ] {
+        assert_eq!(joint.attribute("name"), Some(expected_name));
+        assert!(!joint
+            .children()
+            .any(|node| node.has_tag_name("command_interface")));
+        let states: Vec<_> = joint
+            .children()
+            .filter(|node| node.has_tag_name("state_interface"))
+            .collect();
+        assert_eq!(states.len(), 2);
+        assert_eq!(states[0].attribute("name"), Some("position"));
+        assert_eq!(inside(states[0], "param").text(), Some(expected_init));
+        assert_eq!(states[1].attribute("name"), Some("velocity"));
+    }
+}
+
+#[test]
+fn ros2_control_supports_custom_hardware_plugin_and_escapes_xml() {
+    let mut joint = freedom("arm&\"joint\"<1>");
+    joint.at = 0.5;
+    let mut robot = pair(Held::Free(Pose::default()), vec![joint]);
+    robot.name = "bot&\"<test>'".to_owned();
+
+    let (text, _, _) = write_with_options(
+        &robot,
+        WriteOptions {
+            hardware_plugin: "gz_ros2_control/GazeboSimSystem<&>",
+        },
+    );
+    let model = roxmltree::Document::parse(&text).expect("must be well-formed XML");
+    let (ctrl, joints) = ros2_control_joints(&model).expect("expected <ros2_control>");
+    assert_eq!(ctrl.attribute("name"), Some("bot&\"<test>'"));
+    assert_eq!(
+        inside(ctrl, "hardware/plugin").text(),
+        Some("gz_ros2_control/GazeboSimSystem<&>")
+    );
+    assert_eq!(joints[0].attribute("name"), Some("arm&\"joint\"<1>"));
+
+    // Blank hardware plugin falls back to the default mock plugin.
+    let (fallback_text, _, _) = write_with_options(
+        &robot,
+        WriteOptions {
+            hardware_plugin: "   ",
+        },
+    );
+    let fallback_model = roxmltree::Document::parse(&fallback_text).unwrap();
+    let (fallback_ctrl, _) = ros2_control_joints(&fallback_model).unwrap();
+    assert_eq!(
+        inside(fallback_ctrl, "hardware/plugin").text(),
+        Some("mock_components/GenericSystem")
+    );
+}
+
+#[test]
+fn loop_joint_with_drive_and_start_position_omits_ros2_control_and_reports_losses() {
+    let mut closing = freedom("loop_motor");
+    closing.at = 0.6;
+    closing.drives.push(Drive {
+        position: 0.0,
+        velocity: 0.0,
+        stiffness: 25.0,
+        damping: 1.0,
+        limit: None,
+    });
+    let mut robot = pair(Held::Free(Pose::default()), vec![freedom("hinge")]);
+    robot
+        .loops
+        .push((1, hold(Some(0), [at(1.0), Pose::default()], vec![closing])));
+
+    let (text, _, loss_codes) = write_with_options(&robot, WriteOptions::default());
+    assert!(!text.contains("ros2_control"));
+    assert_eq!(
+        loss_codes,
+        codes([
+            "joint.drive-omitted",
+            "joint.loop-omitted",
+            "joint.start-omitted",
+            "link.free-omitted",
+        ])
+    );
 }

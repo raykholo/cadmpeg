@@ -348,3 +348,197 @@ fn urdf_omits_starting_speeds_with_mechanism_loss_and_keeps_xml_unchanged() {
         .expect("write spin");
     assert_eq!(spin_xml, base_xml);
 }
+
+#[test]
+fn urdf_with_ros2_control_parses_back_through_urdf_reader() {
+    use cadmpeg_ir::design::construction::FrameAxis;
+    use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
+    use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
+    use cadmpeg_ir::design::ops::shared::{
+        DriveAxis, DriveMode, Joint, JointConnector, JointDrive, JointKind, JointMotion,
+        JointOffset,
+    };
+    use cadmpeg_ir::design::selection::{Anchor, OccurrencePath};
+    use cadmpeg_ir::ids::{MassPropertiesId, OccurrenceId};
+    use cadmpeg_ir::physics::{MassProperties, PrincipalInertia};
+    use cadmpeg_ir::products::{Occurrence, ProductDefinitionKind, Storage};
+    use cadmpeg_ir::scalar::{FinitePoint3, FiniteReal, NonNegativeReal, PositiveReal};
+    use cadmpeg_ir::transform::Transform;
+
+    let mut ir = CadIr::empty();
+    let root_id = ProductDefinitionId::mint("test:product:def#root").unwrap();
+    let mut root_def = ProductDefinition::root(root_id.clone(), ExternalDocument::default());
+    root_def.kind = Some(ProductDefinitionKind::Assembly);
+    root_def.source_name = Some("driven_arm".to_owned());
+
+    let mk_part = |ir: &mut CadIr, idx: usize, name: &str, tf: Transform| {
+        let def_id = ProductDefinitionId::mint(format!("test:product:def#{idx}")).unwrap();
+        let occ_id = OccurrenceId::mint(format!("test:product:occ#{idx}")).unwrap();
+        let mut def = ProductDefinition::new(def_id.clone(), Storage::Embedded);
+        def.kind = Some(ProductDefinitionKind::Part);
+        def.source_name = Some(name.to_owned());
+        ir.model.product_definitions.push(def);
+
+        let mut occ = Occurrence::new(occ_id.clone(), def_id.clone(), Some(tf));
+        occ.name = Some(name.to_owned());
+        ir.model.occurrences.push(occ);
+
+        let mut mp = MassProperties::new(
+            MassPropertiesId::mint(format!("test:model:mp#{idx}")).unwrap(),
+            PhysicsTarget::Occurrence {
+                occurrence: occ_id.clone(),
+            }
+            .into(),
+        );
+        mp.mass = PositiveReal::new(2.0);
+        mp.center_of_mass = FinitePoint3::new(Point3::new(0.0, 0.0, 0.0));
+        let inertia = NonNegativeReal::new(0.02 * 1e6).unwrap();
+        mp.inertia = Some(PrincipalInertia::new([inertia, inertia, inertia]));
+        ir.model.mass_properties.push(mp);
+
+        ir.model.rigid_bodies.push(RigidBody::new(
+            RigidBodyId::mint(format!("test:model:rb#{idx}")).unwrap(),
+            PhysicsTarget::Occurrence {
+                occurrence: occ_id.clone(),
+            }
+            .into(),
+            false,
+            true,
+            false,
+        ));
+        ir.model.colliders.push(Collider::new(
+            ColliderId::mint(format!("test:model:col#{idx}")).unwrap(),
+            PhysicsTarget::Definition { definition: def_id }.into(),
+            ColliderShape::Sphere {
+                center: FinitePoint3::new(Point3::new(0.0, 0.0, 0.0)).unwrap(),
+                radius: PositiveReal::new(40.0).unwrap(),
+            },
+            true,
+        ));
+        occ_id
+    };
+
+    let base_occ = mk_part(&mut ir, 0, "base", Transform::identity());
+    let (s, c) = 0.3_f64.sin_cos();
+    let arm_tf =
+        Transform::affine([[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]).unwrap();
+    let arm_occ = mk_part(&mut ir, 1, "arm", arm_tf);
+    root_def.occurrences = vec![base_occ.clone(), arm_occ.clone()];
+    ir.model.product_definitions.insert(0, root_def);
+
+    ir.scope_entry(&root_id)
+        .occurrences
+        .entry(base_occ.clone())
+        .or_default()
+        .grounded = Some(true);
+
+    let conn = |occ: &OccurrenceId| {
+        let path: OccurrencePath = [occ.clone()].into_iter().collect();
+        JointConnector::on_component(Some(path), Anchor::Current, Transform::identity())
+    };
+    let joint = Joint::new(
+        [conn(&base_occ), conn(&arm_occ)],
+        JointKind::Motion {
+            motion: JointMotion::Revolute { axis: FrameAxis::Z },
+            axes: None,
+            offset: JointOffset::new(),
+            limits: Vec::new(),
+            drives: vec![JointDrive {
+                target_position: FiniteReal::new(0.0),
+                target_velocity: FiniteReal::new(0.0),
+                stiffness: NonNegativeReal::new(50.0 * 1e6),
+                damping: NonNegativeReal::new(2.0 * 1e6),
+                max_force: None,
+                ..JointDrive::new(DriveAxis::Rotation { axis: FrameAxis::Z }, DriveMode::Force)
+            }],
+        },
+    );
+    let mut feat = Feature::new(
+        FeatureId::mint("test:design:feat#motor").unwrap(),
+        FeatureDefinition::new(FeatureOperation::Joint(Box::new(joint))),
+    );
+    feat.name = Some("motor".to_owned());
+    ir.add_scope_group(
+        &root_id,
+        ContainerId::mint("test:design:container#joints").unwrap(),
+        vec![feat],
+    );
+    ir.finalize();
+
+    let plan = Encoder::plan(&UrdfCodec, EncodeInput::new(&ir, None)).expect("plan");
+    assert!(
+        plan.report()
+            .losses
+            .iter()
+            .all(|loss| loss.code.local_code() != "joint.start-omitted"),
+        "{:?}",
+        plan.report().losses
+    );
+
+    let mut urdf_bytes = Vec::new();
+    plan.write_each(|output, bytes| {
+        if output.name.is_none() {
+            urdf_bytes = bytes.to_vec();
+        }
+        Ok(())
+    })
+    .expect("write");
+
+    let text = std::str::from_utf8(&urdf_bytes).unwrap();
+    let doc = roxmltree::Document::parse(text).expect("valid URDF XML");
+    let ctrl = doc
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("ros2_control"))
+        .expect("expected <ros2_control>");
+    assert_eq!(ctrl.attribute("name"), Some("driven_arm"));
+    assert_eq!(ctrl.attribute("type"), Some("system"));
+    let plugin = ctrl
+        .children()
+        .find(|node| node.has_tag_name("hardware"))
+        .and_then(|hw| hw.children().find(|node| node.has_tag_name("plugin")))
+        .and_then(|node| node.text());
+    assert_eq!(plugin, Some("mock_components/GenericSystem"));
+    let ctrl_joint = ctrl
+        .children()
+        .find(|node| node.has_tag_name("joint") && node.attribute("name") == Some("motor"))
+        .expect("expected motor <joint> in <ros2_control>");
+    assert!(ctrl_joint.children().any(|node| {
+        node.has_tag_name("command_interface") && node.attribute("name") == Some("position")
+    }));
+    let init_val: f64 = ctrl_joint
+        .children()
+        .find(|node| {
+            node.has_tag_name("state_interface") && node.attribute("name") == Some("position")
+        })
+        .and_then(|si| {
+            si.children()
+                .find(|p| p.has_tag_name("param") && p.attribute("name") == Some("initial_value"))
+        })
+        .and_then(|p| p.text())
+        .expect("initial_value param")
+        .parse()
+        .expect("numeric initial_value");
+    assert!((init_val - 0.3).abs() < 1e-12, "got {init_val}");
+
+    // Parse emitted URDF back through UrdfCodec reader: valid XML, no invalid graph/attribute.
+    let decoded = decode(&urdf_bytes).expect("decode emitted URDF with <ros2_control>");
+    assert_eq!(attribute(&decoded, "urdf.name"), Some("driven_arm"));
+    assert!(
+        decoded.report().losses.iter().all(|loss| {
+            let code = loss.code.local_code();
+            code != "graph.invalid" && code != "attribute.invalid"
+        }),
+        "{:?}",
+        decoded.report().losses
+    );
+    let check_report = cadmpeg_check::validate::validate_neutral(decoded.ir()).expect("validate");
+    assert!(
+        check_report
+            .findings
+            .iter()
+            .all(|finding| finding.severity != cadmpeg_ir::report::Severity::Error),
+        "{:#?}",
+        check_report.findings
+    );
+}
