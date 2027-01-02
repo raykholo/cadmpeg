@@ -9,7 +9,9 @@ use super::{
 };
 use crate::design::decode::body_consumers::REMOVE_BODY_TYPE_GUID;
 use crate::loss::F3dLossCode;
-use crate::test_support::{indexed_header, lp_utf16, push_reference_u64, typed_local_reference};
+use crate::test_support::{
+    indexed_header, lp_utf16, push_marked_reference, push_reference_u64, typed_local_reference,
+};
 use cadmpeg_core::decode::{u64_from_index, View};
 use cadmpeg_f3d_native::records::feature::base_feature::{
     DesignBaseFeatureConstruction, DesignMovePlacements, DesignMovedBody, DesignPasteSource,
@@ -475,6 +477,86 @@ fn owned_body_runs_reads_paired_inline_typed_body_references() {
     );
 }
 
+const PASSIVE: u32 = 74;
+
+/// The one-body frame with the compact count field `01 00 00 00 00 flag
+/// repeat`, in a class pair without an envelope of its own. Body 61 has the
+/// passive reference 74 and the result 76.
+fn compact_count_frame(flag: u8, repeat: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    indexed_header(&mut bytes, *b"411", SCOPE);
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.push(1);
+    bytes.extend_from_slice(&2_u32.to_le_bytes());
+    for body in [61, u64::from(PASSIVE)] {
+        bytes.push(1);
+        bytes.extend_from_slice(&body.to_le_bytes());
+        bytes.extend_from_slice(&[0; 6]);
+    }
+    bytes.extend_from_slice(&[1, 0, 0, 0, 0, flag, repeat]);
+    bytes.extend_from_slice(&1_u32.to_le_bytes());
+    push_marked_reference(&mut bytes, PASSIVE);
+    bytes.push(0);
+    bytes.push(1);
+    bytes.extend_from_slice(&75_u64.to_le_bytes());
+    bytes.extend_from_slice(&[0; 2]);
+    bytes.extend_from_slice(&1_u32.to_le_bytes());
+    push_marked_reference(&mut bytes, 76);
+    bytes.extend_from_slice(&[0; 8]);
+    lp_utf16(&mut bytes, "00000000-0000-0000-0000-000000000000");
+    bytes.extend_from_slice(&[0; 3]);
+    bytes.extend_from_slice(&1_u32.to_le_bytes());
+    push_marked_reference(&mut bytes, 75);
+    bytes.extend_from_slice(&5_u32.to_le_bytes());
+    lp_utf16(&mut bytes, "Base Feature");
+    bytes.resize(314, 0);
+    bytes
+}
+
+#[test]
+fn a_compact_count_field_can_set_the_flag_of_its_null_reference() {
+    let mut scope = DesignParameterScope::try_empty(
+        "f3d:Design1/BulkStream.dat:design-parameter-scope#51",
+        DesignFeatureKind::BaseFeature,
+        SCOPE,
+    )
+    .unwrap();
+    scope
+        .try_edit(|draft| {
+            draft.frame_length = 314;
+            draft.paired_byte_offset = 314;
+            draft.reference_count_offset = 190;
+            draft.reference_members = ReferenceRun::located(vec![Located {
+                value: 75,
+                offset: 195,
+            }]);
+            draft.kind_offset = 213;
+            draft.feature_ordinal_offset = 237;
+        })
+        .unwrap();
+    let read = |scope: &DesignParameterScope, flag: u8, repeat: u8| {
+        let bytes = compact_count_frame(flag, repeat);
+        let read = super::exact_base_feature_construction(&bytes, scope)?;
+        Some((
+            read.body_entity_suffixes().collect::<Vec<_>>(),
+            read.null_reference_flag_offset(),
+        ))
+    };
+    assert_eq!(read(&scope, 0, 0), Some((vec![61], None)));
+    assert_eq!(read(&scope, 1, 0), Some((vec![61], Some(59))));
+    assert_eq!(read(&scope, 2, 0), None);
+    assert_eq!(read(&scope, 1, 1), None);
+
+    scope
+        .try_edit(|draft| {
+            draft.class_tag = "360".to_owned().try_into().unwrap();
+            draft.paired_class_tag = "258".to_owned().try_into().unwrap();
+        })
+        .unwrap();
+    assert_eq!(read(&scope, 0, 0), Some((vec![61], None)));
+    assert_eq!(read(&scope, 1, 0), None);
+}
+
 /// The construction of a scope with one body that is based on faces. The object
 /// has the type `owner_type`. The scope names the parameter body 71 and the
 /// browser node 75, which names the body 61 and the scope `creator`.
@@ -570,5 +652,33 @@ fn a_body_to_component_scope_based_on_faces_states_the_body_of_its_node() {
         (BODY_TO_COMPONENT_TYPE_GUID, SCOPE, 2),
     ] {
         assert_eq!(based_on_faces(owner_type, creator, nodes), None);
+    }
+}
+
+#[test]
+fn a_browser_node_that_the_stream_holds_twice_places_no_body() {
+    const NODE: u32 = 75;
+    let mut node = Vec::new();
+    indexed_header(&mut node, *b"302", NODE);
+    node.extend_from_slice(&[0; 10]);
+    lp_utf16(&mut node, REMOVAL_KEY);
+    node.extend_from_slice(&[0, 1]);
+    push_reference_u64(&mut node, 61);
+    push_reference_u64(&mut node, u64::from(SCOPE));
+    let types = [crate::design::test_support::segment_type(
+        "f3d:Design1/MetaStream.dat:design-type#0".into(),
+        0,
+        BROWSER_NODE_TYPE_GUID,
+        1,
+        vec![u64::from(NODE)],
+    )];
+    for (copies, placed) in [(1, 1), (2, 0)] {
+        let bytes = node.repeat(copies);
+        let records = crate::metastream::IndexedRecordOffsets::build(&bytes);
+        assert_eq!(
+            placed_bodies(&bytes, &records, types.iter()).len(),
+            placed,
+            "{copies} copies"
+        );
     }
 }

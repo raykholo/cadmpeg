@@ -28,7 +28,7 @@ use cadmpeg_f3d_native::records::feature::{
     assembly::DesignAssemblyOperandQualifier,
     assembly_features::{
         DesignComponentInsertConstruction, DesignComponentInsertPlacement,
-        DesignComponentOccurrence,
+        DesignComponentOccurrence, DesignComponentOccurrencePlacement,
     },
     scope::DesignParameterScope,
 };
@@ -222,6 +222,28 @@ pub(crate) fn project_local_components_with_types(
 }
 
 const STORED_FRAME_OCCURRENCE_SUFFIX: &str = "/stored-frame-occurrence";
+
+/// Whether `occurrence` is the seed of a pattern of the component
+/// `component_guid`: its Base occurrence.
+pub(crate) fn is_pattern_seed(
+    occurrence: &DesignComponentOccurrence,
+    component_guid: &str,
+) -> bool {
+    occurrence
+        .component_guid
+        .as_str()
+        .eq_ignore_ascii_case(component_guid)
+        && matches!(
+            occurrence.placement(),
+            DesignComponentOccurrencePlacement::Base
+        )
+}
+
+/// The occurrence ordinal of the copy that pattern instance `instance` makes.
+/// The seed is instance 0.
+pub(crate) fn pattern_copy_ordinal(instance: usize) -> Option<u32> {
+    u32::try_from(instance).ok()?.checked_add(1)
+}
 
 pub(crate) fn is_stored_frame_occurrence(occurrence: &Occurrence) -> bool {
     occurrence
@@ -2428,11 +2450,7 @@ impl ComponentInserts {
         }) {
             return inserts;
         }
-        let authored =
-            crate::design::feature_project::scope_order::authored_scope_ordinals_per_stream(
-                scopes, records,
-            )
-            .ok();
+        let authored = crate::design::features::ordinals(scopes, records);
         for scope in scopes {
             let construction = scope.component_insert_construction();
             let partial = scope.component_insert_placement();
@@ -2458,13 +2476,20 @@ impl ComponentInserts {
                     continue;
                 }
             };
-            let Some(authored) = &authored else {
+            if authored
+                .unread_streams
+                .iter()
+                .any(|(unread, _)| *unread == stream)
+            {
                 if reference.is_none() {
                     inserts.unordered.push(&scope.id);
                 }
                 continue;
-            };
-            if !authored.contains_key(&(stream, scope.record_index)) {
+            }
+            if !authored
+                .positions
+                .contains_key(&(stream, scope.record_index))
+            {
                 continue;
             }
             if let Some(reference) = reference {
@@ -2508,9 +2533,9 @@ impl ComponentInserts {
             });
             if construction.is_none() {
                 inserts.assumed_containers.push(&scope.id);
-                if matches!(
+                if !matches!(
                     scope.canonical_name_frame_length(),
-                    Some(256 | 257 | 261 | 267 | 271 | 275 | 385 | 389 | 399)
+                    Some(272 | 276 | 400 | 404)
                 ) {
                     inserts.frame_assumptions.push(F3dLossCode::ComponentInsertLegacyFrameAssumed.note(format!(
                         "{} uses its legacy scope-local insertion frame as its unresolved occurrence frame, with the current pose assumed equal to the insertion frame (DR-792).", scope.id
@@ -4327,7 +4352,7 @@ mod tests {
     }
 
     #[test]
-    fn external_component_features_and_joint_operands_use_unique_instance_paths() {
+    fn a_repeated_external_component_gives_a_feature_its_occurrence_and_a_joint_operand_none() {
         let scope = component_insert_scope(50, "resolved-role");
         let scopes = [scope.clone()];
         let timelines = crate::design::test_support::synthetic_feature_timelines(&scopes);
@@ -4383,26 +4408,16 @@ mod tests {
                 },
             );
             let placed = held[0].placed_occurrences.as_ref().unwrap();
-            if count == 1 {
-                assert_eq!(inserts.occurrence(&scope.id), Some(&projected[0].id));
-                assert!(losses.is_empty());
-                assert!(placed.complete());
-                assert_eq!(
-                    placed.occurrences.as_slice(),
-                    std::slice::from_ref(&projected[0].id)
-                );
-            } else {
-                assert!(inserts.occurrence(&scope.id).is_none());
-                assert!(placed.occurrences.is_empty());
-                assert!(!placed.complete());
-                assert_eq!(
-                    losses.iter().map(|loss| &loss.code).collect::<Vec<_>>(),
-                    [
-                        &crate::loss::F3dLossCode::FeatureOccurrencePathUnresolved.kind(),
-                        &crate::loss::F3dLossCode::FeatureComponentInsertMembershipAssumed.kind(),
-                    ]
-                );
-            }
+            assert_eq!(
+                inserts.occurrence(&scope.id),
+                (count == 1).then_some(&projected[0].id)
+            );
+            assert!(losses.is_empty());
+            assert!(placed.complete());
+            assert_eq!(
+                placed.occurrences.as_slice(),
+                std::slice::from_ref(&projected[0].id)
+            );
         }
     }
 
@@ -4458,6 +4473,32 @@ mod tests {
         assert_eq!(occurrences[0].native_ref, native_record_id(&listed.id));
         assert_eq!(inserts.occurrence(&operand.id), None);
         assert!(inserts.losses().is_empty());
+    }
+
+    #[test]
+    fn a_stream_without_an_authored_order_keeps_the_inserts_of_the_others() {
+        let mut unordered = component_insert_scope(60, "unordered-role");
+        unordered.id = "f3d:Other/BulkStream.dat:design-parameter-scope#60".into();
+        let mut duplicate = unordered.clone();
+        duplicate.id = "f3d:Other/BulkStream.dat:design-parameter-scope#61".into();
+        let placed = placed_component_insert_scope(40, "placed-role", [1.0, 2.0, 3.0], Some(1));
+        let timelines =
+            crate::design::test_support::synthetic_feature_timelines(std::slice::from_ref(&placed));
+        let scopes = [placed.clone(), unordered, duplicate];
+
+        let inserts = super::ComponentInserts::decide(
+            &scopes,
+            crate::design::test_support::order_of(&timelines),
+            &[],
+        );
+
+        let (_, occurrences) = inserts.unresolved_occurrences().unwrap();
+        assert_eq!(occurrences.len(), 1);
+        assert_eq!(occurrences[0].native_ref, native_record_id(&placed.id));
+        assert_eq!(
+            loss_codes(&inserts),
+            [crate::loss::F3dLossCode::ComponentInsertOrderUnknown.kind()]
+        );
     }
 
     #[test]

@@ -46,8 +46,10 @@ use cadmpeg_f3d_native::records::feature::scope::{
 };
 use cadmpeg_f3d_native::records::topology::entity_selection::DesignProfileRegionGroup;
 
+mod bounded_end;
 pub(crate) mod component_turn;
 mod feet;
+mod floors;
 mod growth;
 mod mouths;
 
@@ -84,6 +86,12 @@ enum Source {
     Mouths,
     /// The loops in which drafted walls meet the body in the start plane.
     Feet,
+    /// The end face of a Join, which the body can bound.
+    BoundedEnd,
+    /// The floor of a Cut, which can leave the body at a side.
+    Floors {
+        is_turned: bool,
+    },
 }
 
 /// One region: its outer loop, then its holes.
@@ -143,12 +151,18 @@ pub(crate) fn read(
         .collect::<Vec<_>>();
     let own = steps
         .iter()
-        .map(|(selection, extrusion, step)| inputs.end_faces(selection, extrusion, step))
+        .map(|(selection, extrusion, step)| {
+            if selection.is_turned {
+                return None;
+            }
+            inputs.end_faces(selection, extrusion, step)
+        })
         .collect::<Vec<_>>();
     let mut found = Vec::new();
     for (at, (selection, extrusion, step)) in steps.iter().enumerate() {
         let shown = match &own[at] {
             Some(shown) => Some((shown.clone(), Source::EndFaces { met: shown.met })),
+            None if selection.is_turned => None,
             None => {
                 let twins = steps
                     .iter()
@@ -172,6 +186,15 @@ pub(crate) fn read(
                     })
             }
         };
+        let shown = shown.or_else(|| {
+            let shown = inputs.floors(selection, extrusion, step)?;
+            let is_turned = selection.is_turned;
+            Some((shown, Source::Floors { is_turned }))
+        });
+        let shown = shown.or_else(|| {
+            let shown = inputs.bounded_end(selection, extrusion, step)?;
+            Some((shown, Source::BoundedEnd))
+        });
         let read = shown.and_then(|(shown, source)| {
             Some(CapProfile {
                 scope_id: extrusion.scope.id.clone(),
@@ -242,6 +265,17 @@ impl CapProfile {
             }
             Source::Feet => {
                 "the loops in which its drafted walls meet the body in the plane that it starts in are read as its profile".to_owned()
+            }
+            Source::BoundedEnd => {
+                "the end face that it makes is read as its profile, which can reach farther into the body where the body bounds this face".to_owned()
+            }
+            Source::Floors { is_turned } => {
+                let turned = if *is_turned {
+                    "; an occurrence can turn the component of the feature, and the stored profile normal is assumed to hold in the frame of that component, where it is the normal of this floor"
+                } else {
+                    ""
+                };
+                format!("the floor that it cuts into the body is read as its profile, which can reach farther where the floor leaves the body{turned}")
             }
         };
         let asset = self
@@ -354,10 +388,18 @@ impl Inputs<'_> {
         let normal = selection.normal.unit()?;
         let after = HistoricalTopologyIndex::new(&step.after);
         let before = HistoricalTopologyIndex::new(&step.before);
-        let shown = ends
-            .iter()
-            .map(|end| self.shown_at(end, (step, &after, &before), normal, selection))
-            .collect::<Vec<_>>();
+        let show = |end: &End| self.shown_at(end, (step, &after, &before), normal, selection);
+        let mut shown = ends.iter().map(show).collect::<Vec<_>>();
+        if travel.operation == DesignExtrudeOperation::Cut && shown.iter().all(Vec::is_empty) {
+            // A Cut that starts in the body makes a face in its start plane.
+            let mut at_start = show(&End {
+                outward: ahead,
+                beyond: -ahead,
+                from_profile: start,
+            });
+            at_start.retain(|shown| self.is_whole_cut(shown, step, [end, start]));
+            shown.push(at_start);
+        }
         if travel.operation == DesignExtrudeOperation::NewBody && shown.iter().any(Vec::is_empty) {
             return None;
         }

@@ -2356,6 +2356,28 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         &vertex_names,
         &other_components,
     )?;
+    let shown_ends = crate::history::extrude_target::shown_end::read(
+        &extrusions,
+        &crate::history::extrude_target::shown_end::Inputs {
+            sketches: &sketches.planar,
+            groups: &design.design_construction_operand_groups,
+            operands: &OperandPlaces::of(&design.design_face_operands)
+                .list(&design.design_face_operands),
+            targets: &targets,
+            limit_faces: &limit_faces,
+            resolution: crate::design::profile_select::ExtrudeProfileResolution {
+                entities: &sketches.entities,
+                spatial_sketches: &sketches.spatial,
+                spatial_entities: &sketches.spatial_entities,
+                histories: &design.asm_histories,
+                scope_histories: &scope_histories,
+                linear_tolerance: geometry.tolerances.linear.get(),
+                angular_tolerance: geometry.tolerances.angular.get(),
+                profile_work: &profile_work,
+                ctx,
+            },
+        },
+    )?;
     let opposed_normals = crate::history::extrude_target::opposed_normal::read(
         scan,
         &extrusions,
@@ -2507,6 +2529,10 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         &mut design.design_parameter_scopes,
         profile_faces,
     );
+    crate::history::extrude_target::shown_end::state(
+        &mut design.design_parameter_scopes,
+        shown_ends,
+    );
     crate::history::extrude_target::opposed_normal::state(
         &mut design.design_parameter_scopes,
         opposed_normals,
@@ -2582,7 +2608,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         },
     ));
     losses.extend(selection_work.losses());
-    crate::history::binding_histories::bind_tail_history_sweep(
+    losses.extend(crate::history::binding_histories::bind_tail_history_sweep(
         ctx,
         crate::history::binding_histories::TailHistoryInputs {
             trim_operations: &mut design.design_surface_trim_operations,
@@ -2595,7 +2621,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
             histories: &design.asm_histories,
             scope_histories: &scope_histories,
         },
-    )?;
+    )?);
     let inserted_kinds = crate::history::feature_outputs::inserted_body_kinds(
         &design.design_parameter_scopes,
         &design.asm_histories,
@@ -2641,6 +2667,13 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
             occurrences: products.occurrences,
         },
     ));
+    crate::design::operand_losses::OperandOwners {
+        scopes: &design.design_parameter_scopes,
+        timeline_scopes: &timeline_scopes,
+        groups: &design.design_construction_operand_groups,
+        faces: &design.design_face_operands,
+    }
+    .state_features(&mut losses);
     let phase_one_headers = prereqs
         .design_record_headers
         .iter()

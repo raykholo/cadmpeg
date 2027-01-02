@@ -595,6 +595,7 @@ fn walk_feature_in_scope(
         assumed_tail: std::cell::Cell::new(false),
         assumed_body: std::cell::Cell::new(false),
         assumed_node: std::cell::Cell::new(false),
+        assumed_chain: std::cell::Cell::new(false),
         target_bodies: Vec::new(),
         prefix: &env.prefix,
         brep_source,
@@ -710,6 +711,12 @@ fn walk_feature_in_scope(
     if walker.assumed_node.get() {
         losses.push(F3dLossCode::FeatureBodyDesignLinkAssumed.note(format!(
             "feature {}: the recipe of a Combine tool of another component names no body of that component; the tool is assumed to be the current body that its body browser node names (DR-5449)",
+            feature.id
+        )).with_entity(feature.id.as_str()));
+    }
+    if walker.assumed_chain.get() {
+        losses.push(F3dLossCode::FeatureBodyDesignLinkAssumed.note(format!(
+            "feature {}: the last Design link in the recipe of a body tool of another component names no single body of that component; the tool is assumed to be the body whose links agree best with all links of the recipe (DR-5449)",
             feature.id
         )).with_entity(feature.id.as_str()));
     }
@@ -1576,6 +1583,8 @@ struct OperandSlots<'a> {
     component_faces: HashMap<OperandKey<'a>, (&'a str, &'a DesignInputEntity)>,
     faces: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
     partly_named_faces: FastSet<OperandKey<'a>>,
+    /// The lost targets whose plane the end face of their Extrude shows.
+    shown_ends: FastSet<OperandKey<'a>>,
     edges: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
     edge_sources: FastMap<OperandKey<'a>, Option<&'a str>>,
     body_sources: FastMap<OperandKey<'a>, Option<&'a str>>,
@@ -1697,6 +1706,19 @@ impl<'a> OperandSlots<'a> {
             })
             .collect();
 
+        let shown_ends = records
+            .design_parameter_scopes
+            .iter()
+            .filter_map(|scope| {
+                let end = scope.extrude_shown_end()?;
+                Some((
+                    native_stream(&scope.id)?,
+                    scope.record_index,
+                    end.record_index,
+                ))
+            })
+            .collect();
+
         let datum_scopes = records
             .design_parameter_scopes
             .iter()
@@ -1761,7 +1783,7 @@ impl<'a> OperandSlots<'a> {
         }
 
         for scope in &records.design_parameter_scopes {
-            if let (Some(stream), Some((record, placed))) = (
+            if let (Some(stream), Some((record, slot, evidence))) = (
                 native_stream(&scope.id),
                 crate::history::input_states::direct_hole_start_face(
                     scope,
@@ -1770,10 +1792,7 @@ impl<'a> OperandSlots<'a> {
             ) {
                 faces
                     .entry((stream, scope.record_index, record))
-                    .or_insert(Some((
-                        vec![placed.slot],
-                        placed.evidence() != StartFaceEvidence::Stated,
-                    )));
+                    .or_insert(Some((vec![slot], evidence != StartFaceEvidence::Stated)));
             }
         }
 
@@ -2110,6 +2129,7 @@ impl<'a> OperandSlots<'a> {
             component_faces,
             faces,
             partly_named_faces,
+            shown_ends,
             edges,
             edge_sources,
             body_sources,
@@ -3453,6 +3473,7 @@ struct FeatureWalker<'a, 'b> {
     assumed_tail: std::cell::Cell<bool>,
     assumed_body: std::cell::Cell<bool>,
     assumed_node: std::cell::Cell<bool>,
+    assumed_chain: std::cell::Cell<bool>,
     target_bodies: Vec<EntityRef>,
     prefix: &'a str,
     brep_source: Option<&'a str>,
@@ -3975,6 +3996,10 @@ impl FeatureWalker<'_, '_> {
                     .filter(|body| entity_brep_source(body.id()) == Some(source))?;
                 if component.named_by_node {
                     self.assumed_node.set(true);
+                    return Some((vec![body], Exactness::Inferred));
+                }
+                if component.named_by_chain {
+                    self.assumed_chain.set(true);
                     return Some((vec![body], Exactness::Inferred));
                 }
                 return Some((vec![body], Exactness::Derived));
@@ -4820,6 +4845,30 @@ impl FeatureWalker<'_, '_> {
         }
     }
 
+    /// Charge the lost target of an end that the end face of the Extrude shows.
+    fn unresolved_shown_end(&mut self, role: &str, plane: &Construction<kinds::Plane>) {
+        for input in &plane.inputs {
+            let Some(InputReference::Picks(picks)) = &input.reference else {
+                continue;
+            };
+            let is_shown = matches!(&picks.picks, Picks::Named(members)
+            if members.as_slice().iter().any(|pick| {
+                integer_native_record(pick).is_some_and(|record| {
+                    let key = (self.stream, self.scope_record_index, record);
+                    self.slots.shown_ends.contains(&key)
+                })
+            }));
+            if is_shown {
+                self.unresolved_picks(
+                    F3dLossCode::FeatureExtrudeLimitFaceUnresolved,
+                    role,
+                    ExpectedKind::FaceOrBody,
+                    picks,
+                );
+            }
+        }
+    }
+
     fn solid_output(&mut self, at: &str, output: &mut SolidOutput) {
         if let Some(boolean) = &mut output.boolean {
             self.boolean(&format!("{at}.boolean"), boolean);
@@ -5096,6 +5145,9 @@ impl FeatureWalker<'_, '_> {
                     for (name, limit) in [("span start", start), ("span end", end)] {
                         if let Limit::ToPoint(point) = &**limit {
                             self.unresolved_point(name, point);
+                        }
+                        if let Limit::ToPlane(plane) = &**limit {
+                            self.unresolved_shown_end(name, plane);
                         }
                         if let Limit::ToGeometry { target, .. } = &mut **limit {
                             self.unresolved_picks(

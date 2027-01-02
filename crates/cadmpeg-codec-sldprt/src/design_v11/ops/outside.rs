@@ -5,13 +5,13 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::Feature;
-use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId};
+use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::names::{
     CodecName, GenerationRole, Generator, NameKind, NativeName, NativeNameValue, TopoName,
 };
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, Derivation, DerivationMode, Operand, Planar, PlanarCurve, SketchConstraint,
-    SketchEntity, SketchOffset, SketchRelation, SketchSpace,
+    DefiningRole, Derivation, DerivationMode, EntityDefinition, EntityForm, EntityRole, Operand,
+    Planar, PlanarCurve, SketchConstraint, SketchEntity, SketchOffset, SketchRelation, SketchSpace,
 };
 use cadmpeg_ir::design::selection::{
     Anchor, OrderedSelection, PickTarget, Picked, Selection, Witness,
@@ -27,6 +27,7 @@ use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::scalar::FinitePoint2;
 use cadmpeg_ir::scalar::{FinitePoint3, FiniteReal, Length, UnitVector3};
 
+use super::super::sketch::block_entity;
 use super::super::swept::Context;
 use super::agreement::{agrees, Reach};
 use super::picks::TEMPORARY_AXIS_CLASS;
@@ -52,6 +53,9 @@ const PIECE_SAMPLES: u32 = 32;
 
 /// The code of a row whose first entity is the projection of the second.
 pub(super) const USE_EDGE: u32 = 32;
+
+/// The code of a row whose two curves have one centre.
+const CONCENTRIC: u32 = 10;
 
 /// The end of the id of the second relation of a point at an intersection.
 const SECOND_CURVE_TAIL: &str = "second";
@@ -180,8 +184,10 @@ pub(in crate::design_v11) fn rows(
             let relation = row.relation.clone();
             stated.derived.push((relation, entity, derivation));
         } else {
-            let statement = if let Some(ends) = halved(context.entities, row.code, &operands) {
-                Some(Statement::Relations(ends, Vec::new()))
+            let named = halved(context.entities, row.code, &operands)
+                .or_else(|| centred(context.entities, row.code, &operands));
+            let statement = if let Some(named) = named {
+                Some(Statement::Relations(named, Vec::new()))
             } else {
                 relation(row.code, operands)
             };
@@ -272,6 +278,34 @@ fn halved(
     })
 }
 
+/// A concentric relation of a curve outside the sketch and a point of the sketch that is the centre
+/// of a curve of the sketch, by that curve. `Concentric` takes no point.
+fn centred(
+    entities: &[SketchEntity<Planar>],
+    code: u32,
+    operands: &[(ArrayKind, Operand<Planar>)],
+) -> Option<SketchRelation<Planar>> {
+    use ArrayKind::{Arc, Ellipse, Point};
+    let (
+        CONCENTRIC,
+        [(Point, Operand::Entity(point)), (Arc | Ellipse, curve)]
+        | [(Arc | Ellipse, curve), (Point, Operand::Entity(point))],
+    ) = (code, operands)
+    else {
+        return None;
+    };
+    if !matches!(curve, Operand::Model(_)) {
+        return None;
+    }
+    let point = entities.iter().find(|entity| &entity.id == point)?;
+    let centre = |role: &&EntityRole<Planar>| role.role == DefiningRole::Center;
+    let own = point.roles.iter().find(centre)?;
+    Some(SketchRelation::Concentric {
+        a: Operand::Entity(own.of.clone()),
+        b: curve.clone(),
+    })
+}
+
 /// The entity of the sketch and the model entity that a use-edge row names.
 pub(super) fn projection<S: SketchSpace>(
     operands: Vec<(ArrayKind, Operand<S>)>,
@@ -332,7 +366,7 @@ pub(super) fn relation<S: SketchSpace + Clone>(
             a: stored.next()?,
             b: stored.next()?,
         }),
-        (10, [Arc | Ellipse, Arc | Ellipse]) => one(SketchRelation::Concentric {
+        (CONCENTRIC, [Arc | Ellipse, Arc | Ellipse]) => one(SketchRelation::Concentric {
             a: stored.next()?,
             b: stored.next()?,
         }),
@@ -587,6 +621,27 @@ fn witness(frame: Option<&FrameValue>, held: &HeldCopy) -> Option<Witness> {
     Some(witness)
 }
 
+/// The form that defines `entity`, where its curve alone does not.
+fn form(entity: &SketchEntity<Planar>) -> Option<&EntityForm<Planar>> {
+    match &entity.definition {
+        EntityDefinition::Defined { form, .. } => Some(form),
+        EntityDefinition::Free(_) => None,
+    }
+}
+
+/// The one entity of `entities` that the block instance `instance` places from a source that
+/// `is_source` accepts.
+fn placed_copy<'a>(
+    entities: impl Iterator<Item = &'a SketchEntity<Planar>>,
+    instance: &SketchEntityId,
+    is_source: impl Fn(&SketchEntityId) -> bool,
+) -> Option<&'a SketchEntity<Planar>> {
+    crate::sole::sole(entities.filter(|entity| {
+        matches!(form(entity), Some(EntityForm::Instanced { instance: by, of })
+            if by == instance && is_source(of))
+    }))
+}
+
 impl Reader<'_> {
     /// The offset of the second operand from the first, which is the older curve. The distance is
     /// the one that `measure` gives, bound to the dimension `size` where that has its value.
@@ -641,16 +696,24 @@ impl Reader<'_> {
         }
         let entity = projection.entity.as_ref()?;
         match entity {
-            WalkedEntity::SketchPoint { sketch, slot, .. } => self
-                .vertex_entity(entity, None)
-                .or_else(|| self.sketch_record(*sketch, ArrayKind::Point, (*slot)?, read)),
+            WalkedEntity::SketchPoint { sketch, slot, .. } => match &projection.blocks {
+                Some(blocks) => {
+                    self.block_record(*sketch, blocks, ArrayKind::Point, (*slot)?, read)
+                }
+                None => self
+                    .vertex_entity(entity, None)
+                    .or_else(|| self.sketch_record(*sketch, ArrayKind::Point, (*slot)?, read)),
+            },
             WalkedEntity::SketchCurve {
                 sketch,
                 handle,
                 slot,
             } => {
                 let kind = crate::resolved_features::relation_table::class_kind(handle)?;
-                self.sketch_record(*sketch, kind, *slot, read)
+                match &projection.blocks {
+                    Some(blocks) => self.block_record(*sketch, blocks, kind, *slot, read),
+                    None => self.sketch_record(*sketch, kind, *slot, read),
+                }
             }
             WalkedEntity::Face(list) if projection.axis => {
                 let (_, feature) = self.preceding(*list.get(1)?)?;
@@ -694,6 +757,43 @@ impl Reader<'_> {
         witness(frame, projection.held.as_ref()?)
     }
 
+    /// The sketch of the earlier feature with the number `source`.
+    fn sketch_numbered(&self, source: u32) -> Option<&SketchId> {
+        let context = self.context;
+        let (_, feature) = self.preceding(source)?;
+        let owner = context.sketch_aliases.get(feature).unwrap_or(feature);
+        context.sketch_of.get(owner)
+    }
+
+    /// The entity that one of the block instances `instances` places in the sketch `source`, by
+    /// the record at `slot` of the records of `kind` of the block definition.
+    fn block_record(
+        &self,
+        source: u32,
+        instances: &[u32],
+        kind: ArrayKind,
+        slot: u16,
+        read: &RowRelations,
+    ) -> Option<Picked> {
+        let context = self.context;
+        let host = self.sketch_numbered(source)?;
+        let entities = || context.entities.iter().filter(|one| &one.sketch == host);
+        let instances = instances.iter().filter_map(|instance| {
+            let record = context.read.record_of_source(*instance)?;
+            let id = block_entity(context.features.get(&record.id)?)?;
+            entities().find(|entity| entity.id == id)
+        });
+        let instance = crate::sole::sole(instances)?;
+        let EntityForm::BlockInstance(stated) = form(instance)? else {
+            return None;
+        };
+        let defined = read.slots.get(&(stated.block.clone(), kind, slot))?;
+        let copy = placed_copy(entities(), &instance.id, |source| {
+            kept(context, source) == kept(context, defined)
+        })?;
+        Some(Picked::new(PickTarget::SketchEntity(copy.id.clone())))
+    }
+
     /// The entity of the record at `slot` of the records of `kind` of the sketch `source`.
     fn sketch_record(
         &self,
@@ -703,9 +803,7 @@ impl Reader<'_> {
         read: &RowRelations,
     ) -> Option<Picked> {
         let context = self.context;
-        let (_, feature) = self.preceding(source)?;
-        let owner = context.sketch_aliases.get(feature).unwrap_or(feature);
-        let sketch = context.sketch_of.get(owner)?;
+        let sketch = self.sketch_numbered(source)?;
         let entity = read.slots.get(&(sketch.clone(), kind, slot))?;
         let entity = kept(context, entity);
         let stated = context.entities.iter().any(|stated| &stated.id == entity);
@@ -725,6 +823,38 @@ mod tests {
 
     fn own(name: &str) -> Operand<Planar> {
         Operand::Entity(entity(name))
+    }
+
+    #[test]
+    fn an_entity_of_a_block_is_found_in_the_instance_that_places_it() {
+        let copy = |id: &str, instance: &str, of: &str| {
+            let form = EntityForm::Instanced {
+                instance: entity(instance),
+                of: entity(of),
+            };
+            let definition = EntityDefinition::Defined {
+                form: Box::new(form),
+                solved: None,
+            };
+            SketchEntity::new(entity(id), mint("sldprt:model:sketch#host"), definition)
+        };
+        let copies = [
+            copy("first-line", "first", "line"),
+            copy("first-arc", "first", "arc"),
+            copy("second-line", "second", "line"),
+            copy("second-twice", "second", "arc"),
+            copy("second-again", "second", "arc"),
+        ];
+        let placed = |instance: &str, of: &str| {
+            placed_copy(copies.iter(), &entity(instance), |source| {
+                *source == entity(of)
+            })
+            .map(|copy| copy.id.clone())
+        };
+        assert_eq!(placed("first", "line"), Some(entity("first-line")));
+        assert_eq!(placed("second", "line"), Some(entity("second-line")));
+        assert_eq!(placed("third", "line"), None);
+        assert_eq!(placed("second", "arc"), None);
     }
 
     fn model() -> Operand<Planar> {
@@ -923,26 +1053,48 @@ mod tests {
         );
     }
 
+    /// The point `name` that has the role `role` of the curve `of`.
+    fn defining_point(name: &str, of: &str, role: DefiningRole) -> SketchEntity<Planar> {
+        let place = PlanarCurve::Point(cadmpeg_ir::scalar::FinitePoint2::ZERO);
+        let sketch = mint("sldprt:model:sketch#test");
+        let of = entity(of);
+        SketchEntity {
+            roles: vec![EntityRole { of, role }],
+            ..SketchEntity::new(entity(name), sketch, EntityDefinition::Free(place))
+        }
+    }
+
+    #[test]
+    fn a_curve_concentric_with_a_center_point_is_concentric_with_its_curve() {
+        use ArrayKind::{Arc, Point};
+
+        let points = [
+            defining_point("center", "circle", DefiningRole::Center),
+            defining_point("end", "line", DefiningRole::End),
+        ];
+        let concentric = SketchRelation::Concentric {
+            a: own("circle"),
+            b: model(),
+        };
+        let centred = |code, operands: &[_]| centred(&points, code, operands);
+        let center = || (Point, own("center"));
+        assert_eq!(
+            centred(10, &[center(), (Arc, model())]),
+            Some(concentric.clone())
+        );
+        assert_eq!(centred(10, &[(Arc, model()), center()]), Some(concentric));
+        assert_eq!(centred(10, &[center(), (Arc, own("circle"))]), None);
+        assert_eq!(centred(10, &[(Point, own("end")), (Arc, model())]), None);
+        assert_eq!(centred(9, &[center(), (Arc, model())]), None);
+    }
+
     #[test]
     fn a_line_halved_by_a_point_outside_the_sketch_has_its_ends_symmetric_about_it() {
-        use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityRole};
-        use cadmpeg_ir::scalar::FinitePoint2;
         use ArrayKind::{Line, Point};
 
-        let point = |name: &str, role| {
-            let place = PlanarCurve::Point(FinitePoint2::ZERO);
-            let sketch = mint("sldprt:model:sketch#test");
-            SketchEntity {
-                roles: vec![EntityRole {
-                    of: entity("line"),
-                    role,
-                }],
-                ..SketchEntity::new(entity(name), sketch, EntityDefinition::Free(place))
-            }
-        };
         let ends = [
-            point("first", DefiningRole::Start),
-            point("last", DefiningRole::End),
+            defining_point("first", "line", DefiningRole::Start),
+            defining_point("last", "line", DefiningRole::End),
         ];
         let line = || (Line, own("line"));
         let symmetric = SketchRelation::Symmetric {

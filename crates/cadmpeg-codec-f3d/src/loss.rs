@@ -50,6 +50,9 @@ pub(crate) enum F3dLossCode {
     /// Where the type table registers another record as `AssetSettings`, that
     /// record is missing or unreadable and record 0 states no form.
     SettingsUpAxisRecordUnreadable => ("settings.up-axis-record-unreadable", Warning, RecordNotTyped),
+    /// The design stores display unit settings that state no length unit the
+    /// decoder reads.
+    SettingsLengthUnitUnread => ("settings.length-unit-unread", Warning, RecordNotTyped),
     SceneVisibilityNative => ("scene.visibility-native", Warning, RecordNotTyped),
     /// The record that the type table registers as `AssetSettings` holds no
     /// readable direction pairs, and record 0 supplies the up axis.
@@ -431,6 +434,9 @@ pub(crate) enum F3dLossCode {
     /// The status record of a selection names a lost reference, and its pick
     /// stays native.
     FeatureSelectionReferenceLost => ("feature.selection-reference-lost", Warning, FeatureHistoryRetained),
+    /// The status record of a feature stores the word `3`, which is read as a
+    /// failed computation.
+    FeatureComputationFailed => ("feature.computation-failed", Warning, FeatureHistoryRetained),
     FeatureDeriveSourceVersionAssumed => ("feature.derive-source-version-assumed", Warning, FeatureHistoryRetained),
     FeatureBodyTailUnbound => ("feature.body-tail-unbound", Warning, FeatureHistoryRetained),
     /// An operand group selects a set that differs from what its members state
@@ -550,6 +556,7 @@ pub(crate) enum F3dLossCode {
     FeaturePositionOrderAssumed => ("feature.position-order-assumed", Warning, FeatureHistoryRetained),
     ParameterOwnerTrailerFlagUninterpreted => ("parameter.owner-trailer-flag-uninterpreted", Warning, FeatureHistoryRetained),
     ParameterOwnerUnstored => ("parameter.owner-unstored", Warning, FeatureHistoryRetained),
+    ParameterSourceKindAssumed => ("parameter.source-kind-assumed", Warning, FeatureHistoryRetained),
     ParameterOwnerUnrecognized => ("parameter.owner-unrecognized", Warning, FeatureHistoryRetained),
     ParameterOwnerUnparsed => ("parameter.owner-unparsed", Warning, RecordNotTyped),
     ParameterUnitUntyped => ("parameter.unit-untyped", Warning, FeatureHistoryRetained),
@@ -727,6 +734,9 @@ pub(crate) enum F3dLossCode {
     /// An Extrude whose stored profile normal is opposite to its Sketch runs to
     /// the side of its stored caps, against its signed distance (DR-4697).
     FeatureExtrudeDirectionByCapsAssumed => ("feature.extrude-direction-by-caps-assumed", Warning, FeatureHistoryRetained),
+    /// The target face of an Extrude is lost, and the end face that the Extrude
+    /// makes shows its plane.
+    FeatureExtrudeEndFromStoredFaceAssumed => ("feature.extrude-end-from-stored-face-assumed", Warning, FeatureHistoryRetained),
     /// An Extrude whose stored profile normal is opposite to its Sketch is read
     /// along the Sketch: its caps decide no side, or the Sketch is not known to
     /// belong to its component (DR-4697).
@@ -757,6 +767,7 @@ pub(crate) enum F3dLossCode {
     FeatureNoResultActiveAssumed => ("feature.no-result-active-assumed", Warning, FeatureHistoryRetained),
     FeatureStateByteAboveOne => ("feature.state-byte-above-one", Warning, FeatureHistoryRetained),
     FeatureHoleSuppressionConflict => ("feature.hole-suppression-conflict", Warning, FeatureHistoryRetained),
+    FeatureHolePositionUnread => ("feature.hole-position-unread", Warning, FeatureHistoryRetained),
     FeatureThreadSuppressionConflict => ("feature.thread-suppression-conflict", Warning, FeatureHistoryRetained),
     FeatureThreadSuppressionUnbound => ("feature.thread-suppression-unbound", Warning, FeatureHistoryRetained),
     FeatureThreadFlagFormAssumed => ("feature.thread-flag-form-assumed", Warning, FeatureHistoryRetained),
@@ -956,6 +967,7 @@ pub(crate) enum F3dLossCode {
     SurfaceRuledInputAssumed => ("feature.surface-ruled-input-assumed", Warning, FeatureHistoryRetained),
     ThickenFrameAssumed => ("feature.thicken-frame-assumed", Warning, FeatureHistoryRetained),
     ThickenThicknessUnresolved => ("feature.thicken-thickness-unresolved", Warning, FeatureHistoryRetained),
+    FeatureShellThicknessUnresolved => ("feature.shell-thickness-unresolved", Warning, FeatureHistoryRetained),
     FeatureShellTableMembersAssumed => ("feature.shell-table-members-assumed", Warning, FeatureHistoryRetained),
     FeatureShellRemovedFacesAssumed => ("feature.shell-removed-faces-assumed", Warning, FeatureHistoryRetained),
     FeatureShellGroupRolesAssumed => ("feature.shell-group-roles-assumed", Warning, FeatureHistoryRetained),
@@ -1255,6 +1267,7 @@ mod tests {
                 "settings.up-axis-unrecognized",
                 "settings.up-axis-copy-assumed",
                 "settings.up-axis-record-unreadable",
+                "settings.length-unit-unread",
                 "scene.visibility-native",
                 "settings.up-axis-record-zero-assumed",
                 "feature.draft-parting-controls-partial",
@@ -1567,6 +1580,7 @@ mod tests {
                 "feature.parameter-value-unbound",
                 "feature.design-operand-native",
                 "feature.selection-reference-lost",
+                "feature.computation-failed",
                 "feature.derive-source-version-assumed",
                 "feature.body-tail-unbound",
                 "feature.operand-set-incomplete",
@@ -1666,6 +1680,7 @@ mod tests {
                 "feature.position-order-assumed",
                 "parameter.owner-trailer-flag-uninterpreted",
                 "parameter.owner-unstored",
+                "parameter.source-kind-assumed",
                 "parameter.owner-unrecognized",
                 "parameter.owner-unparsed",
                 "parameter.unit-untyped",
@@ -1811,6 +1826,7 @@ mod tests {
                 "feature.extrude-start-point-assumed",
                 "feature.extrude-start-offset-direction-assumed",
                 "feature.extrude-direction-by-caps-assumed",
+                "feature.extrude-end-from-stored-face-assumed",
                 "feature.extrude-opposed-normal-assumed",
                 "feature.extrude-target-offset-assumed",
                 "feature.extrude-target-direction-assumed",
@@ -1831,6 +1847,7 @@ mod tests {
                 "feature.no-result-active-assumed",
                 "feature.state-byte-above-one",
                 "feature.hole-suppression-conflict",
+                "feature.hole-position-unread",
                 "feature.thread-suppression-conflict",
                 "feature.thread-suppression-unbound",
                 "feature.thread-flag-form-assumed",
@@ -2004,6 +2021,7 @@ mod tests {
                 "feature.surface-ruled-input-assumed",
                 "feature.thicken-frame-assumed",
                 "feature.thicken-thickness-unresolved",
+                "feature.shell-thickness-unresolved",
                 "feature.shell-table-members-assumed",
                 "feature.shell-removed-faces-assumed",
                 "feature.shell-group-roles-assumed",

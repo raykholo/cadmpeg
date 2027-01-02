@@ -25,7 +25,6 @@ use super::layered_map::LayeredMap;
 use crate::archive::clipped;
 use crate::axis_tail::AxisTail;
 use crate::declaration::{declaration_at, declaration_head};
-use crate::layout::mfc_new_class_header as header;
 use crate::layout::stream_end_trailer;
 use crate::sole::sole;
 use cadmpeg_core::mfc_string::{text_range, MARKER as STRING_MARKER};
@@ -509,6 +508,8 @@ pub(crate) struct WalkedText {
     pub(crate) position: [f64; 3],
     pub(crate) format: Option<WalkedCharFormat>,
     pub(crate) on_path: bool,
+    /// The one sketch curve that the text runs along.
+    pub(crate) path: Option<WalkedEntity>,
 }
 
 /// A `utCharFormat_c` object the walk read (§2.3).
@@ -785,6 +786,8 @@ pub(crate) enum WalkedEntity {
     Surface(u32),
     Face(Vec<u32>),
     Edge(Vec<Vec<u32>>),
+    /// A loop: its face, and the faces across its edges in their order around it.
+    Loop(Vec<WalkedFaceHop>),
     Identity(Box<WalkedFaceHop>),
     Beside(Vec<WalkedFaceHop>),
     /// A curve of the sketch whose feature has the number `sketch`: the class of its handle, and
@@ -1018,6 +1021,9 @@ pub(crate) struct WalkedProjection {
     pub(crate) held: Option<HeldCopy>,
     /// The place of a silhouette on its face.
     pub(crate) place: Option<SilhouettePlace>,
+    /// Where the record names an entity of a sketch block instance, the numbers of the features of
+    /// the instances that place an entity with its identifier. Each is in another host sketch.
+    pub(crate) blocks: Option<Vec<u32>>,
 }
 
 /// The place of a silhouette on its face: the parameters of the surface of the face in the middle
@@ -1262,7 +1268,10 @@ impl WalkedEntity {
     }
 }
 
+const LOOP_CLASS: &str = "moCompLoop_c";
+
 const ENTITY_CLASSES: &[&str] = &[
+    LOOP_CLASS,
     PLANE_CLASS,
     "moCompRefAxis_c",
     "moCompFace_c",
@@ -1606,6 +1615,8 @@ pub(crate) struct Reader<'b> {
     pub(crate) edge_refs: Vec<(usize, Vec<Vec<u32>>)>,
     edge_identities: Vec<(usize, WalkedFaceHop)>,
     edge_sides: Vec<(usize, Vec<WalkedFaceHop>)>,
+    /// The face of each loop that a reference names, and the faces around it in order.
+    loop_refs: Vec<(usize, Vec<WalkedFaceHop>)>,
     /// The edges with a reference that has no list, such as an identity of the edge itself, each
     /// with the lists of the two faces that bound it.
     pub(crate) unlisted_edges: Vec<(WalkedEntity, [Vec<u32>; 2])>,
@@ -1625,6 +1636,9 @@ pub(crate) struct Reader<'b> {
     member_next: Option<usize>,
     pub(crate) thread_values: Vec<ThreadValues>,
     pub(crate) thin_walls: Vec<(usize, u32)>,
+    /// Where each `moThinSpec_c` body read that holds the dimension display of its cap ends
+    /// starts, in stream order.
+    pub(crate) wall_caps: Vec<usize>,
     /// The motions of the moves and copies of bodies read, in stream order.
     pub(crate) body_moves: Vec<WalkedBodyMove>,
     /// Where each `moRevEndSpec_c` body read starts, and its end condition, in stream order.
@@ -1694,13 +1708,23 @@ pub(crate) struct Reader<'b> {
     fr_ids: LayeredMap<usize, (u32, u32)>,
     active_face_refs: Vec<(usize, usize, Vec<Arc<WalkedFaceHop>>)>,
     strings: LayeredMap<usize, String>,
+    /// The strings that the objects of the earlier stream hold, by map index.
+    earlier_strings: Arc<std::collections::BTreeMap<u32, String>>,
     component_paths: LayeredMap<usize, Arc<ComponentPath>>,
     external_features: LayeredMap<usize, [Option<String>; 2]>,
     pub(crate) contexts: Vec<WalkedContext>,
+    /// Each `moContextUnitComponent_c`, by its place, with the configuration that it names.
+    unit_contexts: Vec<(usize, Option<String>)>,
     /// Where the seven values of each temporary axis start.
     axes: Vec<usize>,
     /// Where the place of each silhouette on its face starts.
     silhouettes: Vec<(usize, Option<u32>)>,
+    /// The entities that the sketch blocks place: the number of the feature of the block instance,
+    /// and the identifier of the entity in the host sketch.
+    block_entities: Vec<(u32, u32)>,
+    /// The identifier in the host sketch of each sketch entity component that names an entity of a
+    /// block instance, by where the component starts.
+    block_references: LayeredMap<usize, u32>,
     pub(crate) names: LayeredMap<usize, String>,
     pub(crate) marks: Vec<MarkOwner>,
     /// Whether a jump took map indices for objects that no rule read.
@@ -1725,6 +1749,9 @@ pub(crate) struct Reader<'b> {
     pub(crate) sheet_allowances: Vec<(String, [u8; 5])>,
     pub(crate) positions: LayeredMap<u32, usize>,
     declared_openings: LayeredMap<u32, [u8; OPENING_BYTES]>,
+    /// The passed objects that [`Self::shift_passed`] counted: the first index behind them and
+    /// their number, in the order of the indices.
+    passed_runs: Vec<(u32, u32)>,
     passed_indices: PassedIndices,
     pub(crate) profile_inputs: Vec<(String, String)>,
     pub(crate) pattern_seeds: Vec<PatternSeedList>,
@@ -1877,7 +1904,7 @@ macro_rules! snapshot_fields {
 }
 
 snapshot_fields! {
-    fixed: [b, ctx, depth_stopped, passed_indices, stop_site, stop_open, stop_chamfer],
+    fixed: [b, ctx, earlier_strings, depth_stopped, passed_indices, stop_site, stop_open, stop_chamfer],
     copy: [
         p: usize,
         counter: u32,
@@ -1897,6 +1924,7 @@ snapshot_fields! {
         objs: ClassTable,
         known: ClassTable,
         declared_openings: LayeredMap<u32, [u8; OPENING_BYTES]>,
+        passed_runs: Vec<(u32, u32)>,
         st: super::rules::State,
         open: Vec<(Arc<str>, usize)>,
         ends: LayeredMap<usize, usize>,
@@ -1905,6 +1933,7 @@ snapshot_fields! {
         entities: LayeredMap<usize, Option<WalkedEntity>>,
         references: LayeredMap<usize, usize>,
         sketch_references: LayeredMap<usize, WalkedEntity>,
+        block_references: LayeredMap<usize, u32>,
         plane_face_refs: LayeredMap<usize, Vec<usize>>,
         scoped_face_refs: LayeredMap<usize, Vec<usize>>,
         strings: LayeredMap<usize, String>,
@@ -1945,6 +1974,7 @@ snapshot_fields! {
         edge_refs,
         edge_identities,
         edge_sides,
+        loop_refs,
         unlisted_edges,
         threads,
         flat_faces,
@@ -1953,6 +1983,7 @@ snapshot_fields! {
         lines,
         thread_values,
         thin_walls,
+        wall_caps,
         body_moves,
         turn_ends,
         turn_faces,
@@ -1984,8 +2015,10 @@ snapshot_fields! {
         starts,
         start_types,
         contexts,
+        unit_contexts,
         axes,
         silhouettes,
+        block_entities,
         marks,
         hole_scopes,
         made_bodies,
@@ -2053,6 +2086,7 @@ impl<'b> Reader<'b> {
             edge_refs: Vec::new(),
             edge_identities: Vec::new(),
             edge_sides: Vec::new(),
+            loop_refs: Vec::new(),
             unlisted_edges: Vec::new(),
             threads: Vec::new(),
             flat_faces: Vec::new(),
@@ -2063,6 +2097,7 @@ impl<'b> Reader<'b> {
             member_next: None,
             thread_values: Vec::new(),
             thin_walls: Vec::new(),
+            wall_caps: Vec::new(),
             body_moves: Vec::new(),
             turn_ends: Vec::new(),
             turn_faces: Vec::new(),
@@ -2108,12 +2143,16 @@ impl<'b> Reader<'b> {
             scoped_face_refs: LayeredMap::default(),
             id_reps: LayeredMap::default(),
             strings: LayeredMap::default(),
+            earlier_strings: Arc::default(),
             component_paths: LayeredMap::default(),
             external_features: LayeredMap::default(),
             start_types: Vec::new(),
             contexts: Vec::new(),
+            unit_contexts: Vec::new(),
             axes: Vec::new(),
             silhouettes: Vec::new(),
+            block_entities: Vec::new(),
+            block_references: LayeredMap::default(),
             fr_ids: LayeredMap::default(),
             active_face_refs: Vec::new(),
             names: LayeredMap::default(),
@@ -2137,6 +2176,7 @@ impl<'b> Reader<'b> {
             sheet_allowances: Vec::new(),
             positions: LayeredMap::default(),
             declared_openings: LayeredMap::default(),
+            passed_runs: Vec::new(),
             passed_indices: PassedIndices::Names,
             profile_inputs: Vec::new(),
             pattern_seeds: Vec::new(),
@@ -2233,6 +2273,7 @@ impl<'b> Reader<'b> {
         let mut reader = Self::new(self.ctx, self.b, self.p, HashMap::new(), 0, self.ver);
         reader.restore(self.snapshot());
         reader.positions.clone_from(&self.positions);
+        reader.earlier_strings = Arc::clone(&self.earlier_strings);
         reader
     }
 
@@ -2701,8 +2742,10 @@ impl<'b> Reader<'b> {
     /// at that index: a class this stream declared below it whose body opening the six bytes after
     /// the tag are. The walk passed objects that its rules do not count, so the class takes the
     /// tag's index and every index from the one the declaration took moves by the difference
-    /// (sldprt.md §2.3). `None` where the map holds no class below the tag whose body opening those
-    /// bytes are, or where two of them state them.
+    /// (sldprt.md §2.3). Where two such classes state those bytes, [`Self::owned_shift`] chooses
+    /// between them. `None` where the map holds no class below the tag whose body opening those
+    /// bytes are, where the bytes do not choose one, or where an earlier tag showed passed objects
+    /// between the open object and the class.
     fn passed_class(&mut self, index: u32, at: usize) -> Option<Arc<str>> {
         if self.passed_indices == PassedIndices::Unread {
             return None;
@@ -2712,23 +2755,30 @@ impl<'b> Reader<'b> {
         let bytes = self.b.get(opening_start..opening_end)?;
         let mut opening = [0_u8; OPENING_BYTES];
         opening.copy_from_slice(bytes);
-        let mut found = None;
-        for passed in 1..=PASSED_INDICES {
-            let Some(below) = index.checked_sub(passed) else {
-                break;
-            };
-            if self.declared_openings.get(&below) != Some(&opening) {
-                continue;
+        let shifts: Vec<u32> = (1..=PASSED_INDICES)
+            .filter(|&passed| {
+                index
+                    .checked_sub(passed)
+                    .is_some_and(|below| self.declared_openings.get(&below) == Some(&opening))
+            })
+            .collect();
+        let (shift, owner) = match shifts.as_slice() {
+            [] => return None,
+            &[shift] => (shift, None),
+            several => {
+                let (shift, owner) = self.owned_shift(several, opening)?;
+                (shift, Some(owner))
             }
-            if found.is_some() {
-                return None;
-            }
-            found = Some(below);
-        }
-        let below = found?;
-        let shift = index.checked_sub(below)?;
+        };
+        let below = index.checked_sub(shift)?;
         let class = self.known.get(&below).cloned()?;
-        if !self.shift_passed(below, index) {
+        let from = owner.map_or(below, |owner| owner.min(below));
+        let counted_between = |&(start, _): &(u32, u32)| start > from && start <= below;
+        if self.passed_runs.iter().any(counted_between) {
+            // Those objects take a part of the shift, so the class would not reach the tag's index.
+            return None;
+        }
+        if !self.shift_passed(from, shift) {
             return None;
         }
         self.layout_assumptions.push(format!(
@@ -2739,28 +2789,70 @@ impl<'b> Reader<'b> {
         Some(class)
     }
 
-    fn shift_passed(&mut self, below: u32, index: u32) -> bool {
-        let Some(shift) = index.checked_sub(below).filter(|shift| *shift > 0) else {
-            return false;
-        };
-        let Some(counter) = self.counter.checked_add(shift) else {
+    /// The one shift of `shifts` that puts an open object at the index that the back-reference at
+    /// the start of the body opening `opening` states, and the index that the map gives that object.
+    fn owned_shift(&self, shifts: &[u32], opening: [u8; OPENING_BYTES]) -> Option<(u32, u32)> {
+        let word = View::u16_le_at(&opening, 0)?;
+        if word == 0 || word >= LONG_TAG_WORD {
+            return None;
+        }
+        let mut owned = shifts.iter().filter_map(|&shift| {
+            let owner = u32::from(word).checked_sub(shift)?;
+            let at = self.positions.get(&owner)?;
+            let open = self.open.iter().any(|(_, open)| open == at);
+            open.then_some((shift, owner))
+        });
+        let found = owned.next()?;
+        owned.next().is_none().then_some(found)
+    }
+
+    /// Moves every map index from `below` up by `shift`, and the counter with them. A class tag
+    /// shows only that the walk passed the objects before the class's declaration, so the objects
+    /// that an earlier call counted before a later declaration can be the same ones: an index
+    /// behind those moves only by what they leave of `shift`.
+    fn shift_passed(&mut self, below: u32, shift: u32) -> bool {
+        let mut left = shift;
+        let mut moves = vec![(below, shift)];
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for &(start, passed) in &self.passed_runs {
+            if start <= below {
+                runs.push((start, passed));
+                continue;
+            }
+            let shared = passed.min(left);
+            let (Some(more), Some(rest)) = (passed.checked_sub(shared), left.checked_sub(shared))
+            else {
+                return false;
+            };
+            left = rest;
+            moves.push((start, left));
+            if more > 0 {
+                let Some(start) = start.checked_add(left) else {
+                    return false;
+                };
+                runs.push((start, more));
+            }
+        }
+        let (Some(behind), Some(counter)) =
+            (below.checked_add(shift), self.counter.checked_add(left))
+        else {
             return false;
         };
         let raise = |kept: u32| {
-            if kept >= below {
-                if let Some(next) = kept.checked_add(shift) {
-                    next
-                } else {
-                    kept
-                }
-            } else {
-                kept
-            }
+            moves
+                .iter()
+                .rev()
+                .find(|&&(from, _)| kept >= from)
+                .and_then(|&(_, by)| kept.checked_add(by))
+                .unwrap_or(kept)
         };
         self.known.rekey(raise);
         self.objs.rekey(raise);
         self.positions.rekey(raise);
         self.declared_openings.rekey(raise);
+        runs.push((behind, shift));
+        runs.sort_unstable();
+        self.passed_runs = runs;
         self.counter = counter;
         true
     }
@@ -2865,19 +2957,15 @@ impl<'b> Reader<'b> {
         text_range(self.b, self.p).ok_or(Stop::End(self.p))
     }
 
-    /// The class that the declaration at `at` names, leaving the reader at the object's body. The
-    /// name is taken as written: a name of no known class stops the walk where it opens.
+    /// The class that the declaration at `at` names, leaving the reader at the object's body. Bytes
+    /// that are no class name stop the walk at the declaration, and the stop states where they stand
+    /// instead of repeating them.
     pub(crate) fn declared_class(&mut self, at: usize) -> Res<Arc<str>> {
-        let (_, name) = declaration_head(self.b, at).ok_or(Stop::End(at))?;
-        self.p = at
-            .checked_add(header::LEN)
-            .and_then(|start| start.checked_add(name.len()))
-            .ok_or(Stop::End(at))?;
-        Ok(name
-            .iter()
-            .map(|&byte| char::from(byte))
-            .collect::<String>()
-            .into())
+        declaration_head(self.b, at).ok_or(Stop::End(at))?;
+        let declaration =
+            declaration_at(self.b, at).ok_or_else(|| bad(format!("no class name at {at}")))?;
+        self.p = declaration.body().ok_or(Stop::End(at))?;
+        Ok(declaration.name.into())
     }
 
     pub(crate) fn ptr(&mut self, want: Option<&[&str]>) -> Res<Ptr> {
@@ -3202,6 +3290,11 @@ impl<'b> Reader<'b> {
                 .or_else(own)
                 .or_else(|| beside().map(WalkedEntity::Beside));
         }
+        if class == LOOP_CLASS {
+            return only_in(&self.loop_refs, &(at..self.p))
+                .cloned()
+                .map(WalkedEntity::Loop);
+        }
         let mut hops = self.hop_reads[first..].iter().map(|(_, hop)| &**hop);
         if class == "moCompFace_c" {
             let hop = hops.next()?;
@@ -3262,6 +3355,18 @@ impl<'b> Reader<'b> {
             curve,
             condition,
         });
+    }
+
+    /// Where the body of the object read at `at` starts.
+    pub(crate) fn body_of(&self, at: usize) -> Option<usize> {
+        let mut read = self.trace.iter().rev().take_while(|object| object.at >= at);
+        read.find(|object| object.at == at)
+            .map(|object| object.body)
+    }
+
+    /// Where the object with the map index `index` stands.
+    pub(crate) fn object_at(&self, index: u32) -> Option<usize> {
+        self.positions.get(&index).copied()
     }
 
     /// What the component of the reference object at `at` names.
@@ -3674,6 +3779,15 @@ impl<'b> Reader<'b> {
         }
     }
 
+    /// The one sketch curve that the references in `span` name.
+    pub(crate) fn sketch_curve_in(&self, span: &std::ops::Range<usize>) -> Option<WalkedEntity> {
+        let objects = self.trace.iter().rev();
+        let objects = objects.take_while(|object| object.at >= span.start);
+        let objects = objects.filter(|object| object.at < span.end);
+        let named = objects.filter_map(|object| self.sketch_references.get(&object.at));
+        crate::sole::sole(named).cloned()
+    }
+
     /// Keep what the reference `pointer` at `reference_at` names, for the sketch record whose
     /// `sgExtEnt_c` is being read.
     pub(crate) fn note_projection(&mut self, reference_at: usize, pointer: &Ptr) {
@@ -3699,6 +3813,14 @@ impl<'b> Reader<'b> {
                 let curve = || self.sketch_references.get(&at).cloned();
                 self.component(at).or_else(curve)
             });
+        let blocks = reference.and_then(|reference| {
+            let entity = *self.block_references.get(&reference.body)?;
+            let placed = self
+                .block_entities
+                .iter()
+                .filter(|(_, host)| *host == entity);
+            Some(placed.map(|(instance, _)| *instance).collect())
+        });
         self.projections.push(WalkedProjection {
             at,
             axis,
@@ -3706,7 +3828,28 @@ impl<'b> Reader<'b> {
             foreign,
             held,
             place,
+            blocks,
         });
+    }
+
+    /// Keep that the block instance of the feature `instance` places the entity `entity` of its
+    /// host sketch.
+    pub(crate) fn note_block_entity(&mut self, instance: u32, entity: u32) {
+        self.block_entities.push((instance, entity));
+    }
+
+    /// Keep the identifier that stands here, where the handle `handle`, read at `handle_at`, of
+    /// the sketch entity component being read names an entity of a block instance.
+    pub(crate) fn note_block_reference(&mut self, handle_at: usize, handle: &Ptr) {
+        let named = self.pointed_at(handle_at, handle).and_then(|at| {
+            let object = self.trace.iter().rev().find(|object| object.at == at)?;
+            let instance = object.body.checked_add(size_of::<u16>())?;
+            i32::try_from(self.pu32(instance).ok()?).ok()?;
+            self.pu32(self.p).ok()
+        });
+        if let (Some(entity), Some(&(_, at))) = (named, self.open.last()) {
+            self.block_references.insert(at, entity);
+        }
     }
 
     /// Keep that the place of a silhouette on its face starts at `at`.
@@ -3739,7 +3882,18 @@ impl<'b> Reader<'b> {
                 .find(|context| span.contains(&context.at) && context.own == own)
                 .map(|context| context.path.clone())
         };
-        let target = Some(place(false)?);
+        let own = place(true);
+        let target = place(false).or_else(|| {
+            // A component that names a configuration alone is the assembly itself.
+            let mut units = self.unit_contexts.iter();
+            let (_, configuration) = units.find(|(at, _)| span.contains(at))?;
+            Some(Arc::new(ComponentPath {
+                assembly: own.as_deref()?.assembly.clone(),
+                instances: Vec::new(),
+                configuration: configuration.clone(),
+            }))
+        });
+        let target = Some(target?);
         let component = self.trace.iter().rev();
         let component = component
             .take_while(|object| object.at >= reference.at)
@@ -3757,10 +3911,7 @@ impl<'b> Reader<'b> {
         Some(ForeignVertex {
             class: component.class.to_string(),
             lists,
-            place: ForeignEntity {
-                target,
-                own: place(true),
-            },
+            place: ForeignEntity { target, own },
         })
     }
 
@@ -4178,9 +4329,25 @@ impl<'b> Reader<'b> {
                 value: V::Str(text),
                 ..
             } => Some(text.clone()),
-            Ptr::Ref { index, .. } => self.strings.get(self.positions.get(index)?).cloned(),
+            Ptr::Ref { index, .. } => match self.positions.get(index) {
+                Some(at) => self.strings.get(at).cloned(),
+                None => self.earlier_strings.get(index).cloned(),
+            },
             _ => None,
         }
+    }
+
+    /// Take `strings` as what the objects of the earlier stream hold.
+    pub(crate) fn carry_strings(&mut self, strings: &std::collections::BTreeMap<u32, String>) {
+        self.earlier_strings = Arc::new(strings.clone());
+    }
+
+    /// The strings that the objects of the stream hold, by map index.
+    pub(crate) fn strings_by_index(&self) -> std::collections::BTreeMap<u32, String> {
+        let positions = self.positions.iter();
+        positions
+            .filter_map(|(index, at)| Some((*index, self.strings.get(at)?.clone())))
+            .collect()
     }
 
     pub(crate) fn note_component_path(&mut self, path: Arc<ComponentPath>) {
@@ -4216,6 +4383,15 @@ impl<'b> Reader<'b> {
     pub(crate) fn note_context(&mut self, own: bool, path: Arc<ComponentPath>) {
         if let Some(&(_, at)) = self.open.last() {
             self.contexts.push(WalkedContext { at, own, path });
+        }
+    }
+
+    /// Keep that the object being read names `configuration` of its document and no component.
+    pub(crate) fn note_unit_context(&mut self, configuration: &str) {
+        if let Some(&(_, at)) = self.open.last() {
+            let named = !configuration.trim().is_empty();
+            let configuration = named.then(|| configuration.to_owned());
+            self.unit_contexts.push((at, configuration));
         }
     }
 
@@ -4265,6 +4441,16 @@ impl<'b> Reader<'b> {
         {
             let hops = hops.iter().map(|(_, hop)| (**hop).clone()).collect();
             self.edge_sides.push((marker, hops));
+        }
+    }
+
+    /// Keep the faces of the loop reference at `marker`, where every one of its `entries` was read
+    /// since the identity hop `from`.
+    pub(crate) fn note_loop_ref(&mut self, marker: usize, entries: u32, from: usize) {
+        let hops = self.hop_reads.get(from..).unwrap_or_default();
+        if hops.len() > 1 && usize::try_from(entries).ok() == Some(hops.len()) {
+            let hops = hops.iter().map(|(_, hop)| (**hop).clone()).collect();
+            self.loop_refs.push((marker, hops));
         }
     }
 
