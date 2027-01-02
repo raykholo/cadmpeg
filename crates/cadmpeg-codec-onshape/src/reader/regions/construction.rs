@@ -372,8 +372,9 @@ fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
         .iter()
         .position(|known| gap(*known, point) <= MEET)
         .unwrap_or_else(|| {
+            let index = vertices.len();
             vertices.push(point);
-            vertices.len() - 1
+            index
         })
 }
 
@@ -421,7 +422,9 @@ impl Net {
                 return Err("the sketch has a degenerate curve".into());
             }
             edges.push(edge);
-            drawn += usize::from(!of_face);
+            drawn = drawn
+                .checked_add(usize::from(!of_face))
+                .ok_or(BUDGET_LOSS)?;
         }
         let count = edges.len();
         recovery
@@ -437,7 +440,7 @@ impl Net {
                     cuts.get_mut(i).ok_or(BUDGET_LOSS)?.insert(end);
                 }
             }
-            for (j, second) in edges.iter().enumerate().skip(i + 1) {
+            for (j, second) in edges.iter().enumerate().skip(i).skip(1) {
                 // A face edge that runs along a sketch circle gives way to it below.
                 if j < drawn && first.closed && second.closed && coincident(first, second) {
                     return Err(OVERLAID.into());
@@ -472,7 +475,8 @@ impl Net {
         for (i, first) in vertices.iter().enumerate() {
             let near = vertices
                 .iter()
-                .skip(i + 1)
+                .skip(i)
+                .skip(1)
                 .map(|other| gap(*first, *other))
                 .find(|distance| *distance <= APART);
             if let Some(distance) = near {
@@ -601,7 +605,8 @@ impl Net {
             recovery.budget.work(pieces.len())?;
             let mut degree: Vec<usize> = vertices.iter().map(|_| 0).collect();
             for end in pieces.iter().filter_map(|piece| piece.ends).flatten() {
-                *degree.get_mut(end).ok_or(BUDGET_LOSS)? += 1;
+                let count = degree.get_mut(end).ok_or(BUDGET_LOSS)?;
+                *count = count.checked_add(1).ok_or(BUDGET_LOSS)?;
             }
             if first {
                 *loose = (0..degree.len())
@@ -672,7 +677,10 @@ impl Net {
     pub(super) fn bordering(&self, listed: &Edge) -> BTreeSet<usize> {
         let side = usize::from(listed.side < 0);
         self.pieces_of(listed)
-            .filter_map(|index| self.owner.get(2 * index + side).copied().flatten())
+            .filter_map(|index| {
+                let half = index.checked_mul(2)?.checked_add(side)?;
+                self.owner.get(half).copied().flatten()
+            })
             .collect()
     }
 
@@ -748,7 +756,7 @@ impl Net {
     /// The half edges out of each vertex, counterclockwise.
     fn stars(&self) -> Mapping<BTreeMap<usize, Vec<usize>>> {
         let mut stars: BTreeMap<usize, Vec<(f64, f64, usize)>> = BTreeMap::new();
-        for half in 0..self.pieces.len() * 2 {
+        for half in 0..self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)? {
             if let Some(tail) = self.tail(half) {
                 let (angle, curvature) = self.departure(half)?;
                 stars
@@ -818,7 +826,7 @@ impl Net {
 
     fn trace(&mut self, recovery: &mut Recovery) -> Mapping<()> {
         let stars = self.stars()?;
-        let halves = self.pieces.len() * 2;
+        let halves = self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)?;
         let mut seen: Vec<bool> = (0..halves).map(|_| false).collect();
         let mut cycles = Vec::new();
         for start in 0..halves {
@@ -838,7 +846,11 @@ impl Net {
                     .position(|&out| out == half ^ 1)
                     .ok_or(BUDGET_LOSS)?;
                 half = *star
-                    .get((back + star.len() - 1) % star.len())
+                    .get(
+                        back.checked_sub(1)
+                            .or_else(|| star.len().checked_sub(1))
+                            .ok_or(BUDGET_LOSS)?,
+                    )
                     .ok_or(BUDGET_LOSS)?;
             }
             if !cycle.is_empty() {

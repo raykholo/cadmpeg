@@ -176,11 +176,15 @@ fn closed(pieces: &[Boundary]) -> bool {
     ends.sort_by(|[a, _], [b, _]| a.total_cmp(b));
     let mut first = 0;
     ends.iter().all(|end| {
-        first += ends
+        let passed = ends
             .iter()
             .skip(first)
             .take_while(|other| end[0] - other[0] > BOUNDARY_TOLERANCE_MM)
             .count();
+        let Some(next) = first.checked_add(passed) else {
+            return false;
+        };
+        first = next;
         ends.iter()
             .skip(first)
             .take_while(|other| other[0] - end[0] <= BOUNDARY_TOLERANCE_MM)
@@ -200,9 +204,9 @@ fn holds(pieces: &[Boundary], at: Chart) -> Mapping<bool> {
     RAY_ANGLES
         .into_iter()
         .find_map(|angle| {
-            pieces
-                .iter()
-                .try_fold(0usize, |count, piece| Some(count + piece.crossings(angle)?))
+            pieces.iter().try_fold(0usize, |count, piece| {
+                count.checked_add(piece.crossings(angle)?)
+            })
         })
         .map(|count| count % 2 == 1)
         .ok_or_else(|| "no ray gives a crossing count".into())
@@ -277,7 +281,11 @@ impl State {
         let mut pieces = Vec::new();
         for lp in rows(face, "loops")? {
             let coedges = rows(lp, "coedges")?;
-            if pieces.len() + coedges.len() > ROWS_PER_FACE {
+            if pieces
+                .len()
+                .checked_add(coedges.len())
+                .is_none_or(|count| count > ROWS_PER_FACE)
+            {
                 return Err("a face boundary exceeds the edge limit".into());
             }
             let ring = coedges

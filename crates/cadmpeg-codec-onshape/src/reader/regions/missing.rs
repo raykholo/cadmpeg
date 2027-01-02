@@ -12,7 +12,7 @@ use super::closing::undivided;
 use super::construction::{self, Named, Net};
 use super::{
     id, kind, operation, rows, sketch, text, topology, FaceRegion, Mapping, Recovery, SolvedSketch,
-    NO_SOURCE_CURVE,
+    BUDGET_LOSS, NO_SOURCE_CURVE,
 };
 
 /// The present region of a query with one absent curve. Every error leaves the pick refused.
@@ -44,7 +44,7 @@ pub(super) fn face(
             {
                 return Err(NO_SOURCE_CURVE.into());
             }
-            absent += 1;
+            absent = absent.checked_add(1).ok_or(BUDGET_LOSS)?;
             continue;
         };
         if entity.construction {

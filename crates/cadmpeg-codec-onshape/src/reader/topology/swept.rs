@@ -144,7 +144,7 @@ impl Inputs<'_> {
             self.producer(at, edge, OperandKind::Edge)
                 .is_ok_and(|producer| producer == swept.feature)
         };
-        if !made(creator + 1) && !made(ordinal) {
+        if !creator.checked_add(1).is_some_and(&made) && !made(ordinal) {
             return Err(
                 "the stored states do not prove that the extrude of the SWEPT_EDGE query made the edge at its sketch corner"
                     .into(),

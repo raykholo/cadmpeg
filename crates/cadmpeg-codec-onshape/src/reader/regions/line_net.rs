@@ -49,7 +49,7 @@ pub(super) fn net(solved: &SolvedSketch, budget: &mut Budget) -> Mapping<Option<
         if along[0].hypot(along[1]) <= roundoff {
             return Err("a tied source loop has a line of zero length".into());
         }
-        for (j, &(other_start, other_end)) in segments.iter().enumerate().skip(i + 1) {
+        for (j, &(other_start, other_end)) in segments.iter().enumerate().skip(i).skip(1) {
             let across = sub(other_end, other_start);
             let (along_length, across_length) =
                 (along[0].hypot(along[1]), across[0].hypot(across[1]));
@@ -120,8 +120,9 @@ pub(super) fn net(solved: &SolvedSketch, budget: &mut Budget) -> Mapping<Option<
             {
                 Some(index) => index,
                 None => {
+                    let index = vertices.len();
                     vertices.push(point);
-                    vertices.len() - 1
+                    index
                 }
             };
             if let Some(from) = previous.filter(|from| *from != index) {
@@ -244,8 +245,11 @@ impl LineNet {
     /// The lines that run along the piece from corner `at` of `cycle` to the next.
     fn stretch(&self, cycle: &[usize], at: usize) -> Mapping<&[usize]> {
         let open = "the tied source loop net has no outside boundary";
-        let corner = |at: usize| cycle.get(at % cycle.len().max(1)).copied().ok_or(open);
-        let (a, b) = (corner(at)?, corner(at + 1)?);
+        let corner = |at: usize| {
+            let at = at.checked_rem(cycle.len()).ok_or(open)?;
+            cycle.get(at).copied().ok_or(open)
+        };
+        let (a, b) = (corner(at)?, corner(at.checked_add(1).ok_or(open)?)?);
         let lines = self.pieces.get(&(a.min(b), a.max(b))).ok_or(open)?;
         Ok(lines)
     }
@@ -255,11 +259,20 @@ impl LineNet {
     fn ring(&self, cycle: &[usize], budget: &mut Budget) -> Mapping<Vec<RingUse>> {
         let open = "the tied source loop net has no outside boundary";
         let count = cycle.len();
-        let corner = |at: usize| cycle.get(at % count.max(1)).copied().ok_or(open);
+        let corner = |at: usize| {
+            let at = at.checked_rem(count).ok_or(open)?;
+            cycle.get(at).copied().ok_or(open)
+        };
+        let plus = |first: usize, second: usize| first.checked_add(second).ok_or(open);
         // Begin at a turn, so that no line's run is split between the two ends of the cycle.
         let mut begin = None;
         for at in 0..count {
-            let before = self.stretch(cycle, at + count - 1)?;
+            let before = self.stretch(
+                cycle,
+                at.checked_sub(1)
+                    .or_else(|| count.checked_sub(1))
+                    .ok_or(open)?,
+            )?;
             if !self
                 .stretch(cycle, at)?
                 .iter()
@@ -274,12 +287,15 @@ impl LineNet {
         let mut done = 0;
         while done < count {
             let mut longest: Option<(usize, usize)> = None;
-            for &line in self.stretch(cycle, begin + done)? {
+            for &line in self.stretch(cycle, plus(begin, done)?)? {
                 let mut run = 1;
-                while done + run < count && self.stretch(cycle, begin + done + run)?.contains(&line)
+                while plus(done, run)? < count
+                    && self
+                        .stretch(cycle, plus(plus(begin, done)?, run)?)?
+                        .contains(&line)
                 {
                     budget.work(1)?;
-                    run += 1;
+                    run = plus(run, 1)?;
                 }
                 if longest.is_none_or(|(most, _)| run > most) {
                     longest = Some((run, line));
@@ -298,15 +314,15 @@ impl LineNet {
                     dot([point[0] - edge.a[0], point[1] - edge.a[1]], along) / dot(along, along)
                 })
             };
-            let from = parameter(corner(begin + done)?)?;
-            let to = parameter(corner(begin + done + run)?)?;
+            let from = parameter(corner(plus(begin, done)?)?)?;
+            let to = parameter(corner(plus(plus(begin, done)?, run)?)?)?;
             budget.boundary(edge)?;
             uses.push(RingUse {
                 entity: edge.id.clone(),
                 interval: [from.min(to), from.max(to)],
                 reversed: to < from,
             });
-            done += run;
+            done = plus(done, run)?;
         }
         Ok(uses)
     }

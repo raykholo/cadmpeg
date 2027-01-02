@@ -234,7 +234,7 @@ fn each_vertex_search_of_an_arrangement_costs_budget() {
     );
     let reason = |work: usize| {
         let mut recovery = Recovery::default();
-        recovery.budget.work = work;
+        recovery.budget.work = cadmpeg_core::decode::WorkBudget::new(work);
         closing::region(&sketch, &listed, &mut recovery)
             .err()
             .unwrap()

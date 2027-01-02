@@ -289,7 +289,10 @@ fn records(
             if !ends.is_null() {
                 let ellipse =
                     geometry.pointer("/value/kind").and_then(Value::as_str) == Some("ellipse");
-                open_arcs += usize::from((circle || ellipse) && ends["start"] != ends["end"]);
+                let open = (circle || ellipse) && ends["start"] != ends["end"];
+                open_arcs = open_arcs
+                    .checked_add(usize::from(open))
+                    .ok_or("the rollback edge count overflows")?;
                 record["ends"] = ends;
             }
             name(

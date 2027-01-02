@@ -512,6 +512,7 @@ fn thin_extrude_replay_refuses_missing_reversal_key() {
         id: SketchId::mint(id("sketch", "sk")).unwrap(),
         owner: id("feature", "sk"),
         name: None,
+        face: Ok(Vec::new()),
         frame: SketchFrame {
             origin: [0.0; 3],
             normal: [0.0, 0.0, 1.0],
