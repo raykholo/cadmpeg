@@ -350,3 +350,22 @@ fn a_contour_chooser_of_a_profile_can_follow_eight_ff_bytes() {
         assert_eq!(read, head, "{fields}");
     }
 }
+
+/// `docs/formats/sldprt.md` §2.3: an offset profile ends with three words, or with u32 `0` before the
+/// head of the sketch's settings.
+#[test]
+fn an_offset_profile_ends_before_the_settings_of_its_sketch() {
+    let read = |rest: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "00 00 45 02 f64:0.5");
+        let end = bytes.len();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, rest);
+        bytes.extend([0x31; 64]);
+        crate::test_support::carchive::read_with(&bytes, Some(4400), |reader| {
+            super::pgmprofile(reader).ok().map(|_| reader.p - end)
+        })
+    };
+    assert_eq!(read("u32:0 u32:2 u32:1"), Some(12));
+    assert_eq!(read("u32:0 02 00 01 00 u32:39"), Some(4));
+    assert_eq!(read("u32:0 03 00 01 00 u32:39"), None);
+}

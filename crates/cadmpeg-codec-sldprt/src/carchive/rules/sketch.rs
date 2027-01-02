@@ -7216,6 +7216,15 @@ pub(crate) fn pgmprofile(reader: &mut Reader<'_>) -> Res<V> {
             ("dist", V::from(distance)),
         ]));
     }
+    if reader.zeros(reader.p, 4) && off(reader.p, 4).is_some_and(|p| reader.eq(p, &GROUP_END_HEAD))
+    {
+        // u32 `0` before the head of the sketch's settings.
+        reader.skip(4);
+        return Ok(V::map([
+            ("loops", V::from(nl)),
+            ("dist", V::from(distance)),
+        ]));
+    }
     let counted = lists()
         .find(|&end| off(end, 4).is_some_and(|p| reader.pu32(p).is_ok_and(|word| word == 0)));
     let Some(identifiers_end) = counted else {
