@@ -369,3 +369,22 @@ fn an_offset_profile_ends_before_the_settings_of_its_sketch() {
     assert_eq!(read("u32:0 02 00 01 00 u32:39"), Some(4));
     assert_eq!(read("u32:0 03 00 01 00 u32:39"), None);
 }
+
+/// `docs/formats/sldprt.md` §2.3: a plane trailer whose two lists are empty can end the stream.
+#[test]
+fn a_plane_trailer_with_empty_lists_ends_the_stream() {
+    let read = |rest: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(
+            &mut bytes,
+            "00*3 u32:4 i32:-1 u32:0 u32:102 u32:0",
+        );
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, rest);
+        crate::test_support::carchive::read_with(&bytes, Some(4400), |reader| {
+            super::planetrailer(reader, false).is_ok() && reader.p == reader.len()
+        })
+    };
+    assert!(read("00*4"));
+    assert!(read("00*8"));
+    assert!(!read("00*4 11 22"));
+}

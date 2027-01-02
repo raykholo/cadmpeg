@@ -7003,6 +7003,10 @@ fn planetrailer(reader: &mut Reader<'_>, short: bool) -> Res<()> {
     let mask =
         super::feature::skip_counted_ptrs(reader, u16::MAX, "plane trailer second ref count")?;
     if !nok && count == 0 && mask == 0 {
+        if reader.p == reader.len() {
+            // The stream ends with the two empty lists.
+            return Ok(());
+        }
         for zeros_ in [0_usize, 2, 6, 8] {
             if zeros0(reader, reader.p, zeros_)
                 && off(reader.p, zeros_).is_some_and(|p| objat(reader, p))
