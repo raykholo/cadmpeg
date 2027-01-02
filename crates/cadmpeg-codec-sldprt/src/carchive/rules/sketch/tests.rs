@@ -89,3 +89,77 @@ fn small_words_behind_the_box_of_a_loft_guide_are_no_values() {
     let feature = "05 80 04 80 ff fe ff 03 41 00 42 00 43 00 00*64";
     assert_eq!(lead(&format!("{words} {feature}")), None);
 }
+
+#[test]
+fn the_chains_of_a_sketch_can_follow_a_lead_of_three_words() {
+    let found = |words: [u32; 5], class: u16| {
+        let mut bytes = words.map(u32::to_le_bytes).concat();
+        bytes.extend((0x8000 | class).to_le_bytes());
+        bytes.extend([0; 32]);
+        let classes = std::collections::HashMap::from([
+            (1, std::sync::Arc::from("moSketchChain_c")),
+            (2, std::sync::Arc::from("sgSlot_c")),
+        ]);
+        crate::test_support::carchive::read_with_classes(&bytes, classes, 5, None, |reader| {
+            super::chains_behind_lead(reader, 0).expect("the bytes are there")
+        })
+    };
+    assert_eq!(found([1, 0, 0, 3, 3], 1), Some((20, 3)));
+    assert_eq!(found([1, 0, 0, 2, 1], 1), Some((20, 1)));
+    for (words, class) in [
+        ([1, 0, 0, 3, 3], 2),
+        ([1, 0, 0, 2, 3], 1),
+        ([1, 0, 0, 3, 0], 1),
+        ([1, 0, 7, 3, 3], 1),
+        ([2, 0, 0, 3, 3], 1),
+    ] {
+        assert_eq!(found(words, class), None, "{words:?}");
+    }
+}
+
+#[test]
+fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
+    let read = |gap: usize, next: &[u8]| {
+        // u16 0 and no context, then the block: u32 0, an identifier and the -12345 pair.
+        let mut bytes = vec![0; 8];
+        bytes.extend(77_u32.to_le_bytes());
+        bytes.extend([0; 12]);
+        bytes.extend([(-12345_i32).to_le_bytes(); 2].concat());
+        bytes.extend([0; 4]);
+        bytes.extend(8000_u32.to_le_bytes());
+        bytes.extend(vec![0; gap]);
+        bytes.extend(next);
+        bytes.extend([0x31; 64]);
+        let classes = std::collections::HashMap::from([(1, "moSketchExtRef_w".into())]);
+        crate::test_support::carchive::read_with_classes(&bytes, classes, 2, Some(8000), |reader| {
+            super::cseh_tail(reader, true).map(|_| reader.p)
+        })
+    };
+    assert_eq!(read(4, &[1, 0x80]), Ok(44));
+    assert_eq!(read(4, &[1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]), Ok(44));
+    assert!(read(4, &[7, 0x80]).is_err());
+    assert!(read(4, &[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
+}
+
+#[test]
+fn the_box_of_a_face_support_can_follow_the_version_at_once_before_9000() {
+    let len = |file: u32, zeros: usize, first: f64| {
+        // u32 0, a word, twelve zero bytes, the -12345 pair, u32 0 and the version.
+        let mut bytes = vec![0; 4];
+        bytes.extend(77_u32.to_le_bytes());
+        bytes.extend([0; 12]);
+        bytes.extend([(-12345_i32).to_le_bytes(); 2].concat());
+        bytes.extend([0; 4]);
+        bytes.extend(8000_u32.to_le_bytes());
+        bytes.extend(vec![0; zeros]);
+        bytes.extend([first, 0.5, 0.25, -0.5].map(f64::to_le_bytes).concat());
+        bytes.extend([0; 8]);
+        crate::test_support::carchive::read_with(&bytes, Some(file), |reader| {
+            super::two_sentinel_support_len(reader, true)
+        })
+    };
+    assert_eq!(len(8000, 0, -0.25), Some(36));
+    assert_eq!(len(8000, 8, -0.25), Some(44));
+    assert_eq!(len(9500, 0, -0.25), None);
+    assert_eq!(len(8000, 0, f64::NAN), None);
+}
