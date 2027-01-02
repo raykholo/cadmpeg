@@ -6722,7 +6722,12 @@ fn plane_value_pair_tail(r: &Reader<'_>, at: usize) -> Option<usize> {
         sub(q, at).is_some_and(|len| r.zeros(at, len)) && value(q) && off(q, 8).is_some_and(value)
     })?;
     let from = q.checked_add(16)?;
-    object_after_zeros(r, from, PLANE_TAIL_ZEROS)
+    object_after_zeros(r, from, PLANE_TAIL_ZEROS).or_else(|| {
+        // A byte `1` can stand between the zero bytes and the next object.
+        let flag = from.checked_add(r.zero_run(from, PLANE_TAIL_ZEROS))?;
+        let next = flag.checked_add(1)?;
+        (r.eq(flag, &[1]) && objat(r, next)).then_some(next)
+    })
 }
 
 const END_OFFSET_LEAD: usize = 4;

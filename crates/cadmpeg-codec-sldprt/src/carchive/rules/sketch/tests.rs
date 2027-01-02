@@ -113,6 +113,27 @@ fn a_small_word_and_a_value_can_end_the_stream_behind_a_plane() {
     assert_eq!(end("u32:0 f64:0"), None);
 }
 
+/// `docs/formats/sldprt.md` §2.3: the byte `1` behind the two values that can follow a plane.
+#[test]
+fn a_byte_one_can_stand_behind_the_two_values_of_a_plane() {
+    let end = |fields: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        crate::test_support::carchive::read_with_classes(
+            &bytes,
+            std::collections::HashMap::from([(3, "moPlaneRef_w".into())]),
+            4,
+            Some(8000),
+            |reader| super::plane_value_pair_tail(reader, 0),
+        )
+    };
+    let values = "00*25 f64:0.5 f64:0.5 00*24";
+    assert_eq!(end(&format!("{values} 03 80 00*4")), Some(65));
+    assert_eq!(end(&format!("{values} 01 03 80 00*4")), Some(66));
+    assert_eq!(end(&format!("{values} 02 03 80 00*4")), None);
+    assert_eq!(end(&format!("{values} 01 11 22 00*4")), None);
+}
+
 /// `docs/formats/sldprt.md` §2.3: a reference plane of an early file that states its name.
 #[test]
 fn an_early_reference_plane_can_write_its_name_in_place_of_its_box() {
