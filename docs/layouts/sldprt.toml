@@ -22334,7 +22334,7 @@ name = "frame"
 offset = 12
 type = "bytes[12]"
 source = "spec"
-anchor = "twelve bytes (zero bytes, or four zero bytes, i32 `-1` and four zero bytes)"
+anchor = "twelve bytes (four zero bytes, a little-endian i32 and four zero bytes)"
 
 [[record.field]]
 name = "first_sentinel"
@@ -22396,7 +22396,7 @@ name = "frame"
 offset = 8
 type = "bytes[12]"
 source = "spec"
-anchor = "twelve bytes (zero bytes, or four zero bytes, i32 `-1` and four zero bytes)"
+anchor = "twelve bytes (four zero bytes, a little-endian i32 and four zero bytes)"
 
 [[record.field]]
 name = "first_sentinel"

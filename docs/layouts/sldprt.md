@@ -6763,7 +6763,7 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 8 | `lead` | `bytes[8]` | little | spec | the two-sentinel face form writes eight zero bytes, a little-endian u32, twelve bytes |
 | 8 | 4 | `word` | `u32` | little | spec | the two-sentinel face form writes eight zero bytes, a little-endian u32, twelve bytes |
-| 12 | 12 | `frame` | `bytes[12]` | little | spec | twelve bytes (zero bytes, or four zero bytes, i32 `-1` and four zero bytes) |
+| 12 | 12 | `frame` | `bytes[12]` | little | spec | twelve bytes (four zero bytes, a little-endian i32 and four zero bytes) |
 | 24 | 4 | `first_sentinel` | `i32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `-12345` |
 | 28 | 4 | `second_sentinel` | `i32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `-12345` |
 | 32 | 4 | `reserved` | `u32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `0` |
@@ -6782,7 +6782,7 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `lead` | `bytes[4]` | little | spec | the two-sentinel face form writes four zero bytes in place of the eight before its u32 |
 | 4 | 4 | `word` | `u32` | little | spec | the two-sentinel face form writes eight zero bytes, a little-endian u32, twelve bytes |
-| 8 | 12 | `frame` | `bytes[12]` | little | spec | twelve bytes (zero bytes, or four zero bytes, i32 `-1` and four zero bytes) |
+| 8 | 12 | `frame` | `bytes[12]` | little | spec | twelve bytes (four zero bytes, a little-endian i32 and four zero bytes) |
 | 20 | 4 | `first_sentinel` | `i32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `-12345` |
 | 24 | 4 | `second_sentinel` | `i32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `-12345` |
 | 28 | 4 | `reserved` | `u32` | little | spec | the two i32 `-12345`, four zero bytes, the version word and eight or twelve zero bytes · value `0` |

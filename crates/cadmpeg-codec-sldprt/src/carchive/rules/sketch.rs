@@ -3154,10 +3154,6 @@ fn ingroup(r: &mut Reader<'_>, k: u32) -> Res<u32> {
     chains(r)
 }
 
-/// Zero bytes, i32 `-1` and zero bytes: the frame of a two-sentinel face-support block that is
-/// not zero bytes alone.
-const SUPPORT_MINUS_ONE_FRAME: [u8; 12] = [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
-
 /// Zero bytes before the four f64 of a face-support block: twelve, or eight in
 /// some parts of `swVersion` 10000 (EV-55). The eight-byte form is taken when
 /// the f64 that starts after eight bytes is a plain number and the f64 that
@@ -3215,8 +3211,8 @@ fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
     };
     let p = r.p;
     let frame_at = p.checked_add(frame)?;
-    let frame_len = sentinel.checked_sub(frame)?;
-    let framed = r.zeros(frame_at, frame_len) || r.eq(frame_at, &SUPPORT_MINUS_ONE_FRAME);
+    // Four zero bytes, the number of a configuration or -1, and four zero bytes.
+    let framed = r.zeros(frame_at, 4) && r.zeros(p.checked_add(sentinel.checked_sub(4)?)?, 4);
     let versioned = isver(r, p.checked_add(version)?);
     if r.zeros(p, word)
         && framed

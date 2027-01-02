@@ -175,6 +175,34 @@ fn the_name_of_an_edge_stands_nearer_to_a_zero_version_before_9000() {
     }
 }
 
+/// `docs/formats/sldprt.md` §2.3: the i32 between the u32 of the two-sentinel face form and its
+/// first `-12345`.
+#[test]
+fn a_face_support_names_a_configuration_before_its_sentinels() {
+    use super::two_sentinel_support_len;
+    let len = |narrow: bool, frame: &str| {
+        let lead = if narrow { "00*4" } else { "00*8" };
+        let fields = format!(
+            "{lead} u32:77 {frame} i32:-12345 i32:-12345 u32:0 u32:8000 00*8 \
+             f64:-0.25 f64:0.5 f64:0.25 f64:-0.5 00*8"
+        );
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, &fields);
+        crate::test_support::carchive::read_with(&bytes, Some(8000), |reader| {
+            two_sentinel_support_len(reader, narrow)
+        })
+    };
+    for number in ["0", "-1", "2976"] {
+        let frame = format!("00*4 i32:{number} 00*4");
+        assert_eq!(len(true, &frame), Some(44), "{number}");
+        assert_eq!(len(false, &frame), Some(48), "{number}");
+    }
+    for frame in ["i32:1 i32:2976 00*4", "00*4 i32:2976 i32:1"] {
+        assert_eq!(len(true, frame), None, "{frame}");
+        assert_eq!(len(false, frame), None, "{frame}");
+    }
+}
+
 #[test]
 fn the_box_of_a_face_support_can_follow_the_version_at_once_before_9000() {
     let len = |file: u32, zeros: usize, first: f64| {
