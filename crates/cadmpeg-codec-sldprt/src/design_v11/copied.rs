@@ -10,7 +10,6 @@ use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::ids::{SpatialSketchEntityId, SpatialSketchId};
 use cadmpeg_ir::design::ops::sketch::{SketchEntity, SketchSpace};
-use cadmpeg_ir::ids::Identity;
 
 use super::swept::Context;
 use crate::design_read::nodes::Node;
