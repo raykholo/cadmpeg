@@ -688,6 +688,41 @@ fn a_part_split_that_consumes_its_tool_reads_active_tool_surfaces_with_a_loss() 
 }
 
 #[test]
+fn empty_selections_of_the_other_split_type_state_nothing() {
+    for (picked, unread) in [(false, None), (true, Some("parameter faceTargets"))] {
+        let mut tool = query("tool", "cutter");
+        tool["queries"][0]["bodyType"] = json!("SHEET");
+        let mut other = json!({"parameterId":"faceTargets","queries":[]});
+        if picked {
+            other = query("faceTargets", "target");
+        }
+        let result = review::decode(&review::plate_bundle(
+            "splitPart",
+            &json!([
+                query("targets", "target"), tool, other,
+                {"parameterId":"faceTools","queries":[]},
+                {"parameterId":"splitType","value":"PART"}
+            ]),
+        ));
+        assert_eq!(
+            review::design_operation(result.ir(), "Corner round")["kind"],
+            "split"
+        );
+        let losses: Vec<_> = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| {
+                loss.code.to_string() == "onshape/history.parameter-not-projected"
+                    && loss.message.contains("face")
+            })
+            .collect();
+        assert_eq!(losses.len(), usize::from(unread.is_some()), "{losses:?}");
+        review::validate(result);
+    }
+}
+
+#[test]
 fn split_sketch_tool_named_only_by_its_feature_id_keeps_all_pieces() {
     let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
         if path.ends_with("/features.json") {

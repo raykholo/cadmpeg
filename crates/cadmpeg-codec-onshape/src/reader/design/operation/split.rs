@@ -184,11 +184,12 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 Some("FACE") => true,
                 _ => return Err("split: unknown target class".into()),
             };
-            let (targets, tool) = if face {
-                ("faceTargets", "faceTools")
+            let (targets, tool, inactive) = if face {
+                ("faceTargets", "faceTools", ["targets", "tool"])
             } else {
-                ("targets", "tool")
+                ("targets", "tool", ["faceTargets", "faceTools"])
             };
+            source.usage.ignore_empty_queries(&inactive);
             let plane = if crate::reader::features::parameter(source.record, tool).is_ok() {
                 crate::reader::features::datum_plane(source.record, tool)?
             } else {

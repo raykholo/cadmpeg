@@ -1821,7 +1821,8 @@ The plane must precede the split, be unsuppressed, and have a resolved frame.
 Default planes use the same rule. A plane tool for `PART` still requires every
 target body to resolve at the feature input.
 `FACE` cuts `faceTargets` with
-`faceTools`. A plane tool uses intersection. A stored `projectionType`,
+`faceTools`. An empty query list of the pair that `splitType` does not select
+states nothing. A plane tool uses intersection. A stored `projectionType`,
 `directionQuery` or `useSketchPlaneDirection` has no effect on a plane tool.
 The front side of the default plane `Front` is the side of its normal `-Y`.
 Other tools with no `projectionType` remain unresolved. `projectionType` selects `NORMAL_TO_TARGET` or `DIRECTION`.
