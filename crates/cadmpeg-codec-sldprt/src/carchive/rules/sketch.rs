@@ -6957,7 +6957,8 @@ pub(crate) fn onecontour(r: &mut Reader<'_>) -> Res<V> {
         *item = V::from(r.ptr(None)?);
         curves.extend(r.contour_curve(from));
     }
-    let contour = crate::carchive::reader::WalkedContour { at, curves };
+    let whole = curves.len() == out.len();
+    let contour = crate::carchive::reader::WalkedContour { at, curves, whole };
     r.region_contours.push(contour);
     Ok(V::List(out))
 }
@@ -7893,9 +7894,11 @@ pub(crate) fn compprofile(r: &mut Reader<'_>) -> Res<V> {
     let chooser_head = (fl == 0).then(|| comp_profile_chooser_head(r)).flatten();
     if let Some(head) = chooser_head {
         r.skip(head.len());
+        let from = r.p;
         chooser = r.ptr(Some(&["moContourChooser_c"]))?;
-        if let ChooserHead::Numbered(contour) = head {
-            r.note_contour(contour);
+        match head {
+            ChooserHead::Numbered(contour) => r.note_contour(contour),
+            ChooserHead::Bare => r.note_chosen_curves(from),
         }
         ending.set("chooser", V::from(chooser.clone()));
         let chooser_reach = at_off(

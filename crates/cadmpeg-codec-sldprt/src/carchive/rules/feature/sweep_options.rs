@@ -185,7 +185,8 @@ pub(super) fn note_sweep(
     let V::Str(name) = head.get("name") else {
         return None;
     };
-    let chosen = reader.contours.iter().any(|(end, _)| *end > path_at);
+    let chosen = reader.contours.iter().any(|(end, _)| *end > path_at)
+        || reader.chosen_curves.iter().any(|(end, _)| *end > path_at);
     let linked = reader.sketch_chains.iter().any(|chain| chain.end > path_at);
     let partial = chosen || linked;
     let chains = reader

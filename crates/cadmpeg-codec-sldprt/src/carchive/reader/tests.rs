@@ -389,6 +389,59 @@ fn the_edge_of_a_contour_names_its_curve_and_the_curves_at_its_ends() {
 }
 
 #[test]
+fn a_chooser_without_a_number_gives_the_curves_of_its_one_contour_or_chain() {
+    let ctx = service_decode_context();
+    let bytes = [0; 128];
+    let contour = |at, curve, whole| {
+        let beside = [None, None];
+        let curves = vec![ContourCurve { curve, beside }];
+        WalkedContour { at, curves, whole }
+    };
+    let chain = |end, curves: &[u32]| SketchChain {
+        end,
+        contour: 1,
+        curves: curves.to_vec(),
+    };
+    let named = |curves: &[u32]| {
+        Some(WalkedEntity::Contour(GuideContour {
+            sketch: 8,
+            curves: curves.to_vec(),
+        }))
+    };
+    // The chooser stands from 30 to 60 in the component that starts at 20.
+    for (contours, chains, chosen) in [
+        (vec![contour(35, 4, true)], vec![], named(&[4])),
+        (
+            vec![contour(10, 3, true), contour(35, 4, true)],
+            vec![chain(40, &[5])],
+            named(&[4]),
+        ),
+        (vec![contour(35, 4, false)], vec![], None),
+        (
+            vec![contour(35, 4, true), contour(45, 5, true)],
+            vec![],
+            None,
+        ),
+        (
+            vec![],
+            vec![chain(25, &[6]), chain(40, &[7, 9])],
+            named(&[7, 9]),
+        ),
+        (vec![], vec![chain(40, &[7]), chain(50, &[9])], None),
+        (vec![], vec![chain(40, &[])], None),
+        (vec![], vec![], None),
+    ] {
+        let mut reader = Reader::new(&ctx, &bytes, 0, HashMap::new(), 0, None);
+        reader.region_contours = contours;
+        reader.sketch_chains = chains;
+        reader.p = 60;
+        reader.note_chosen_curves(30);
+        assert_eq!(reader.curve(20, 8), chosen);
+        assert_eq!(reader.curve(70, 8), Some(WalkedEntity::Curve(8)));
+    }
+}
+
+#[test]
 fn a_profile_takes_the_parts_of_its_chooser_or_else_those_of_its_sketch() {
     let ctx = service_decode_context();
     let bytes = [0; 128];
@@ -406,7 +459,10 @@ fn a_profile_takes_the_parts_of_its_chooser_or_else_those_of_its_sketch() {
         }
         for at in [5, 45, 85].into_iter().filter(|at| *at < parts) {
             let curves = Vec::new();
-            reader.region_contours.push(WalkedContour { at, curves });
+            let whole = true;
+            reader
+                .region_contours
+                .push(WalkedContour { at, curves, whole });
         }
         let around = ContourBox {
             center: [0.0; 3],
