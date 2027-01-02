@@ -146,6 +146,35 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
     assert!(read(4, &[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
 }
 
+/// `docs/formats/sldprt.md`, "Sketch objects": the zero bytes between the version word of a named
+/// edge's handle block and the name, ten below `swVersion` 9000 and eighteen from there.
+#[test]
+fn the_name_of_an_edge_stands_nearer_to_a_zero_version_before_9000() {
+    use cadmpeg_test_support::bytes::push_fields;
+
+    let named = |file: u32, zeros: usize| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "00*4 u32:105 u32:0 u32:2435 u32:0 i32:-12345 i32:-12345 u32:0 u32:0",
+        );
+        bytes.extend(vec![0; zeros]);
+        bytes.extend(cadmpeg_core::mfc_string::MARKER);
+        bytes.extend([4, b'E', 0, b'd', 0, b'g', 0, b'e', 0]);
+        crate::test_support::carchive::read_with(&bytes, Some(file), |reader| {
+            super::named_zero_version_block(reader, 0)
+        })
+    };
+    for (file, zeros, expected) in [
+        (5000, 10, true),
+        (5000, 18, false),
+        (9000, 18, true),
+        (9000, 10, false),
+    ] {
+        assert_eq!(named(file, zeros), expected, "{file} {zeros}");
+    }
+}
+
 #[test]
 fn the_box_of_a_face_support_can_follow_the_version_at_once_before_9000() {
     let len = |file: u32, zeros: usize, first: f64| {
