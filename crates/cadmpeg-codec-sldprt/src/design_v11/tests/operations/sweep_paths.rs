@@ -403,7 +403,12 @@ fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
     let mint =
         |key: &str| ConfigurationId::mint(format!("sldprt:model:configuration#{key}")).unwrap();
     let (active, other) = (mint("active"), mint("other"));
-    for (renumbered, known) in [(false, true), (true, false)] {
+    // A path can name the record of a curve that its sketch keeps under another identifier.
+    for (renumbered, repeated, known) in [
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+    ] {
         let (ir, mut read, mut native, curves) = with_chained_sketch("moSweep_c");
         let last = record_id(&native, "Last");
         let own = SketchId::mint("sldprt:model:sketch#copy").unwrap();
@@ -436,6 +441,7 @@ fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
         read.sketches.push(sketch);
         let mut paths = [None, None];
         let mut copies = Vec::new();
+        let mut twins = Vec::new();
         for (index, entity) in read.sketch_entities.iter().enumerate() {
             let Some(record) = entity.native_ref.as_deref() else {
                 continue;
@@ -445,12 +451,26 @@ fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
             let curve = PickTarget::SketchEntity(entity.id().clone());
             if let Some(place) = curves.iter().position(|taken| *taken == curve) {
                 paths[place] = Some(id.clone());
+                if repeated && place == 0 {
+                    let id = SketchEntityId::mint("sldprt:model:sketch-entity#twin").unwrap();
+                    let twin = SketchEntity::new(id, own.clone(), entity.geometry.clone())
+                        .with_construction(entity.construction);
+                    assert!(!entity.endpoint_refs.is_empty());
+                    twins.push(twin.with_endpoint_refs(entity.endpoint_refs.clone()));
+                }
             }
-            let copy = SketchEntity::new(id, own.clone(), entity.geometry.clone());
+            let copy = SketchEntity::new(id, own.clone(), entity.geometry.clone())
+                .with_construction(entity.construction)
+                .with_endpoint_refs(entity.endpoint_refs.clone());
             copies.push(copy.with_native_ref(Some(copied_record(record))));
         }
-        let paths = paths.map(Option::unwrap).to_vec();
+        let mut paths = paths.map(Option::unwrap).to_vec();
+        if let Some(twin) = twins.first() {
+            paths = vec![twin.id().clone()];
+        }
+        let outside = twins.iter().map(|twin| twin.id().clone()).collect();
         read.sketch_entities.extend(copies);
+        read.sketch_entities.extend(twins);
 
         let mut nodes = read.nodes.clone();
         for node in &mut nodes {
@@ -511,7 +531,7 @@ fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
             &crate::design_v11::typed::Scope {
                 ctx: &cadmpeg_core::decode::test_support::service_decode_context(),
                 definition: &ir.design.scopes[0].definition,
-                outside_profile: &std::collections::HashSet::new(),
+                outside_profile: &outside,
                 geometry: &ir.geometry,
                 linear: ir.tolerances.linear.get(),
                 configured: &configured,

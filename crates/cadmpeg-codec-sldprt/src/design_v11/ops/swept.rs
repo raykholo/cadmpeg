@@ -594,17 +594,14 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
     let mut unnamed = false;
     let path = path.and_then(|path| match context.sweep_paths.get(&reader.record.id) {
         Some(SweepPath::Planar(ids)) => {
-            let picks = ids.iter().map(|id| {
-                let id = context
-                    .merged
-                    .iter()
-                    .find(|(dropped, _)| dropped.id == *id)
-                    .map_or(id, |(_, kept)| kept);
+            let kept = ids.iter().map(|id| context.kept_curve(id));
+            let kept = kept.collect::<Vec<_>>();
+            let picks = kept.iter().map(|id| {
                 let held = context.held_curve(id)?;
                 Some(Picked::new(PickTarget::SketchEntity(held)))
             });
             let picks = named(picks);
-            unnamed = picks.is_none() && ids.iter().any(|id| context.copies_curve(id));
+            unnamed = picks.is_none() && kept.iter().any(|id| context.copies_curve(id));
             Some(picks.map(|picks| reader.selection(picks)))
         }
         Some(SweepPath::Spatial(ids)) => {

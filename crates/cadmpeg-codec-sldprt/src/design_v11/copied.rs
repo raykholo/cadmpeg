@@ -79,7 +79,15 @@ impl Context<'_> {
         self.chain_identifiers.get(record.as_str()).copied()
     }
 
-    /// Whether a copy of a sketch holds the curve `id`.
+    /// The curve that its sketch keeps for `id`, where two records state one curve.
+    pub(super) fn kept_curve<'i>(&'i self, id: &'i SketchEntityId) -> &'i SketchEntityId {
+        let mut merged = self.merged.iter();
+        merged
+            .find(|(dropped, _)| dropped.id == *id)
+            .map_or(id, |(_, kept)| kept)
+    }
+
+    /// Whether a copy of a sketch holds the curve `id`, which its sketch keeps.
     pub(super) fn copies_curve(&self, id: &SketchEntityId) -> bool {
         let mut entities = self.entities.iter();
         entities.any(|entity| entity.id == *id && self.copied.planar.contains_key(&entity.sketch))
