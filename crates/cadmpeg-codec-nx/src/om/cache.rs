@@ -243,6 +243,7 @@ pub(crate) struct SectionLayout {
     record_area: Option<CachedRange>,
     operation_headers: Arc<[OperationHeader]>,
     operation_labels: Vec<CachedOperationLabel>,
+    unread_operations: usize,
 }
 
 impl SectionLayout {
@@ -269,6 +270,7 @@ impl SectionLayout {
             record_area,
             operation_headers: Arc::clone(&section.operation_headers),
             operation_labels,
+            unread_operations: section.unread_operations,
         })
     }
 
@@ -290,6 +292,7 @@ impl SectionLayout {
             }),
             operation_headers: Arc::clone(&self.operation_headers),
             cached_operation_labels: cached_operation_labels.into(),
+            unread_operations: self.unread_operations,
         }
     }
 }

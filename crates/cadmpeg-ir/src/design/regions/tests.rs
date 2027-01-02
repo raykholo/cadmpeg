@@ -4,7 +4,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 use super::*;
 use crate::design::ops::sketch::EntityDefinition;
 use crate::geometry::pcurve::PcurveNurbs;
-use crate::scalar::{Angle, PositiveLength};
+use crate::scalar::{Angle, FiniteReal, PositiveLength};
 use crate::scalar::{FinitePoint2, UnitVector2};
 
 mod faces;
@@ -930,6 +930,26 @@ fn a_sketch_past_the_curve_cap_is_refused() {
     assert!(Arrangement::new(&lines(MAX_SKETCH_CURVES + 1), &sketch()).is_err());
 }
 
+/// A grid of `n` lines each way, whose ends stand out, has `2 n (n + 1)` pieces and `(n - 1)^2`
+/// faces. 90 lines each way make 16380 pieces, and 91 make 16744.
+#[test]
+fn a_sketch_past_the_piece_cap_has_no_faces() {
+    let grid = |count: u32| {
+        let reach = f64::from(count);
+        let lines = (0..count).flat_map(|at| {
+            let at = f64::from(at);
+            [
+                line(&format!("h{at}"), (-1.0, at), (reach, at)),
+                line(&format!("v{at}"), (at, -1.0), (at, reach)),
+            ]
+        });
+        arrange(&lines.collect::<Vec<_>>())
+    };
+    let within = grid(90);
+    assert_eq!(within.faces().map(|faces| faces.faces().len()), Ok(89 * 89));
+    assert!(grid(91).faces().is_err());
+}
+
 #[test]
 fn circular_boundary_can_have_more_than_two_uses_and_cross_the_list_start() {
     let arrangement = arrange(&[circle("circle", (0.0, 0.0), 1.0)]);
@@ -1237,6 +1257,23 @@ fn a_spline_and_a_line_cut_a_region_from_each_other() {
         vec![Some(false), Some(true)]
     );
     assert!(arrangement.cover(0, [0.25, 0.7]).is_err());
+}
+
+#[test]
+fn a_bounded_parabola_is_cut_at_its_own_parameters() {
+    let bounded = entity(
+        "bend",
+        PlanarCurve::Parabola {
+            vertex: point((0.0, 0.0)),
+            axis: UnitVector2::new([0.0, 1.0]).expect("the axis"),
+            focal: PositiveLength::new(2.5).expect("the focal distance"),
+            range: Some([-10.0, 10.0].map(|end| FiniteReal::new(end).expect("an end"))),
+        },
+    );
+    let lid = line("lid", (-10.0, 2.5), (10.0, 2.5));
+    let arrangement = arrange(&[bounded, lid]);
+    assert_found(arrangement.cuts(0), &[-5.0, 5.0]);
+    assert_found(arrangement.cuts(1), &[0.25, 0.75]);
 }
 
 #[test]

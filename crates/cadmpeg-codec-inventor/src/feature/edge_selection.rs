@@ -195,23 +195,36 @@ pub(super) fn source_names(record: &Record, schema: u32) -> Option<(i64, &str, H
                     | "INV_NMX_FLANGE_TAG"
                     | "INV_NMX_BEND_TAG"
                     | "INV_NMX_FEATURE_TAG"
+                    | "INV_NMX_HOLE_TAG"
+                    | "INV_NMX_BASE_TAG"
+                    | "INV_NMX_IMPORT_TAG"
+                    | "INV_NMX_BPATCH_TAG"
+                    | "INV_NMX_ORDERED_GEN_TAG"
             ) && !SPLIT_NAME_FAMILIES.contains(&naming.family))
         {
             return None;
         }
     } else {
-        let tail_len = match naming.family {
-            "NMx_Generated_Brep_tag" => 3,
-            "NMx_Sweep_Generated_Brep_tag" => 10,
-            "NMx_flange_tag" | "NMx_blend_tag" => 7,
-            "NMx_bend_tag" => 8,
-            "NMx_Hole_Brep_tag" => 2,
-            _ => return None,
+        if !class_chain_matched_schema(schema) || naming.schema != i64::from(schema) {
+            return None;
+        }
+        let tail = naming.tail()?;
+        let valid_tail = match naming.family {
+            "NMx_Generated_Brep_tag" => tail.len() == 3,
+            "NMx_Sweep_Generated_Brep_tag" => tail.len() >= 3,
+            "NMx_flange_tag" | "NMx_blend_tag" => tail.len() == 7,
+            "NMx_bend_tag" => tail.len() == 8,
+            "NMx_Hole_Brep_tag" => tail.len() == 2,
+            "NMx_BPatch_Tag" => tail.len() == 6,
+            "NMx_Loft_Surface_Brep_tag" => {
+                tail.first()
+                    .and_then(|&sections| usize::try_from(sections).ok())
+                    .and_then(|sections| sections.checked_mul(5)?.checked_add(1))
+                    == Some(tail.len())
+            }
+            _ => false,
         };
-        if !class_chain_matched_schema(schema)
-            || naming.schema != i64::from(schema)
-            || naming.tail()?.len() != tail_len
-        {
+        if !valid_tail {
             return None;
         }
     }

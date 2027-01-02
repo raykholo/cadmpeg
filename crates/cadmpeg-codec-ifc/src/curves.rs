@@ -3,6 +3,9 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use cadmpeg_ir::math::portable::Portable;
+use cadmpeg_ir::math::Point2;
+use cadmpeg_ir::numeric::planar::segment::on_circle;
 use std::f64::consts::TAU;
 
 use crate::geom_math::{
@@ -939,8 +942,8 @@ fn decode_trimmed_curve_3d(
                     / cadmpeg_core::convert::f64_from_i64(i64::try_from(steps).unwrap_or(1))
                         .unwrap_or(1.0);
                 let a = a1 + sweep * frac;
-                let lx = rx * a.cos();
-                let ly = ry * a.sin();
+                let lx = rx * a.portable_cos();
+                let ly = ry * a.portable_sin();
                 pts.push([
                     origin[0] + lx * x_ax[0] + ly * y_ax[0],
                     origin[1] + lx * x_ax[1] + ly * y_ax[1],
@@ -1073,7 +1076,7 @@ fn sample_ellipse_2d(rx: f64, ry: f64) -> Vec<Vec2> {
     let mut pts = Vec::with_capacity(count);
     for i in 0..CIRCLE_SEGMENTS {
         let angle = TAU * f64::from(i) / f64::from(CIRCLE_SEGMENTS);
-        pts.push([rx * angle.cos(), ry * angle.sin()]);
+        pts.push([rx * angle.portable_cos(), ry * angle.portable_sin()]);
     }
     pts
 }
@@ -1096,7 +1099,8 @@ fn rounded_rect_2d(x_dim: f64, y_dim: f64, raw_radius: f64) -> Vec<Vec2> {
     for (center, start_angle) in corners {
         for s in 0..=FILLET_SEGMENTS_PER_CORNER {
             let a = start_angle + quarter * f64::from(s) / f64::from(FILLET_SEGMENTS_PER_CORNER);
-            push_unique_2d(&mut pts, [center[0] + r * a.cos(), center[1] + r * a.sin()]);
+            let point = on_circle(Point2::new(center[0], center[1]), r, a);
+            push_unique_2d(&mut pts, [point.u, point.v]);
         }
     }
     strip_closing_duplicate_2d(&mut pts);
@@ -1140,7 +1144,8 @@ fn sample_arc_3pt_2d(p1: Vec2, p2: Vec2, p3: Vec2) -> Vec<Vec2> {
             .unwrap_or(0.0)
             / cadmpeg_core::convert::f64_from_i64(i64::try_from(steps).unwrap_or(1)).unwrap_or(1.0);
         let a = a1 + sweep * frac;
-        pts.push([ux + r * a.cos(), uy + r * a.sin()]);
+        let point = on_circle(Point2::new(ux, uy), r, a);
+        pts.push([point.u, point.v]);
     }
     pts.push(p3);
     pts

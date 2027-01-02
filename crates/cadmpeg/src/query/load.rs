@@ -24,7 +24,7 @@ use super::read_input;
 ///
 /// These flags select a native decode. A JSON artifact keeps the query
 /// reader's own limits.
-#[derive(Debug, Clone, Copy, clap::Args)]
+#[derive(Debug, Clone, clap::Args)]
 pub(super) struct QueryDecodeArgs {
     /// Treat a native CAD file as this format.
     ///
@@ -47,7 +47,7 @@ impl QueryDecodeArgs {
         policy: crate::DecodePolicyArgs::DESKTOP,
     };
 
-    pub(super) fn options(self) -> DecodeOptions {
+    pub(super) fn options(&self) -> DecodeOptions {
         self.policy
             .options_for(cadmpeg_core::decode::DecodeDemand::at(
                 cadmpeg_core::decode::DecodeDepth::Design,
@@ -80,8 +80,13 @@ pub(super) fn load_query_input(
             read_input(path).map_err(ApplicationError::from)?,
         )),
         Some(ForcedInput::Codec(_)) => {
-            let document =
-                crate::loader::load_artifact(inputs, path, &decode.options(), decode.input_format)?;
+            let document = crate::loader::load_artifact_with_packages(
+                inputs,
+                path,
+                &decode.options(),
+                decode.input_format,
+                &decode.policy.packages,
+            )?;
             Ok(QueryInput::Native(Box::new(document)))
         }
         None => {
@@ -92,8 +97,13 @@ pub(super) fn load_query_input(
                     read_input(path).map_err(ApplicationError::from)?,
                 ));
             }
-            let document =
-                crate::loader::load_resolved_artifact(inputs, path, &decode.options(), peeked)?;
+            let document = crate::loader::load_resolved_artifact(
+                inputs,
+                path,
+                &decode.options(),
+                peeked,
+                &decode.policy.packages,
+            )?;
             Ok(QueryInput::Native(Box::new(document)))
         }
     }
@@ -133,7 +143,8 @@ fn peek_source<'a>(
 ) -> Result<crate::loader::ResolvedFile<'a>> {
     let arena = DecodeArena::new();
     let policy = detection_policy(decode);
-    let companions = crate::loader::companions::Directory::beside(path);
+    let companions =
+        crate::loader::companions::Directory::beside_with_packages(path, &decode.policy.packages);
     let ctx =
         DecodeContext::new(&arena, &policy, decode.options().demand).with_companions(&companions);
     let resolved = classify(&ctx, inputs, path);

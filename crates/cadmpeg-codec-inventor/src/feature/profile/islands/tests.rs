@@ -193,7 +193,8 @@ fn loops_that_meet_leave_the_selected_rings_to_state_the_material() {
 }
 
 #[test]
-fn a_table_without_loop_geometry_or_over_the_cap_leaves_the_selected_rings_to_state_the_material() {
+fn a_table_without_loop_geometry_or_past_the_budget_leaves_the_selected_rings_to_state_the_material(
+) {
     let (mut sketch, mut entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
     let ellipse = entity(
         50,
@@ -206,28 +207,38 @@ fn a_table_without_loop_geometry_or_over_the_cap_leaves_the_selected_rings_to_st
         index.material_faces(&sketch, &sketch.profiles, &[0], &[(0, Vec::new())], &[]),
         None
     );
-    let many = (100..)
-        .zip(0..=SPLIT_LOOP_LIMIT)
-        .map(|(ordinal, _)| circle(ordinal, (f64::from(ordinal) * 0.2 - 19.0, 1.0), 0.05))
-        .collect::<Vec<_>>();
-    let (mut sketch, mut entities) = square_and_circles(&[]);
-    sketch
-        .profiles
-        .extend(many.iter().map(|circle| vec![use_of(circle)]));
-    entities.extend(many);
-    let index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    let (sketch, entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
+    let mut index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    let charged = std::cell::Cell::new(0);
+    let refuse = |pairs| {
+        charged.set(pairs);
+        false
+    };
+    index.charge = Some(&refuse);
     assert_eq!(
         index.material_faces(&sketch, &sketch.profiles, &[0], &[(0, Vec::new())], &[]),
         None
     );
-    let limit_losses = index.split_losses();
-    assert_eq!(
-        limit_losses
-            .iter()
-            .map(|loss| loss.code.local_code())
-            .collect::<Vec<_>>(),
-        ["feature.profile-split-loop-limit-reached"]
-    );
+    // Four sides and one circle.
+    assert_eq!(charged.get(), 10);
+}
+
+#[test]
+fn a_table_of_many_loops_splits_into_its_faces() {
+    let circles = (0..129)
+        .map(|at| {
+            (
+                (
+                    f64::from(at % 13) * 3.0 + 2.0,
+                    f64::from(at / 13) * 3.0 + 2.0,
+                ),
+                1.0,
+            )
+        })
+        .collect::<Vec<_>>();
+    let split = faces(&circles, Vec::new(), &[0], &[(0, Vec::new())]).expect("faces of the table");
+    assert_eq!(split.len(), 130);
+    assert_eq!(split[0].holes.len(), 129);
 }
 
 #[test]
@@ -803,4 +814,70 @@ fn near_tangent_line_and_circle_pairs_do_not_cross_properly() {
             "circle at cx={cx} must be treated as tangent"
         );
     }
+}
+
+#[test]
+fn an_unplaceable_loop_beside_a_covered_one_is_a_reported_refusal() {
+    let (mut sketch, mut entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
+    let unplaced = entity(
+        50,
+        ReadCurve::native(cadmpeg_core::nonblank_literal!("ellipse")),
+    );
+    sketch.profiles.push(vec![use_of(&unplaced)]);
+    entities.push(unplaced);
+    let index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    assert_eq!(
+        index.material_faces(&sketch, &sketch.profiles, &[0], &[(0, Vec::new())], &[]),
+        None
+    );
+    assert_eq!(
+        index
+            .split_losses()
+            .iter()
+            .map(|loss| loss.code.local_code())
+            .collect::<Vec<_>>(),
+        ["feature.profile-split-refused"]
+    );
+}
+
+fn split_refusals(
+    mut sketch: ReadSketch,
+    mut entities: Vec<ReadEntity>,
+    selected: &[usize],
+    nested: &[(usize, Vec<usize>)],
+) -> Vec<String> {
+    let unplaced = entity(
+        50,
+        ReadCurve::native(cadmpeg_core::nonblank_literal!("ellipse")),
+    );
+    sketch.profiles.push(vec![use_of(&unplaced)]);
+    entities.push(unplaced);
+    let index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    assert_eq!(
+        index.material_faces(&sketch, &sketch.profiles, selected, nested, &[]),
+        None
+    );
+    index
+        .split_losses()
+        .iter()
+        .map(|loss| loss.code.local_code().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_loop_beside_an_unplaceable_outer_loop_is_a_reported_refusal() {
+    let (sketch, entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
+    assert_eq!(
+        split_refusals(sketch, entities, &[2], &[(0, Vec::new())]),
+        ["feature.profile-split-refused"]
+    );
+}
+
+#[test]
+fn a_loop_inside_a_selected_hole_beside_an_unplaceable_hole_is_not_a_refusal() {
+    let (sketch, entities) = square_and_circles(&[((20.0, 20.0), 8.0), ((20.0, 20.0), 3.0)]);
+    assert_eq!(
+        split_refusals(sketch, entities, &[0, 1, 3], &[(0, vec![1, 2])]),
+        Vec::<&str>::new()
+    );
 }

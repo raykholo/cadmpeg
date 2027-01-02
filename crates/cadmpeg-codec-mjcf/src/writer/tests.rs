@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeMap;
+
 use cadmpeg_mechanism::robot::{
     Contact, Drive, Follower, Form, Freedom, Held, Hold, Inertial, Joint, Link, Mesh, Motion, On,
-    Pose, Robot, Shape,
+    Pose, Robot, Shape, Speed, Velocity,
 };
 
-use super::{nested, write};
+use super::{nested, write, MOST_NESTED};
 
 fn at(x: f64) -> Pose {
     Pose {
@@ -23,6 +25,7 @@ fn freedom(name: &str) -> Freedom {
         point: [0.0; 3],
         along: [0.0, 0.0, 1.0],
         drives: Vec::new(),
+        speed: Speed::default(),
     }
 }
 
@@ -51,6 +54,7 @@ fn link(name: &str, held: Held) -> Link {
             moments: [3.0, 4.0, 5.0],
         },
         shapes: Vec::new(),
+        velocity: Velocity::default(),
     }
 }
 
@@ -225,6 +229,47 @@ fn an_equality_relates_the_coordinates_of_a_follower() {
 }
 
 #[test]
+fn an_equality_relates_two_freedoms_of_one_joint() {
+    let rate = 0.005 / std::f64::consts::TAU;
+    let slide = Freedom {
+        motion: Motion::Slide,
+        at: 0.003,
+        ..freedom("lead_slide")
+    };
+    let turn = Freedom {
+        at: 0.4,
+        ..freedom("lead_turn")
+    };
+    let offset = slide.at - rate * turn.at;
+    let robot = Robot {
+        name: "screw".to_owned(),
+        links: vec![
+            link("shaft", Held::By(hold(None, 0.0, Vec::new()))),
+            link("nut", Held::By(hold(Some(0), 0.0, vec![slide, turn]))),
+        ],
+        followers: vec![Follower {
+            follower: (On::Link(1), 0),
+            leader: (On::Link(1), 1),
+            rate,
+            offset,
+        }],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let relation = model
+        .descendants()
+        .find(|node| node.has_attribute("polycoef"))
+        .unwrap();
+    assert_eq!(relation.attribute("joint1"), Some("lead_turn"));
+    assert_eq!(relation.attribute("joint2"), Some("lead_slide"));
+    let poly = numbers(relation, "polycoef");
+    assert!(poly[0].abs() < 1e-12, "{poly:?}");
+    assert!((poly[1] - 1.0 / rate).abs() < 1e-9, "{poly:?}");
+}
+
+#[test]
 fn an_actuator_has_the_force_of_its_drive() {
     let drive = Drive {
         position: 0.5,
@@ -338,4 +383,597 @@ fn no_body_is_lighter_than_a_simulator_takes() {
     for bound in ["boundmass", "boundinertia"] {
         assert!(numbers(compiler, bound)[0] > 1e-15, "{bound}");
     }
+}
+
+/// Builds a serial chain of `n` links spaced by `0.1 m` along `+Z`, joined by
+/// revolute joints `j0..j{n-2}` about `+Y` (matching Issue #6398).
+fn serial_chain(n: usize) -> Robot {
+    let step = Pose {
+        position: [0.0, 0.0, 0.1],
+        ..Pose::default()
+    };
+    let mut links = Vec::with_capacity(n);
+    links.push(Link {
+        name: "l0".to_owned(),
+        held: Held::Free(Pose::default()),
+        inertial: Inertial {
+            mass: 1.0,
+            center: Pose::default(),
+            moments: [1.0, 1.0, 1.0],
+        },
+        shapes: Vec::new(),
+        velocity: Velocity::default(),
+    });
+    for i in 1..n {
+        let jname = format!("j{}", i - 1);
+        let freedom = Freedom {
+            name: jname.clone(),
+            motion: Motion::Turn,
+            axis: [0.0, 1.0, 0.0],
+            limits: [Some(-1.0), Some(1.0)],
+            at: 0.0,
+            point: [0.0; 3],
+            along: [0.0, 1.0, 0.0],
+            drives: Vec::new(),
+            speed: Speed::default(),
+        };
+        links.push(Link {
+            name: format!("l{i}"),
+            held: Held::By(Hold {
+                parent: Some(i - 1),
+                place: step,
+                joint: Joint {
+                    name: jname,
+                    frames: [step, Pose::default()],
+                    freedoms: vec![freedom],
+                },
+            }),
+            inertial: Inertial {
+                mass: 1.0,
+                center: Pose::default(),
+                moments: [1.0, 1.0, 1.0],
+            },
+            shapes: Vec::new(),
+            velocity: Velocity::default(),
+        });
+    }
+    Robot {
+        name: "chain".to_owned(),
+        links,
+        gravity: 9.81,
+        ..Robot::default()
+    }
+}
+
+/// Computes the maximum `<body>` element nesting depth under `<worldbody>`
+/// iteratively (1 for a direct child of `<worldbody>`).
+fn max_body_depth(model: &roxmltree::Document<'_>) -> usize {
+    let worldbody = model
+        .descendants()
+        .find(|node| node.has_tag_name("worldbody"))
+        .expect("missing worldbody");
+    let mut stack: Vec<(roxmltree::Node<'_, '_>, usize)> = worldbody
+        .children()
+        .filter(|node| node.has_tag_name("body"))
+        .map(|node| (node, 1))
+        .collect();
+    let mut max_depth = 0;
+    while let Some((node, depth)) = stack.pop() {
+        max_depth = max_depth.max(depth);
+        for child in node.children().filter(|n| n.has_tag_name("body")) {
+            stack.push((child, depth + 1));
+        }
+    }
+    max_depth
+}
+
+/// Composes world poses of all `<body>` elements in an MJCF document iteratively.
+fn body_world_poses(model: &roxmltree::Document<'_>) -> BTreeMap<String, Pose> {
+    let parse_pose = |node: roxmltree::Node<'_, '_>| -> Pose {
+        let mut pose = Pose::default();
+        let pos = numbers(node, "pos");
+        if pos.len() == 3 {
+            pose.position = [pos[0], pos[1], pos[2]];
+        }
+        let quat = numbers(node, "quat");
+        if quat.len() == 4 {
+            pose.rotation = [quat[0], quat[1], quat[2], quat[3]];
+        }
+        pose
+    };
+    let worldbody = model
+        .descendants()
+        .find(|node| node.has_tag_name("worldbody"))
+        .expect("missing worldbody");
+    let mut poses = BTreeMap::new();
+    let mut stack: Vec<(roxmltree::Node<'_, '_>, Pose)> = worldbody
+        .children()
+        .filter(|node| node.has_tag_name("body"))
+        .map(|node| (node, Pose::default()))
+        .collect();
+    while let Some((node, parent_world)) = stack.pop() {
+        let local = parse_pose(node);
+        let world = super::normalize_pose(parent_world.then(&local));
+        if let Some(name) = node.attribute("name") {
+            poses.insert(name.to_owned(), world);
+        }
+        for child in node.children().filter(|n| n.has_tag_name("body")) {
+            stack.push((child, world));
+        }
+    }
+    poses
+}
+
+fn assert_pose_near(actual: Pose, expected: Pose, tol: f64, label: &str) {
+    for axis in 0..3 {
+        assert!(
+            (actual.position[axis] - expected.position[axis]).abs() < tol,
+            "{label}: pos[{axis}] actual={} expected={}",
+            actual.position[axis],
+            expected.position[axis]
+        );
+    }
+    let dot: f64 = actual
+        .rotation
+        .iter()
+        .zip(expected.rotation.iter())
+        .map(|(a, b)| a * b)
+        .sum();
+    assert!(
+        (1.0 - dot.abs()) < tol,
+        "{label}: quat actual={:?} expected={:?}",
+        actual.rotation,
+        expected.rotation
+    );
+}
+
+#[test]
+fn chains_within_limit_are_not_cut() {
+    for n in [480, MOST_NESTED] {
+        let robot = serial_chain(n);
+        assert_eq!(nested(&robot), n);
+        let text = write(&robot);
+        let model = roxmltree::Document::parse(&text).unwrap();
+        assert_eq!(max_body_depth(&model), n);
+        assert!(
+            !model.descendants().any(|node| node.has_tag_name("weld")),
+            "no cut weld expected for {n}-link chain"
+        );
+        let poses = body_world_poses(&model);
+        let end = poses[&format!("l{}", n - 1)];
+        assert_pose_near(
+            end,
+            Pose {
+                position: [0.0, 0.0, f64::from(u32::try_from(n - 1).unwrap()) * 0.1],
+                ..Pose::default()
+            },
+            1e-9,
+            &format!("end of {n}-link chain"),
+        );
+    }
+}
+
+#[test]
+fn chain_of_520_links_cuts_once_and_preserves_world_poses_and_mass() {
+    let robot = serial_chain(520);
+    assert_eq!(nested(&robot), 520);
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(
+        max_body_depth(&model) <= MOST_NESTED,
+        "depth {} exceeds {MOST_NESTED}",
+        max_body_depth(&model)
+    );
+
+    let welds: Vec<_> = model
+        .descendants()
+        .filter(|node| node.has_tag_name("weld"))
+        .collect();
+    assert_eq!(welds.len(), 1);
+    assert_eq!(welds[0].attribute("body1"), Some("l495:j494"));
+    assert_eq!(welds[0].attribute("body2"), Some("l495"));
+    assert_stiff(welds[0]);
+
+    // Cut link sits directly under <worldbody> with a <freejoint>.
+    let cut_body = find(&model, "body", "name", "l495");
+    assert_eq!(cut_body.parent().unwrap().tag_name().name(), "worldbody");
+    let free = find(&model, "freejoint", "name", "l495:free");
+    assert_eq!(free.parent().unwrap().attribute("name"), Some("l495"));
+
+    // Shadow body sits on l494 carrying j494 and half of l495's mass/inertia.
+    let shadow = find(&model, "body", "name", "l495:j494");
+    assert_eq!(shadow.parent().unwrap().attribute("name"), Some("l494"));
+    let cut_joint = find(&model, "joint", "name", "j494");
+    assert_eq!(
+        cut_joint.parent().unwrap().attribute("name"),
+        Some("l495:j494")
+    );
+
+    let mut total_mass = 0.0;
+    for name in ["l495", "l495:j494"] {
+        let body = find(&model, "body", "name", name);
+        let inertial = body
+            .children()
+            .find(|node| node.has_tag_name("inertial"))
+            .unwrap();
+        assert_eq!(numbers(inertial, "mass"), [0.5]);
+        assert_eq!(numbers(inertial, "diaginertia"), [0.5, 0.5, 0.5]);
+        total_mass += numbers(inertial, "mass")[0];
+    }
+    assert_eq!(total_mass, 1.0);
+
+    // Every joint j0..j518 exists once.
+    let joint_count = model
+        .descendants()
+        .filter(|node| node.has_tag_name("joint"))
+        .count();
+    assert_eq!(joint_count, 519);
+
+    // All world poses match the uncut chain, including shadow/cut coincidence and l519.
+    let poses = body_world_poses(&model);
+    assert_pose_near(poses["l495:j494"], poses["l495"], 1e-12, "cut coincidence");
+    for i in [0_u32, 494, 495, 496, 519] {
+        assert_pose_near(
+            poses[&format!("l{i}")],
+            Pose {
+                position: [0.0, 0.0, f64::from(i) * 0.1],
+                ..Pose::default()
+            },
+            1e-9,
+            &format!("l{i}"),
+        );
+    }
+}
+
+#[test]
+fn chain_of_1050_links_with_3d_rotations_cuts_twice_and_matches_exact_poses() {
+    let mut robot = serial_chain(1050);
+    // Give each link a non-trivial 3D step + rotation to exercise world-pose accumulation.
+    let half = 0.01_f64;
+    let step = Pose {
+        position: [0.03, -0.02, 0.1],
+        rotation: [half.cos(), 0.0, half.sin(), 0.0],
+    };
+    let mut expected = vec![Pose::default()];
+    for i in 1..robot.links.len() {
+        if let Held::By(ref mut hold) = robot.links[i].held {
+            hold.place = step;
+        }
+        expected.push(super::normalize_pose(expected[i - 1].then(&step)));
+    }
+
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(
+        max_body_depth(&model) <= MOST_NESTED,
+        "depth {} exceeds {MOST_NESTED}",
+        max_body_depth(&model)
+    );
+
+    let welds: Vec<_> = model
+        .descendants()
+        .filter(|node| node.has_tag_name("weld"))
+        .map(|node| {
+            assert_stiff(node);
+            (
+                node.attribute("body1").unwrap().to_owned(),
+                node.attribute("body2").unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        welds,
+        vec![
+            ("l495:j494".to_owned(), "l495".to_owned()),
+            ("l990:j989".to_owned(), "l990".to_owned()),
+        ]
+    );
+
+    let poses = body_world_poses(&model);
+    for (i, &want) in expected.iter().enumerate() {
+        assert_pose_near(poses[&format!("l{i}")], want, 1e-9, &format!("l{i}"));
+    }
+    assert_pose_near(poses["l495:j494"], expected[495], 1e-9, "shadow 1");
+    assert_pose_near(poses["l990:j989"], expected[990], 1e-9, "shadow 2");
+}
+
+#[test]
+fn rigid_joint_at_cut_boundary_welds_directly_without_shadow_body() {
+    // Case 1: Rigid hold at link 495 (parent 494 at depth 495, child 496 moving).
+    // Link 495 must be cut because it hosts moving child 496, but being rigid it
+    // needs no shadow body and keeps its full mass.
+    let mut robot = serial_chain(505);
+    if let Held::By(ref mut hold) = robot.links[495].held {
+        hold.joint.freedoms.clear();
+    }
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(max_body_depth(&model) <= MOST_NESTED);
+    let weld = find(&model, "weld", "body2", "l495");
+    assert_eq!(weld.attribute("body1"), Some("l494"));
+    assert_stiff(weld);
+    assert!(
+        !model
+            .descendants()
+            .any(|node| node.has_tag_name("body") && node.attribute("name") == Some("l495:j494")),
+        "rigid cut must not create a shadow body"
+    );
+    let cut_body = find(&model, "body", "name", "l495");
+    assert_eq!(cut_body.parent().unwrap().tag_name().name(), "worldbody");
+    assert!(cut_body.children().any(|n| n.has_tag_name("freejoint")));
+    let inertial = cut_body
+        .children()
+        .find(|n| n.has_tag_name("inertial"))
+        .unwrap();
+    assert_eq!(numbers(inertial, "mass"), [1.0]);
+    let poses = body_world_poses(&model);
+    assert_pose_near(
+        poses["l504"],
+        Pose {
+            position: [0.0, 0.0, 50.4],
+            ..Pose::default()
+        },
+        1e-9,
+        "rigid cut case 1 end",
+    );
+
+    // Case 2: Rigid hold at link 496 (parent 495 stays at depth 496 with no child bodies).
+    let mut robot = serial_chain(505);
+    if let Held::By(ref mut hold) = robot.links[496].held {
+        hold.joint.freedoms.clear();
+    }
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert_eq!(max_body_depth(&model), MOST_NESTED);
+    let weld = find(&model, "weld", "body2", "l496");
+    assert_eq!(weld.attribute("body1"), Some("l495"));
+    assert_stiff(weld);
+    let cut_body = find(&model, "body", "name", "l496");
+    assert_eq!(cut_body.parent().unwrap().tag_name().name(), "worldbody");
+    assert!(cut_body.children().any(|n| n.has_tag_name("freejoint")));
+    let poses = body_world_poses(&model);
+    assert_pose_near(
+        poses["l504"],
+        Pose {
+            position: [0.0, 0.0, 50.4],
+            ..Pose::default()
+        },
+        1e-9,
+        "rigid cut case 2 end",
+    );
+}
+
+#[test]
+fn cut_joint_preserves_actuators_keyframes_and_follower_couplings() {
+    let mut robot = serial_chain(510);
+    if let Held::By(ref mut hold) = robot.links[495].held {
+        hold.joint.freedoms[0].drives.push(Drive {
+            position: 0.25,
+            velocity: 0.0,
+            stiffness: 10.0,
+            damping: 1.0,
+            limit: Some(5.0),
+        });
+    }
+    robot.followers.push(Follower {
+        follower: (On::Link(496), 0),
+        leader: (On::Link(495), 0),
+        rate: 2.0,
+        offset: 0.1,
+    });
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(max_body_depth(&model) <= MOST_NESTED);
+
+    // Cut joint lives on the shadow body and is referenced by both actuator and equality/joint.
+    let shadow_joint = find(&model, "joint", "name", "j494");
+    assert_eq!(
+        shadow_joint.parent().unwrap().attribute("name"),
+        Some("l495:j494")
+    );
+    let actuator = find(&model, "general", "joint", "j494");
+    assert_eq!(numbers(actuator, "gainprm"), [10.0]);
+    let key = find(&model, "key", "name", "initial");
+    assert_eq!(numbers(key, "ctrl"), [0.25]);
+    assert_eq!(key.attribute("qpos"), None);
+
+    let coupling = model
+        .descendants()
+        .find(|node| node.has_tag_name("joint") && node.has_attribute("polycoef"))
+        .expect("missing coupling");
+    assert_eq!(coupling.attribute("joint1"), Some("j495"));
+    assert_eq!(coupling.attribute("joint2"), Some("j494"));
+    assert_stiff(coupling);
+}
+
+#[test]
+fn deep_chain_with_closing_loops_respects_depth_and_mass_sharing() {
+    // Case 1: 496-link chain whose last link hosts a moving loop shadow body
+    // (uncut depth 497 -> must cut l495 so the loop shadow sits inside l495 at depth 2).
+    let mut robot = serial_chain(MOST_NESTED);
+    robot.loops.push((
+        0,
+        Hold {
+            parent: Some(MOST_NESTED - 1),
+            place: Pose::default(),
+            joint: Joint {
+                name: "closing".to_owned(),
+                frames: [Pose::default(), Pose::default()],
+                freedoms: vec![freedom("closing")],
+            },
+        },
+    ));
+    assert_eq!(nested(&robot), MOST_NESTED + 1);
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(
+        max_body_depth(&model) <= MOST_NESTED,
+        "depth {} exceeds {MOST_NESTED}",
+        max_body_depth(&model)
+    );
+    let loop_shadow = find(&model, "body", "name", "l0:closing");
+    assert_eq!(
+        loop_shadow.parent().unwrap().attribute("name"),
+        Some("l495")
+    );
+
+    // Case 2: 520-link chain where the cut link l495 also has a moving closing loop
+    // targeting it (3 bodies share l495's mass equally) plus a loop at the far end l519.
+    let mut robot = serial_chain(520);
+    robot.loops.push((
+        495,
+        Hold {
+            parent: Some(519),
+            place: Pose::default(),
+            joint: Joint {
+                name: "end_loop".to_owned(),
+                frames: [Pose::default(), Pose::default()],
+                freedoms: vec![freedom("end_loop")],
+            },
+        },
+    ));
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(max_body_depth(&model) <= MOST_NESTED);
+
+    let mut mass_sum = 0.0;
+    for name in ["l495", "l495:j494", "l495:end_loop"] {
+        let body = find(&model, "body", "name", name);
+        let inertial = body
+            .children()
+            .find(|n| n.has_tag_name("inertial"))
+            .unwrap();
+        let m = numbers(inertial, "mass")[0];
+        assert!((m - 1.0 / 3.0).abs() < 1e-12, "{name} mass {m}");
+        mass_sum += m;
+    }
+    assert!((mass_sum - 1.0).abs() < 1e-12);
+
+    let welds: Vec<_> = model
+        .descendants()
+        .filter(|node| node.has_tag_name("weld"))
+        .map(|node| {
+            assert_stiff(node);
+            (
+                node.attribute("body1").unwrap().to_owned(),
+                node.attribute("body2").unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(welds.contains(&("l495:j494".to_owned(), "l495".to_owned())));
+    assert!(welds.contains(&("l495:end_loop".to_owned(), "l495".to_owned())));
+}
+
+/// Counts total `MuJoCo` velocity DOFs (`nv`) directly from emitted XML elements.
+fn count_nv(model: &roxmltree::Document<'_>) -> usize {
+    let mut nv = 0;
+    for node in model.descendants() {
+        if node.has_tag_name("freejoint") {
+            nv += 6;
+        } else if node.has_tag_name("joint") && !node.has_attribute("polycoef") {
+            nv += match node.attribute("type") {
+                Some("ball") => 3,
+                Some("free") => 6,
+                _ => 1,
+            };
+        }
+    }
+    nv
+}
+
+#[test]
+fn starting_speeds_write_qvel_in_initial_keyframe_with_correct_frames() {
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+
+    // Rotated free body (+90 deg about X): world linear velocity stays in world
+    // frame, while angular velocity converts to body-local frame (R^T * w).
+    let mut cube = link(
+        "cube",
+        Held::Free(Pose {
+            position: [0.0, 0.0, 0.5],
+            rotation: [FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0, 0.0],
+        }),
+    );
+    cube.velocity = Velocity {
+        linear: [1.0, 2.0, 3.0],
+        angular: [0.0, 0.0, FRAC_PI_2],
+    };
+    let robot = Robot {
+        name: "spin".to_owned(),
+        links: vec![cube],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let key = find(&model, "key", "name", "initial");
+    assert_eq!(key.attribute("ctrl"), None);
+    assert_eq!(key.attribute("qpos"), None);
+    let qvel = numbers(key, "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    let expected = [1.0, 2.0, 3.0, 0.0, FRAC_PI_2, 0.0];
+    for (found, want) in qvel.iter().zip(expected) {
+        assert!((found - want).abs() < 1e-12, "{qvel:?} != {expected:?}");
+    }
+
+    // Combined drives (ctrl) and starting speeds (qvel) share one `initial` key.
+    let [mut first, mut second] = hinges();
+    first.drives.push(Drive {
+        position: 0.5,
+        velocity: 0.0,
+        stiffness: 10.0,
+        damping: 1.0,
+        limit: None,
+    });
+    first.speed = Speed::Scalar(1.25);
+    second.motion = Motion::Ball;
+    second.speed = Speed::Ball([0.1, -0.2, 0.3]);
+    let mut combined = row([first, second]);
+    combined.loops.push((
+        2,
+        hold(
+            Some(0),
+            5.0,
+            vec![Freedom {
+                speed: Speed::Scalar(2.5),
+                ..freedom("closing")
+            }],
+        ),
+    ));
+    let text = write(&combined);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let keys: Vec<_> = model
+        .descendants()
+        .filter(|node| node.has_tag_name("key"))
+        .collect();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(numbers(keys[0], "ctrl"), [0.5]);
+    let qvel = numbers(keys[0], "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    assert_eq!(qvel, [1.25, 0.1, -0.2, 0.3, 2.5]);
+
+    // Deep-chain cut (510 links) keeps qvel length equal to total MuJoCo nv,
+    // writing the cut link's world linear and local angular velocity on its
+    // detached freejoint and the joint speed on its shadow body.
+    let mut deep = serial_chain(510);
+    deep.links[495].velocity = Velocity {
+        linear: [0.5, -0.25, 0.0],
+        angular: [0.0, 2.0, 0.0],
+    };
+    if let Held::By(ref mut h) = deep.links[495].held {
+        h.joint.freedoms[0].speed = Speed::Scalar(2.0);
+    }
+    let text = write(&deep);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let key = find(&model, "key", "name", "initial");
+    let qvel = numbers(key, "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    assert!(qvel.iter().any(|&v| (v - 0.5).abs() < 1e-12));
+    assert!(qvel.iter().any(|&v| (v - 2.0).abs() < 1e-12));
+
+    // Model without speeds or drives emits no keyframe and no qvel.
+    let resting = row(hinges());
+    let text = write(&resting);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(model.descendants().all(|n| !n.has_tag_name("keyframe")));
 }

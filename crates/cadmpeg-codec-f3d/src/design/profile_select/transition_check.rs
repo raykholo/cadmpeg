@@ -14,13 +14,10 @@ use super::{
 };
 use crate::design::geometry::profile_notes::ProfileNotes;
 use crate::design::geometry::{
-    analytic_segment_intersections, boundary_use_carrier, boundary_use_samples, detached_curves,
-    entities_share_carrier, profile_nesting, run_together, sketch_entity_endpoints,
-    sketch_geometry_parameter_range,
+    boundary_use_carrier, boundary_use_samples, detached_curves, entities_share_carrier,
+    profile_nesting, run_together, sketch_entity_endpoints, sketch_geometry_parameter_range,
 };
-use crate::design::profiles::{
-    PlanarProfileRef, RegionRing, SketchProfileBoundaryUse, SketchProfileRegion,
-};
+use crate::design::profiles::{PlanarProfileRef, RegionRing, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
@@ -29,6 +26,7 @@ use cadmpeg_f3d_native::records::topology::sketch_profile::DesignSketchProfileOp
 use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::design::regions::nesting::Nesting;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
 use cadmpeg_ir::numeric::planar::{encloses, polygon_area_twice};
@@ -1054,7 +1052,7 @@ pub(super) fn shows_part_of(
 
 /// Whether the middle of `use_` lies inside `region` and not on its boundary.
 fn runs_inside(
-    use_: &SketchProfileBoundaryUse,
+    use_: &TrimmedBoundaryUse,
     region: &SketchProfileRegion,
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
@@ -1105,7 +1103,8 @@ pub(super) fn joins_boundary_inside(
     };
     let meets_between = |segment: &PlanarSegment| {
         let (start, end) = segment.ends();
-        analytic_segment_intersections(piece, segment)
+        piece
+            .intersections(segment)
             .into_iter()
             .flatten()
             .flatten()
@@ -1702,7 +1701,7 @@ fn boundary_rings(
     region: &SketchProfileRegion,
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
-) -> Option<Vec<Vec<SketchProfileBoundaryUse>>> {
+) -> Option<Vec<Vec<TrimmedBoundaryUse>>> {
     let whole_loop = |index: u32| {
         sketch
             .profiles
@@ -1718,7 +1717,7 @@ fn boundary_rings(
                     }
                     geometry => sketch_geometry_parameter_range(geometry)?,
                 };
-                Some(SketchProfileBoundaryUse {
+                Some(TrimmedBoundaryUse {
                     entity: use_.entity.clone(),
                     parameter_range: DirectedParameterRange::new(range).ok()?,
                     reversed: use_.reversed,
@@ -1806,19 +1805,27 @@ pub(super) fn same_area(
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
 ) -> bool {
-    let measure = |regions: &[SketchProfileRegion]| {
-        regions
-            .iter()
-            .try_fold((0.0, 0.0), |(area, length), region| {
-                let (own, around) = area_and_length(region, sketch, resolution)?;
-                Some((area + own, length + around))
-            })
-    };
+    let measure = |regions| areas_and_length(regions, sketch, resolution);
     let (Some((left, around_left)), Some((right, around_right))) = (measure(left), measure(right))
     else {
         return false;
     };
     (left - right).abs() <= resolution.linear_tolerance * (around_left + around_right)
+}
+
+/// The area of `regions` together, and the length of their boundaries. `None`
+/// when a boundary has another curve than a line or a circular arc.
+pub(super) fn areas_and_length(
+    regions: &[SketchProfileRegion],
+    sketch: &Sketch,
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Option<(f64, f64)> {
+    regions
+        .iter()
+        .try_fold((0.0, 0.0), |(area, length), region| {
+            let (own, around) = area_and_length(region, sketch, resolution)?;
+            Some((area + own, length + around))
+        })
 }
 
 fn area_and_length(
@@ -1845,6 +1852,53 @@ fn area_and_length(
         area += if position == 0 { enclosed } else { -enclosed };
     }
     Some((area, length))
+}
+
+/// Whether the stored rings pick a part of `sketch` that the step of the Extrude
+/// leaves. A part whose rings close by themselves then holds one of `points`, or
+/// an exterior ring of a first region names one of `curves`. `None` when the
+/// rings are not read or this cannot be told.
+pub(super) fn picks_left_part(
+    scope: &DesignParameterScope,
+    sketch: &Sketch,
+    selection: &SketchCurveSelectionResolution<'_>,
+    (points, curves): (&[Point2], &FastSet<SketchEntityId>),
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<bool>, CodecError> {
+    let work = resolution.profile_work.with_isolated_flags();
+    let rings = ScopedExtrudeProfileResolution {
+        profile_work: &work,
+        ..resolution
+    };
+    let operand = scope
+        .extrude_profile()
+        .filter(|operand| operand.planar_region_selection().is_some());
+    let stored = stored_rings(scope, operand, sketch, selection, rings)?;
+    resolution.profile_work.note_skips_of(&work);
+    let Some(stored) = stored.filter(|stored| !stored.complete && !work.skipped()) else {
+        return Ok(None);
+    };
+    if stored
+        .first_exteriors
+        .iter()
+        .flatten()
+        .any(|curve| curves.contains(curve))
+    {
+        return Ok(Some(true));
+    }
+    let asked = stored.closed.len().checked_mul(points.len());
+    if !resolution.profile_work.charge_walks(asked) {
+        return Ok(None);
+    }
+    for part in &stored.closed {
+        for point in points {
+            match contains(part, *point, sketch, resolution)? {
+                Some(false) => {}
+                held => return Ok(held),
+            }
+        }
+    }
+    Ok(Some(false))
 }
 
 fn in_rings(point: Point2, rings: &[Vec<Point2>]) -> bool {

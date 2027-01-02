@@ -390,3 +390,180 @@ fn a_loft_takes_the_guides_that_its_object_lists() {
         assert_eq!(guides.is_some(), listed == 0);
     }
 }
+
+/// A configuration holds its own copy of the path sketch, whose curves keep their chain
+/// identifiers. The records of the copy stand at other places of their stream.
+#[test]
+fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
+    use crate::design_read::nodes::Role;
+    use crate::design_read::sketches::SketchEntity;
+    use crate::design_read::SweepPath;
+    use cadmpeg_ir::design::ids::{ConfigurationId, SketchEntityId, SketchId};
+
+    let mint =
+        |key: &str| ConfigurationId::mint(format!("sldprt:model:configuration#{key}")).unwrap();
+    let (active, other) = (mint("active"), mint("other"));
+    // A path can name the record of a curve that its sketch keeps under another identifier.
+    for (renumbered, repeated, known) in [
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+    ] {
+        let (ir, mut read, mut native, curves) = with_chained_sketch("moSweep_c");
+        let last = record_id(&native, "Last");
+        let own = SketchId::mint("sldprt:model:sketch#copy").unwrap();
+        let copied_record = |record: &str| record.replace("marker#l", "marker#copy");
+
+        let mut lane = native.feature_input_lanes[0].clone();
+        lane.id = "sldprt:native:lane#copy".to_owned();
+        for marker in &mut lane.sketch_entities {
+            marker.id = copied_record(&marker.id);
+            marker.ordinal += 5;
+        }
+        if renumbered {
+            let end = lane.sketch_entities.last().unwrap().offset();
+            let at = usize::try_from(end).unwrap() - 8;
+            let mut payload = lane.native_payload.to_vec();
+            payload[at..at + 4].copy_from_slice(&5_u32.to_le_bytes());
+            lane.native_payload = payload.into();
+        }
+        native.feature_input_lanes.push(lane);
+
+        let drawn = read.sketch_entities[0].sketch.clone();
+        let mut sketch = read
+            .sketches
+            .iter()
+            .find(|sketch| sketch.id == drawn)
+            .unwrap()
+            .clone();
+        sketch.id = own.clone();
+        sketch.profiles = crate::design_read::sketches::SketchProfiles::default();
+        read.sketches.push(sketch);
+        let mut paths = [None, None];
+        let mut copies = Vec::new();
+        let mut twins = Vec::new();
+        for (index, entity) in read.sketch_entities.iter().enumerate() {
+            let Some(record) = entity.native_ref.as_deref() else {
+                continue;
+            };
+            let id = format!("sldprt:model:sketch-entity#copy:{}", index + 5);
+            let id = SketchEntityId::mint(id).unwrap();
+            let curve = PickTarget::SketchEntity(entity.id().clone());
+            if let Some(place) = curves.iter().position(|taken| *taken == curve) {
+                paths[place] = Some(id.clone());
+                if repeated && place == 0 {
+                    let id = SketchEntityId::mint("sldprt:model:sketch-entity#twin").unwrap();
+                    let twin = SketchEntity::new(id, own.clone(), entity.geometry.clone())
+                        .with_construction(entity.construction);
+                    assert!(!entity.endpoint_refs.is_empty());
+                    twins.push(twin.with_endpoint_refs(entity.endpoint_refs.clone()));
+                }
+            }
+            let copy = SketchEntity::new(id, own.clone(), entity.geometry.clone())
+                .with_construction(entity.construction)
+                .with_endpoint_refs(entity.endpoint_refs.clone());
+            copies.push(copy.with_native_ref(Some(copied_record(record))));
+        }
+        let mut paths = paths.map(Option::unwrap).to_vec();
+        if let Some(twin) = twins.first() {
+            paths = vec![twin.id().clone()];
+        }
+        let outside = twins.iter().map(|twin| twin.id().clone()).collect();
+        read.sketch_entities.extend(copies);
+        read.sketch_entities.extend(twins);
+
+        let mut nodes = read.nodes.clone();
+        for node in &mut nodes {
+            if node.sketch() == Some(&drawn) {
+                node.role = Role::Sketch(Some(own.clone()));
+            }
+        }
+        let planar = |paths: Vec<SketchEntityId>| {
+            std::collections::HashMap::from([(last.clone(), SweepPath::Planar(paths))])
+        };
+        let base = curves.iter().map(|curve| match curve {
+            PickTarget::SketchEntity(id) => id.clone(),
+            _ => panic!("a curve of a sketch"),
+        });
+        read.sweep_paths = planar(base.collect());
+        let active_paths = read.sweep_paths.clone();
+        read.configuration_nodes =
+            [(active.clone(), read.nodes.clone()), (other.clone(), nodes)].into();
+        read.configuration_sweep_paths = [
+            (active.clone(), active_paths),
+            (other.clone(), planar(paths)),
+        ]
+        .into();
+
+        let (histories, lanes) = (&native.feature_histories, &native.feature_input_lanes);
+        let datums = crate::resolved_features::datums::Datums::default();
+        let sketch_record = record_id(&native, "Sketch1");
+        let reading = |lanes| {
+            let mut objects = super::super::objects(histories, lanes);
+            let operands = crate::resolved_features::sweeps::SweepOperands {
+                path: Some(sketch_record.clone()),
+                radius: None,
+            };
+            objects.sweeps.insert(last.clone(), operands);
+            crate::design_v11::read::Read::new(
+                histories,
+                lanes,
+                &datums,
+                &datums,
+                crate::design_v11::read::selections::Hops::default(),
+                objects,
+                ir.tolerances,
+            )
+        };
+        let configured = [
+            (active.clone(), reading(&lanes[..1])),
+            (other.clone(), reading(&lanes[1..])),
+        ];
+        let mut timeline = crate::design_v11::tree::timeline(histories).unwrap();
+        let entries =
+            crate::design_v11::parameters::Entries::new(histories, histories, &timeline).unwrap();
+        let typed = crate::design_v11::typed::project(
+            &ir.model.tessellations,
+            &read,
+            &reading(lanes),
+            &mut timeline,
+            &entries,
+            &crate::design_v11::typed::Scope {
+                ctx: &cadmpeg_core::decode::test_support::service_decode_context(),
+                definition: &ir.design.scopes[0].definition,
+                outside_profile: &outside,
+                geometry: &ir.geometry,
+                linear: ir.tolerances.linear.get(),
+                configured: &configured,
+                active: Some(&active),
+                built: None,
+                sheet: crate::design_v11::sheet_metal::Inputs::default(),
+            },
+            crate::design_v11::tests::no_ids(),
+        )
+        .unwrap();
+
+        let path = |features: &[cadmpeg_ir::design::feature::Feature]| {
+            let mut features = features.iter();
+            let last = features.find(|feature| feature.name.as_deref() == Some("Last"));
+            let Operation::Sweep(sweep) = &last.unwrap().definition.operation else {
+                panic!("sweep")
+            };
+            let Picks::Named(picks) = &sweep.path.picks else {
+                return None;
+            };
+            let picks = picks.as_slice().iter().map(|pick| pick.target.clone());
+            Some(picks.collect::<Vec<_>>())
+        };
+        let stated = typed.configured.iter();
+        let stated = stated
+            .map(|stated| path(&stated.features))
+            .collect::<Vec<_>>();
+        let held = Some(curves.to_vec());
+        assert_eq!(path(&timeline.features), held);
+        assert_eq!(stated, [held.clone(), held.filter(|_| known)]);
+        let code = crate::loss::SldprtLossCode::FeatureSweepPathRetained.kind();
+        let retained = typed.operations.iter().filter(|note| note.code == code);
+        assert_eq!(retained.count(), usize::from(!known));
+    }
+}

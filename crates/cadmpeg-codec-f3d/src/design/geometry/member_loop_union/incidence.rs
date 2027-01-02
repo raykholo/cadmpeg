@@ -6,13 +6,13 @@
 use super::super::counted_incidence::fragments_cover_pieces;
 use super::super::curve_pieces::{circle_angles, circle_pieces, numbered, CurvePieces};
 use super::super::{
-    boundary_use_carrier, curve_part, on_same_circle, point_distance, sketch_entity_endpoints,
+    boundary_use_carrier, curve_part, point_distance, sketch_entity_endpoints,
     ArrangementCurveKind, CodecError, DecodeContext, Point2, ProfileGeometryWork,
 };
 use crate::design::geometry::profile_notes::ProfileNotes;
-use crate::design::profiles::SketchProfileBoundaryUse;
 use crate::design::sketches::{SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::point_grid::PointGrid;
 use cadmpeg_ir::numeric::planar::same_circle;
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
@@ -34,7 +34,7 @@ pub(super) enum BoundaryMatch {
 pub(super) fn validate(
     entities: &[SketchEntity],
     members: &[(SketchEntityUse, [u32; 2])],
-    boundary: &[SketchProfileBoundaryUse],
+    boundary: &[TrimmedBoundaryUse],
     tolerance: f64,
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
@@ -97,7 +97,7 @@ fn is_edge(piece: &PlanarSegment, edges: &[PlanarSegment], tolerance: f64) -> bo
                         start_angle: from,
                         end_angle: to,
                         ..
-                    } if on_same_circle(piece, edge, tolerance) => Some((to - from).abs()),
+                    } if piece.on_same_circle(edge, tolerance) => Some((to - from).abs()),
                     _ => None,
                 })
                 .sum::<f64>();

@@ -10,10 +10,10 @@ use super::{
     oriented_loops, parallel_plane, ring_uses, HistoricalTopologyIndex, ParallelPlane, PlaneFrame,
     PlaneSides, Sampled, Step,
 };
-use crate::design::geometry::{analytic_segment_intersections, ProfileGeometryWork};
-use crate::design::profiles::SketchProfileBoundaryUse;
+use crate::design::geometry::ProfileGeometryWork;
 use crate::design::sketches::{Sketch, SketchEntity};
 use cadmpeg_f3d_native::history_records::AsmHistoricalTopology;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
 use std::collections::BTreeSet;
@@ -110,7 +110,7 @@ fn joints(pieces: &[PlanarSegment]) -> Vec<Point2> {
         let (start, end) = piece.ends();
         points.extend([start, end]);
         for other in &pieces[..index] {
-            let crossings = analytic_segment_intersections(piece, other).unwrap_or_default();
+            let crossings = piece.intersections(other).unwrap_or_default();
             points.extend(crossings.into_iter().flatten());
         }
     }
@@ -249,7 +249,7 @@ fn loses_within(
 /// A piece of the boundary of a region.
 struct RegionPiece<'s> {
     region: usize,
-    usage: &'s SketchProfileBoundaryUse,
+    usage: &'s TrimmedBoundaryUse,
     /// `None` for a curve that is no line and no arc.
     piece: Option<PlanarSegment>,
 }

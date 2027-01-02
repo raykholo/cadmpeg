@@ -115,13 +115,22 @@ pub(crate) struct DecodeArgs {
 
 /// The decode policy half of [`DecodeArgs`], without the container-only
 /// depth switch.
-#[derive(Debug, Clone, Copy, Args)]
+#[derive(Debug, Clone, Args)]
 pub(crate) struct DecodePolicyArgs {
     /// Fail if required content cannot be decoded. Salvage is off.
     #[arg(long)]
     pub(crate) no_salvage: bool,
     #[command(flatten)]
     pub(crate) limits: LimitArgs,
+    /// Map a ROS `package://NAME/...` URI prefix to a local directory.
+    /// Repeat the flag for each package.
+    #[arg(
+        long = "package",
+        value_name = "NAME=DIR",
+        value_parser = parse_package_mapping,
+        action = clap::ArgAction::Append
+    )]
+    pub(crate) packages: Vec<crate::loader::companions::PackageMapping>,
 }
 
 /// The resource ceilings of a read.
@@ -207,6 +216,7 @@ impl DecodePolicyArgs {
             profile: LimitProfile::Desktop,
             max_input_bytes: None,
         },
+        packages: Vec::new(),
     };
 
     pub(crate) fn options_for(
@@ -597,6 +607,7 @@ enum Command {
                 "no_salvage",
                 "limits",
                 "max_input_bytes",
+                "packages",
             ]
         )]
         fragment: bool,
@@ -795,6 +806,33 @@ fn parse_density(text: &str) -> Result<cadmpeg_measure::Density, String> {
         cadmpeg_measure::Density::new,
         "a finite positive density in kg/m³",
     )
+}
+
+fn parse_package_mapping(text: &str) -> Result<crate::loader::companions::PackageMapping, String> {
+    let Some((name, dir)) = text.split_once('=') else {
+        return Err(format!(
+            "{text:?} must have the form NAME=DIR (for example, my_robot=/path/to/my_robot)"
+        ));
+    };
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', '\0'])
+        || name.chars().any(char::is_whitespace)
+    {
+        return Err(format!(
+            "{name:?} is not a valid ROS package name before '='"
+        ));
+    }
+    if dir.is_empty() || dir.contains('\0') {
+        return Err(format!(
+            "package {name:?} needs a non-empty directory path after '='"
+        ));
+    }
+    Ok(crate::loader::companions::PackageMapping {
+        name: name.to_owned(),
+        dir: PathBuf::from(dir),
+    })
 }
 
 fn parse_relative_floor(text: &str) -> Result<f64, String> {
@@ -1027,6 +1065,7 @@ fn main() -> ExitCode {
                     report: report.as_ref(),
                     forced: input_args.input_format,
                     options: decode.options_for(cadmpeg_core::decode::DecodeDemand::at(depth)),
+                    packages: &decode.packages,
                     profile: decode.limits.profile.work_profile(),
                     reject_empty,
                     history: &history,

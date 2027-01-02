@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::container::Container;
+use crate::loss::NxLossCode;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_parasolid::xt::grouping::group_pairs;
 
 pub(super) mod construction_records;
@@ -63,7 +65,9 @@ use crate::native::om::{
     data_blocks, DataBlockColumnIndexTable, DataBlockReference, DataBlockRole, OmSchemaRole,
     ParameterFormula,
 };
-use crate::native::segments::{segment_om_links, SegmentBodyBinding, SegmentOmLink};
+use crate::native::segments::{
+    om_section_offset, segment_om_links, SegmentBodyBinding, SegmentOmLink,
+};
 use crate::om::binary64_pair::{
     Binary64Pair, Binary64PairForm, DatumPlanePairForm, ObjectPairForm, SketchBinary64PairForm,
 };
@@ -72,7 +76,7 @@ use crate::om::compact::CountedIndexMembers;
 use crate::om::compact::LocatedCompactIndex;
 use crate::om::fixed::Q155;
 use crate::om::operation_chain::{operation_saves, ObjectSaves};
-use crate::om::operation_state::{operation_state, OperationState};
+use crate::om::operation_state::{operation_states, OperationState};
 use crate::om::reference_index::PayloadIndexToken;
 use cadmpeg_core::nonempty::NonEmpty;
 
@@ -162,6 +166,56 @@ pub(super) fn feature_operation_chronological_labels(
             .then_with(|| right.source_offset.cmp(&left.source_offset))
     });
     ordered
+}
+
+/// The losses of the operations that do not read or have a status bit whose
+/// meaning is not known, and of the histories whose operations are in the
+/// assumed order of [`feature_operation_chronological_labels`].
+pub(super) fn operation_order_losses(
+    container: &Container,
+    labels: &[FeatureOperationLabel],
+) -> Result<Vec<LossNote>, CodecError> {
+    let mut unread = Vec::new();
+    let mut flagged = Vec::new();
+    visit_feature_history_sections(container, |section, _, _| {
+        unread.push(section.unread_operations);
+        flagged.push(section.operations_with_status_bit());
+        Ok(())
+    })?;
+    let flagged = flagged.into_iter().sum::<usize>();
+    let unread = unread.into_iter().sum::<usize>();
+    let mut places = BTreeMap::<&str, Vec<Option<u32>>>::new();
+    for label in labels {
+        let places = places.entry(&label.section_link).or_default();
+        places.push(label.chain_place);
+    }
+    let assumed = places
+        .into_values()
+        .filter(|places| places.len() > 1 && places.iter().all(Option::is_none))
+        .map(|places| places.len())
+        .collect::<Vec<_>>();
+    let mut losses = Vec::new();
+    if unread != 0 {
+        losses.push(NxLossCode::OperationHeaderUnread.note(format!(
+            "The decoder does not read {unread} NX feature operation(s), because their headers \
+             have another form."
+        )));
+    }
+    if flagged != 0 {
+        losses.push(NxLossCode::FeatureStateOmitted.note(format!(
+            "The header of {flagged} NX feature operation(s) has the status bit 128. The decoder \
+             does not know its meaning."
+        )));
+    }
+    if !assumed.is_empty() {
+        losses.push(NxLossCode::OperationOrderAssumed.note(format!(
+            "The links between the {} operation(s) of {} NX feature history section(s) do not give \
+             their order. The decoder assumes the reverse of the order in the file.",
+            assumed.iter().sum::<usize>(),
+            assumed.len()
+        )));
+    }
+    Ok(losses)
 }
 
 /// A checked body-write frame or serialized ordered-list pair.
@@ -3628,8 +3682,7 @@ pub(super) fn feature_history_sections<'a>(
     Ok(cache.get_or_init(|| {
         let mut positions = BTreeMap::new();
         for (position, (entry, section)) in sections.iter().enumerate() {
-            let base = entry.file_span().map_or(0, |(offset, _)| offset);
-            if let Some(offset) = crate::om::checked_relocate(base, section.offset) {
+            if let Some(offset) = om_section_offset(entry, section) {
                 positions.entry(offset).or_insert(position);
             }
         }
@@ -3645,6 +3698,31 @@ pub(super) fn feature_history_sections<'a>(
             })
             .collect()
     }))
+}
+
+/// Whether the part declares a feature history from which no operation reads. The
+/// forms of a section that the decoder does not frame declare it by the same
+/// name.
+pub(super) fn has_unread_history(container: &Container) -> Result<bool, CodecError> {
+    let sections = container.om_sections()?;
+    let history = feature_history_sections(container, &sections, None)?;
+    let linked = history.iter().map(|section| section.position);
+    let linked = linked.collect::<BTreeSet<_>>();
+    let mut declared = false;
+    for (position, (_, section)) in sections.iter().enumerate() {
+        if section.declares_history() {
+            if !linked.contains(&position) || !section.has_operations() {
+                return Ok(true);
+            }
+            declared = true;
+        }
+    }
+    let part = container.part_entry();
+    let part = part.and_then(|entry| entry.payload_in(&container.data));
+    Ok(!declared
+        && part.is_some_and(|(_, bytes)| {
+            cadmpeg_core::bytes::find(bytes, crate::om::HISTORY_CLASS.as_bytes()).is_some()
+        }))
 }
 
 fn try_visit_feature_history_operation_records(
@@ -3933,24 +4011,24 @@ pub(super) fn feature_operation_labels(
     Ok(labels)
 }
 
-/// The state of each feature operation, by the id of its label.
+/// The state of each feature operation, by the id of its label, and whether the
+/// form of their records is assumed in a section.
 pub(super) fn feature_operation_states(
     container: &Container,
-) -> Result<BTreeMap<String, OperationState>, cadmpeg_core::CodecError> {
-    let sections = container.om_sections()?;
+) -> Result<(BTreeMap<String, OperationState>, bool), cadmpeg_core::CodecError> {
     let mut states = BTreeMap::new();
-    for history in feature_history_sections(container, &sections, None)? {
-        let (_, section) = &sections[history.position];
-        let section_key = format!("{:010}", history.ordinal);
-        for (ordinal, record) in section.operation_records_with_label_ordinals() {
-            if let Some(state) = operation_state(record.payload_view()) {
-                let label =
-                    format_feature_history_id("operation-label", &section_key, ordinal, None);
-                states.insert(label, state);
+    let mut form_assumed = false;
+    visit_feature_history_operations(container, |section, bytes, operations, labels| {
+        let headers: Vec<_> = operations.iter().map(|(header, _)| *header).collect();
+        let stated = operation_states(&section.types, bytes, &headers);
+        form_assumed |= stated.form_assumed;
+        for (label, state) in labels.iter().zip(stated.states) {
+            if let Some(state) = state {
+                states.insert(label.clone(), state);
             }
         }
-    }
-    Ok(states)
+    })?;
+    Ok((states, form_assumed))
 }
 
 /// The save numbers of the object of each feature operation, by the id of its
@@ -3959,7 +4037,7 @@ pub(super) fn feature_operation_saves(
     container: &Container,
 ) -> Result<BTreeMap<String, ObjectSaves>, cadmpeg_core::CodecError> {
     let mut saves = BTreeMap::new();
-    visit_feature_history_operations(container, |bytes, operations, labels| {
+    visit_feature_history_operations(container, |_, bytes, operations, labels| {
         let headers: Vec<_> = operations.iter().map(|(header, _)| *header).collect();
         for (label, stated) in labels.iter().zip(operation_saves(bytes, &headers)) {
             if let Some(stated) = stated {
@@ -3979,11 +4057,12 @@ pub(super) struct FeatureEdgePick {
     pub(super) number: u32,
 }
 
-/// Gives `visit` the bytes of each feature-history section, its operations by
+/// Gives `visit` each feature-history section, its bytes, its operations by
 /// header offset and payload, and the ids of their labels.
 fn visit_feature_history_operations(
     container: &Container,
     mut visit: impl FnMut(
+        &crate::om::Section<'_>,
         &[u8],
         &[(usize, crate::om::operation_record::OperationPayload<'_>)],
         &[String],
@@ -4014,7 +4093,7 @@ fn visit_feature_history_operations(
                 format_feature_history_id("operation-label", &section_key, *ordinal, None)
             })
             .collect::<Vec<_>>();
-        visit(bytes, &operations, &labels);
+        visit(section, bytes, &operations, &labels);
     }
     Ok(())
 }
@@ -4024,7 +4103,7 @@ pub(super) fn feature_operation_edge_picks(
     container: &Container,
 ) -> Result<BTreeMap<String, Vec<FeatureEdgePick>>, cadmpeg_core::CodecError> {
     let mut picks = BTreeMap::new();
-    visit_feature_history_operations(container, |bytes, operations, labels| {
+    visit_feature_history_operations(container, |_, bytes, operations, labels| {
         let edges = crate::om::edge_picks::picked_edges(bytes, operations);
         for (label, edges) in labels.iter().zip(edges) {
             let Some(edges) = edges else {
@@ -4051,7 +4130,7 @@ pub(super) fn feature_sketch_frames(
     container: &Container,
 ) -> Result<BTreeMap<String, String>, cadmpeg_core::CodecError> {
     let mut frames = BTreeMap::new();
-    visit_feature_history_operations(container, |bytes, operations, labels| {
+    visit_feature_history_operations(container, |_, bytes, operations, labels| {
         let stated = crate::om::sketch_frames::sketch_frames(bytes, operations);
         for (label, frame) in labels.iter().zip(stated) {
             if let Some(frame) = frame {
@@ -4080,7 +4159,7 @@ pub(super) fn feature_operation_bodies(
     let mut bodies = BTreeMap::new();
     let mut section = 0_usize;
     let mut section_overflow = false;
-    visit_feature_history_operations(container, |bytes, operations, labels| {
+    visit_feature_history_operations(container, |_, bytes, operations, labels| {
         if section_overflow {
             return;
         }
@@ -4141,7 +4220,7 @@ pub(super) fn feature_pattern_members(
     container: &Container,
 ) -> Result<BTreeMap<String, FeaturePatternMembers>, cadmpeg_core::CodecError> {
     let mut patterns = BTreeMap::new();
-    visit_feature_history_operations(container, |bytes, operations, labels| {
+    visit_feature_history_operations(container, |_, bytes, operations, labels| {
         let ids = |operations: BTreeSet<usize>| {
             operations
                 .into_iter()

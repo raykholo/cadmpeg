@@ -55,6 +55,7 @@ pub(crate) struct MeasureCommand<'a> {
     pub(crate) report: Option<&'a ReportDestination>,
     pub(crate) forced: Option<ForcedInput>,
     pub(crate) options: DecodeOptions,
+    pub(crate) packages: &'a [loader::companions::PackageMapping],
     pub(crate) profile: WorkProfile,
     pub(crate) density: Option<cadmpeg_measure::Density>,
     pub(crate) mesh: bool,
@@ -125,8 +126,13 @@ pub(crate) fn measure(
                 anyhow!("--tsv prints one table; select one of faces, edges or surfaces").into(),
             );
         }
-        let mut loaded =
-            loader::load_artifact(inputs, command.path, &command.options, command.forced)?;
+        let mut loaded = loader::load_artifact_with_packages(
+            inputs,
+            command.path,
+            &command.options,
+            command.forced,
+            command.packages,
+        )?;
         if let Some(report) = loaded.decode_report() {
             print_decode_report(&mut io::stderr(), report, full)?;
         }
@@ -298,6 +304,7 @@ fn run(
                 work: session.profile,
                 density: session.density,
                 strictness: session.strictness(),
+                ..MeasureOptions::default()
             },
         )
         .measure(&ctx, selection);

@@ -77,6 +77,11 @@ cadmpeg_ir::loss_codes! {
     /// The body records select the current bodies, and the reading of a record
     /// value or of an image without a record is an assumption.
     BodyRecordStateAssumed => ("history.body-record-state-assumed", Warning, FeatureHistoryRetained),
+    /// An operation whose header has another form is not in the feature history.
+    OperationHeaderUnread => ("history.operation-header-unread", Warning, FeatureHistoryRetained),
+    /// The features of a history stand in an order that the history does not
+    /// state.
+    OperationOrderAssumed => ("history.operation-order-assumed", Warning, FeatureHistoryRetained),
     PlainHistoryImagesWithheld => ("history.plain-images-withheld", Warning, FeatureHistoryRetained),
     AttributeValueUnresolved => ("attribute.value-unresolved", Warning, AttributesNotTransferred),
     /// The color of a body or face record is not decoded, or its face is not in the stream.
@@ -85,6 +90,9 @@ cadmpeg_ir::loss_codes! {
     AttributeRecordUnresolved => ("attribute.record-unresolved", Warning, AttributesNotTransferred),
     PartAttributesSchemaAssumed => ("attribute.part-schema-assumed", Warning, NoncanonicalSourceSyntax),
     FeatureSuppressionUnresolved => ("feature.suppression-unresolved", Warning, FeatureHistoryRetained),
+    /// The records of the operations have a signature that is not known, and the
+    /// states come from the layout that fits all of them.
+    FeatureSuppressionFormAssumed => ("feature.suppression-form-assumed", Warning, FeatureHistoryRetained),
     FeatureStateOmitted => ("feature.state-omitted", Warning, FeatureHistoryRetained),
     ConfigurationStateUnresolved => ("configuration.state-unresolved", Warning, FeatureHistoryRetained),
     ExpressionParameterIncomplete => ("expression.parameter-incomplete", Warning, FeatureHistoryRetained),
@@ -96,6 +104,8 @@ cadmpeg_ir::loss_codes! {
     /// A `DATUM_CSYS` or a `DATUM_PLANE` states an input or a value that the
     /// decoder does not read or does not understand.
     FeatureDatumInputUnread => ("feature.datum-input-unread", Warning, FeatureHistoryRetained),
+    /// The part has a feature history that the decoder does not read.
+    FeatureHistoryUnread => ("feature.history-unread", Warning, FeatureHistoryRetained),
     CombineToolDispositionUnresolved => ("feature.combine-tool-disposition-unresolved", Warning, FeatureHistoryRetained),
     SketchNativeSemantics => ("sketch.native-semantics", Warning, FeatureHistoryRetained),
     SketchConstraintsUnread => ("sketch.constraints-unread", Warning, FeatureHistoryRetained),
@@ -413,6 +423,8 @@ mod tests {
                 "deltas.selection-unresolved",
                 "history.sub-body-composition-unresolved",
                 "history.body-record-state-assumed",
+                "history.operation-header-unread",
+                "history.operation-order-assumed",
                 "history.plain-images-withheld",
                 "attribute.value-unresolved",
                 "attribute.display-color-unresolved",
@@ -420,6 +432,7 @@ mod tests {
                 "attribute.record-unresolved",
                 "attribute.part-schema-assumed",
                 "feature.suppression-unresolved",
+                "feature.suppression-form-assumed",
                 "feature.state-omitted",
                 "configuration.state-unresolved",
                 "expression.parameter-incomplete",
@@ -429,6 +442,7 @@ mod tests {
                 "feature.output-lineage-incomplete",
                 "feature.construction-incomplete",
                 "feature.datum-input-unread",
+                "feature.history-unread",
                 "feature.combine-tool-disposition-unresolved",
                 "sketch.native-semantics",
                 "sketch.constraints-unread",

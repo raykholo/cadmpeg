@@ -27,8 +27,10 @@ use cadmpeg_test_support::assembly::{part_definition, translation, two_cubes};
 use cadmpeg_test_support::design::{bare_feature, feature_id};
 use cadmpeg_test_support::model::{quarter_turn_z, scale_xyz};
 
+mod concave;
 mod mates;
 mod robot;
+mod screw;
 
 /// The mass of the 10 mm cube at 1000 kg/m³, in kilograms.
 const CUBE_MASS: f64 = 1e-3;

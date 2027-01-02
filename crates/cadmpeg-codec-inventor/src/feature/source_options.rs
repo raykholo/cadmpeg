@@ -166,49 +166,29 @@ pub(crate) fn controls<'a>(
                 NativeOption::Integer(Dimension::Literal(i64::from(*value))),
             );
         }
-        for (slot, key, types, mapping) in [
-            (
-                0,
-                cadmpeg_ir::codec_name!("inventor:seam_option"),
-                &[8_i16][..],
-                &[(0, "no_overlap"), (3, "no_overlap"), (6, "overlap")][..],
-            ),
-            (
-                0,
-                cadmpeg_ir::codec_name!("inventor:gap_measure"),
-                &[8_i16][..],
-                &[
-                    (0, "face_edge_distance"),
-                    (3, "maximum_gap"),
-                    (6, "maximum_gap"),
-                ][..],
-            ),
-            (
-                13,
-                cadmpeg_ir::codec_name!("inventor:relief_shape"),
-                &[304_i16, 501][..],
-                &[
-                    (100, "round"),
-                    (101, "square"),
-                    (102, "tear"),
-                    (103, "trim_to_bend"),
-                    (4, "linear_weld"),
-                    (5, "arc_weld"),
-                ][..],
-            ),
-        ] {
-            if let Some(PmDcFeaturePropertyKind::SheetMetal {
+        let enum_at = |slot: usize| match at(slot) {
+            Some(PmDcFeaturePropertyKind::SheetMetal {
                 definition:
                     super::sheet_metal::SheetMetalProperty::Enumeration { type_value, value },
-            }) = at(slot)
-            {
-                if types.contains(type_value) {
-                    if let Some((_, name)) = mapping.iter().find(|(code, _)| code == value) {
-                        if let Some(text) = NonBlankString::new(*name) {
-                            options.insert(key, NativeOption::Text(Dimension::Literal(text)));
-                        }
-                    }
-                }
+            }) => Some((*type_value, *value)),
+            _ => None,
+        };
+        for (key, name) in [
+            (
+                cadmpeg_ir::codec_name!("inventor:seam_option"),
+                enum_at(0).and_then(super::sheet_metal::operands::corner_seam_option),
+            ),
+            (
+                cadmpeg_ir::codec_name!("inventor:gap_measure"),
+                enum_at(0).and_then(super::sheet_metal::operands::corner_gap_measure),
+            ),
+            (
+                cadmpeg_ir::codec_name!("inventor:relief_shape"),
+                enum_at(13).and_then(super::sheet_metal::operands::corner_relief_shape),
+            ),
+        ] {
+            if let Some(text) = name.and_then(NonBlankString::new) {
+                options.insert(key, NativeOption::Text(Dimension::Literal(text)));
             }
         }
         if let Some(PmDcFeaturePropertyKind::Boolean { value, .. }) = at(1) {

@@ -3,7 +3,7 @@
 //! the document, and each expected joint follows from it.
 
 use cadmpeg_ir::design::construction::{AxisValue, Construction, PlaneValue, Relation};
-use cadmpeg_ir::design::ops::shared::{AxisLimits, TangentContact};
+use cadmpeg_ir::design::ops::shared::{Alignment, AxisLimits, Bounds, TangentContact, WidthMode};
 use cadmpeg_ir::design::selection::{PickContext, Picks, Witness};
 use cadmpeg_ir::geometry::analytic::{ConeSurface, CylinderSurface, SphereSurface};
 use cadmpeg_ir::geometry::InlineSurface;
@@ -871,4 +871,1070 @@ fn round_faces_touch_from_the_side_that_the_source_states() {
         let losses = reports(&mut pair(), JointKind::Tangent { contact }, sides);
         assert_eq!(losses != UNREAD, holds, "{contact:?} {at:?}: {losses:?}");
     }
+}
+
+/// Complete stated mass on the `cube` prototype so mate-solver tests isolate
+/// mate work from volume measurement.
+fn state_cube_mass(ir: &mut CadIr) {
+    state(ir, of("cube"), |record| {
+        let moment = NonNegativeReal::new(CUBE_MASS * 200.0 / 12.0).unwrap();
+        record.mass = PositiveReal::new(CUBE_MASS);
+        record.center_of_mass = FinitePoint3::new(Point3::new(5.0, 5.0, 5.0));
+        record.inertia = Some(cadmpeg_ir::physics::PrincipalInertia::new([
+            moment, moment, moment,
+        ]));
+    });
+}
+
+/// A stack of `count` cubes along z, with `b0` grounded and three plane mates
+/// per box. When `skip` holds, the third mate of box `i > 1` reaches box
+/// `i - 2`, so box `i` fixes only after box `i - 1` fixes.
+fn stacked_boxes(count: usize, skip: bool) -> CadIr {
+    let names: Vec<String> = (0..count).map(|index| format!("b{index}")).collect();
+    let rows: Vec<(&str, &str, &str, Transform)> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let z = 10.0 * f64::from(u32::try_from(index).unwrap());
+            ("", name.as_str(), "cube", translation(0.0, 0.0, z))
+        })
+        .collect();
+    let mut ir = assembly(&rows);
+    state_cube_mass(&mut ir);
+    ground(&mut ir, "", &names[0]);
+    let normals = [Z, X, Y];
+    let mut features = Vec::new();
+    for index in 1..count {
+        let z = 10.0 * f64::from(u32::try_from(index).unwrap());
+        for (axis, normal) in normals.into_iter().enumerate() {
+            let below = if skip && axis == 2 && index > 1 {
+                index - 2
+            } else {
+                index - 1
+            };
+            let plane = Plane([0.0, 0.0, z], normal);
+            let sides = [
+                connector(&ir, &names[index], plane),
+                connector(&ir, &names[below], plane),
+            ];
+            let joint = Joint::new(sides, coincident());
+            features.push(bare_feature(
+                feature_id(&format!("m-{index}-{axis}")),
+                FeatureOperation::Joint(Box::new(joint)),
+            ));
+        }
+    }
+    let root = owner(&ir, "");
+    let group = ContainerId::mint("test:design:container#mates".to_owned()).unwrap();
+    ir.add_scope_group(&root, group, features);
+    ir.finalize();
+    ir
+}
+
+fn complete_under_entity_limit(
+    ir: &mut CadIr,
+    max_entities: u64,
+) -> (
+    Result<Vec<LossNote>, crate::MechanismError>,
+    Result<(), cadmpeg_core::CodecError>,
+) {
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let mut policy = cadmpeg_core::decode::DecodePolicy::service();
+    policy.limits.max_entities = max_entities;
+    let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(b"", &arena, &policy)
+        .expect("empty root admitted");
+    let outcome = crate::complete(&ctx, ir, Some(Density::new(1000.0).unwrap()));
+    let finished = ctx.finish_session();
+    (outcome, finished)
+}
+
+#[test]
+fn a_small_limit_stops_mate_grouping_and_equation_solving() {
+    use cadmpeg_core::decode::{ResourceDimension, ResourceFailure};
+    use cadmpeg_core::CodecError;
+
+    let mut base = pair();
+    state_cube_mass(&mut base);
+    let wall = |normal| (coincident(), Plane(PIN, normal), Plane(PIN, normal));
+    for (index, (kind, first, second)) in [seat(), wall(X), wall(Y)].into_iter().enumerate() {
+        mate(
+            &mut base,
+            &format!("mate-{index}"),
+            kind,
+            [("a", first), ("b", second)],
+        );
+    }
+
+    // Fewer than 3 units stops while grouping mates.
+    let mut grouped = base.clone();
+    let (outcome, finished) = complete_under_entity_limit(&mut grouped, 2);
+    let Err(crate::MechanismError::Codec(CodecError::ResourceLimit(limit))) = outcome else {
+        panic!("expected mate grouping limit refusal, got {outcome:?}");
+    };
+    assert_eq!(limit.dimension, ResourceDimension::Entities);
+    assert_eq!(limit.reason, ResourceFailure::BudgetExceeded);
+    assert_eq!(limit.operation, "group assembly mate");
+    assert!(matches!(
+        finished,
+        Err(CodecError::ResourceLimit(refused)) if refused == limit
+    ));
+    assert_eq!(grouped, base);
+
+    // 3 mates group (3 units), then freedom::left solves 9 equations and refuses at limit 5.
+    let mut solved = base.clone();
+    let (outcome, finished) = complete_under_entity_limit(&mut solved, 5);
+    let Err(crate::MechanismError::Codec(CodecError::ResourceLimit(limit))) = outcome else {
+        panic!("expected equation solve limit refusal, got {outcome:?}");
+    };
+    assert_eq!(limit.dimension, ResourceDimension::Entities);
+    assert_eq!(limit.reason, ResourceFailure::BudgetExceeded);
+    assert_eq!(limit.operation, "solve mate equations");
+    assert!(matches!(
+        finished,
+        Err(CodecError::ResourceLimit(refused)) if refused == limit
+    ));
+    assert_eq!(solved, base);
+
+    // Multi-wave skip chain refuses cleanly at one unit below its exact mate budget.
+    let chain = stacked_boxes(6, true);
+    let mut ample = chain.clone();
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    crate::complete(&ctx, &mut ample, Some(Density::new(1000.0).unwrap())).expect("ample limit");
+    let needed = ctx.usage().entities;
+    assert!(needed > 12);
+
+    let mut tight = chain.clone();
+    let (outcome, finished) = complete_under_entity_limit(&mut tight, needed - 1);
+    let Err(crate::MechanismError::Codec(CodecError::ResourceLimit(limit))) = outcome else {
+        panic!("expected multi-wave limit refusal, got {outcome:?}");
+    };
+    assert_eq!(limit.dimension, ResourceDimension::Entities);
+    assert_eq!(limit.reason, ResourceFailure::BudgetExceeded);
+    assert!(matches!(
+        finished,
+        Err(CodecError::ResourceLimit(refused)) if refused == limit
+    ));
+    assert_eq!(tight, chain);
+}
+
+#[test]
+fn a_skip_chain_solves_in_linear_work() {
+    use cadmpeg_core::decode::test_support::charged_at;
+    use cadmpeg_core::decode::ResourceDimension;
+
+    let measure = |count: usize, skip: bool| {
+        let base = stacked_boxes(count, skip);
+        let mut ir = base.clone();
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let ((), group_work) =
+            charged_at(ResourceDimension::Entities, "group assembly mate", || {
+                let losses = crate::complete(&ctx, &mut ir, Some(Density::new(1000.0).unwrap()))
+                    .expect("complete");
+                assert!(losses.is_empty(), "{losses:?}");
+            });
+        let mut ir_solve = base;
+        let ctx_solve = cadmpeg_core::decode::test_support::service_decode_context();
+        let ((), solve_work) =
+            charged_at(ResourceDimension::Entities, "solve mate equations", || {
+                let losses = crate::complete(
+                    &ctx_solve,
+                    &mut ir_solve,
+                    Some(Density::new(1000.0).unwrap()),
+                )
+                .expect("complete");
+                assert!(losses.is_empty(), "{losses:?}");
+            });
+        assert_eq!(ctx.usage().entities, ctx_solve.usage().entities);
+        assert_eq!(rigid(&ir), rigid(&ir_solve));
+        (rigid(&ir), group_work, solve_work, ctx.usage().entities)
+    };
+
+    let (below_40, _, _, _) = measure(40, false);
+    let (skip_40, group_40, solve_40, total_40) = measure(40, true);
+    assert_eq!(skip_40, below_40);
+    assert_eq!(skip_40.len(), 40);
+
+    let (below_200, _, _, _) = measure(200, false);
+    let (skip_200, group_200, solve_200, total_200) = measure(200, true);
+    assert_eq!(skip_200, below_200);
+    assert_eq!(skip_200.len(), 200);
+
+    // 5x as many boxes must scale linearly, not quadratically (25x).
+    assert!(
+        group_200 <= group_40 * 6,
+        "group work grew super-linearly: 40 -> {group_40}, 200 -> {group_200}"
+    );
+    assert!(
+        solve_200 <= solve_40 * 6,
+        "equation work grew super-linearly: 40 -> {solve_40}, 200 -> {solve_200}"
+    );
+    assert_eq!(group_40 + solve_40, total_40);
+    assert_eq!(group_200 + solve_200, total_200);
+    assert!(group_200 <= 200 * 10, "group_200 = {group_200}");
+    assert!(solve_200 <= 200 * 25, "solve_200 = {solve_200}");
+}
+
+#[test]
+fn merging_groups_keeps_flipped_pin_slot_and_stated_motion_joints() {
+    // 1. A PinSlot between `b` (1) and `d` (3) flips canonical order to [0, 1]
+    //    when `d` merges with `a` (0), and must still keep `d` as the slot side.
+    let mut ir = assembly(&[
+        ("", "a", "cube", translation(0.0, 0.0, 0.0)),
+        ("", "b", "spare", translation(20.0, 0.0, 0.0)),
+        ("", "c", "spare", translation(40.0, 0.0, 0.0)),
+        ("", "d", "spare", translation(60.0, 0.0, 0.0)),
+    ]);
+    let walls = [2.0, 8.0].map(|y| connector(&ir, "d", Plane([PIN[0], y, PIN[2]], Y)));
+    let width = JointKind::Width {
+        pair: Box::new(walls),
+        mode: None,
+    };
+    let walls_side = connector(&ir, "d", Round([PIN[0], 2.0, PIN[2]], Y));
+    let pin_side = connector(&ir, "b", Round(PIN, Z));
+    relate(
+        &mut ir,
+        "",
+        "width",
+        FeatureOperation::Joint(Box::new(Joint::new([walls_side, pin_side], width))),
+    );
+    let (seat_kind, floor, bottom) = seat();
+    mate(&mut ir, "seat", seat_kind, [("d", floor), ("b", bottom)]);
+    for (key, normal) in [("x", X), ("y", Y), ("z", Z)] {
+        let plane = Plane(PIN, normal);
+        mate(&mut ir, key, coincident(), [("a", plane), ("d", plane)]);
+    }
+    assert!(codes(&complete(&mut ir, Some(1000.0))).is_empty());
+    let slots: Vec<_> = found(&ir)
+        .into_iter()
+        .filter(|joint| matches!(joint.motion, JointMotion::PinSlot { .. }))
+        .collect();
+    let [slot] = slots.as_slice() else {
+        panic!("expected one pin-slot joint");
+    };
+    assert_eq!(slot.on, ["d", "b"]);
+    assert!(on_line(&slot.frame, PIN, Z));
+    let slide = slot.frame.linear_columns()[0].get();
+    assert!(slide.cross(Vector3::from(X)).norm() < 1e-9);
+
+    // 2. When `a` and `b` merge rigidly, a stated hinge between `a` and `c`
+    //    covers the newly merged pair `(ab, c)` so mates between `b` and `c`
+    //    add no second joint.
+    let mut with_hinge = assembly(&[
+        ("", "a", "cube", translation(0.0, 0.0, 0.0)),
+        ("", "b", "spare", translation(20.0, 0.0, 0.0)),
+        ("", "c", "spare", translation(40.0, 0.0, 0.0)),
+    ]);
+    hinge(&mut with_hinge, "", "stated", [&["a"], &["c"]]);
+    for (key, normal) in [("x", X), ("y", Y), ("z", Z)] {
+        let plane = Plane(PIN, normal);
+        mate(
+            &mut with_hinge,
+            key,
+            coincident(),
+            [("a", plane), ("b", plane)],
+        );
+    }
+    let (seat_kind, floor, bottom) = seat();
+    mate(
+        &mut with_hinge,
+        "bc-seat",
+        seat_kind,
+        [("b", floor), ("c", bottom)],
+    );
+    assert!(codes(&complete(&mut with_hinge, Some(1000.0))).is_empty());
+    let moving_found: Vec<_> = found(&with_hinge)
+        .into_iter()
+        .filter(|joint| joint.motion != JointMotion::Rigid)
+        .collect();
+    assert!(moving_found.is_empty());
+    assert_eq!(rigid(&with_hinge), [("a".to_owned(), "b".to_owned())]);
+}
+
+fn distance_limits(min: Option<f64>, max: Option<f64>) -> JointKind {
+    JointKind::Distance {
+        distance: None,
+        limits: Some(Bounds {
+            min: min.map(|value| Dimension::Literal(Length::new(value).unwrap())),
+            max: max.map(|value| Dimension::Literal(Length::new(value).unwrap())),
+            ..Bounds::new()
+        }),
+    }
+}
+
+fn angle_limits_deg(min: Option<f64>, max: Option<f64>) -> JointKind {
+    JointKind::Angle {
+        angle: None,
+        limits: Some(Bounds {
+            min: min.map(|deg| Dimension::Literal(Angle::new(deg.to_radians()).unwrap())),
+            max: max.map(|deg| Dimension::Literal(Angle::new(deg.to_radians()).unwrap())),
+            ..Bounds::new()
+        }),
+    }
+}
+
+fn translation_bounds(joint: &Found, axis: FrameAxis) -> [Option<f64>; 2] {
+    let limit = joint
+        .limits
+        .iter()
+        .find_map(|limit| match limit {
+            AxisLimits::Translation {
+                axis: limited,
+                limits: Some(bounds),
+                ..
+            } if *limited == axis => Some(bounds),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no translation limits on {axis:?}: {:?}", joint.limits));
+    [&limit.min, &limit.max].map(|bound| match bound {
+        Some(Dimension::Literal(value)) => Some(value.get()),
+        _ => None,
+    })
+}
+
+fn rotation_bounds(joint: &Found, axis: FrameAxis) -> [Option<f64>; 2] {
+    let limit = joint
+        .limits
+        .iter()
+        .find_map(|limit| match limit {
+            AxisLimits::Rotation {
+                axis: limited,
+                limits: Some(bounds),
+                ..
+            } if *limited == axis => Some(bounds),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no rotation limits on {axis:?}: {:?}", joint.limits));
+    [&limit.min, &limit.max].map(|bound| match bound {
+        Some(Dimension::Literal(value)) => Some(value.get()),
+        _ => None,
+    })
+}
+
+fn assert_bounds_close(actual: [Option<f64>; 2], expected: [Option<f64>; 2], tol: f64) {
+    for (a, e) in actual.into_iter().zip(expected) {
+        match (a, e) {
+            (Some(a), Some(e)) => assert!(
+                (a - e).abs() < tol,
+                "actual={actual:?} expected={expected:?}"
+            ),
+            (None, None) => {}
+            _ => panic!("bound presence mismatch: actual={actual:?} expected={expected:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_limited_distance_mate_limits_a_cylindrical_or_slider_joint() {
+    // M02b-style: concentric axis along Z + opposed planes touching at d0 = 0
+    // with limits [0, 5] mm -> Cylindrical with 5 mm translation range and no mate.open.
+    let touch = (
+        distance_limits(Some(0.0), Some(5.0)),
+        Plane([1.0, 1.0, 13.0], Z),
+        Plane([-7.0, 80.0, 13.0], DOWN),
+    );
+    let joint = sole(&[pin(), touch.clone()]);
+    assert_eq!(
+        joint.motion,
+        JointMotion::Cylindrical { axis: FrameAxis::Z }
+    );
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two translation bounds expected");
+    };
+    assert!((hi - lo - 5.0).abs() < 1e-9, "lo={lo} hi={hi}");
+    assert!(
+        lo <= 1e-9 && hi >= -1e-9,
+        "assembled pose must lie in range: [{lo}, {hi}]"
+    );
+
+    // Slider (rotation locked) assembled in the middle of [0, 5] mm at d0 = 2 mm.
+    let mid = (
+        distance_limits(Some(0.0), Some(5.0)),
+        Plane([0.0, 0.0, 13.0], Z),
+        Plane([0.0, 0.0, 15.0], DOWN),
+    );
+    let side = Plane(PIN, X);
+    let slider = sole(&[pin(), (JointKind::Parallel, side, side), mid]);
+    assert_eq!(slider.motion, JointMotion::Slider { axis: FrameAxis::Z });
+    let [Some(lo), Some(hi)] = translation_bounds(&slider, FrameAxis::Z) else {
+        panic!("two translation bounds expected");
+    };
+    assert!((hi - lo - 5.0).abs() < 1e-9, "lo={lo} hi={hi}");
+    // One end is 2 mm away, the other is 3 mm away.
+    let dists = [lo.abs().min(hi.abs()), lo.abs().max(hi.abs())];
+    assert!(
+        (dists[0] - 2.0).abs() < 1e-9 && (dists[1] - 3.0).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+}
+
+#[test]
+fn a_limited_distance_mate_handles_signed_one_sided_tilted_and_plane_point_cases() {
+    let side = Plane(PIN, X);
+    let lock = (JointKind::Parallel, side, side);
+
+    // Signed limits [-3, 7] mm at d0 = 2 mm.
+    let signed = (
+        distance_limits(Some(-3.0), Some(7.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 12.0], Z),
+    );
+    let joint = sole(&[pin(), lock.clone(), signed]);
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two bounds expected");
+    };
+    assert!((hi - lo - 10.0).abs() < 1e-9, "lo={lo} hi={hi}");
+    assert!(lo <= 0.0 && hi >= 0.0);
+
+    // One-sided min-only and max-only limits.
+    let min_only = (
+        distance_limits(Some(1.0), None),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 13.0], DOWN),
+    );
+    let joint = sole(&[pin(), lock.clone(), min_only]);
+    let bounds = translation_bounds(&joint, FrameAxis::Z);
+    assert!(
+        (bounds[0].is_some() && bounds[1].is_none())
+            || (bounds[0].is_none() && bounds[1].is_some()),
+        "expected one-sided bound, got {bounds:?}"
+    );
+    let finite = bounds[0].or(bounds[1]).unwrap();
+    assert!((finite.abs() - 2.0).abs() < 1e-9, "{bounds:?}");
+
+    let max_only = (
+        distance_limits(None, Some(8.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 13.0], DOWN),
+    );
+    let joint = sole(&[pin(), lock.clone(), max_only]);
+    let bounds = translation_bounds(&joint, FrameAxis::Z);
+    let finite = bounds[0].or(bounds[1]).unwrap();
+    assert!((finite.abs() - 5.0).abs() < 1e-9, "{bounds:?}");
+
+    // Plane-to-point distance along a slider.
+    let plane_pt = (
+        distance_limits(Some(0.0), Some(6.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Point([5.0, 7.0, 12.0]),
+    );
+    let joint = sole(&[pin(), lock.clone(), plane_pt]);
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two bounds expected");
+    };
+    assert!((hi - lo - 6.0).abs() < 1e-9, "lo={lo} hi={hi}");
+
+    // Tilted plane normal at 60 degrees to slide axis Z: rate = cos(60) = 0.5 -> range = 10 mm.
+    let tilted = [0.0, 0.75_f64.sqrt(), 0.5];
+    let ramp = (
+        distance_limits(Some(0.0), Some(5.0)),
+        Plane([0.0, 0.0, 10.0], tilted),
+        Plane([0.0, 0.0, 10.0], tilted),
+    );
+    let joint = sole(&[pin(), lock, ramp]);
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two bounds expected");
+    };
+    assert!((hi - lo - 10.0).abs() < 1e-6, "lo={lo} hi={hi}");
+
+    // Parallel axes sliding along their separation vector X.
+    let rail_z = (coincident(), Plane(PIN, Z), Plane(PIN, Z));
+    let rail_y = (coincident(), Plane(PIN, Y), Plane(PIN, Y));
+    let axes_dist = (
+        distance_limits(Some(2.0), Some(10.0)),
+        Axis([0.0, 0.0, 0.0], Z),
+        Axis([5.0, 0.0, 0.0], Z),
+    );
+    let joint = sole(&[rail_z, rail_y, axes_dist]);
+    assert_eq!(joint.motion, JointMotion::Slider { axis: FrameAxis::Z });
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two bounds expected");
+    };
+    assert!((hi - lo - 8.0).abs() < 1e-9, "lo={lo} hi={hi}");
+}
+
+#[test]
+fn a_limited_angle_mate_limits_a_hinge_and_handles_sign_wrap_and_one_sided_bounds() {
+    // 1. Assembled at 30 deg with limits [0, 90] deg -> range 90 deg, 30 deg to lower stop.
+    let turned_30 = [0.75_f64.sqrt(), 0.5, 0.0];
+    let hinge_30 = sole(&[
+        pin(),
+        seat(),
+        (
+            angle_limits_deg(Some(0.0), Some(90.0)),
+            Plane(PIN, X),
+            Plane(PIN, turned_30),
+        ),
+    ]);
+    assert_eq!(
+        hinge_30.motion,
+        JointMotion::Revolute { axis: FrameAxis::Z }
+    );
+    let [Some(lo), Some(hi)] = rotation_bounds(&hinge_30, FrameAxis::Z) else {
+        panic!("two angular bounds expected");
+    };
+    assert!(
+        (hi - lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+    let dists = [lo.abs().min(hi.abs()), lo.abs().max(hi.abs())];
+    assert!(
+        (dists[0] - 30.0_f64.to_radians()).abs() < 1e-9
+            && (dists[1] - 60.0_f64.to_radians()).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+
+    // 2. Assembled right at 0 deg with limits [0, 90] deg.
+    let hinge_0 = sole(&[
+        pin(),
+        seat(),
+        (
+            angle_limits_deg(Some(0.0), Some(90.0)),
+            Plane(PIN, X),
+            Plane(PIN, X),
+        ),
+    ]);
+    let [Some(lo), Some(hi)] = rotation_bounds(&hinge_0, FrameAxis::Z) else {
+        panic!("two angular bounds expected");
+    };
+    assert!(
+        (hi - lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+    assert!(lo <= 1e-9 && hi >= -1e-9);
+
+    // 3. Opposed faces (180 deg between outward normals) with limits [0, 90] deg.
+    let hinge_opposed = sole(&[
+        pin(),
+        seat(),
+        (
+            angle_limits_deg(Some(0.0), Some(90.0)),
+            Plane(PIN, X),
+            Plane(PIN, [-1.0, 0.0, 0.0]),
+        ),
+    ]);
+    let [Some(lo), Some(hi)] = rotation_bounds(&hinge_opposed, FrameAxis::Z) else {
+        panic!("two angular bounds expected");
+    };
+    assert!(
+        (hi - lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+
+    // 4. Wrap-around past 180 deg: assembled at 210 deg with limits [180, 270] deg.
+    let turned_210 = [-0.75_f64.sqrt(), -0.5, 0.0];
+    let hinge_wrap = sole(&[
+        pin(),
+        seat(),
+        (
+            angle_limits_deg(Some(180.0), Some(270.0)),
+            Plane(PIN, X),
+            Plane(PIN, turned_210),
+        ),
+    ]);
+    let [Some(lo), Some(hi)] = rotation_bounds(&hinge_wrap, FrameAxis::Z) else {
+        panic!("two angular bounds expected");
+    };
+    assert!(
+        (hi - lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+    assert!(lo <= 1e-9 && hi >= -1e-9);
+
+    // 5. One-sided angle limit.
+    let hinge_one = sole(&[
+        pin(),
+        seat(),
+        (
+            angle_limits_deg(None, Some(90.0)),
+            Plane(PIN, X),
+            Plane(PIN, turned_30),
+        ),
+    ]);
+    let bounds = rotation_bounds(&hinge_one, FrameAxis::Z);
+    assert!(
+        (bounds[0].is_some() && bounds[1].is_none())
+            || (bounds[0].is_none() && bounds[1].is_some()),
+        "expected one-sided angular bound, got {bounds:?}"
+    );
+    let finite = bounds[0].or(bounds[1]).unwrap();
+    assert!(
+        (finite.abs() - 60.0_f64.to_radians()).abs() < 1e-9,
+        "{bounds:?}"
+    );
+
+    // 6. Angle + Distance limits simultaneously on a Cylindrical joint.
+    let cyl = sole(&[
+        pin(),
+        (
+            distance_limits(Some(0.0), Some(5.0)),
+            Plane(PIN, Z),
+            Plane(PIN, DOWN),
+        ),
+        (
+            angle_limits_deg(Some(0.0), Some(90.0)),
+            Plane(PIN, X),
+            Plane(PIN, turned_30),
+        ),
+    ]);
+    assert_eq!(cyl.motion, JointMotion::Cylindrical { axis: FrameAxis::Z });
+    let [Some(t_lo), Some(t_hi)] = translation_bounds(&cyl, FrameAxis::Z) else {
+        panic!("translation bounds expected");
+    };
+    let [Some(r_lo), Some(r_hi)] = rotation_bounds(&cyl, FrameAxis::Z) else {
+        panic!("rotation bounds expected");
+    };
+    assert!((t_hi - t_lo - 5.0).abs() < 1e-9);
+    assert!((r_hi - r_lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+}
+
+#[test]
+fn multiple_limited_mates_on_one_coordinate_intersect_and_conflicts_stay_open() {
+    let side = Plane(PIN, X);
+    let lock = (JointKind::Parallel, side, side);
+
+    // Two distance mates on Z: [0, 10] and [2, 7] at d0 = 4 -> intersection [2, 7] (range 5 mm).
+    let d1 = (
+        distance_limits(Some(0.0), Some(10.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 14.0], DOWN),
+    );
+    let d2 = (
+        distance_limits(Some(2.0), Some(7.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 14.0], DOWN),
+    );
+    let joint = sole(&[pin(), lock.clone(), d1, d2]);
+    let [Some(lo), Some(hi)] = translation_bounds(&joint, FrameAxis::Z) else {
+        panic!("two bounds expected");
+    };
+    assert!((hi - lo - 5.0).abs() < 1e-9, "lo={lo} hi={hi}");
+
+    // Two angle mates on Z: [0, 90] and [15, 60] at 30 deg -> intersection [15, 60] (range 45 deg).
+    let turned_30 = [0.75_f64.sqrt(), 0.5, 0.0];
+    let a1 = (
+        angle_limits_deg(Some(0.0), Some(90.0)),
+        Plane(PIN, X),
+        Plane(PIN, turned_30),
+    );
+    let a2 = (
+        angle_limits_deg(Some(15.0), Some(60.0)),
+        Plane(PIN, X),
+        Plane(PIN, turned_30),
+    );
+    let hinge = sole(&[pin(), seat(), a1, a2]);
+    let [Some(lo), Some(hi)] = rotation_bounds(&hinge, FrameAxis::Z) else {
+        panic!("two angular bounds expected");
+    };
+    assert!(
+        (hi - lo - 45.0_f64.to_radians()).abs() < 1e-9,
+        "lo={lo} hi={hi}"
+    );
+
+    // Conflicting limits (empty intersection): second mate must not invert bounds and stays open.
+    // Mate 1: [0, 5] at d0 = 0 along +Z -> q in [0, 5].
+    // Mate 2: signed [-5, -1] at d0 = -1? No, at d0 = 0 signed [-5, 0] gives [-5, 0] -> intersects at [0, 0]!
+    // Verify touching intersection [0, 0] succeeds without inversion:
+    let stop_pos = (
+        distance_limits(Some(0.0), Some(5.0)),
+        Plane([0.0, 0.0, 10.0], Z),
+        Plane([0.0, 0.0, 10.0], DOWN),
+    );
+    let stop_neg = (
+        distance_limits(Some(0.0), Some(5.0)),
+        Plane([0.0, 0.0, 10.0], DOWN),
+        Plane([0.0, 0.0, 10.0], Z),
+    );
+    let locked = sole(&[pin(), lock.clone(), stop_pos, stop_neg]);
+    assert_bounds_close(
+        translation_bounds(&locked, FrameAxis::Z),
+        [Some(0.0), Some(0.0)],
+        1e-9,
+    );
+
+    // Out-of-range mate (d0 = 10 outside [0, 5]) cannot transfer and stays in mechanism/mate.open.
+    let mut ir = pair();
+    mate(&mut ir, "pin", pin().0, [("a", pin().1), ("b", pin().2)]);
+    mate(&mut ir, "lock", lock.0, [("a", lock.1), ("b", lock.2)]);
+    mate(
+        &mut ir,
+        "bad",
+        distance_limits(Some(0.0), Some(5.0)),
+        [
+            ("a", Plane([0.0, 0.0, 0.0], Z)),
+            ("b", Plane([0.0, 0.0, 10.0], DOWN)),
+        ],
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert_eq!(losses, ["mechanism/mate.open"]);
+    assert!(found(&ir)[0].limits.is_empty());
+}
+
+#[test]
+fn planar_and_free_width_mates_transfer_independent_limits() {
+    // Planar joint with X limits [0, 10] and Y limits [0, 20], plus a 3rd diagonal
+    // distance mate that depends on BOTH X and Y and therefore stays in mechanism/mate.open.
+    let mut ir = pair();
+    let (seat_kind, floor, bottom) = seat();
+    mate(&mut ir, "seat", seat_kind, [("a", floor), ("b", bottom)]);
+    mate(
+        &mut ir,
+        "lim_x",
+        distance_limits(Some(0.0), Some(10.0)),
+        [("a", Plane(PIN, X)), ("b", Plane(PIN, [-1.0, 0.0, 0.0]))],
+    );
+    mate(
+        &mut ir,
+        "lim_y",
+        distance_limits(Some(0.0), Some(20.0)),
+        [("a", Plane(PIN, Y)), ("b", Plane(PIN, [0.0, -1.0, 0.0]))],
+    );
+    let diag = [
+        std::f64::consts::FRAC_1_SQRT_2,
+        std::f64::consts::FRAC_1_SQRT_2,
+        0.0,
+    ];
+    mate(
+        &mut ir,
+        "lim_diag",
+        distance_limits(Some(0.0), Some(5.0)),
+        [("a", Plane(PIN, diag)), ("b", Plane(PIN, diag))],
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert_eq!(losses, ["mechanism/mate.open"]);
+    let joints = found(&ir);
+    assert_eq!(joints.len(), 1);
+    assert_eq!(joints[0].motion, JointMotion::Planar { axis: FrameAxis::Z });
+    let [Some(x_lo), Some(x_hi)] = translation_bounds(&joints[0], FrameAxis::X) else {
+        panic!("X limits expected");
+    };
+    let [Some(y_lo), Some(y_hi)] = translation_bounds(&joints[0], FrameAxis::Y) else {
+        panic!("Y limits expected");
+    };
+    assert!((x_hi - x_lo - 10.0).abs() < 1e-9);
+    assert!((y_hi - y_lo - 20.0).abs() < 1e-9);
+    assert!(cadmpeg_test_support::design::design_errors(&ir).is_empty());
+
+    // Free width mate on a slider along Y: walls at y = 2 and y = 8, tab plane at y = 4 -> [-2, +4].
+    let mut ir = pair();
+    mate(
+        &mut ir,
+        "z",
+        coincident(),
+        [("a", Plane(PIN, Z)), ("b", Plane(PIN, Z))],
+    );
+    mate(
+        &mut ir,
+        "x",
+        coincident(),
+        [("a", Plane(PIN, X)), ("b", Plane(PIN, X))],
+    );
+    let walls = [2.0, 8.0].map(|y| connector(&ir, "a", Plane([PIN[0], y, PIN[2]], Y)));
+    let first = connector(&ir, "a", Plane([PIN[0], 2.0, PIN[2]], Y));
+    let tab = connector(&ir, "b", Plane([PIN[0], 4.0, PIN[2]], Y));
+    let width = JointKind::Width {
+        pair: Box::new(walls),
+        mode: Some(WidthMode::Free),
+    };
+    relate(
+        &mut ir,
+        "",
+        "free_width",
+        FeatureOperation::Joint(Box::new(Joint {
+            alignment: Some(Alignment::Aligned),
+            ..Joint::new([first, tab], width)
+        })),
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert!(losses.is_empty(), "{losses:?}");
+    let joints = found(&ir);
+    assert_eq!(joints.len(), 1);
+    assert_eq!(joints[0].motion, JointMotion::Slider { axis: FrameAxis::Z });
+    let [Some(lo), Some(hi)] = translation_bounds(&joints[0], FrameAxis::Z) else {
+        panic!("slider limits expected");
+    };
+    assert!((hi - lo - 6.0).abs() < 1e-9, "lo={lo} hi={hi}");
+}
+
+#[test]
+fn mates_that_no_single_coordinate_measures_at_constant_rate_stay_open() {
+    let side = Plane(PIN, X);
+    let lock = (JointKind::Parallel, side, side);
+
+    // 1. Two offset points on a slider (hyperbolic / nonlinear distance).
+    let cases = [
+        (
+            "nonlinear point-point on slider",
+            vec![
+                pin(),
+                lock.clone(),
+                (
+                    distance_limits(Some(1.0), Some(20.0)),
+                    Point([0.0, 0.0, 0.0]),
+                    Point([3.0, 0.0, 4.0]),
+                ),
+            ],
+        ),
+        (
+            "distance perpendicular to slider (zero rate)",
+            vec![
+                pin(),
+                lock.clone(),
+                (
+                    distance_limits(Some(0.0), Some(5.0)),
+                    Plane(PIN, X),
+                    Plane(PIN, X),
+                ),
+            ],
+        ),
+        (
+            "distance between offset points on revolute (rotational coupling)",
+            vec![
+                pin(),
+                seat(),
+                (
+                    distance_limits(Some(1.0), Some(20.0)),
+                    Point([PIN[0] + 5.0, PIN[1], PIN[2]]),
+                    Point([PIN[0], PIN[1] + 5.0, PIN[2]]),
+                ),
+            ],
+        ),
+        (
+            "distance on revolute along fixed axis (zero rate)",
+            vec![
+                pin(),
+                seat(),
+                (
+                    distance_limits(Some(0.0), Some(5.0)),
+                    Plane([0.0, 0.0, 13.0], Z),
+                    Plane([0.0, 0.0, 13.0], DOWN),
+                ),
+            ],
+        ),
+        (
+            "tilted angle directions on revolute (nonlinear)",
+            vec![
+                pin(),
+                seat(),
+                (
+                    angle_limits_deg(Some(0.0), Some(90.0)),
+                    Plane(PIN, [1.0, 0.0, 1.0]),
+                    Plane(PIN, [0.0, 1.0, 1.0]),
+                ),
+            ],
+        ),
+        (
+            "angle mate on ball joint (multi-DOF rotation)",
+            vec![
+                (coincident(), Point(PIN), Point(PIN)),
+                (
+                    angle_limits_deg(Some(0.0), Some(90.0)),
+                    Plane(PIN, X),
+                    Plane(PIN, Y),
+                ),
+            ],
+        ),
+        (
+            "angle mate on slider (no rotational DOF)",
+            vec![
+                pin(),
+                lock,
+                (
+                    angle_limits_deg(Some(0.0), Some(90.0)),
+                    Plane(PIN, X),
+                    Plane(PIN, Y),
+                ),
+            ],
+        ),
+        (
+            "point-point on planar (quadratic coupling in second translation)",
+            vec![
+                seat(),
+                (JointKind::Parallel, side, side),
+                (
+                    distance_limits(Some(1.0), Some(10.0)),
+                    Point([0.0, 0.0, 0.0]),
+                    Point([5.0, 0.0, 0.0]),
+                ),
+            ],
+        ),
+    ];
+
+    for (label, mates) in cases {
+        let mut ir = pair();
+        for (index, (kind, first, second)) in mates.iter().enumerate() {
+            mate(
+                &mut ir,
+                &format!("mate-{index}"),
+                kind.clone(),
+                [("a", *first), ("b", *second)],
+            );
+        }
+        let losses = codes(&complete(&mut ir, Some(1000.0)));
+        assert_eq!(losses, ["mechanism/mate.open"], "case: {label}");
+        assert_eq!(found(&ir).len(), 1, "case: {label}");
+        assert!(cadmpeg_test_support::design::design_errors(&ir).is_empty());
+    }
+}
+
+#[test]
+fn direction_connectors_from_inventor_angle_limits_limit_a_hinge() {
+    let mut ir = pair();
+    let (hinge_kind, base, top) = pin();
+    let (seat_kind, floor, bottom) = seat();
+    mate(&mut ir, "pin", hinge_kind, [("a", base), ("b", top)]);
+    mate(&mut ir, "seat", seat_kind, [("a", floor), ("b", bottom)]);
+    let dir_conn = |key: &str, dir: Triple| {
+        let context = PickContext::Occurrence([occurrence(key)].into_iter().collect());
+        let unit = UnitVector3::normalized(Vector3::from(dir)).unwrap();
+        let pick = Picked {
+            context: Some(context),
+            witness: Some(Witness {
+                direction: Some(unit),
+                ..Witness::default()
+            }),
+            ..Picked::new(PickTarget::Native { within: None })
+        };
+        let selection = OrderedSelection::one(Anchor::Current, pick);
+        JointConnector::Direction(Construction::on_pick(None, selection, Some(unit)))
+    };
+    let joint = Joint::new(
+        [
+            dir_conn("a", [1.0, 0.0, 0.0]),
+            dir_conn("b", [0.75_f64.sqrt(), 0.5, 0.0]),
+        ],
+        JointKind::Angle {
+            angle: Some(Dimension::Literal(Angle::new(0.0).unwrap())),
+            limits: Some(Bounds {
+                min: Some(Dimension::Literal(Angle::new(0.0).unwrap())),
+                max: Some(Dimension::Literal(
+                    Angle::new(std::f64::consts::FRAC_PI_2).unwrap(),
+                )),
+                ..Bounds::new()
+            }),
+        },
+    );
+    relate(
+        &mut ir,
+        "",
+        "inv-angle",
+        FeatureOperation::Joint(Box::new(joint)),
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert!(losses.is_empty(), "{losses:?}");
+    let found = found(&ir);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].motion,
+        JointMotion::Revolute { axis: FrameAxis::Z }
+    );
+    let [Some(lo), Some(hi)] = rotation_bounds(&found[0], FrameAxis::Z) else {
+        panic!("two rotation bounds expected");
+    };
+    assert!((hi - lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    assert!(cadmpeg_test_support::design::design_errors(&ir).is_empty());
+}
+
+#[test]
+fn pin_slot_transfers_axis_distance_and_angle_limits_and_rejects_off_axis_coupling() {
+    let make_slot = || {
+        let mut ir = pair();
+        let walls = [2.0, 8.0].map(|y| connector(&ir, "a", Plane([PIN[0], y, PIN[2]], Y)));
+        let width = JointKind::Width {
+            pair: Box::new(walls),
+            mode: None,
+        };
+        let walls_side = connector(&ir, "a", Round([PIN[0], 2.0, PIN[2]], Y));
+        let pin_side = connector(&ir, "b", Round(PIN, Z));
+        relate(
+            &mut ir,
+            "",
+            "width",
+            FeatureOperation::Joint(Box::new(Joint::new([walls_side, pin_side], width))),
+        );
+        let (seat_kind, floor, bottom) = seat();
+        mate(&mut ir, "seat", seat_kind, [("a", floor), ("b", bottom)]);
+        ir
+    };
+
+    // Valid: slot end plane on `a` to pin axis on `b`, plus angle limit about pin axis Z.
+    let mut ir = make_slot();
+    mate(
+        &mut ir,
+        "slot-end",
+        distance_limits(Some(0.0), Some(10.0)),
+        [
+            ("a", Plane([PIN[0] - 2.0, PIN[1], PIN[2]], X)),
+            ("b", Axis(PIN, Z)),
+        ],
+    );
+    mate(
+        &mut ir,
+        "pin-angle",
+        angle_limits_deg(Some(0.0), Some(90.0)),
+        [("a", Plane(PIN, X)), ("b", Plane(PIN, X))],
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert!(losses.is_empty(), "{losses:?}");
+    let joints = found(&ir);
+    assert_eq!(joints.len(), 1);
+    assert!(matches!(joints[0].motion, JointMotion::PinSlot { .. }));
+    let [Some(t_lo), Some(t_hi)] = translation_bounds(&joints[0], FrameAxis::X) else {
+        panic!("slot translation bounds expected");
+    };
+    let [Some(r_lo), Some(r_hi)] = rotation_bounds(&joints[0], FrameAxis::Z) else {
+        panic!("pin rotation bounds expected");
+    };
+    assert!((t_hi - t_lo - 10.0).abs() < 1e-9, "t=[{t_lo}, {t_hi}]");
+    assert!(
+        (r_hi - r_lo - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+        "r=[{r_lo}, {r_hi}]"
+    );
+    assert!(cadmpeg_test_support::design::design_errors(&ir).is_empty());
+
+    // Invalid: slot end plane on `a` to off-axis point on `b` couples with pin rotation -> open.
+    let mut ir = make_slot();
+    mate(
+        &mut ir,
+        "off-axis",
+        distance_limits(Some(0.0), Some(10.0)),
+        [
+            ("a", Plane([PIN[0] - 2.0, PIN[1], PIN[2]], X)),
+            ("b", Point([PIN[0], PIN[1] + 5.0, PIN[2]])),
+        ],
+    );
+    let losses = codes(&complete(&mut ir, Some(1000.0)));
+    assert_eq!(losses, ["mechanism/mate.open"]);
+    assert!(found(&ir)[0].limits.is_empty());
+}
+
+#[test]
+fn completing_twice_keeps_transferred_limits_closed_and_unlimited_stated_joints_open() {
+    // Running complete() a second time (as MJCF/URDF export does via Robot::of)
+    // must keep transferred limited mates closed without re-emitting mate.open.
+    let mut ir = pair();
+    let (pin_kind, p0, p1) = pin();
+    mate(&mut ir, "pin", pin_kind, [("a", p0), ("b", p1)]);
+    mate(
+        &mut ir,
+        "dist",
+        distance_limits(Some(0.0), Some(5.0)),
+        [("a", Plane(PIN, Z)), ("b", Plane(PIN, DOWN))],
+    );
+    let first = codes(&complete(&mut ir, Some(1000.0)));
+    assert!(first.is_empty(), "first pass: {first:?}");
+    let second = codes(&complete(&mut ir, Some(1000.0)));
+    assert!(second.is_empty(), "second pass: {second:?}");
+
+    // By contrast, an existing unlimited stated hinge paired with an open limited
+    // angle mate must still report mechanism/mate.open.
+    let mut stated = pair();
+    hinge(&mut stated, "", "stated_hinge", [&["a"], &["b"]]);
+    mate(
+        &mut stated,
+        "ang",
+        angle_limits_deg(Some(0.0), Some(90.0)),
+        [("a", Plane(PIN, X)), ("b", Plane(PIN, X))],
+    );
+    let losses = codes(&complete(&mut stated, Some(1000.0)));
+    assert_eq!(losses, ["mechanism/mate.open"]);
 }

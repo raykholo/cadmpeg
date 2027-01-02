@@ -12,7 +12,7 @@ use cadmpeg_ir::scalar::{Angle, FiniteVector3, Length};
 use cadmpeg_ir::up_axis::UpAxis;
 
 use super::*;
-use crate::robot::{At, Form, Freedom, Held, Hold, Link, Mesh, Motion, Pose, Robot};
+use crate::robot::{At, Form, Freedom, Held, Hold, Link, Mesh, Motion, Pose, Robot, Speed};
 
 const MM: f64 = 1e-3;
 
@@ -593,13 +593,31 @@ fn a_primitive_collider_is_a_hidden_shape_that_moves_with_its_target() {
 }
 
 #[test]
-fn a_speed_that_the_source_states_is_reported() {
+fn a_speed_that_the_source_states_is_reported_when_unrealizable_or_at_rest() {
     let mut ir = pair();
     complete(&mut ir, None);
     let speed = cadmpeg_ir::math::Vector3::new(0.0, 0.0, 5.0);
     ir.model.rigid_bodies[0].linear_velocity = FiniteVector3::new(speed);
-    let (_, codes) = robot(&ir);
+
+    // Free body: speed is carried into the link model without loss.
+    let (model, codes) = robot(&ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_eq!(model.links[0].velocity.linear, [0.0, 0.0, 5.0 * MM]);
+    assert_eq!(model.links[0].velocity.angular, [0.0; 3]);
+
+    // `of_at_rest` (used by URDF) leaves every link at rest and reports the speed.
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let (resting, losses) = Robot::of_at_rest(&ctx, &ir).expect("robot at rest");
+    assert_eq!(resting.links[0].velocity.linear, [0.0; 3]);
+    let mut rest_codes = super::codes(&losses);
+    rest_codes.retain(|code| code != "mechanism/density.assumed");
+    assert_eq!(rest_codes, ["mechanism/body.velocity-omitted"]);
+
+    // Grounded body: speed is impossible and reported as omitted.
+    ground(&mut ir, "", "a");
+    let (grounded, codes) = robot(&ir);
     assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(grounded.links[0].velocity.linear, [0.0; 3]);
 }
 
 fn native(limits: Vec<AxisLimits>) -> (JointMotion, Vec<AxisLimits>) {
@@ -985,4 +1003,718 @@ fn a_distance_between_two_frames_is_reported() {
     assert!(codes(&complete(&mut ir.clone(), Some(1000.0))).is_empty());
     let (_, codes) = robot(&ir);
     assert_eq!(codes, ["mechanism/joint.not-in-model"]);
+}
+
+fn assert_vec_near(found: [f64; 3], expected: [f64; 3], label: &str) {
+    for (a, b) in found.into_iter().zip(expected) {
+        assert!((a - b).abs() < 1e-9, "{label}: {found:?} != {expected:?}");
+    }
+}
+
+fn set_body_velocity(
+    ir: &mut CadIr,
+    key: &str,
+    linear_mm_s: Option<[f64; 3]>,
+    angular_rad_s: Option<[f64; 3]>,
+) {
+    let target = on(key);
+    let body = ir
+        .model
+        .rigid_bodies
+        .iter_mut()
+        .find(|body| body.target.entity == target)
+        .expect("rigid body");
+    body.linear_velocity = linear_mm_s
+        .map(|[x, y, z]| FiniteVector3::new(cadmpeg_ir::math::Vector3::new(x, y, z)).unwrap());
+    body.angular_velocity = angular_rad_s
+        .map(|[x, y, z]| FiniteVector3::new(cadmpeg_ir::math::Vector3::new(x, y, z)).unwrap());
+}
+
+#[test]
+fn free_body_velocities_respect_up_axis_and_nested_parent_frame() {
+    // Y-up document: velocity along +Y becomes +Z in robot world.
+    let mut ir = pair();
+    ir.up_axis = Some(UpAxis::Y);
+    complete(&mut ir, None);
+    set_body_velocity(
+        &mut ir,
+        "a",
+        Some([0.0, 2000.0, 0.0]),
+        Some([0.0, 1.5, 0.0]),
+    );
+    let (model, codes) = robot(&ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_vec_near(model.links[0].velocity.linear, [0.0, 0.0, 2.0], "y-up lin");
+    assert_vec_near(model.links[0].velocity.angular, [0.0, 0.0, 1.5], "y-up ang");
+
+    // Nested occurrence inside a subassembly rotated +90 deg about Z:
+    // +X velocity in subassembly space maps to +Y in document/world space.
+    let mut nested = assembly(&[
+        ("", "sub", "holder", quarter_turn_z(0.0, 0.0, 0.0)),
+        ("holder", "a", "cube", translation(10.0, 0.0, 0.0)),
+    ]);
+    nested
+        .model
+        .rigid_bodies
+        .push(cadmpeg_ir::physics::RigidBody {
+            linear_velocity: FiniteVector3::new(cadmpeg_ir::math::Vector3::new(1000.0, 0.0, 0.0)),
+            angular_velocity: FiniteVector3::new(cadmpeg_ir::math::Vector3::new(2.0, 0.0, 0.0)),
+            ..cadmpeg_ir::physics::RigidBody::new(
+                cadmpeg_ir::ids::RigidBodyId::mint("test:model:rigid_body#nested_a").unwrap(),
+                on("a").into(),
+                false,
+                true,
+                false,
+            )
+        });
+    nested.finalize();
+    let (model, codes) = robot(&nested);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_vec_near(
+        model.links[0].velocity.linear,
+        [0.0, 1.0, 0.0],
+        "nested lin",
+    );
+    assert_vec_near(
+        model.links[0].velocity.angular,
+        [0.0, 2.0, 0.0],
+        "nested ang",
+    );
+}
+
+#[test]
+fn hinged_wheel_velocities_solve_coaxial_offset_and_reject_impossible() {
+    // Case 1: hinge through the wheel's own origin (lever arm = 0), rotated axis.
+    let mut ir = pair();
+    ground(&mut ir, "", "a");
+    let tilted = about([0.0; 3], [1.0, 0.0, 0.0], std::f64::consts::FRAC_PI_2);
+    let sides = [
+        ("a", chain(&[translation(30.0, 0.0, 0.0), tilted])),
+        ("b", tilted),
+    ];
+    joint(
+        &mut ir,
+        "hinge",
+        sides,
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut ir, None);
+    // Rotating +90 deg about X maps local Z to world -Y.
+    set_body_velocity(&mut ir, "b", None, Some([0.0, -3.0, 0.0]));
+    let (model, codes) = robot(&ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    let Speed::Scalar(dq) = hold(&model.links[1]).joint.freedoms[0].speed else {
+        panic!("expected scalar speed");
+    };
+    assert!((dq - 3.0).abs() < 1e-9, "dq={dq}");
+
+    // Case 2: offset hinge at `a`'s origin (1, 2, 3) mm; `b` is at (31, 2, 3) mm,
+    // so lever arm r = (30, 0, 0) mm = (0.03, 0, 0) m.
+    // Spinning at w = (0, 0, 4) rad/s requires v_b = w x r = (0, 120, 0) mm/s.
+    let mut offset = pair();
+    ground(&mut offset, "", "a");
+    let sides = [
+        ("a", Transform::identity()),
+        ("b", translation(-30.0, 0.0, 0.0)),
+    ];
+    joint(
+        &mut offset,
+        "hinge",
+        sides,
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut offset, None);
+    set_body_velocity(
+        &mut offset,
+        "b",
+        Some([0.0, 120.0, 0.0]),
+        Some([0.0, 0.0, 4.0]),
+    );
+    let (model, codes) = robot(&offset);
+    assert!(codes.is_empty(), "{codes:?}");
+    let Speed::Scalar(dq) = hold(&model.links[1]).joint.freedoms[0].speed else {
+        panic!("expected scalar speed");
+    };
+    assert!((dq - 4.0).abs() < 1e-9, "dq={dq}");
+
+    // Case 3: offset hinge WITHOUT matching linear velocity -> impossible.
+    set_body_velocity(&mut offset, "b", None, Some([0.0, 0.0, 4.0]));
+    let (model, codes) = robot(&offset);
+    assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[0].speed,
+        Speed::Scalar(0.0)
+    );
+
+    // Case 4: off-axis angular velocity on Z hinge -> impossible.
+    set_body_velocity(&mut ir, "b", None, Some([1.0, -3.0, 0.0]));
+    let (model, codes) = robot(&ir);
+    assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[0].speed,
+        Speed::Scalar(0.0)
+    );
+}
+
+#[test]
+fn slide_cylindrical_ball_and_articulated_chain_velocities() {
+    // Cylindrical joint (slide Z + turn Z) through `b`'s origin.
+    let mut ir = pair();
+    ground(&mut ir, "", "a");
+    let sides = [
+        ("a", translation(30.0, 0.0, 0.0)),
+        ("b", Transform::identity()),
+    ];
+    joint(
+        &mut ir,
+        "cyl",
+        sides,
+        JointMotion::Cylindrical { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut ir, None);
+    set_body_velocity(&mut ir, "b", Some([0.0, 0.0, 500.0]), Some([0.0, 0.0, 2.5]));
+    let (model, codes) = robot(&ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    let freedoms = &hold(&model.links[1]).joint.freedoms;
+    assert_eq!(freedoms[0].motion, Motion::Slide);
+    assert_eq!(freedoms[1].motion, Motion::Turn);
+    assert_eq!(freedoms[0].speed, Speed::Scalar(0.5));
+    assert_eq!(freedoms[1].speed, Speed::Scalar(2.5));
+
+    // Off-axis linear velocity on cylindrical joint is rejected.
+    set_body_velocity(
+        &mut ir,
+        "b",
+        Some([100.0, 0.0, 500.0]),
+        Some([0.0, 0.0, 2.5]),
+    );
+    let (model, codes) = robot(&ir);
+    assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[0].speed,
+        Speed::Scalar(0.0)
+    );
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[1].speed,
+        Speed::Scalar(0.0)
+    );
+
+    // Ball joint at `b`'s origin with rotated `b`: local angular velocity matches R^T w.
+    let mut ball_ir = assembly(&[
+        ("", "a", "cube", Transform::identity()),
+        ("", "b", "spare", quarter_turn_z(100.0, 0.0, 0.0)),
+    ]);
+    ground(&mut ball_ir, "", "a");
+    let sides = [
+        ("a", translation(100.0, 0.0, 0.0)),
+        ("b", Transform::identity()),
+    ];
+    joint(
+        &mut ball_ir,
+        "ball",
+        sides,
+        JointMotion::Ball,
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut ball_ir, None);
+    // World angular velocity (1, 0, 2) -> in `b` rotated +90 deg about Z, local is (0, -1, 2).
+    set_body_velocity(&mut ball_ir, "b", None, Some([1.0, 0.0, 2.0]));
+    let (model, codes) = robot(&ball_ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    let Speed::Ball(w_local) = hold(&model.links[1]).joint.freedoms[0].speed else {
+        panic!("expected ball speed");
+    };
+    assert_vec_near(w_local, [0.0, -1.0, 2.0], "ball local omega");
+
+    // 3-link articulated chain: grounded `a` -> `b` (hinge Z at 0) -> `c` (hinge Z at x=1000 mm).
+    // `b` spins at w=2 rad/s; `c` at (1, 0, 0) m has v=(0, 2, 0) m/s and w=5 rad/s -> dq1=2, dq2=3.
+    let mut chain_ir = assembly(&[
+        ("", "a", "cube", Transform::identity()),
+        ("", "b", "spare", Transform::identity()),
+        ("", "c", "cube", translation(1000.0, 0.0, 0.0)),
+    ]);
+    ground(&mut chain_ir, "", "a");
+    joint(
+        &mut chain_ir,
+        "j1",
+        [("a", Transform::identity()), ("b", Transform::identity())],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    joint(
+        &mut chain_ir,
+        "j2",
+        [
+            ("b", translation(1000.0, 0.0, 0.0)),
+            ("c", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut chain_ir, None);
+    set_body_velocity(&mut chain_ir, "b", None, Some([0.0, 0.0, 2.0]));
+    set_body_velocity(
+        &mut chain_ir,
+        "c",
+        Some([0.0, 2000.0, 0.0]),
+        Some([0.0, 0.0, 5.0]),
+    );
+    let (model, codes) = robot(&chain_ir);
+    assert!(codes.is_empty(), "{codes:?}");
+    let Speed::Scalar(dq1) = hold(&model.links[1]).joint.freedoms[0].speed else {
+        panic!("expected scalar dq1");
+    };
+    let Speed::Scalar(dq2) = hold(&model.links[2]).joint.freedoms[0].speed else {
+        panic!("expected scalar dq2");
+    };
+    assert!((dq1 - 2.0).abs() < 1e-9, "dq1={dq1}");
+    assert!((dq2 - 3.0).abs() < 1e-9, "dq2={dq2}");
+}
+
+#[test]
+fn closed_loop_and_coupled_velocities_check_consistency() {
+    // Coaxial double hinge loop: both tree hinge and loop hinge receive matching speed.
+    let mut loop_ok = pair();
+    ground(&mut loop_ok, "", "a");
+    joint(
+        &mut loop_ok,
+        "h1",
+        [
+            ("a", translation(30.0, 0.0, 0.0)),
+            ("b", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    joint(
+        &mut loop_ok,
+        "h2",
+        [
+            ("a", translation(30.0, 0.0, 50.0)),
+            ("b", translation(0.0, 0.0, 50.0)),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut loop_ok, None);
+    set_body_velocity(&mut loop_ok, "b", None, Some([0.0, 0.0, 4.0]));
+    let (model, codes) = robot(&loop_ok);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[0].speed,
+        Speed::Scalar(4.0)
+    );
+    assert_eq!(model.loops.len(), 1);
+    assert_eq!(model.loops[0].1.joint.freedoms[0].speed, Speed::Scalar(4.0));
+
+    // Conflicting loop (perpendicular X hinge locks Z rotation): rolls back and omits.
+    let mut loop_bad = pair();
+    ground(&mut loop_bad, "", "a");
+    joint(
+        &mut loop_bad,
+        "h1",
+        [
+            ("a", translation(30.0, 0.0, 0.0)),
+            ("b", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    joint(
+        &mut loop_bad,
+        "h2",
+        [
+            ("a", translation(30.0, 0.0, 0.0)),
+            ("b", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::X },
+        Vec::new(),
+        Vec::new(),
+    );
+    complete(&mut loop_bad, None);
+    set_body_velocity(&mut loop_bad, "b", None, Some([0.0, 0.0, 4.0]));
+    let (model, codes) = robot(&loop_bad);
+    assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(
+        hold(&model.links[1]).joint.freedoms[0].speed,
+        Speed::Scalar(0.0)
+    );
+    assert_eq!(model.loops[0].1.joint.freedoms[0].speed, Speed::Scalar(0.0));
+
+    // Coupled gears (rate = -2): leader speed propagates to passive follower,
+    // matching speeds both pass, and conflicting speeds are both omitted.
+    let mut gears = assembly(&[
+        ("", "a", "cube", Transform::identity()),
+        ("", "b", "spare", translation(50.0, 0.0, 0.0)),
+        ("", "c", "cube", translation(-50.0, 0.0, 0.0)),
+    ]);
+    ground(&mut gears, "", "a");
+    joint(
+        &mut gears,
+        "j_b",
+        [
+            ("a", translation(50.0, 0.0, 0.0)),
+            ("b", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    joint(
+        &mut gears,
+        "j_c",
+        [
+            ("a", translation(-50.0, 0.0, 0.0)),
+            ("c", Transform::identity()),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        Vec::new(),
+        Vec::new(),
+    );
+    couple(
+        &mut gears,
+        Coupling::Gear {
+            ratio: FiniteReal::new(-2.0).map(Dimension::Literal),
+            radii: [None, None],
+        },
+        ["j_b", "j_c"],
+    );
+    complete(&mut gears, None);
+
+    // Passive follower gets rate * leader speed.
+    set_body_velocity(&mut gears, "b", None, Some([0.0, 0.0, 1.5]));
+    let (model, codes) = robot(&gears);
+    assert!(codes.is_empty(), "{codes:?}");
+    let speed_of = |model: &Robot, index: usize| {
+        let Speed::Scalar(s) = hold(&model.links[index]).joint.freedoms[0].speed else {
+            panic!("scalar speed");
+        };
+        s
+    };
+    assert!((speed_of(&model, 1) - 1.5).abs() < 1e-9);
+    assert!((speed_of(&model, 2) - (-3.0)).abs() < 1e-9);
+
+    // Conflicting follower speed is rejected for both coupled bodies.
+    set_body_velocity(&mut gears, "c", None, Some([0.0, 0.0, 5.0]));
+    let (model, codes) = robot(&gears);
+    assert_eq!(codes, ["mechanism/body.velocity-omitted"]);
+    assert_eq!(speed_of(&model, 1), 0.0);
+    assert_eq!(speed_of(&model, 2), 0.0);
+}
+
+fn turn_about(axis: [f64; 3], angle: f64) -> Transform {
+    about([0.0; 3], axis, angle)
+}
+
+#[test]
+fn a_hinge_and_coupling_on_an_unequally_scaled_part_stay_in_the_model() {
+    for child_first in [false, true] {
+        let mut ir = assembly(&[
+            ("", "base", "cube", Transform::identity()),
+            (
+                "",
+                "arm",
+                "spare",
+                Transform::affine([
+                    [2.0, 0.0, 0.0, 15.0],
+                    [0.0, -1.0, 0.0, 20.0],
+                    [0.0, 0.0, -1.0, 10.0],
+                ])
+                .unwrap(),
+            ),
+            ("", "sled", "spare", translation(50.0, 20.0, 0.0)),
+        ]);
+        ground(&mut ir, "", "base");
+        let on_arm = Transform::affine([
+            [1.0, 0.0, 0.0, 5.0],
+            [0.0, -1.0, 0.0, 5.0],
+            [0.0, 0.0, -1.0, 0.0],
+        ])
+        .unwrap();
+        let on_base = translation(20.0, 15.0, 10.0);
+        let mut hinge_sides = [("base", on_base), ("arm", on_arm)];
+        if child_first {
+            hinge_sides.reverse();
+        }
+        joint(
+            &mut ir,
+            "hinge",
+            hinge_sides,
+            JointMotion::Revolute { axis: FrameAxis::Z },
+            Vec::new(),
+            Vec::new(),
+        );
+        joint(
+            &mut ir,
+            "slide",
+            [
+                ("sled", translation(5.0, 5.0, 10.0)),
+                ("base", translation(55.0, 25.0, 10.0)),
+            ],
+            JointMotion::Slider { axis: FrameAxis::Z },
+            Vec::new(),
+            Vec::new(),
+        );
+        let rack = Coupling::RackPinion {
+            ratio: FiniteReal::new(0.1).map(Dimension::Literal),
+            pitch_radius: None,
+        };
+        couple(&mut ir, rack, ["hinge", "slide"]);
+
+        let (robot, mut codes) = robot(&ir);
+        codes.retain(|code| {
+            !matches!(
+                code.as_str(),
+                "mechanism/mass.unmeasured" | "mechanism/mass.assumed"
+            )
+        });
+        assert!(codes.is_empty(), "child_first={child_first}: {codes:?}");
+        assert_eq!(robot.links.len(), 3);
+        assert_eq!(robot.followers.len(), 1);
+        for link in &robot.links[1..] {
+            let held = hold(link);
+            assert_eq!(held.parent, Some(0));
+            assert_eq!(held.joint.freedoms.len(), 1);
+            let [framed, moved] = both_ways(held, 0.25);
+            assert_same(framed, moved);
+        }
+        let follower = robot.followers[0];
+        let at = |at: At| robot.freedom(at).unwrap().at;
+        let rest = at(follower.follower) - follower.rate * at(follower.leader);
+        assert!(close(follower.offset, rest), "{follower:?}");
+    }
+}
+
+#[test]
+fn an_angled_hinge_on_a_stretched_part_turns_about_the_stretched_axis() {
+    let inv = std::f64::consts::FRAC_1_SQRT_2;
+    // Connector with z along (1, 1, 0)/sqrt(2) at local point (5, 3, 2).
+    let local_connector = Transform::affine([
+        [0.0, inv, inv, 5.0],
+        [0.0, -inv, inv, 3.0],
+        [1.0, 0.0, 0.0, 2.0],
+    ])
+    .unwrap();
+    let stretch = scale_xyz(2.0, 1.0, 1.0);
+    let stretched_origin = [10.0, 3.0, 2.0];
+    let stretched_axis = [2.0 / 5.0_f64.sqrt(), 1.0 / 5.0_f64.sqrt(), 0.0];
+    let start_angle = 0.6;
+    let turned = about(stretched_origin, stretched_axis, start_angle);
+
+    for (motion, extra_slide) in [
+        (JointMotion::Revolute { axis: FrameAxis::Z }, 0.0),
+        (JointMotion::Cylindrical { axis: FrameAxis::Z }, 4.0),
+    ] {
+        let slide_shift = translation(
+            stretched_axis[0] * extra_slide,
+            stretched_axis[1] * extra_slide,
+            stretched_axis[2] * extra_slide,
+        );
+        let place_b = chain(&[slide_shift, turned, stretch]);
+        let mut ir = assembly(&[("", "a", "cube", stretch), ("", "b", "spare", place_b)]);
+        ground(&mut ir, "", "a");
+        joint(
+            &mut ir,
+            "angled",
+            [("a", local_connector), ("b", local_connector)],
+            motion.clone(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let (robot, mut codes) = robot(&ir);
+        codes.retain(|code| {
+            !matches!(
+                code.as_str(),
+                "mechanism/mass.unmeasured"
+                    | "mechanism/mass.assumed"
+                    | "mechanism/placement.not-rigid"
+            )
+        });
+        assert!(codes.is_empty(), "{motion:?}: {codes:?}");
+        let held = hold(&robot.links[1]);
+        let turn_freedom = held
+            .joint
+            .freedoms
+            .iter()
+            .find(|f| f.motion == Motion::Turn)
+            .unwrap();
+        assert!(
+            (turn_freedom.at - start_angle).abs() < 1e-9,
+            "{turn_freedom:?}"
+        );
+        let world_b = frame(&hold(&robot.links[0]).place)
+            .compose(frame(&held.place))
+            .unwrap();
+        let along = world_b
+            .apply_vector(cadmpeg_ir::math::Vector3::from(turn_freedom.along))
+            .unwrap()
+            .get();
+        let expected_axis = cadmpeg_ir::math::Vector3::from(stretched_axis);
+        assert!((along - expected_axis).norm() < 1e-9, "{along:?}");
+        // Starts at the document pose and moves consistently along the stretched axis.
+        let [framed0, moved0] = both_ways(held, 0.0);
+        assert_same(framed0, moved0);
+        let [framed1, moved1] = both_ways(held, 0.35);
+        assert_same(framed1, moved1);
+        // Check pure Revolute motion equals turning about stretched_axis through stretched_origin.
+        if matches!(motion, JointMotion::Revolute { .. }) {
+            let expected_turn = about(stretched_origin.map(|v| v * MM), stretched_axis, 0.35)
+                .compose(moved0)
+                .unwrap();
+            assert_same(moved1, expected_turn);
+        }
+    }
+}
+
+#[test]
+fn limits_on_a_stretched_part_keep_their_place_and_coupling_offset() {
+    let stretch = scale_xyz(2.0, 1.0, 1.0);
+    // Revolute about Z with connector rotated 30 deg in the stretched part, and
+    // the part itself turned 0.4 rad from zero; limits [0.0, 1.2].
+    let local_rot = turn_about([0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_6);
+    let start_angle = 0.4;
+    let place_b = chain(&[
+        translation(10.0, 0.0, 0.0),
+        turn_about([0.0, 0.0, 1.0], start_angle),
+        stretch,
+    ]);
+    // Slider along X on a stretched part: local connector at (5, 0, 0) becomes
+    // (10, 0, 0) under scale (2, 1, 1), plus translation (10, 0, 0) -> 20 mm.
+    let place_c = chain(&[translation(10.0, 0.0, 0.0), stretch]);
+    let mut ir = assembly(&[
+        ("", "a", "cube", Transform::identity()),
+        ("", "b", "spare", place_b),
+        ("", "c", "spare", place_c),
+    ]);
+    ground(&mut ir, "", "a");
+    let millimetres = |value| Some(Dimension::Literal(Length::new(value).unwrap()));
+    let slide_limits = AxisLimits::Translation {
+        axis: FrameAxis::X,
+        limits: Some(Bounds {
+            min: millimetres(0.0),
+            max: millimetres(50.0),
+            ..Bounds::new()
+        }),
+        rest: None,
+    };
+    joint(
+        &mut ir,
+        "hinge",
+        [
+            ("a", chain(&[translation(10.0, 0.0, 0.0), local_rot])),
+            ("b", local_rot),
+        ],
+        JointMotion::Revolute { axis: FrameAxis::Z },
+        vec![angles(FrameAxis::Z, [0.0, 1.2])],
+        Vec::new(),
+    );
+    joint(
+        &mut ir,
+        "slide",
+        [
+            ("a", Transform::identity()),
+            ("c", translation(5.0, 0.0, 0.0)),
+        ],
+        JointMotion::Slider { axis: FrameAxis::X },
+        vec![slide_limits],
+        Vec::new(),
+    );
+    let rack = Coupling::RackPinion {
+        ratio: FiniteReal::new(0.1).map(Dimension::Literal),
+        pitch_radius: None,
+    };
+    couple(&mut ir, rack, ["hinge", "slide"]);
+
+    let (robot, mut codes) = robot(&ir);
+    codes.retain(|code| {
+        !matches!(
+            code.as_str(),
+            "mechanism/mass.unmeasured" | "mechanism/mass.assumed"
+        )
+    });
+    assert!(codes.is_empty(), "{codes:?}");
+    let hinge_hold = hold(&robot.links[1]);
+    let hinge_freedom = &hinge_hold.joint.freedoms[0];
+    assert!(close(hinge_freedom.at, start_angle), "{hinge_freedom:?}");
+    assert_eq!(hinge_freedom.limits, [Some(0.0), Some(1.2)]);
+    // Moving back by -start_angle reaches zero (aligned with part a).
+    let [at_zero, _] = both_ways(hinge_hold, -start_angle);
+    assert_same(at_zero, translation(10.0 * MM, 0.0, 0.0));
+
+    let slide_hold = hold(&robot.links[2]);
+    let slide_freedom = &slide_hold.joint.freedoms[0];
+    assert!(close(slide_freedom.at, 20.0 * MM), "{slide_freedom:?}");
+    assert_eq!(slide_freedom.limits, [Some(0.0), Some(50.0 * MM)]);
+
+    let [follower] = robot.followers.as_slice() else {
+        panic!("{:?}", robot.followers);
+    };
+    let at = |at: At| robot.freedom(at).unwrap().at;
+    let expected_offset = at(follower.follower) - follower.rate * at(follower.leader);
+    assert!(close(follower.offset, expected_offset), "{follower:?}");
+}
+
+#[test]
+fn a_multi_axis_joint_whose_stretched_axes_shear_stays_unwritten() {
+    let stretch = scale_xyz(2.0, 1.0, 1.0);
+    let rot_z = turn_about([0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_4);
+    let rot_y = turn_about([0.0, 1.0, 0.0], std::f64::consts::FRAC_PI_4);
+
+    let pin_slot = JointMotion::PinSlot {
+        axis: FrameAxis::Z,
+        slide: FrameAxis::X,
+    };
+    let planar = JointMotion::Planar { axis: FrameAxis::Z };
+    for (motion, connector, accepted) in [
+        (planar.clone(), Transform::identity(), true),
+        (planar, rot_z, false),
+        (pin_slot.clone(), Transform::identity(), true),
+        (pin_slot.clone(), rot_z, true),
+        (pin_slot, rot_y, false),
+        (JointMotion::Ball, Transform::identity(), true),
+        (JointMotion::Ball, rot_z, false),
+        (JointMotion::Rigid, Transform::identity(), true),
+        (JointMotion::Rigid, rot_z, false),
+    ] {
+        let mut ir = assembly(&[
+            ("", "a", "cube", Transform::identity()),
+            (
+                "",
+                "b",
+                "spare",
+                chain(&[translation(30.0, 0.0, 0.0), stretch]),
+            ),
+        ]);
+        ground(&mut ir, "", "a");
+        joint(
+            &mut ir,
+            "held",
+            [("a", translation(30.0, 0.0, 0.0)), ("b", connector)],
+            motion.clone(),
+            Vec::new(),
+            Vec::new(),
+        );
+        let (robot, codes) = robot(&ir);
+        let dropped = codes
+            .iter()
+            .any(|code| code == "mechanism/joint.not-in-model");
+        assert_eq!(dropped, !accepted, "{motion:?}: {codes:?}");
+        assert_eq!(
+            matches!(robot.links[1].held, Held::By(_)),
+            accepted,
+            "{motion:?}"
+        );
+    }
 }

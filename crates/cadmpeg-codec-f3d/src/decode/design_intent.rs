@@ -37,6 +37,7 @@ use crate::design::decode::dimension_frames as frames;
 use crate::design::scope_members::{OperandPlaces, Operands, ScopeGroups};
 use crate::history::binding::MAX_HISTORY_BINDING_WORK;
 use crate::loss::named_records::NamedRecords;
+use cadmpeg_f3d_native::history_records::framing::HistoryFraming;
 use cadmpeg_f3d_native::history_records::AsmHistory;
 use cadmpeg_f3d_native::native::F3dNative;
 use cadmpeg_f3d_native::records::bodies::by_entity::BodyRows;
@@ -431,12 +432,23 @@ fn decode_asm_history(
     given_up: &mut Vec<cadmpeg_ir::unknown::part::GivenUpPart>,
 ) -> Result<Option<(AsmHistory, Option<cadmpeg_asm::history::ArchiveKey>)>, CodecError> {
     scan.with_entry_bytes(&history_brep.name, |bytes| {
+        let scanned;
+        let framing = match &history_brep.scanned_history {
+            Some(container::ScannedHistory::Framed(framed)) => &framed.framing,
+            Some(container::ScannedHistory::Unusable) | None => {
+                scanned = HistoryFraming::scan(
+                    bytes,
+                    history_ref_width(history_brep),
+                    history_brep.history_boundary.unwrap_or(0),
+                );
+                &scanned
+            }
+        };
         let outcome = crate::history::decode_with_budget_from_pool(
             ctx,
             bytes,
             (scan.pool_scope(), &history_brep.name),
-            history_ref_width(history_brep),
-            history_brep.history_boundary.unwrap_or(0),
+            framing,
             scan.history_pool(),
             budget,
         );
@@ -2356,28 +2368,28 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         &vertex_names,
         &other_components,
     )?;
-    let shown_ends = crate::history::extrude_target::shown_end::read(
-        &extrusions,
-        &crate::history::extrude_target::shown_end::Inputs {
-            sketches: &sketches.planar,
-            groups: &design.design_construction_operand_groups,
-            operands: &OperandPlaces::of(&design.design_face_operands)
-                .list(&design.design_face_operands),
-            targets: &targets,
-            limit_faces: &limit_faces,
-            resolution: crate::design::profile_select::ExtrudeProfileResolution {
-                entities: &sketches.entities,
-                spatial_sketches: &sketches.spatial,
-                spatial_entities: &sketches.spatial_entities,
-                histories: &design.asm_histories,
-                scope_histories: &scope_histories,
-                linear_tolerance: geometry.tolerances.linear.get(),
-                angular_tolerance: geometry.tolerances.angular.get(),
-                profile_work: &profile_work,
-                ctx,
-            },
+    let face_places = OperandPlaces::of(&design.design_face_operands);
+    let face_list = face_places.list(&design.design_face_operands);
+    let end_inputs = crate::history::extrude_target::shown_end::Inputs {
+        sketches: &sketches.planar,
+        groups: &design.design_construction_operand_groups,
+        operands: &face_list,
+        targets: &targets,
+        limit_faces: &limit_faces,
+        places: &limit_places,
+        resolution: crate::design::profile_select::ExtrudeProfileResolution {
+            entities: &sketches.entities,
+            spatial_sketches: &sketches.spatial,
+            spatial_entities: &sketches.spatial_entities,
+            histories: &design.asm_histories,
+            scope_histories: &scope_histories,
+            linear_tolerance: geometry.tolerances.linear.get(),
+            angular_tolerance: geometry.tolerances.angular.get(),
+            profile_work: &profile_work,
+            ctx,
         },
-    )?;
+    };
+    let mut shown_ends = crate::history::extrude_target::shown_end::read(&extrusions, &end_inputs)?;
     let opposed_normals = crate::history::extrude_target::opposed_normal::read(
         scan,
         &extrusions,
@@ -2429,6 +2441,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         &design.design_construction_operand_groups,
         &design.design_record_headers,
         &extrusions,
+        &lost,
     )?;
     sketchless.extend(
         crate::design::decode::operands::sketch_profiles::unregistered_sketch_profiles(
@@ -2475,6 +2488,11 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
             angular_tolerance: geometry.tolerances.angular.get(),
         },
     );
+    shown_ends.extend(crate::history::extrude_target::shown_end::of_moved_faces(
+        &extrusions,
+        &cap_profiles,
+        &end_inputs,
+    )?);
     losses.retain(|loss| !cap_profiles.iter().any(|read| read.settles(loss)));
     losses.extend(
         cap_profiles
@@ -2541,6 +2559,11 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
         scan,
         &mut design.design_parameter_scopes,
         &design.design_body_recipe_operands,
+    )?;
+    crate::design::decode::operands::limit_places::input_places::bind(
+        scan,
+        &mut design.design_parameter_scopes,
+        &design.design_placement_constructions,
     )?;
     crate::history::extrude_target::absent_sketch::state(
         &mut design.design_parameter_scopes,
@@ -2651,6 +2674,7 @@ pub(super) fn decode(inputs: DesignInputs<'_>) -> Result<DesignOutputs, CodecErr
     );
     losses.extend(crate::history::combine_tools::tool_occurrence_losses(
         &design.design_body_recipe_operands,
+        &design.design_parameter_scopes,
         &prereqs.design_component_naming_spaces,
         &prereqs.design_component_occurrences,
         products.occurrences,

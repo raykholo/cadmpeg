@@ -9,6 +9,7 @@
 
 use cadmpeg_core::bytes::take_at;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use cadmpeg_core::bytes::find;
 use cadmpeg_ir::design::construction::{AxisValue, FrameValue, PlaneValue};
@@ -89,23 +90,32 @@ pub(crate) fn scan_om_sections(payload: &[u8], payload_file_offset: u64) -> Vec<
         .collect()
 }
 
-/// One row of the `feature_history` external-object link table.
+/// One row of an external-object link table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ExtLink {
+    /// The number of the section that holds the object, from one.
     pub(crate) section_kind: u8,
     pub(crate) object_id: u32,
 }
 
-/// Complete external-object link table of a `feature_history` OM section.
+/// The highest section number that is taken as one of this part where the part
+/// does not state its sections.
+const UNSTATED_OWN_SECTIONS: u8 = 2;
+
+/// Complete external-object link table of an OM section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExtLinkTable {
     rows: Vec<ExtLink>,
+    /// Whether each section that a row can lead to is in this part, or `None`
+    /// where the part does not state it.
+    own: Option<Rc<[bool]>>,
 }
 
 impl ExtLinkTable {
     /// Parses the longest valid trailing run of `05 <sec> <oid> <t1> <t2> 4e`
     /// rows ending at the section boundary (or before the 16-byte section
-    /// checksum trailer).
+    /// checksum trailer). `None` where the header of the section counts another
+    /// number of rows: the index of a row counts from the first one.
     pub(crate) fn parse(section: &[u8]) -> Option<Self> {
         let rows = super::state_counter::read_trailing_row_table::<
             _,
@@ -116,7 +126,7 @@ impl ExtLinkTable {
                 let (row, width) = super::state_counter::read_counter_row(slice, at, 0)?;
                 Some((
                     ExtLink {
-                        section_kind: u8::from(row.kind()),
+                        section_kind: row.kind().get(),
                         object_id: row.object().number(),
                     },
                     width,
@@ -128,13 +138,30 @@ impl ExtLinkTable {
                         && section.ends_with(&OM_SECTION_TAIL_MAGIC))
             },
         )?;
-        Some(Self { rows })
+        let stated = super::section_frame::stated_rows(section);
+        stated
+            .is_none_or(|stated| stated == rows.len())
+            .then_some(Self { rows, own: None })
+    }
+
+    /// Keeps only the rows to sections of this part. `own` states for each
+    /// section, in the order of the numbers, whether it is one. An object of
+    /// another part can have the object ID of an object of this part.
+    pub(crate) fn within(self, own: Rc<[bool]>) -> Self {
+        let own = Some(own);
+        Self { own, ..self }
     }
 
     /// Resolves a zero-based `f0`/`f1` reference index into an external link.
+    /// `None` for a row to a section that is not in this part.
     pub(crate) fn get(&self, ref_index: u32) -> Option<ExtLink> {
         let index = usize::try_from(ref_index).ok()?;
-        self.rows.get(index).copied()
+        let row = *self.rows.get(index)?;
+        let is_own = match &self.own {
+            Some(own) => *own.get(usize::from(row.section_kind).checked_sub(1)?)?,
+            None => row.section_kind <= UNSTATED_OWN_SECTIONS,
+        };
+        is_own.then_some(row)
     }
 
     /// Number of rows in the link table.
@@ -432,7 +459,7 @@ impl<'a> ExpressionObjectTable<'a> {
 /// - 1-byte exact constants: `0x00`/`0x80` (`±0.0`), `0x01`/`0x81` (`±1.0`),
 ///   `0x02`/`0x82` (`±2.0`), `0x03`/`0x83` (`±0.5`), `0x04`/`0x84` (`±0.25`).
 /// - The eight-byte and the four-byte form of [`PatternAtom`].
-pub(super) fn read_om_scalar(bytes: &[u8], at: &mut usize) -> Option<f64> {
+pub(crate) fn read_om_scalar(bytes: &[u8], at: &mut usize) -> Option<f64> {
     let b0 = *bytes.get(*at)?;
     let value = match b0 {
         0x00 => {

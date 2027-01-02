@@ -73,11 +73,11 @@ impl From<DesignGuidText> for String {
 }
 
 /// The identity of a placed component occurrence: a relaxed GUID, or the
-/// positive decimal key or library component key that the attributed
-/// occurrence frame can store.
+/// positive decimal key or library component key that a local occurrence frame
+/// can store.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(try_from = "String")]
-pub struct DesignOccurrenceKey(cadmpeg_ir::ids::IdentityKey);
+pub struct DesignOccurrenceKey(String);
 
 /// Longest occurrence key that the reader admits, in UTF-16 code units.
 pub const OCCURRENCE_KEY_UNIT_LIMIT: usize = 256;
@@ -92,11 +92,14 @@ impl Serialize for DesignOccurrenceKey {
 
 impl DesignOccurrenceKey {
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        &self.0
     }
 
     pub fn identity_key(&self) -> cadmpeg_ir::ids::IdentityKey {
-        self.0.to_ascii_lowercase()
+        let lower = self.0.to_ascii_lowercase();
+        let encoded = cadmpeg_ir::ids::IdentityKeyTail::percent_encode(&lower);
+        cadmpeg_ir::ids::IdentityKey::try_new(encoded.as_str())
+            .unwrap_or_else(|_| cadmpeg_ir::ids::IdentityKey::encode_key_text(&lower))
     }
 
     pub fn is_decimal_key(value: &str) -> bool {
@@ -118,8 +121,12 @@ impl DesignOccurrenceKey {
             return false;
         };
         value.len() <= OCCURRENCE_KEY_UNIT_LIMIT
-            && value.bytes().all(|byte| byte.is_ascii_graphic())
-            && ![first, footprint, element].contains(&"")
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+            && ![first, footprint, element]
+                .iter()
+                .any(|field| field.trim().is_empty())
     }
 }
 
@@ -137,22 +144,23 @@ fn try_identity_key(
 impl TryFrom<String> for DesignOccurrenceKey {
     type Error = String;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        try_identity_key(
-            value,
-            |value| {
-                Self::is_decimal_key(value)
-                    || Self::is_library_key(value)
-                    || crate::bytes::is_guid_relaxed(value)
-            },
-            "occurrence key must be a relaxed GUID, a positive decimal key or a library component key",
-        )
-        .map(Self)
+        if Self::is_decimal_key(&value)
+            || Self::is_library_key(&value)
+            || crate::bytes::is_guid_relaxed(&value)
+        {
+            Ok(Self(value))
+        } else {
+            Err(
+                "occurrence key must be a relaxed GUID, a positive decimal key or a library component key"
+                    .into(),
+            )
+        }
     }
 }
 
 impl From<DesignRelaxedGuidText> for DesignOccurrenceKey {
     fn from(value: DesignRelaxedGuidText) -> Self {
-        Self(value.0)
+        Self(value.0.into_string())
     }
 }
 

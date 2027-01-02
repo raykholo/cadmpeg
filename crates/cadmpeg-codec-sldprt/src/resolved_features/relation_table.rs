@@ -30,6 +30,7 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use crate::word::{is_class_token, short_class_index, tag_at, LONG_TAG_WORD};
+use cadmpeg_core::bytes::take_at;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::declaration::schema_one_declarations;
@@ -436,16 +437,12 @@ pub(crate) fn lane_tables(payload: &[u8]) -> Vec<SketchTable> {
             if count == 0 || count > MAX_ARRAY {
                 break;
             }
-            let Some(next_cursor) = cursor.checked_add(count) else {
+            let Some(records) = take_at(&markers, &mut cursor, count) else {
                 break;
             };
-            if next_cursor > markers.len() {
-                break;
-            }
-            let Some(last_record) = next_cursor.checked_sub(1) else {
+            let Some(last_record) = cursor.checked_sub(1) else {
                 break;
             };
-            let records = &markers[cursor..next_cursor];
             match array_kind(payload, records) {
                 Some(ArrayKind::Point) => {
                     sketches.push(SketchTable {
@@ -474,7 +471,6 @@ pub(crate) fn lane_tables(payload: &[u8]) -> Vec<SketchTable> {
                 }
             }
             chained = true;
-            cursor = next_cursor;
         }
         index = if chained {
             cursor
@@ -1040,6 +1036,7 @@ fn geometry_kind(entity: &SketchEntity) -> Option<ArrayKind> {
             Some(ArrayKind::Arc)
         }
         SketchGeometryDefinition::Ellipse { .. } => Some(ArrayKind::Ellipse),
+        SketchGeometryDefinition::Parabola { .. } => Some(ArrayKind::Parabola),
         SketchGeometryDefinition::Nurbs { .. } => Some(ArrayKind::Spline),
         SketchGeometryDefinition::Native { .. } => None,
     }
@@ -1534,8 +1531,10 @@ pub(super) fn project_relation_tables_with_cache(
                         sketch: bound.clone(),
                         class: dimension.class.clone(),
                         name: dimension.name.clone(),
+                        value: dimension.value,
                         measure: dimension.measure,
                         operands: operands.collect(),
+                        sides: dimension.sides,
                     })
                 });
                 let dimensions = dimensions.collect::<Vec<_>>();

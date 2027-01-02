@@ -4,11 +4,14 @@
 //! (ISO 10303-42 §6.4.37, `swept_area_solid` WR1).
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use cadmpeg_ir::design::regions::nesting::Nesting;
+use cadmpeg_ir::math::portable::Portable;
+use cadmpeg_ir::numeric::planar::rings::{loop_crosses_itself, loops_cross};
+use cadmpeg_ir::numeric::planar::segment::{loop_winding, on_circle, PlanarSegment};
 use std::f64::consts::TAU;
 
-use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::numeric::planar::polygon_area_twice;
-use cadmpeg_ir::scalar::UnitVector3;
+use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::scalar::{PositiveLength, UnitVector3};
 use cadmpeg_ir::transform::Turn;
 
 use super::super::geometry::{prefers_cartesian_trim, trim_selectors, GeometryData};
@@ -146,36 +149,38 @@ impl Profile {
             .iter()
             .map(|profile_loop| chord_polygon_2d(profile_loop, &frame))
             .collect();
-        let signed_areas: Vec<f64> = polygons.iter().map(|poly| signed_area_2d(poly)).collect();
+        let segments: Vec<Vec<PlanarSegment>> = self
+            .loops
+            .iter()
+            .map(|profile_loop| planar_segments(profile_loop, &frame))
+            .collect();
+        let signed_areas: Vec<f64> = segments
+            .iter()
+            .map(|segments| signed_area(segments))
+            .collect();
         let areas: Vec<f64> = signed_areas.iter().map(|area| area.abs()).collect();
-        let probes: Vec<[f64; 2]> = polygons
+        let probes: Vec<Point2> = polygons
             .iter()
             .zip(&signed_areas)
-            .map(|(poly, &area)| interior_point(poly, area > 0.0))
+            .map(|(poly, &area)| Point2::from(interior_point(poly, area > 0.0)))
             .collect();
-        let parents: Vec<Option<usize>> = (0..self.loops.len())
-            .map(|inner| {
-                (0..self.loops.len())
-                    .filter(|&outer| {
-                        outer != inner
-                            && areas[outer] > areas[inner]
-                            && point_in_polygon(probes[inner], &polygons[outer])
-                    })
-                    .min_by(|&left, &right| areas[left].total_cmp(&areas[right]))
-            })
-            .collect();
-        let mut groups = Vec::new();
+        let nesting = Nesting::new(self.loops.len(), |outer, inner| {
+            areas[outer] > areas[inner]
+                && loop_winding(probes[inner], segments[outer].iter().copied()) != 0
+        });
         for (index, &area) in signed_areas.iter().enumerate() {
-            let outer = nesting_depth(index, &parents).is_multiple_of(2);
-            if (area > 0.0) != outer {
+            if (area > 0.0) != nesting.around(index).len().is_multiple_of(2) {
                 self.loops[index] = reversed_loop(&self.loops[index]);
             }
-            if outer {
-                let mut group = vec![index];
-                group.extend((0..self.loops.len()).filter(|&child| parents[child] == Some(index)));
-                groups.push(group);
-            }
         }
+        let groups = nesting
+            .alternating()
+            .map(|(outer, holes)| {
+                std::iter::once(outer)
+                    .chain(holes.iter().copied())
+                    .collect()
+            })
+            .collect();
         (self, groups)
     }
 
@@ -362,37 +367,24 @@ fn interior_point(polygon: &[[f64; 2]], ccw: bool) -> [f64; 2] {
     }
 }
 
-fn point_in_polygon([px, py]: [f64; 2], polygon: &[[f64; 2]]) -> bool {
-    let mut inside = false;
-    let count = polygon.len();
-    for index in 0..count {
-        let [ax, ay] = polygon[index];
-        let next = index
-            .checked_add(1)
-            .and_then(|n| n.checked_rem(count))
-            .unwrap_or(0);
-        let [bx, by] = polygon[next];
-        if (ay > py) != (by > py) {
-            let crossing = ax + (py - ay) * (bx - ax) / (by - ay);
-            if px < crossing {
-                inside = !inside;
-            }
-        }
-    }
-    inside
+/// The lines and arcs of a loop in the axes of the profile plane.
+fn planar_segments(profile_loop: &[Segment], frame: &Frame) -> Vec<PlanarSegment> {
+    profile_loop
+        .iter()
+        .filter_map(|segment| planar_segment(segment, frame))
+        .collect()
 }
 
-fn nesting_depth(mut index: usize, parents: &[Option<usize>]) -> usize {
-    let mut depth: usize = 0;
-    while let Some(parent) = parents[index] {
-        depth = depth.checked_add(1).unwrap_or(depth);
-        index = parent;
-    }
-    depth
-}
-
-fn signed_area_2d(polygon: &[[f64; 2]]) -> f64 {
-    polygon_area_twice(polygon).map_or(0.0, cadmpeg_ir::scalar::FiniteReal::get)
+/// Twice the area that a closed loop bounds, positive where it runs
+/// counterclockwise.
+fn signed_area(segments: &[PlanarSegment]) -> f64 {
+    let Some(about) = segments.first().map(|segment| segment.ends().0) else {
+        return 0.0;
+    };
+    segments
+        .iter()
+        .map(|segment| segment.doubled_area(about))
+        .sum()
 }
 
 pub(super) const PROFILE_RELATIVE_RESOLUTION: f64 = 1.0e-7;
@@ -463,6 +455,11 @@ pub(super) fn read(
         loops.push(closed);
     }
     let normal = *axis.as_raw();
+    if boundaries_cross(&loops, origin.get(), normal, tolerance) {
+        return Err(format!(
+            "CURVE_BOUNDED_SURFACE #{surface} has a boundary that crosses itself or another"
+        ));
+    }
     Ok(ReadProfile {
         profile: Profile {
             origin: origin.get(),
@@ -470,6 +467,69 @@ pub(super) fn read(
             loops,
         },
         gap,
+    })
+}
+
+/// Whether a side of a loop on the plane through `origin` passes through
+/// another side of the same or another loop.
+fn boundaries_cross(
+    loops: &[ProfileLoop],
+    origin: Point3,
+    normal: Vector3,
+    tolerance: f64,
+) -> bool {
+    let Some(frame) = Frame::about(origin, normal) else {
+        return false;
+    };
+    let Some(loops) = loops
+        .iter()
+        .map(|profile_loop| {
+            profile_loop
+                .iter()
+                .map(|segment| planar_segment(segment, &frame))
+                .collect::<Option<Vec<_>>>()
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
+    loops.iter().enumerate().any(|(at, first)| {
+        loop_crosses_itself(first, tolerance)
+            || loops
+                .iter()
+                .skip(at)
+                .skip(1)
+                .any(|second| loops_cross(first, second, tolerance))
+    })
+}
+
+/// The side `segment` in the plane of `frame`.
+fn planar_segment(segment: &Segment, frame: &Frame) -> Option<PlanarSegment> {
+    let place = |point: Point3| {
+        let offset = point.vector_from(frame.origin);
+        Point2::new(offset.dot(frame.x), offset.dot(frame.y))
+    };
+    Some(match *segment {
+        Segment::Line { start, end } => PlanarSegment::Line {
+            start: place(start),
+            end: place(end),
+        },
+        Segment::Arc {
+            center,
+            normal,
+            radius,
+            start,
+            sweep,
+        } => {
+            let (center, start) = (place(center), place(start));
+            let start_angle = (start.v - center.v).portable_atan2(start.u - center.u);
+            PlanarSegment::Arc {
+                center,
+                radius: PositiveLength::new(radius)?,
+                start_angle,
+                end_angle: start_angle + sweep * normal.dot(frame.z).signum(),
+            }
+        }
     })
 }
 
@@ -735,8 +795,8 @@ struct Circle {
 
 impl Circle {
     fn point(&self, angle: f64) -> Point3 {
-        self.frame
-            .point(self.radius * angle.cos(), self.radius * angle.sin(), 0.0)
+        let at = on_circle(Point2::new(0.0, 0.0), self.radius, angle);
+        self.frame.point(at.u, at.v, 0.0)
     }
 
     /// The arc from parameter `from` turning by `turn`, negative clockwise.
@@ -882,9 +942,9 @@ fn trimmed_curve(
 mod tests {
     use super::*;
 
-    fn signed_area(profile_loop: &[Segment], normal: Vector3) -> f64 {
+    fn loop_area(profile_loop: &[Segment], normal: Vector3) -> f64 {
         let frame = Frame::about(Point3::new(0.0, 0.0, 0.0), normal).expect("unit normal");
-        signed_area_2d(&chord_polygon_2d(profile_loop, &frame))
+        signed_area(&planar_segments(profile_loop, &frame))
     }
 
     fn line(start: [f64; 3], end: [f64; 3]) -> Segment {
@@ -903,14 +963,40 @@ mod tests {
             line([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
         ];
         let normal = Vector3::new(0.0, 0.0, 1.0);
-        assert!(signed_area(&clockwise, normal) < 0.0);
+        assert!(loop_area(&clockwise, normal) < 0.0);
         let (profile, _) = Profile {
             origin: Point3::new(0.0, 0.0, 0.0),
             normal,
             loops: vec![clockwise],
         }
         .oriented_groups(normal);
-        assert!((signed_area(&profile.loops[0], normal) - 2.0).abs() < 1.0e-12);
+        assert!((loop_area(&profile.loops[0], normal) - 2.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn a_full_circle_is_the_outer_loop_of_a_hole_of_nearly_its_radius() {
+        let normal = Vector3::new(0.0, 0.0, 1.0);
+        let circle = vec![Segment::Arc {
+            center: Point3::new(0.0, 0.0, 0.0),
+            normal,
+            radius: 1.0,
+            start: Point3::new(1.0, 0.0, 0.0),
+            sweep: std::f64::consts::TAU,
+        }];
+        let corner = |index: u32| {
+            let angle = std::f64::consts::TAU * f64::from(index % 64) / 64.0;
+            [0.995 * angle.cos(), 0.995 * angle.sin(), 0.0]
+        };
+        let hole = (0..64)
+            .map(|index| line(corner(index), corner(index + 1)))
+            .collect();
+        let (_, groups) = Profile {
+            origin: Point3::new(0.0, 0.0, 0.0),
+            normal,
+            loops: vec![circle, hole],
+        }
+        .oriented_groups(normal);
+        assert_eq!(groups, [vec![0, 1]]);
     }
 
     #[test]
@@ -948,9 +1034,9 @@ mod tests {
         }
         .oriented_groups(normal);
         assert_eq!(groups, vec![vec![1, 0, 2]]);
-        assert!(signed_area(&profile.loops[1], normal) > 0.0);
-        assert!(signed_area(&profile.loops[0], normal) < 0.0);
-        assert!(signed_area(&profile.loops[2], normal) < 0.0);
+        assert!(loop_area(&profile.loops[1], normal) > 0.0);
+        assert!(loop_area(&profile.loops[0], normal) < 0.0);
+        assert!(loop_area(&profile.loops[2], normal) < 0.0);
 
         let (nested, groups) = Profile {
             origin: Point3::new(0.0, 0.0, 0.0),
@@ -959,9 +1045,9 @@ mod tests {
         }
         .oriented_groups(normal);
         assert_eq!(groups, vec![vec![0, 1], vec![2]]);
-        assert!(signed_area(&nested.loops[0], normal) > 0.0);
-        assert!(signed_area(&nested.loops[1], normal) < 0.0);
-        assert!(signed_area(&nested.loops[2], normal) > 0.0);
+        assert!(loop_area(&nested.loops[0], normal) > 0.0);
+        assert!(loop_area(&nested.loops[1], normal) < 0.0);
+        assert!(loop_area(&nested.loops[2], normal) > 0.0);
     }
 
     #[test]
@@ -994,8 +1080,8 @@ mod tests {
         }
         .oriented_groups(normal);
         assert_eq!(groups, vec![vec![0], vec![1]]);
-        assert!(signed_area(&profile.loops[0], normal) > 0.0);
-        assert!(signed_area(&profile.loops[1], normal) > 0.0);
+        assert!(loop_area(&profile.loops[0], normal) > 0.0);
+        assert!(loop_area(&profile.loops[1], normal) > 0.0);
     }
 
     #[test]
@@ -1020,8 +1106,8 @@ mod tests {
         }
         .oriented_groups(normal);
         assert_eq!(groups, vec![vec![0, 1]]);
-        assert!(signed_area(&nested.loops[0], normal) > 0.0);
-        assert!(signed_area(&nested.loops[1], normal) < 0.0);
+        assert!(loop_area(&nested.loops[0], normal) > 0.0);
+        assert!(loop_area(&nested.loops[1], normal) < 0.0);
 
         // Disjoint squares sharing edge x=2 (vertex [2, 0] touches both).
         let left = polygon(&[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]);
@@ -1033,8 +1119,8 @@ mod tests {
         }
         .oriented_groups(normal);
         assert_eq!(groups, vec![vec![0], vec![1]]);
-        assert!(signed_area(&disjoint.loops[0], normal) > 0.0);
-        assert!(signed_area(&disjoint.loops[1], normal) > 0.0);
+        assert!(loop_area(&disjoint.loops[0], normal) > 0.0);
+        assert!(loop_area(&disjoint.loops[1], normal) > 0.0);
     }
 
     #[test]

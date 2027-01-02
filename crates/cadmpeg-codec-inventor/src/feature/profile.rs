@@ -19,15 +19,16 @@ use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
 use cadmpeg_ir::geometry::SolvedCurveGeometry;
 use cadmpeg_ir::ids::IdentityKey;
 use cadmpeg_ir::math::point_grid::PointGrid;
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
-use cadmpeg_ir::numeric::planar::segment::{loop_winding, PlanarSegment};
-use cadmpeg_ir::scalar::DirectedParameterRange;
+use cadmpeg_ir::numeric::planar::segment::{self, loop_winding, PlanarSegment};
 use cadmpeg_ir::scalar::PositiveLength;
 use cadmpeg_ir::topology::owners::BodyOwners;
 use cadmpeg_ir::topology::EdgeCarrier;
 
-use super::maps::{BoundaryPiece, ProfileRead, RegionRead};
+use super::maps::{ProfileRead, RegionRead};
 use super::{PmDcEntityStyleLink, PmDcKernelEntityLink};
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 
 mod islands;
 mod membership;
@@ -442,7 +443,8 @@ pub(super) struct ProfileIndex<'a> {
     by_id: HashMap<&'a str, &'a ReadEntity>,
     incomplete_sketches: HashMap<(&'a str, u32), Vec<Option<LoopCurve>>>,
     non_curves: std::collections::HashSet<String>,
-    split_limit_hits: std::cell::Cell<usize>,
+    /// Charges the decode for a count of compared curve pairs.
+    pub(super) charge: Option<&'a dyn Fn(u64) -> bool>,
     split_refused_hits: std::cell::Cell<usize>,
 }
 
@@ -628,23 +630,13 @@ impl<'a> ProfileIndex<'a> {
                 .iter()
                 .map(|entity| (entity.id.as_str(), entity))
                 .collect(),
-            split_limit_hits: std::cell::Cell::new(0),
+            charge: None,
             split_refused_hits: std::cell::Cell::new(0),
         }
     }
 
     pub(in crate::feature) fn split_losses(&self) -> Vec<cadmpeg_ir::report::loss::LossNote> {
         let mut losses = Vec::new();
-        losses.extend(
-            crate::loss::InventorLossCode::FeatureProfileSplitLoopLimitReached.counted(
-                self.split_limit_hits.get(),
-                |count| {
-                    format!(
-                        "{count} composite profile region(s) exceeded the split-loop cap and stayed unsplit."
-                    )
-                },
-            ),
-        );
         losses.extend(
             crate::loss::InventorLossCode::FeatureProfileSplitRefused.counted(
                 self.split_refused_hits.get(),
@@ -762,7 +754,7 @@ impl<'a> ProfileIndex<'a> {
         {
             self.loop_regions(sketch, &rings, marks, material, incomplete)
         } else {
-            trimmed_regions(sketch, &rings, marks)
+            trimmed_regions(sketch, &rings, marks, material.then_some(self))
         }
     }
 
@@ -793,18 +785,8 @@ impl<'a> ProfileIndex<'a> {
         let [edge] = wire.edges.as_slice() else {
             return None;
         };
-        let name = edge.name?;
-        if name.naming_type != i64::from(link.entity_type) {
-            return None;
-        }
-        let id = self
-            .curves
-            .get(&(token, sketch_ordinal, name.associative_id))?
-            .as_deref()?;
-        let entity = self.by_id.get(id)?;
-        if entity.sketch != sketch.id || entity.is_construction() {
-            return None;
-        }
+        let name = Self::naming_id(link, edge)?;
+        let entity = self.sketch_curve(token, sketch_ordinal, sketch, name)?;
         let Some(PlanarCurve::Nurbs(curve)) = &entity.curve.planar else {
             return None;
         };
@@ -912,6 +894,30 @@ impl<'a> ProfileIndex<'a> {
         Self::remember_regions(&sketch.id, &regions, &table)
     }
 
+    /// The associative id that names the curve of `edge`, where the naming
+    /// is of the type that `link` states.
+    fn naming_id(link: &PmDcKernelEntityLink, edge: &ProfileEdge) -> Option<i64> {
+        let name = edge.name?;
+        (name.naming_type == i64::from(link.entity_type)).then_some(name.associative_id)
+    }
+
+    /// The curve of `sketch`, no construction curve, that has the associative
+    /// id `name`.
+    fn sketch_curve(
+        &self,
+        token: &str,
+        sketch_ordinal: u32,
+        sketch: &ReadSketch,
+        name: i64,
+    ) -> Option<&'a ReadEntity> {
+        let id = self
+            .curves
+            .get(&(token, sketch_ordinal, name))?
+            .as_deref()?;
+        let entity = *self.by_id.get(id)?;
+        (entity.sketch == sketch.id && !entity.is_construction()).then_some(entity)
+    }
+
     fn named_wire_edges<'b>(
         &self,
         token: &str,
@@ -922,19 +928,11 @@ impl<'a> ProfileIndex<'a> {
     ) -> Option<Vec<(&'a ReadEntity, &'b ProfileEdge)>> {
         let mut named = Vec::new();
         for edge in &wire.edges {
-            let name = edge.name?;
-            if name.naming_type != i64::from(link.entity_type) {
-                return None;
-            }
-            let id = self
-                .curves
-                .get(&(token, sketch_ordinal, name.associative_id))?
-                .as_deref()?;
-            let entity = *self.by_id.get(id)?;
-            if entity.sketch != sketch.id || entity.is_construction() {
-                return None;
-            }
-            named.push((entity, edge));
+            let name = Self::naming_id(link, edge)?;
+            named.push((
+                self.sketch_curve(token, sketch_ordinal, sketch, name)?,
+                edge,
+            ));
         }
         Some(named)
     }
@@ -1065,6 +1063,7 @@ fn trimmed_regions(
     sketch: &ReadSketch,
     rings: &[Vec<Piece<'_>>],
     marks: Option<&[RingMark]>,
+    material: Option<&ProfileIndex<'_>>,
 ) -> Option<ProfileRead> {
     let geometry = rings
         .iter()
@@ -1073,6 +1072,14 @@ fn trimmed_regions(
     let nesting = ring_nesting(&geometry)?;
     let inner = marks.map(|marks| inner_rings(&nesting, marks));
     let nested = nest_rings(&nesting, inner.as_deref())?;
+    if let Some(index) = material {
+        let used = rings
+            .iter()
+            .flatten()
+            .map(|piece| &piece.entity.id)
+            .collect();
+        index.refuse_covering_pieces(sketch, &geometry, &used, &nested)?;
+    }
     let pieces = |ring: &[Piece<'_>]| {
         ring.iter()
             .map(Piece::read_piece)
@@ -1199,7 +1206,7 @@ impl<'a> Piece<'a> {
                 let angle = |point: Point2| {
                     on_circle(point, center, radius)?;
                     let offset = f64::rem_euclid(
-                        (point.v - center.v).atan2(point.u - center.u) - start_angle,
+                        (point.v - center.v).portable_atan2(point.u - center.u) - start_angle,
                         TAU,
                     );
                     let offset = if offset > TAU - tolerance {
@@ -1225,7 +1232,7 @@ impl<'a> Piece<'a> {
                 on_circle(start, center, radius)?;
                 on_circle(end, center, radius)?;
                 let tolerance = EPS_PROFILE_WIRE_POINT_MM / radius.get();
-                let at = |point: Point2| (point.v - center.v).atan2(point.u - center.u);
+                let at = |point: Point2| (point.v - center.v).portable_atan2(point.u - center.u);
                 if distance(start, end) <= EPS_PROFILE_WIRE_POINT_MM {
                     ([0.0, TAU], true)
                 } else {
@@ -1286,12 +1293,8 @@ impl<'a> Piece<'a> {
         }
     }
 
-    fn read_piece(&self) -> Option<BoundaryPiece> {
-        Some(BoundaryPiece {
-            entity: self.entity.id.clone(),
-            parameter_range: DirectedParameterRange::new(self.range).ok()?,
-            reversed: self.reversed,
-        })
+    fn read_piece(&self) -> Option<TrimmedBoundaryUse> {
+        TrimmedBoundaryUse::try_new(self.entity.id.clone(), self.range, self.reversed)
     }
 
     fn point_at(&self, parameter: f64) -> Point2 {
@@ -1336,7 +1339,7 @@ fn on_circle(point: Point2, center: Point2, radius: PositiveLength) -> Option<()
 fn polar_point(curve: LoopCurve, angle: f64) -> Point2 {
     match curve {
         LoopCurve::Arc { center, radius, .. } | LoopCurve::Circle { center, radius } => {
-            polar(center, radius, angle)
+            segment::on_circle(center, radius.get(), angle)
         }
         LoopCurve::Line { start, .. } => start,
     }
@@ -1560,7 +1563,7 @@ impl LoopCurve {
 
     fn middle(self) -> Point2 {
         match self {
-            Self::Circle { center, radius } => polar(center, radius, 0.0),
+            Self::Circle { center, radius } => segment::on_circle(center, radius.get(), 0.0),
             _ => self.sample(0.5),
         }
     }
@@ -1576,8 +1579,8 @@ impl LoopCurve {
                 radius,
                 start_angle,
                 sweep,
-            } => polar(center, radius, sweep.mul_add(t, start_angle)),
-            Self::Circle { center, radius } => polar(center, radius, TAU * t),
+            } => segment::on_circle(center, radius.get(), sweep.mul_add(t, start_angle)),
+            Self::Circle { center, radius } => segment::on_circle(center, radius.get(), TAU * t),
         }
     }
 
@@ -1586,15 +1589,8 @@ impl LoopCurve {
     }
 }
 
-fn polar(center: Point2, radius: PositiveLength, angle: f64) -> Point2 {
-    Point2::new(
-        radius.get().mul_add(angle.cos(), center.u),
-        radius.get().mul_add(angle.sin(), center.v),
-    )
-}
-
 fn distance(left: Point2, right: Point2) -> f64 {
-    (left.u - right.u).hypot(left.v - right.v)
+    (left.u - right.u).portable_hypot(left.v - right.v)
 }
 
 fn encloses(curves: &[LoopCurve], point: Point2) -> bool {

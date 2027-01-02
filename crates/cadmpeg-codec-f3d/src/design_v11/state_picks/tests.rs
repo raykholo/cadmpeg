@@ -1768,7 +1768,7 @@ mod extrude_extents {
 
     #[test]
     fn scope_states_build_demand_driven_moves_single_use_intermediates_and_skips_empty() {
-        use super::super::{PosKey, ScopeMeta, ScopeStates};
+        use super::super::{ScopeMeta, ScopeStates};
 
         let scope_def = ProductDefinitionId::mint("f3d:doc:product-def#root").unwrap();
         let empty_scope_def = ProductDefinitionId::mint("f3d:doc:product-def#empty").unwrap();
@@ -1887,7 +1887,7 @@ mod extrude_extents {
         )
         .unwrap();
         assert_eq!(states.evaluations.len(), 1);
-        let key = (PosKey::of(&target_pos), None);
+        let key = (target_pos.clone(), None);
         let live_list = states.evaluations.get(&key).unwrap();
         assert_eq!(live_list.len(), 1);
         let live_faces: BTreeSet<&str> = live_list[0]
@@ -1919,6 +1919,7 @@ mod other_stream_body;
 mod paged_bits;
 mod pattern_edge_source;
 mod point_limits;
+mod rolled_back_target;
 mod sketch_derivation_candidates;
 mod surface_extend_tail;
 mod sweep_path;

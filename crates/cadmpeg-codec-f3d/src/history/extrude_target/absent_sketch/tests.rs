@@ -45,9 +45,16 @@ const UNBOUNDED: i64 = 900;
 /// The axis of a face that is tipped by an eighth turn about the x axis.
 const TIPPED: usize = 3;
 
+/// The axis of a face that leans by more than the angular tolerance and stays
+/// level within the linear tolerance.
+const LEANING: usize = 4;
+
 fn unit(axis: usize) -> Vector3 {
     if axis == TIPPED {
         return Vector3::new(0.0, -FRAC_1_SQRT_2, FRAC_1_SQRT_2);
+    }
+    if axis == LEANING {
+        return Vector3::new(0.0, -2.0e-7, 1.0).unit().unwrap();
     }
     let mut parts = [0.0; 3];
     parts[axis] = 1.0;
@@ -218,8 +225,29 @@ fn rings(sizes: &[u64]) -> Vec<DesignProfileRegionGroup> {
         .collect();
     vec![DesignProfileRegionGroup {
         region,
-        further: Vec::new(),
+        ..DesignProfileRegionGroup::default()
     }]
+}
+
+/// The profile of `scope` in the plane of a face that it moves by `end`.
+pub(crate) fn moved_to(scope: &DesignParameterScope, end: f64) -> CapProfile {
+    let shown = Shown {
+        frame: frame(Vector3::new(0.0, 0.0, 1.0), 0.0).unwrap(),
+        regions: Vec::new(),
+        met: false,
+    };
+    CapProfile {
+        scope_id: scope.id.clone(),
+        feature: crate::record_ids::neutral_feature_id(scope),
+        profile: record(&shown).unwrap(),
+        source: Source::Moved {
+            is_turned: false,
+            target: FiniteReal::new(end),
+        },
+        foreign_asset: None,
+        assumed_kind: None,
+        from_cache: false,
+    }
 }
 
 struct Case {
@@ -233,6 +261,8 @@ struct Case {
     cached_faces: Option<usize>,
     is_foreign: bool,
     is_turned: bool,
+    /// The state after the step, and the state before it.
+    states: [i64; 2],
     /// The stored place of the component at the pick.
     place: Option<[[f64; 4]; 4]>,
 }
@@ -249,6 +279,7 @@ impl Case {
             cached_faces: None,
             is_foreign: false,
             is_turned: false,
+            states: [2, 1],
             place: None,
         }
     }
@@ -277,8 +308,8 @@ impl Case {
             &format!("{STREAM}:design-parameter-scope#{}", self.record),
             DesignFeatureKind::Extrude,
             self.record,
-            Some(2),
-            Some(1),
+            Some(self.states[0]),
+            Some(self.states[1]),
         );
         let DesignScopePayloadMut::Extrude(payload) = scope.payload_mut() else {
             panic!("an Extrude scope")
@@ -307,20 +338,30 @@ impl Case {
     }
 }
 
-/// The history of one step from `before` to `after`. A slot that both states
-/// hold with other loops has another record in each.
-fn step_history(before: &[Face], after: &[Face]) -> AsmHistory {
-    let state = |state_id: i64, faces: &[Face], other: &[Face]| {
+/// The history of the steps between `states`, in order. A slot that several
+/// states hold with other loops has one record for each form of its loops.
+fn step_history(states: &[&[Face]]) -> AsmHistory {
+    let state = |state_id: i64, faces: &[Face]| {
         let versions = faces
             .iter()
             .filter(|(slot, _, _, loops)| {
-                other
+                states
                     .iter()
+                    .flat_map(|other| other.iter())
                     .any(|(held, _, _, rings)| held == slot && rings != loops)
             })
-            .map(|(slot, ..)| AsmEntityVersion {
-                entity_ref: *slot,
-                record_ref: state_id * 1_000 + slot,
+            .map(|(slot, _, _, loops)| {
+                let first = (1..)
+                    .zip(states)
+                    .find(|(_, held)| {
+                        held.iter()
+                            .any(|(other, _, _, rings)| other == slot && rings == loops)
+                    })
+                    .map_or(state_id, |(first, _)| first);
+                AsmEntityVersion {
+                    entity_ref: *slot,
+                    record_ref: first * 1_000 + slot,
+                }
             })
             .collect();
         (
@@ -333,17 +374,20 @@ fn step_history(before: &[Face], after: &[Face]) -> AsmHistory {
             versions,
         )
     };
-    history(
-        "synthetic:test:history".into(),
-        0,
-        None,
-        false,
-        vec![state(2, after, before), state(1, before, after)],
-    )
+    let mut held = (1..)
+        .zip(states)
+        .map(|(id, &faces)| state(id, faces))
+        .collect::<Vec<_>>();
+    held.reverse();
+    history("synthetic:test:history".into(), 0, None, false, held)
 }
 
 fn read_all(cases: &[Case], before: &[Face], after: &[Face]) -> Vec<CapProfile> {
-    let history = step_history(before, after);
+    read_states(cases, &[before, after])
+}
+
+fn read_states(cases: &[Case], states: &[&[Face]]) -> Vec<CapProfile> {
+    let history = step_history(states);
     let scopes = cases.iter().map(Case::scope).collect::<Vec<_>>();
     let extrusions = cases
         .iter()
@@ -582,9 +626,150 @@ fn notched() -> Vec<Face> {
 }
 
 #[test]
-fn a_floor_that_is_open_at_a_side_shows_no_profile() {
+fn an_open_floor_shows_the_profile_of_an_absent_sketch() {
     let before = block(10, [0, 9], [0, 9], [0, 9]);
-    assert!(one(Case::new(Cut, -4.0, &[4]), &before, &notched()).is_none());
+    let read = one(Case::new(Cut, -4.0, &[4]), &before, &notched()).unwrap();
+    assert_eq!(
+        corners(&read),
+        (9.0, vec![vec![rectangle([2.0, 5.0], [0.0, 3.0])]])
+    );
+    assert!(matches!(read.source, Source::Floors { is_turned: false }));
+    assert!(one(Case::new(Cut, -4.0, &[4, 4]), &before, &notched()).is_none());
+}
+
+/// A hole of the floor at a post of the body is a hole of the profile. The post
+/// stands on the top of the block before the Cut, and on the floor after it.
+#[test]
+fn a_floor_around_a_post_of_the_body_has_a_hole() {
+    let post = ([3, 4], [1, 2]);
+    let mut before = block(10, [0, 9], [0, 9], [0, 9]);
+    before[5].3.push(flat(post.0, post.1, 9));
+    before.extend(walls(60, post.0, post.1, [9, 12], true));
+    before.push((64, 2, true, vec![flat(post.0, post.1, 12)]));
+    let mut after = notched();
+    after.last_mut().unwrap().3.push(flat(post.0, post.1, 5));
+    after.extend(walls(60, post.0, post.1, [5, 12], true));
+    after.push((64, 2, true, vec![flat(post.0, post.1, 12)]));
+    let read = one(Case::new(Cut, -4.0, &[7, 4]), &before, &after).unwrap();
+    let loops = vec![
+        rectangle([2.0, 5.0], [0.0, 3.0]),
+        rectangle([3.0, 4.0], [1.0, 2.0]),
+    ];
+    assert_eq!(corners(&read), (9.0, vec![loops]));
+    assert!(one(Case::new(Cut, -4.0, &[7]), &before, &after).is_none());
+}
+
+/// The block with a pocket whose floor lies at `height` in the slot `floor`.
+fn floored(floor: i64, height: i32) -> Vec<Face> {
+    let mut faces = pocketed(height);
+    faces.last_mut().unwrap().0 = floor;
+    faces
+}
+
+#[test]
+fn a_face_that_a_step_moves_as_a_whole_shows_the_profile() {
+    let (low, high) = (floored(50, 5), floored(51, 7));
+    let region = || vec![vec![rectangle([2.0, 5.0], [2.0, 5.0])]];
+    for (operation, length, is_turned, before, after, plane) in [
+        (Join, 2.0, false, &low, &high, 5.0),
+        (Join, -2.0, true, &low, &high, 7.0),
+        (Cut, 2.0, true, &high, &low, 5.0),
+    ] {
+        let case = |operation, length, loops: &[u64]| Case {
+            is_turned,
+            ..Case::new(operation, length, loops)
+        };
+        let read = one(case(operation, length, &[4]), before, after).unwrap();
+        assert_eq!(corners(&read), (plane, region()), "{operation:?} {length}");
+        let Source::Moved {
+            is_turned: held,
+            target: None,
+        } = read.source
+        else {
+            panic!("a moved face: {operation:?} {length}")
+        };
+        assert_eq!(held, is_turned);
+        assert_eq!(
+            read.loss().code,
+            F3dLossCode::FeatureExtrudeProfileCapAssumed.kind()
+        );
+        for refused in [
+            case(operation, length * 2.0, &[4]),
+            case(operation, length, &[4, 4]),
+            case(NewBody, length, &[4]),
+        ] {
+            assert!(one(refused, before, after).is_none());
+        }
+        assert!(one(case(operation, length, &[4]), after, before)
+            .is_none_or(|read| !matches!(read.source, Source::Moved { .. })));
+    }
+}
+
+#[test]
+fn an_extrude_to_a_target_starts_at_the_face_that_it_moves() {
+    let (low, high) = (floored(50, 5), floored(51, 7));
+    let target = || TravelEnd::Faces {
+        group: "target".to_owned(),
+        offset: None,
+    };
+    for (operation, reversed, before, after, plane) in [
+        (Join, false, &low, &high, 5.0),
+        (Cut, true, &high, &low, 7.0),
+    ] {
+        let case = |reversed, start| Case {
+            operation,
+            start,
+            ..Case::through(target(), reversed, &[4])
+        };
+        let read = one(case(reversed, TravelStart::ProfilePlane), before, after).unwrap();
+        assert!((read.profile.origin.z - plane).abs() < 1e-9);
+        let end = if reversed { -2.0 } else { 2.0 };
+        assert!((read.moved_end().unwrap().get() - end).abs() < 1e-9);
+        let read = one(case(reversed, TravelStart::Offset(1.0)), before, after).unwrap();
+        assert!((read.profile.origin.z - (plane - 1.0)).abs() < 1e-9);
+        assert!((read.moved_end().unwrap().get() - (end + 1.0)).abs() < 1e-9);
+        assert!(one(case(!reversed, TravelStart::ProfilePlane), before, after).is_none());
+    }
+}
+
+/// A target can lean by less than the linear tolerance over the face.
+#[test]
+fn a_moved_face_can_end_at_a_target_that_leans_a_little() {
+    let low = floored(50, 5);
+    let target = TravelEnd::Faces {
+        group: "target".to_owned(),
+        offset: None,
+    };
+    for (axis, is_read) in [(2, true), (LEANING, true), (TIPPED, false)] {
+        let mut high = floored(51, 7);
+        high.last_mut().unwrap().1 = axis;
+        let case = Case {
+            operation: Join,
+            ..Case::through(target.clone(), false, &[4])
+        };
+        let read = one(case, &low, &high);
+        assert_eq!(read.is_some(), is_read, "{axis}");
+        if let Some(read) = read {
+            let region = rectangle([2.0, 5.0], [2.0, 5.0]);
+            assert_eq!(corners(&read), (5.0, vec![vec![region]]));
+        }
+    }
+}
+
+/// Another change of the step, or another outline, is no moved face.
+#[test]
+fn a_face_with_another_outline_or_another_change_shows_no_profile() {
+    let join = || Case::new(Join, 2.0, &[4]);
+    let low = floored(50, 5);
+    assert!(one(join(), &low, &floored(51, 7)).is_some());
+
+    let mut narrow = floored(51, 7);
+    narrow.last_mut().unwrap().3 = vec![flat([2, 4], [2, 5], 7)];
+    assert!(one(join(), &low, &narrow).is_none());
+
+    let mut more = floored(51, 7);
+    more.extend(block(70, [20, 22], [0, 3], [6, 9]));
+    assert!(one(join(), &low, &more).is_none());
 }
 
 /// A Cut of one lost face.
@@ -678,8 +863,10 @@ fn the_floor_of_a_cut_gives_the_normal_of_a_turned_component() {
         let read = one(turned(cached_cut(-4.0)), &before, &after).unwrap();
         assert_eq!(corners(&read), (9.0, vec![vec![region]]));
         assert!(read.loss().message.contains("turn the component"));
-        let stored = turned(Case::new(Cut, -4.0, &[4]));
-        assert!(one(stored, &before, &after).is_none());
+        let stored = one(turned(Case::new(Cut, -4.0, &[4])), &before, &after).unwrap();
+        assert_eq!(stored.profile, read.profile);
+        assert!(matches!(stored.source, Source::Floors { is_turned: true }));
+        assert_ne!(stored.loss().message, read.loss().message);
     }
     let body = block(10, [1, 5], [2, 4], [3, 9]);
     let made = Case {
@@ -815,10 +1002,15 @@ fn a_join_to_a_wall_of_the_body_shows_the_profile_of_a_lost_face() {
         assert!(matches!(read.source, Source::BoundedEnd));
         assert!(read.loss().message.contains("farther into the body"));
     }
-    for length in [2.0, -3.0] {
-        assert!(one(cached_join(length), &before, &after).is_none());
+    assert!(one(cached_join(2.0), &before, &after).is_none());
+    for (case, plane) in [
+        (cached_join(-3.0), 6.0),
+        (Case::new(Join, 3.0, &[4, 4]), 3.0),
+    ] {
+        let read = one(case, &before, &after).unwrap();
+        assert!((read.profile.origin.z - plane).abs() < 1e-9);
+        assert!(matches!(read.source, Source::Moved { .. }));
     }
-    assert!(one(Case::new(Join, 3.0, &[4, 4]), &before, &after).is_none());
     let turned = Case {
         is_turned: true,
         ..cached_join(3.0)
@@ -1146,6 +1338,66 @@ fn equal_rings_of_one_sketch_share_one_profile() {
     let mut other = taker(-4.0);
     other.groups[0].region[0].entries[2].entry_fields = [0, 1, 2];
     assert_eq!(read_all(&[cut(), other], &before, &after).len(), 1);
+}
+
+/// One step moves the floor of the pocket, and the next one, of another
+/// Extrude, changes nothing.
+#[test]
+fn a_step_without_a_change_takes_the_profile_of_the_same_pieces() {
+    let target = || TravelEnd::Faces {
+        group: "target".to_owned(),
+        offset: None,
+    };
+    let (low, high) = (floored(50, 5), floored(51, 7));
+    let still = || {
+        let mut case = Case {
+            record: 11,
+            states: [3, 2],
+            is_turned: true,
+            ..Case::through(target(), true, &[4])
+        };
+        case.groups[0].region[0].entries.rotate_left(1);
+        case.groups[0].region[0].entries.swap(0, 1);
+        case
+    };
+    let taker = |is_turned| Case {
+        is_turned,
+        ..Case::new(Join, 2.0, &[4])
+    };
+    let states: [&[Face]; 3] = [&low, &high, &high];
+    let read = read_states(&[taker(true), still()], &states);
+    let [own, shared] = &read[..] else {
+        panic!("two profiles")
+    };
+    assert_eq!(own.profile, shared.profile);
+    assert!(matches!(
+        &shared.source,
+        Source::SamePieces { twin, is_turned: true } if *twin == own.feature
+    ));
+    assert!(shared.moved_end().is_none());
+
+    let mut other = still();
+    other.groups[0].region[0].entries[0].entry_fields = [0, 1, 2];
+    assert_eq!(read_states(&[taker(true), other], &states).len(), 1);
+    assert_eq!(read_states(&[taker(false), still()], &states).len(), 1);
+    let blind = Case {
+        through: None,
+        length: -2.0,
+        ..still()
+    };
+    assert_eq!(read_states(&[taker(true), blind], &states).len(), 1);
+
+    let to_target = Case {
+        is_turned: true,
+        operation: Join,
+        ..Case::through(target(), false, &[4])
+    };
+    assert_eq!(read_states(&[to_target, still()], &states).len(), 1);
+
+    let mut more = floored(51, 7);
+    more.extend(block(70, [20, 22], [0, 3], [6, 9]));
+    let states: [&[Face]; 3] = [&low, &high, &more];
+    assert_eq!(read_states(&[taker(true), still()], &states).len(), 1);
 }
 
 #[test]

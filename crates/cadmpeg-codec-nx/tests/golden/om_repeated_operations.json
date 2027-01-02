@@ -1857,12 +1857,24 @@
           "code": {
             "kind": "namespaced",
             "value": {
+              "code": "history.operation-order-assumed",
+              "kind": "feature_history_retained",
+              "namespace": "nx"
+            }
+          },
+          "message": "The links between the 12 operation(s) of 1 NX feature history section(s) do not give their order. The decoder assumes the reverse of the order in the file.",
+          "severity": "warning"
+        },
+        {
+          "code": {
+            "kind": "namespaced",
+            "value": {
               "code": "feature.suppression-unresolved",
               "kind": "feature_history_retained",
               "namespace": "nx"
             }
           },
-          "message": "The decoder reads no suppression state of the 12 NX feature operation(s).",
+          "message": "The decoder does not know whether 12 NX feature operation(s) are suppressed. They have a record that does not fit a known form (12).",
           "severity": "warning"
         },
         {

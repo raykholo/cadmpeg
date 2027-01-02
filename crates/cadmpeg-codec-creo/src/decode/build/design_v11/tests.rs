@@ -670,6 +670,39 @@ fn only_an_assumed_hole_sense_charges_the_direction_note() {
 }
 
 #[test]
+fn only_an_unread_hole_start_charges_the_start_note() {
+    use crate::decode::operation::{Faces, Hole, HoleExtent, HoleForm};
+    for (entry, notes) in [
+        (None, 0),
+        (
+            Some(Faces::Native("creo:visibgeom:surface#7".to_owned())),
+            0,
+        ),
+        (Some(Faces::Unread), 1),
+    ] {
+        let hole = Operation::Hole(Hole {
+            entry,
+            placements: Vec::new(),
+            direction_from_axis: false,
+            form: HoleForm::Simple,
+            diameter: None,
+            depth: None,
+            flat_bottom: false,
+            extent: HoleExtent::Stored,
+        });
+        let (_, losses) = project_model(vec![record(42, hole)], vec![]);
+        assert_eq!(
+            losses
+                .iter()
+                .filter(|loss| loss.code
+                    == crate::loss::CreoLossCode::FeatureHoleStartOperandsUnread.kind())
+                .count(),
+            notes
+        );
+    }
+}
+
+#[test]
 fn hole_depth_and_section_losses_follow_only_the_operands_used() {
     use crate::decode::operation::{Hole, HoleExtent, HoleForm};
     use crate::loss::CreoLossCode;

@@ -883,7 +883,7 @@ impl WalkedSketch {
 }
 
 /// A dimension of a sketch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkedDimension {
     /// Where the object starts and ends.
     pub(crate) at: usize,
@@ -891,13 +891,24 @@ pub(crate) struct WalkedDimension {
     pub(crate) class: String,
     /// The name of its parameter.
     pub(crate) name: String,
+    /// The value of its parameter, in metres or in radians.
+    pub(crate) value: Option<f64>,
     /// The relation code of what the parameter measures.
     pub(crate) measure: Option<u32>,
     /// Whether the sketch applies the dimension.
     pub(crate) applied: bool,
     /// The class of each operand handle and the slot that it names.
     pub(crate) operands: Vec<(String, Option<u16>)>,
+    /// For a distance between two operands, the number of the side of each at which an arc is
+    /// measured.
+    pub(crate) sides: Option<[u16; 2]>,
 }
+
+/// The numbers of the sides of an arc that a distance can be measured at.
+const SIDES: std::ops::RangeInclusive<u16> = 1..=3;
+
+/// How the class of each handle of a sketch entity ends.
+const HANDLE_SUFFIX: &str = "Handle";
 
 /// An offset dimension of a sketch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1484,6 +1495,8 @@ pub(crate) enum RadiusForm {
     Distance,
     /// The radius at a vertex (`moVertDim_c`).
     Vertex,
+    /// The radius at a point between the ends of an edge (`pointRadiusObject_c`).
+    Between,
 }
 
 /// The size that an object of a fillet gives to one edge or at one vertex.
@@ -1576,6 +1589,8 @@ pub(crate) struct Reader<'b> {
     /// The file's `swVersion`.
     pub(crate) ver: Option<u32>,
     pub(crate) compact_base_body: bool,
+    /// Where the operands of the dimension read last end.
+    pub(crate) operands_end: Option<usize>,
     pub(crate) st: super::rules::State,
     pub(crate) parameters: Vec<ParameterRecord>,
     pub(crate) mates: Vec<V>,
@@ -1904,6 +1919,7 @@ snapshot_fields! {
         counter: u32,
         ver: Option<u32>,
         compact_base_body: bool,
+        operands_end: Option<usize>,
         favflag: Option<usize>,
         depth: usize,
         handle_value: Option<f64>,
@@ -2054,6 +2070,7 @@ impl<'b> Reader<'b> {
             trace: Vec::new(),
             ver,
             compact_base_body: false,
+            operands_end: None,
             st: super::rules::State::default(),
             parameters: Vec::new(),
             mates: Vec::new(),
@@ -3138,6 +3155,7 @@ impl<'b> Reader<'b> {
             || &*class == GROUP_CLASS
             || &*class == crate::sheet_classes::HEM_EDGE_CLASS
             || class.ends_with(WRAPPER_SUFFIX)
+            || class.ends_with(HANDLE_SUFFIX)
         {
             self.ends.insert(at, self.p);
         }
@@ -3491,10 +3509,35 @@ impl<'b> Reader<'b> {
             end: self.p,
             class: class.to_owned(),
             name: name.clone(),
+            value: parameter.get("value").as_f64(),
             measure: word("measure"),
             applied: applied(parameter),
+            sides: self.dimension_sides(start).filter(|_| operands.len() == 2),
             operands,
         })
+    }
+
+    /// Keep that the operands of the dimension being read end at the position.
+    pub(crate) fn note_operands_end(&mut self) {
+        self.operands_end = Some(self.p);
+    }
+
+    /// Where the operands of the dimension that starts at `start` end, where `len` bytes of the
+    /// dimension follow them.
+    fn after_operands(&self, start: usize, len: usize) -> Option<usize> {
+        let after = self.operands_end.filter(|after| *after >= start)?;
+        (after.checked_add(len)? <= self.p).then_some(after)
+    }
+
+    /// The two words after the operands of the dimension that starts at `start`.
+    fn dimension_sides(&self, start: usize) -> Option<[u16; 2]> {
+        const WORDS_LEN: usize = 3 * size_of::<u16>();
+        let first = self.after_operands(start, WORDS_LEN)?;
+        let second = first.checked_add(size_of::<u16>())?;
+        let third = second.checked_add(size_of::<u16>())?;
+        let word = |at| self.pu16(at).ok().filter(|word| SIDES.contains(word));
+        let sides = [word(first)?, word(second)?];
+        word(third).map(|_| sides)
     }
 
     /// Keep where the open object, the profile feature `name`, starts.
@@ -3549,10 +3592,11 @@ impl<'b> Reader<'b> {
         let read = self.trace.iter().rev();
         let inside = read.take_while(|object| object.at > at);
         let length = sole(inside.filter(|object| &*object.class == "moLengthParameter_c"));
-        let Some(name) = length
+        let name = length
             .and_then(|object| self.names.get(&object.at))
-            .cloned()
-        else {
+            .cloned();
+        // A radius between the ends counts without its name too: the ends alone do not state the fillet.
+        let Some(name) = name.or_else(|| (form == RadiusForm::Between).then(String::new)) else {
             return;
         };
         let edge = self

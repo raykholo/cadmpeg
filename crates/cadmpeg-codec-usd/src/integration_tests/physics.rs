@@ -14,9 +14,11 @@ use cadmpeg_ir::scalar::{Angle, Length};
 use crate::test_support::{decode, encode, solver_value};
 
 mod articulations;
+mod chain_couplings;
 mod chains;
 mod couplings;
 mod joint_frames;
+mod mimics;
 mod scopes;
 mod unread;
 
@@ -1128,6 +1130,8 @@ fn cylindrical_joint_limits_round_trip() {
         }
     }
     let mut ir = decode(LAYER).ir().clone();
+    // Outside an articulation, a cylindrical joint stays one `PhysicsJoint`.
+    ir.model.articulations.clear();
     let angle = |value: f64| Angle::new(value).unwrap();
     let length = |value: f64| Length::new(value).unwrap();
     joint_feature(&mut ir, "/A/Hinge").kind = JointKind::Motion {

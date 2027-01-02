@@ -190,7 +190,7 @@ where
         let record = self.records.get(support)?;
         let bytes = payload(self.bytes, record)?;
         match (record.family(), record.class()) {
-            (Family::A, 0x34) => self.tensor(ir, record, carriers),
+            (Family::A | Family::B, 0x34) => self.tensor(ir, record, carriers),
             (Family::B, 0x2e | 0x37 | 0x38 | 0x3b) => {
                 let resolve = |reference| self.records.get((self.resolve)(support, reference)?);
                 let prev_contiguous = |reference| {
@@ -424,7 +424,7 @@ where
                         distance,
                     )?));
                 }
-                if base.family() != Family::A || base.class() != 0x34 {
+                if !matches!(base.family(), Family::A | Family::B) || base.class() != 0x34 {
                     return None;
                 }
                 let surface = self.tensor_geometry(ir, base, carriers)?;
@@ -1816,11 +1816,67 @@ impl DecodedFace<'_> {
         Some(patch)
     }
 
+    /// Leave projection room at a displaced trim without extrapolating
+    /// the native rolling rail or shrinking a previously extended span.
+    pub(super) fn extended_corner_surface(&self, patch: &Patch) -> Option<SolvedSurfaceGeometry> {
+        let SolvedSurfaceGeometry::Nurbs(s) = &patch.surface else {
+            return None;
+        };
+        let [bounds, _] = self.carrier.bounds()?;
+        let u = [*s.u_knots().first()?, *s.u_knots().last()?];
+        let v = [*s.v_knots().first()?, *s.v_knots().last()?];
+        let margin = cadmpeg_ir::units::COINCIDENCE_TOLERANCE;
+        let expanded = [
+            (u[0] - margin).max(bounds[0]).min(u[0]),
+            (u[1] + margin).min(bounds[1]).max(u[1]),
+        ];
+        if expanded == u {
+            return None;
+        }
+        let surface = self.carrier.solved([expanded, v])?;
+        patch
+            .sides
+            .iter()
+            .all(|side| edge_alignment::fits_surface(side, &surface))
+            .then_some(surface)
+    }
+
     pub(super) fn recover_from_shell_edges(
         &self,
         edges: &BTreeMap<usize, &Use>,
         refusal: &mut crate::nurbs::LaneRefusals,
     ) -> Option<Patch> {
+        if matches!(self.carrier, Carrier::Sphere(_))
+            && self.inner.is_empty()
+            && self.outer.trims.len() == 3
+            && self.trims().any(|trim| {
+                trim.sphere_circle
+                    .is_some_and(|circle| circle.equator_reflected)
+            })
+        {
+            let mut sites = BTreeMap::new();
+            for trim in self.trims().filter(|trim| trim.pcurve.is_line()) {
+                let [a, b] = trim.range.map(|t| trim.uv(t));
+                if (a?[0] - b?[0]).abs() > UV_JOIN {
+                    return None;
+                }
+                let edge = edges.get(&trim.edge)?;
+                for &(id, pt) in &edge.vertices {
+                    if !trim.vertices.contains(&id)
+                        || sites
+                            .insert(id, pt)
+                            .is_some_and(|q| q.distance(pt) > GAP_MM)
+                    {
+                        return None;
+                    }
+                }
+            }
+            if sites.len() == 3 {
+                let mut patch = self.patch(Some(&sites))?;
+                patch.priority = super::sheet_group::VERTEX_RETRY_PRIORITY;
+                return Some(patch);
+            }
+        }
         shell_edges::recover(self, edges, refusal)
     }
 
@@ -1910,7 +1966,7 @@ impl DecodedFace<'_> {
 }
 
 fn clamp_chart(carrier: &Carrier<'_>, [u, v]: [f64; 2]) -> Option<[f64; 2]> {
-    let [[lo, hi], [v_lo, v_hi]] = carrier.bounds()?;
+    let [[lo, hi], [v_lo, v_hi]] = carrier.domain_bounds()?;
     let [v_lo, v_hi] = if matches!(carrier, Carrier::Cylinder(_)) {
         [f64::NEG_INFINITY, f64::INFINITY]
     } else {
@@ -2073,7 +2129,14 @@ impl LineTrim {
         let bounds = match carrier {
             _ if fields.iter().all(Option::is_some) => None,
             Carrier::Cylinder(_) => carrier.bounds(),
-            Carrier::Plane(plane) if matches!(fields, [_, None, None]) => plane.bounds,
+            // Limits that give the line no length when each omitted one reads
+            // as zero are the limits of the plane.
+            Carrier::Plane(plane)
+                if matches!(fields, [_, None, None])
+                    || fields[1].unwrap_or(0.0) == fields[2].unwrap_or(0.0) =>
+            {
+                plane.bounds
+            }
             _ => None,
         };
         let elided = bounds.map_or([0.0; 3], |bounds| {
@@ -2102,7 +2165,9 @@ impl LineTrim {
                 && zero_is_inside)
                 .then(|| ends(0.0)),
             axial: false,
-            limits_from_carrier: bounds.is_some() && matches!(fields, [Some(_), None, None]),
+            limits_from_carrier: bounds.is_some()
+                && (matches!(fields, [Some(_), None, None])
+                    || fields[1].is_some() != fields[2].is_some()),
             sign_assumed: false,
         })
     }
@@ -2421,7 +2486,9 @@ fn extend_sphere_circles(trims: &mut [Trim], [lo, hi]: [f64; 2]) {
                 return None;
             }
             let [a, b] = [trim.uv(trim.range[0])?, trim.uv(trim.range[1])?];
-            ((a[0] - b[0]).abs() <= UV_JOIN && a[0] >= lo && a[0] <= hi).then_some(a[0])
+            ((a[0] - b[0]).abs() <= UV_JOIN
+                && (lo - CHART_SLACK..=hi + CHART_SLACK).contains(&a[0]))
+            .then_some(a[0])
         })
         .collect::<Vec<_>>();
     let count = trims.len();

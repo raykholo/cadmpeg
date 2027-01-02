@@ -78,8 +78,8 @@ mod witness;
 mod bbox;
 
 pub use budget::{
-    WorkProfile, MAX_MEASURE_PASS_WORK_PER_ITEM, MAX_MEASURE_PASS_WORK_PER_ITEM_SERVICE,
-    MEASURE_PASS_WORK_FLOOR,
+    WorkProfile, MAX_FACE_MEASURE_WORK, MAX_MEASURE_PASS_WORK_PER_ITEM,
+    MAX_MEASURE_PASS_WORK_PER_ITEM_SERVICE, MEASURE_PASS_WORK_FLOOR,
 };
 
 pub(crate) const MIN_PARALLEL_ITEMS: usize = 16;
@@ -105,6 +105,7 @@ pub use declared::{
     declared_findings, declared_findings_with_index, ComparisonResult, ComparisonValue,
     SignedDelta, ValidationComparison,
 };
+pub use report::UnavailableFaceCount;
 pub use select::{FaceFilter, RadiusRange, Selection, SurfaceKind};
 pub use session::{body_boxes, findings, MeasureError, MeasureInput, MeasureOptions, Measurer};
 pub use state::{state_body_boxes, state_document};

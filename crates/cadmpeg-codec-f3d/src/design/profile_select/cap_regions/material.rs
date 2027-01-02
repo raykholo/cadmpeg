@@ -41,6 +41,7 @@ use cadmpeg_f3d_native::history_records::{
 };
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
 use cadmpeg_ir::design::ids::SketchEntityId;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::numeric::planar::same_circle;
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
@@ -56,13 +57,14 @@ use crate::design::geometry::{atomic_regions_with, boundary_use_chords, ProfileG
 use crate::design::profile_select::ring_names::{Claim, Named, NamedSides, RingNames};
 use crate::design::profile_select::transition_check::OutlineEdits;
 use crate::design::profile_select::{ResolvedProfileSelection, ScopedExtrudeProfileResolution};
-use crate::design::profiles::{PlanarProfileRef, SketchProfileBoundaryUse};
+use crate::design::profiles::PlanarProfileRef;
 use crate::design::sketches::{Sketch, SketchEntity};
 use cadmpeg_f3d_native::history_records::body_index::CompleteBodyIndex;
 
 mod curved_wall;
 pub(in crate::design::profile_select) mod divided;
 mod half_cylinder;
+pub(in crate::design::profile_select) mod lone_regions;
 pub(in crate::design::profile_select) mod ring_areas;
 
 use curved_wall::{arc_chords, box_corners, surface_hull, Section};
@@ -911,6 +913,8 @@ struct Change {
     /// The faces that the step leaves as they were, when one body has a face
     /// that is not read.
     held: Option<FastSet<i64>>,
+    /// The faces that the step makes.
+    inserted: FastSet<i64>,
     /// The corners of the side walls that the step makes on new carriers.
     corners: Vec<Point2>,
 }
@@ -1011,6 +1015,7 @@ impl Change {
             after,
             adds,
             held,
+            inserted,
             corners,
         })
     }
@@ -1474,7 +1479,7 @@ struct Side<'a> {
 
 impl<'a> Side<'a> {
     fn of(
-        use_: &'a SketchProfileBoundaryUse,
+        use_: &'a TrimmedBoundaryUse,
         entities: &[SketchEntity],
         work: &ProfileGeometryWork,
         tolerance: f64,

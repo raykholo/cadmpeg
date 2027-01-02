@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use cadmpeg_ir::report::loss::LossNote;
 use serde::Serialize;
 
-use crate::reason::{Category, CaveatCode};
+use crate::reason::{Category, CaveatCode, UnavailableReason};
 use crate::select::SurfaceKind;
 use crate::value::{BoxValue, Point, Quantity, Range, Scalar, Sweep, Tensor, Unavailable};
 
@@ -1081,6 +1081,24 @@ accessors!(CaveatCount {
     faces: usize;
 });
 
+/// Unavailable face quantities of a body, per reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UnavailableFaceCount {
+    pub(crate) reason: UnavailableReason,
+    pub(crate) category: Category,
+    pub(crate) faces: usize,
+}
+
+accessors!(UnavailableFaceCount {
+    /// The unavailable reason.
+    reason: UnavailableReason;
+    /// The category of the reason.
+    category: Category;
+    /// The number of measured member faces with an unavailable quantity for
+    /// this reason.
+    faces: usize;
+});
+
 /// One body row.
 #[derive(Debug, Clone, Serialize)]
 pub struct BodyMeasures {
@@ -1119,6 +1137,8 @@ pub struct BodyMeasures {
     pub(crate) vertex_box: Option<Quantity<BoxValue>>,
     pub(crate) orientation: BodyOrientation,
     pub(crate) caveats: Vec<CaveatCount>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unavailable_faces: Vec<UnavailableFaceCount>,
     pub(crate) status: RowStatus,
 }
 
@@ -1175,6 +1195,8 @@ accessors!(BodyMeasures {
     orientation: BodyOrientation;
     /// Face caveats per code.
     caveats: Vec<CaveatCount>;
+    /// Unavailable face quantities per reason, sorted by reason.
+    unavailable_faces: Vec<UnavailableFaceCount>;
     /// Row status.
     status: RowStatus;
 });

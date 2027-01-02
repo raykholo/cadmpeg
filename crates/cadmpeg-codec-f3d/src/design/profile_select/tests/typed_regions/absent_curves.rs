@@ -9,7 +9,7 @@ use crate::design::profile_select::{
     bind_extrude_profile_selections, EntitySelectionPathResolution, ExtrudeBindInputs,
     SketchCurveSelectionResolution,
 };
-use crate::design::profiles::{PlanarProfileRef, ProfileRef, SketchProfileBoundaryUse};
+use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use crate::design::scope_histories::ScopeHistories;
 use crate::design::scope_members::Operands;
 use crate::loss::F3dLossCode;
@@ -22,6 +22,7 @@ use cadmpeg_f3d_native::records::feature::scope::{
 use cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandRole;
 use cadmpeg_f3d_native::records::topology::extrude_selection::DesignExtrudeSelectionGroupWire;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::scalar::{Angle, FinitePoint2, PositiveLength, UnitVector2};
 use std::collections::BTreeSet;
 use std::f64::consts::{PI, TAU};
@@ -1056,7 +1057,7 @@ fn a_line_from_a_hole_to_the_outline_of_its_part_bounds_no_area() {
         else {
             panic!("not one trimmed region");
         };
-        let names = |uses: &[SketchProfileBoundaryUse]| {
+        let names = |uses: &[TrimmedBoundaryUse]| {
             uses.iter()
                 .map(|use_| use_.entity.clone())
                 .collect::<BTreeSet<_>>()
@@ -1418,7 +1419,7 @@ fn a_ring_beside_an_ellipse_closes_without_its_lost_curve() {
     else {
         panic!("not one trimmed region");
     };
-    let curves = |ring: &[SketchProfileBoundaryUse]| {
+    let curves = |ring: &[TrimmedBoundaryUse]| {
         ring.iter()
             .map(|use_| use_.entity.clone())
             .collect::<BTreeSet<_>>()

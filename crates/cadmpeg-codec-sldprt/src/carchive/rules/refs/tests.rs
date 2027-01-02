@@ -60,10 +60,20 @@ const HOP: &str = "01 80 02 80 00*6";
 /// Reads a vertex reference of one hop, then `tail`, which stands in an edge reference of
 /// `edge_hops` hops. Returns where the vertex reference ends.
 fn vertex_end(version: u32, edge_hops: u32, tail: &str) -> Result<usize, Stop> {
+    held_vertex_end("moEdgeRef_c", version, edge_hops, tail)
+}
+
+/// [`vertex_end`] in a reference of class `outer` and of `hops` hops.
+fn held_vertex_end(
+    outer: &'static str,
+    version: u32,
+    hops: u32,
+    tail: &str,
+) -> Result<usize, Stop> {
     let mut bytes = Vec::new();
     push_fields(
         &mut bytes,
-        &format!("00*8 u32:{edge_hops} 00*24 03 80 ff*8 u32:1 00*26 {HOP} {tail}"),
+        &format!("00*8 u32:{hops} 00*24 03 80 ff*8 u32:1 00*26 {HOP} {tail}"),
     );
     let classes = HashMap::from([
         (1, "moSurfaceIdRep_c".into()),
@@ -71,7 +81,7 @@ fn vertex_end(version: u32, edge_hops: u32, tail: &str) -> Result<usize, Stop> {
         (3, "moVertexRef_c".into()),
     ]);
     read_with_classes(&bytes, classes, 9, Some(version), |reader| {
-        reader.open.push(("moEdgeRef_c".into(), 0));
+        reader.open.push((outer.into(), 0));
         reader.open.push(("moVertexRef_c".into(), 36));
         reader.p = 38;
         vertexref(reader).map(|_| reader.p)
@@ -94,6 +104,77 @@ fn a_vertex_ends_before_the_hops_that_its_edge_counts() {
     }
 }
 
+/// A word can stand in place of the first four zero bytes of that end.
+#[test]
+fn a_vertex_with_a_word_before_its_count_ends_before_the_hops_of_its_edge() {
+    let end = |outer, version, counted, word: u32, count: u32| {
+        let hops = format!("u32:{word} u32:{count} {HOP} {HOP} 00*4 07*8");
+        held_vertex_end(outer, version, counted, &hops)
+    };
+    for word in [1, 2, 3] {
+        assert_eq!(end("moEdgeRef_c", 9000, 2, word, 0), Ok(VERTEX_LEAD + 8));
+    }
+    for (version, counted, word, count) in [
+        (12_000, 2, 2, 0),
+        (9000, 0, 2, 0),
+        (9000, 2, 9, 0),
+        (9000, 2, 2, 7),
+    ] {
+        let end = end("moEdgeRef_c", version, counted, word, count);
+        assert!(
+            matches!(end, Err(Stop::Bad(_))),
+            "{version} {counted} {word} {count}"
+        );
+    }
+}
+
+/// The last hop that a face counts can be a null pointer.
+#[test]
+fn a_vertex_ends_before_the_hops_that_its_face_counts() {
+    let hops = format!("00*8 {HOP} {HOP} 00*2 00*8 07*8");
+    for counted in [2, 3] {
+        let end = held_vertex_end("moFaceRef_c", 9000, counted, &hops);
+        assert_eq!(end, Ok(VERTEX_LEAD + 8), "{counted}");
+    }
+    for (version, counted) in [(9000, 1), (9000, 4), (12_000, 3)] {
+        let end = held_vertex_end("moFaceRef_c", version, counted, &hops);
+        assert!(matches!(end, Err(Stop::Bad(_))), "{version} {counted}");
+    }
+    // Another number of zero bytes before those hops is not that end.
+    for lead in ["00*6", "00*10"] {
+        let hops = format!("{lead} {HOP} {HOP} 00*2 00*8 07*8");
+        let end = held_vertex_end("moFaceRef_c", 9000, 3, &hops);
+        assert!(matches!(end, Err(Stop::Bad(_))), "{lead}");
+    }
+}
+
+/// The face reads the hops that it counts after the vertex, then its trailer.
+#[test]
+fn a_face_reads_its_hops_after_the_vertex_in_its_header() {
+    const MARKER: &str = "7d c3 94 25 ad 49 b2 54";
+    let left = |counted: u32| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "03 80 00*8 u32:{counted} 00*8 {MARKER} {MARKER} 04 80 ff*8 u32:1 00*26 {HOP} \
+                 00*8 {HOP} {HOP} 00*2 00*12 07*8"
+            ),
+        );
+        let classes = HashMap::from([
+            (1, "moSurfaceIdRep_c".into()),
+            (2, "sgPGMSectionHandles_c".into()),
+            (3, "moFaceRef_c".into()),
+            (4, "moVertexRef_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(9000), |reader| {
+            reader.ptr(None).map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(3), Ok(8));
+    assert_ne!(left(4), Ok(8));
+}
+
 #[test]
 fn a_vertex_trailer_can_hold_the_word_4_before_its_point() {
     let point = "f64:1 f64:2 f64:3";
@@ -107,4 +188,38 @@ fn a_vertex_trailer_can_hold_the_word_4_before_its_point() {
     ] {
         assert!(matches!(vertex_end(17_000, 0, &tail), Err(Stop::Bad(_))));
     }
+}
+
+/// Below 10000 a vertex reference ends with four zero bytes and its point count `0`. The structure
+/// after it starts with u16 `0` and u32 `1`.
+#[test]
+fn a_vertex_before_version_10000_ends_after_four_zero_bytes_and_its_count() {
+    for next in ["00", "00*4 u32:1690 00*12", "00*3 03 80"] {
+        let tail = format!("00*4 u32:0 00 00 u32:1 {next}");
+        assert_eq!(vertex_end(9000, 0, &tail), Ok(VERTEX_LEAD + 8), "{next}");
+    }
+    // The later file has the eight-byte trailer before the count.
+    let tail = "00*8 u32:0 00 00 u32:1 00*4";
+    assert_eq!(vertex_end(10_000, 0, tail), Ok(VERTEX_LEAD + 12));
+    // More zero bytes after the count end where they did.
+    let tail = "00*18 u32:1690 00*12";
+    assert_eq!(vertex_end(9000, 0, tail), Ok(VERTEX_LEAD + 12));
+}
+
+/// A count of points that the stream cannot hold is a count of other bytes.
+#[test]
+fn a_vertex_point_count_past_the_end_is_refused() {
+    let point = "f64:1 f64:2 f64:3";
+    for (version, tail) in [
+        (10_000, "00*8 00 00 u32:1 00*32".to_owned()),
+        (9000, "00*8 00 00 u32:2 00*32".to_owned()),
+        (17_000, format!("00*8 u32:2 {point} 00*23")),
+    ] {
+        assert!(
+            matches!(vertex_end(version, 0, &tail), Err(Stop::Bad(_))),
+            "{version}"
+        );
+    }
+    let tail = format!("00*8 u32:2 {point} {point}");
+    assert_eq!(vertex_end(17_000, 0, &tail), Ok(VERTEX_LEAD + 12 + 48));
 }

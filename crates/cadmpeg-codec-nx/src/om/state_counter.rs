@@ -4,7 +4,8 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-use super::discriminators::OperationStateCounterKind;
+use std::num::NonZeroU8;
+
 use super::number_token::read_short;
 use super::state_index::{read_framed_row, NumberToken};
 
@@ -20,7 +21,7 @@ pub(super) fn read_counter_row(
     let mut width: usize = 0;
     let (offset, (kind, object, introduced, modified)) =
         read_framed_row(bytes, at, base, 0x05, 0x4e, |tail, cursor| {
-            let kind = OperationStateCounterKind::try_from(*tail.get(*cursor)?).ok()?;
+            let kind = NonZeroU8::new(*tail.get(*cursor)?)?;
             *cursor = cursor.checked_add(1)?;
             let object = NumberToken::read_at(tail, *cursor)?;
             *cursor = cursor.checked_add(object.raw().len())?;
@@ -95,7 +96,8 @@ pub(super) fn read_trailing_row_table<Row, const WINDOW: usize>(
 pub(crate) struct StateCounter<O = u64> {
     offset: O,
     object_offset: O,
-    kind: OperationStateCounterKind,
+    /// The number of the section that holds the object, from one.
+    kind: NonZeroU8,
     object: NumberToken,
     /// The number of the save that made the object.
     introduced: u16,
@@ -107,7 +109,7 @@ impl<O: Copy> StateCounter<O> {
     pub(crate) fn offset(self) -> O {
         self.offset
     }
-    pub(crate) fn kind(self) -> OperationStateCounterKind {
+    pub(crate) fn kind(self) -> NonZeroU8 {
         self.kind
     }
     pub(crate) fn object(self) -> NumberToken {
@@ -146,7 +148,7 @@ fn save_number_len(save: u16) -> u64 {
 impl StateCounter {
     pub(crate) fn new(
         offset: u64,
-        kind: OperationStateCounterKind,
+        kind: NonZeroU8,
         object: NumberToken,
         introduced: u16,
         modified: u16,
@@ -249,6 +251,20 @@ mod tests {
                 (18, 0x4e06, 0, 0x90)
             ]
         );
+    }
+
+    #[test]
+    fn the_counter_map_keeps_the_rows_to_every_section() {
+        let bytes = [
+            0x05, 0x01, 0x02, 0x01, 0x01, 0x4e, 0x05, 0x03, 0x03, 0x01, 0x01, 0x4e, 0x05, 0xff,
+            0x04, 0x01, 0x01, 0x4e, 0x05, 0x02, 0x05, 0x01, 0x01, 0x4e,
+        ];
+        let sections: Vec<u8> = crate::om::state_counter::StateCounterMap::read(&bytes, 0)
+            .expect("counter map")
+            .into_rows()
+            .map(|row| row.kind().get())
+            .collect();
+        assert_eq!(sections, [1, 3, 255, 2]);
     }
 
     #[test]

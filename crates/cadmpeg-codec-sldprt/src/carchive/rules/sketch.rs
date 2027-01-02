@@ -2667,6 +2667,25 @@ fn relation_sketch_end(reader: &Reader<'_>) -> Option<usize> {
 
 const POINT_STREAM_END_ZEROS: usize = 8;
 
+const SKETCH_CHAIN: &[&str] = &["moSketchChain_c"];
+
+/// Where the first chain of a sketch's tail starts, and how many chains follow, where u32 `1` and two
+/// u32 `0` stand at `base` before the u32, the count and the chains.
+fn chains_behind_lead(reader: &Reader<'_>, base: usize) -> Res<Option<(usize, u32)>> {
+    const LEAD: [u8; 12] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const LIMIT: u32 = 4096;
+    let (Some(next_at), Some(count_at), Some(first)) =
+        (off(base, 12), off(base, 16), off(base, 20))
+    else {
+        return Ok(None);
+    };
+    if !reader.eq(base, &LEAD) || !isclass(reader, first, SKETCH_CHAIN)? {
+        return Ok(None);
+    }
+    let (next, count) = (reader.pu32(next_at)?, reader.pu32(count_at)?);
+    Ok((0 < count && count <= next && next < LIMIT).then_some((first, count)))
+}
+
 pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
     if let Some(end) = relation_sketch_end(reader) {
         reader.p = end;
@@ -2730,6 +2749,11 @@ pub(crate) fn sktail(reader: &mut Reader<'_>) -> Res<V> {
                     .ok_or_else(|| bad("sketch block instance count"))?;
             }
             blk = true;
+        } else if let Some((first, count)) = chains_behind_lead(reader, base)? {
+            reader.p = first;
+            for _ in 0..count {
+                reader.ptr(Some(SKETCH_CHAIN))?;
+            }
         } else if a2 == 1
             && n2 == 0
             && reader.zeros(after_8, 4)
@@ -3051,6 +3075,17 @@ fn support_tail(r: &Reader<'_>, at: usize) -> Option<usize> {
     }
 }
 
+/// Whether the four f64 of a face support stand at `at`, the first of them not zero. Before
+/// `swVersion` 9000 they can follow the version at once.
+fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
+    let value = |index: usize| {
+        let at = index.checked_mul(8).and_then(|len| at.checked_add(len))?;
+        r.pf64(at).ok()
+    };
+    let plain = |v: f64| v == 0.0 || (1e-30..=1e12).contains(&v.abs());
+    value(0).is_some_and(|v| v != 0.0) && (0..4).all(|index| value(index).is_some_and(plain))
+}
+
 /// The bytes up to the four f64, when the block at the read position has the two-sentinel face
 /// form (EV-55), or its narrow form with a version number or a handle-block version when `narrow`.
 fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
@@ -3084,7 +3119,10 @@ fn two_sentinel_support_len(r: &Reader<'_>, narrow: bool) -> Option<usize> {
         && r.zeros(p.checked_add(reserved)?, version.checked_sub(reserved)?)
         && versioned
     {
-        support_tail(r, p.checked_add(end)?).and_then(|tail| end.checked_add(tail))
+        let box_at = p.checked_add(end)?;
+        support_tail(r, box_at)
+            .or_else(|| (narrow && before_handle_gap(r) && support_box_at(r, box_at)).then_some(0))
+            .and_then(|tail| end.checked_add(tail))
     } else {
         None
     }
@@ -4555,6 +4593,16 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             r.skip(44);
             return Ok(V::List(vec![V::None, entname(r)?]));
         }
+        if two
+            && off(p, 32).is_some_and(|q| handle_version(r, q))
+            && off(p, 36).is_some_and(|q| r.zeros(q, 4))
+            && off(p, 40).is_some_and(|q| objat(r, q) || r.eq(q, &[1, 0, 0, 0, 2, 0, 0, 0]))
+        {
+            // Four zero bytes after the version, then the next object or the sketch's list of
+            // ascending numbers.
+            r.skip(40);
+            return Ok(V::List(vec![V::None, V::None]));
+        }
         if let Some(start) = isver(r, p)
             .then(|| {
                 p.checked_add(4)
@@ -5241,6 +5289,7 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
     } else {
         r.obj(None)?
     };
+    r.note_operands_end();
     if !handle_word(r)
         && class.as_deref() == Some("sgCircleDim")
         && (isdim(r, r.p)? || (r.st.sk.dimlast() && okat(r, r.p)?))
@@ -5252,6 +5301,7 @@ pub(crate) fn pntpntdist(r: &mut Reader<'_>) -> Res<V> {
             for _ in 0..handles {
                 r.ptr(None)?;
             }
+            r.note_operands_end();
             if r.p != end {
                 return Err(bad(format!("dimension handles end at +{}", r.p)));
             }

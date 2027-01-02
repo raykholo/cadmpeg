@@ -12,6 +12,7 @@
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
+mod convex;
 mod freedom;
 mod loss;
 mod mass;
@@ -22,7 +23,7 @@ pub mod robot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::decode::{index_from_u32, DecodeContext};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
@@ -33,9 +34,11 @@ use cadmpeg_ir::design::ops::shared::{
 use cadmpeg_ir::design::selection::Anchor;
 use cadmpeg_ir::disjoint_set::labels;
 use cadmpeg_ir::ids::{
-    ArticulationId, ColliderId, Identity, IdentityKey, OccurrenceId, PhysicsSceneId,
+    ArticulationId, BodyId, ColliderId, Identity, IdentityKey, OccurrenceId, PhysicsSceneId,
     ProductDefinitionId, RigidBodyId,
 };
+use cadmpeg_ir::index::ModelIndex;
+use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::physics::{
     Articulation, Collider, ColliderShape, PhysicsScene, PhysicsTarget, RigidBody,
 };
@@ -44,9 +47,12 @@ use cadmpeg_ir::queries::joint_sides::{JointSides, ROTATION_TOLERANCE};
 use cadmpeg_ir::queries::joint_trees::{applied_motion, joint_trees, JointTree};
 use cadmpeg_ir::queries::placed::EnumerationFailure;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::tessellation::{Meshed, Tessellation};
+use cadmpeg_ir::topology::BodyKind;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::CadIr;
 use cadmpeg_measure::{Density, MeasureError};
+use cadmpeg_tessellate::Tessellator;
 
 use loss::MechanismLossCode;
 use parts::{Assembly, Part, PlacedBody};
@@ -62,6 +68,8 @@ pub enum MechanismError {
     Placement(EnumerationFailure),
     /// The bodies cannot be measured.
     Measure(MeasureError),
+    /// The decode session refused further work.
+    Codec(CodecError),
 }
 
 impl std::fmt::Display for MechanismError {
@@ -75,6 +83,7 @@ impl std::fmt::Display for MechanismError {
                 }
             }
             Self::Measure(error) => error.fmt(f),
+            Self::Codec(error) => error.fmt(f),
         }
     }
 }
@@ -84,7 +93,9 @@ impl std::error::Error for MechanismError {}
 impl From<MechanismError> for CodecError {
     fn from(error: MechanismError) -> Self {
         match error {
-            MechanismError::Measure(MeasureError::Codec(error)) => error,
+            MechanismError::Measure(MeasureError::Codec(error)) | MechanismError::Codec(error) => {
+                error
+            }
             error => Self::malformed(error),
         }
     }
@@ -95,8 +106,8 @@ impl From<MechanismError> for CodecError {
 ///
 /// # Errors
 ///
-/// Refuses an assembly whose placements do not resolve, and a measurement that
-/// exceeds the limits of `ctx`.
+/// Refuses an assembly whose placements do not resolve, and mate solving or a
+/// measurement that exceeds the limits of `ctx`.
 pub fn complete(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -165,7 +176,7 @@ pub fn complete(
         open,
         unnamed,
         bent,
-    } = mates::solve(ir, &mut assembly);
+    } = mates::solve(ctx, ir, &mut assembly).map_err(MechanismError::Codec)?;
     for (features, code, what) in [
         (
             unread,
@@ -196,7 +207,7 @@ pub fn complete(
     let completed: BTreeSet<_> = masses.iter().map(|mass| &mass.id).collect();
     records.retain(|record| !completed.contains(&record.id));
     records.extend(masses);
-    add_colliders(ir, &assembly);
+    add_colliders(ir, &assembly, &mut losses);
     add_articulations(ir, &mut losses);
     if ir.model.physics_scenes.is_empty() {
         ir.model
@@ -252,12 +263,17 @@ fn add_bodies(ir: &mut CadIr, assembly: &Assembly) {
 }
 
 /// Gives each placed body without a collider the convex hull of its geometry,
-/// the one mesh shape that every rigid-body solver collides in motion. A body
-/// of the fixed world alone collides with its own faces.
-fn add_colliders(ir: &mut CadIr, assembly: &Assembly) {
+/// or a convex decomposition when the body is concave so cavities stay open. A
+/// body of the fixed world alone collides with its own faces.
+fn add_colliders(ir: &mut CadIr, assembly: &Assembly, losses: &mut Vec<LossNote>) {
     let mut stated = BTreeSet::new();
     let mut covered = BTreeSet::new();
+    let mut by_target: BTreeMap<&str, Vec<&Collider>> = BTreeMap::new();
     for collider in &ir.model.colliders {
+        by_target
+            .entry(name(&collider.target.entity))
+            .or_default()
+            .push(collider);
         match &collider.target.entity {
             PhysicsTarget::Body { body } => {
                 stated.insert(body.clone());
@@ -274,6 +290,81 @@ fn add_colliders(ir: &mut CadIr, assembly: &Assembly) {
             ),
         }
     }
+    let solids: BTreeSet<&BodyId> = ir
+        .geometry
+        .bodies
+        .iter()
+        .filter(|body| !matches!(body.kind, BodyKind::Sheet | BodyKind::Wire))
+        .map(|body| &body.id)
+        .collect();
+    let moving: BTreeSet<&BodyId> = assembly
+        .parts
+        .iter()
+        .filter(|part| part.target.is_some())
+        .flat_map(|part| part.bodies.iter().map(|placed| &placed.body))
+        .collect();
+
+    // Find bodies whose existing enabled mesh collider is explicitly ConvexHull
+    // and moving bodies needing a new collider, so we only measure concavity on
+    // bodies that require it.
+    let mut stated_hull_bodies: BTreeSet<BodyId> = BTreeSet::new();
+    let mut to_check: BTreeSet<BodyId> = BTreeSet::new();
+    for part in &assembly.parts {
+        let part_covered = part.chain.iter().any(|step| covered.contains(step));
+        for placed in &part.bodies {
+            if !solids.contains(&placed.body) {
+                continue;
+            }
+            if part_covered || stated.contains(&placed.body) {
+                if effective_mesh_collider(&placed.body, &placed.chain, assembly, &by_target)
+                    .is_some_and(|collider| {
+                        collider.enabled && collider.shape == ColliderShape::ConvexHull
+                    })
+                {
+                    stated_hull_bodies.insert(placed.body.clone());
+                    to_check.insert(placed.body.clone());
+                }
+            } else if moving.contains(&placed.body) {
+                to_check.insert(placed.body.clone());
+            }
+        }
+    }
+    let concave = concave_bodies(ir, &to_check);
+
+    let body_names: BTreeMap<BodyId, String> = ir
+        .geometry
+        .bodies
+        .iter()
+        .filter_map(|body| Some((body.id.clone(), body.name.clone()?)))
+        .collect();
+    let occ_names: BTreeMap<OccurrenceId, String> = ir
+        .model
+        .occurrences
+        .iter()
+        .filter_map(|occ| Some((occ.id.clone(), occ.name.clone()?)))
+        .collect();
+    let def_names: BTreeMap<ProductDefinitionId, String> = ir
+        .model
+        .product_definitions
+        .iter()
+        .filter_map(|def| Some((def.id.clone(), def.name()?.to_owned())))
+        .collect();
+    let label_for = |body: &BodyId, part: &Part| -> String {
+        let human = body_names
+            .get(body)
+            .or_else(|| part.chain.last().and_then(|occ| occ_names.get(occ)))
+            .or_else(|| {
+                assembly
+                    .components
+                    .get(&part.chain)
+                    .and_then(|comp| def_names.get(&comp.definition))
+            });
+        match human {
+            Some(human) => format!("{} ({human})", body.as_str()),
+            None => body.as_str().to_owned(),
+        }
+    };
+
     // An absent friction is zero where a simulator reads a material. A material
     // that states no contact property is thus no material of a collider.
     let contact: BTreeSet<_> = ir
@@ -285,7 +376,7 @@ fn add_colliders(ir: &mut CadIr, assembly: &Assembly) {
                 || material.dynamic_friction.is_some()
                 || material.restitution.is_some()
         })
-        .map(|material| &material.id)
+        .map(|material| material.id.clone())
         .collect();
     let materials: BTreeMap<_, _> = ir
         .model
@@ -301,18 +392,25 @@ fn add_colliders(ir: &mut CadIr, assembly: &Assembly) {
                 .then(|| (body.clone(), material.clone()))
         })
         .collect();
-    let moving: BTreeSet<_> = assembly
-        .parts
-        .iter()
-        .filter(|part| part.target.is_some())
-        .flat_map(|part| part.bodies.iter().map(|placed| &placed.body))
-        .collect();
+    let moving_owned: BTreeSet<BodyId> = moving.into_iter().cloned().collect();
+
+    let mut decomposed_labels: BTreeSet<String> = BTreeSet::new();
+    let mut hull_concave_labels: BTreeSet<String> = BTreeSet::new();
+    let mut added: Vec<Collider> = Vec::new();
     for part in &assembly.parts {
         if part.chain.iter().any(|step| covered.contains(step)) {
+            for PlacedBody { body, .. } in &part.bodies {
+                if stated_hull_bodies.contains(body) && concave.contains(body) {
+                    hull_concave_labels.insert(label_for(body, part));
+                }
+            }
             continue;
         }
         for PlacedBody { body, .. } in &part.bodies {
             if !stated.insert(body.clone()) {
+                if stated_hull_bodies.contains(body) && concave.contains(body) {
+                    hull_concave_labels.insert(label_for(body, part));
+                }
                 continue;
             }
             let target = PhysicsTarget::Body { body: body.clone() };
@@ -320,17 +418,135 @@ fn add_colliders(ir: &mut CadIr, assembly: &Assembly) {
                 &cadmpeg_ir::identity_namespace!("mechanism", "model", "collider"),
                 key(&target),
             );
-            let shape = if moving.contains(body) {
-                ColliderShape::ConvexHull
+            let shape = if moving_owned.contains(body) {
+                if concave.contains(body) {
+                    decomposed_labels.insert(label_for(body, part));
+                    ColliderShape::ConvexDecomposition
+                } else {
+                    ColliderShape::ConvexHull
+                }
             } else {
                 ColliderShape::Exact
             };
-            ir.model.colliders.push(Collider {
+            added.push(Collider {
                 material: materials.get(body).cloned(),
                 ..Collider::new(id, target.into(), shape, true)
             });
         }
     }
+    ir.model.colliders.extend(added);
+
+    if !decomposed_labels.is_empty() {
+        let names: Vec<_> = decomposed_labels.into_iter().collect();
+        losses.push(MechanismLossCode::ColliderConcave.info(format!(
+            "{} body(ies) have a convex hull much larger than the body and take a convex decomposition: {}",
+            names.len(),
+            names.join(", ")
+        )));
+    }
+    if !hull_concave_labels.is_empty() {
+        let names: Vec<_> = hull_concave_labels.into_iter().collect();
+        losses.push(MechanismLossCode::ColliderHull.note(format!(
+            "{} body(ies) have a convex hull much larger than the body and collide as the hull: {}",
+            names.len(),
+            names.join(", ")
+        )));
+    }
+}
+
+/// Returns the innermost non-primitive collider governing `body` at `chain`.
+fn effective_mesh_collider<'ir>(
+    body: &BodyId,
+    chain: &parts::Chain,
+    assembly: &Assembly,
+    by_target: &BTreeMap<&str, Vec<&'ir Collider>>,
+) -> Option<&'ir Collider> {
+    if let Some(own) = by_target.get(body.as_str()) {
+        if let Some(found) = own.iter().find(|c| !c.shape.is_primitive()) {
+            return Some(found);
+        }
+    }
+    for depth in (0..=chain.len()).rev() {
+        let above = &chain[..depth];
+        if let Some(placed) = above.last() {
+            if let Some(list) = by_target.get(placed.as_str()) {
+                if let Some(found) = list.iter().find(|c| !c.shape.is_primitive()) {
+                    return Some(found);
+                }
+            }
+        }
+        if let Some(component) = assembly.components.get(above) {
+            if let Some(list) = by_target.get(component.definition.as_str()) {
+                if let Some(found) = list.iter().find(|c| !c.shape.is_primitive()) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Determines which candidate bodies have a closed mesh whose 3D convex hull
+/// volume exceeds the body volume beyond [`convex::CONCAVITY_VOLUME_RATIO`].
+fn concave_bodies(ir: &CadIr, candidates: &BTreeSet<BodyId>) -> BTreeSet<BodyId> {
+    if candidates.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut shown: BTreeMap<&BodyId, Vec<&Tessellation>> = BTreeMap::new();
+    for mesh in ir
+        .model
+        .tessellations
+        .iter()
+        .filter(|mesh| mesh.state.is_none())
+    {
+        if let Meshed::Body { body, .. } = &mesh.of {
+            shown.entry(body).or_default().push(mesh);
+        }
+    }
+    let index = ModelIndex::new_model_only(ir);
+    let mut tessellator = Tessellator::new(ir, cadmpeg_tessellate::Options::default());
+    let mut concave = BTreeSet::new();
+    for body in candidates {
+        let faces: Vec<_> = index
+            .child_lists()
+            .stated_body_faces(body)
+            .map(|face| &face.id)
+            .collect();
+        tessellator.set_options(cadmpeg_tessellate::display_options(&index, body));
+        let mut whole: Vec<[Point3; 3]> = Vec::new();
+        let mut any_failed = false;
+        for mesh in tessellator.faces(&faces) {
+            match mesh {
+                Ok(mesh) => {
+                    whole.extend(
+                        mesh.triangles
+                            .iter()
+                            .map(|corners| corners.map(|at| mesh.positions[at])),
+                    );
+                }
+                Err(_) => {
+                    any_failed = true;
+                }
+            }
+        }
+        if any_failed {
+            continue;
+        }
+        if whole.is_empty() && faces.is_empty() {
+            for mesh in shown.get(body).into_iter().flatten() {
+                let vertices = mesh.vertices();
+                whole.extend(
+                    mesh.triangles().into_iter().map(|corners| {
+                        corners.map(|corner| vertices[index_from_u32(corner)].get())
+                    }),
+                );
+            }
+        }
+        if convex::measure_triangles(&whole).is_some_and(convex::Concavity::is_concave) {
+            concave.insert(body.clone());
+        }
+    }
+    concave
 }
 
 /// Adds a rigid joint for each grounded part and each pair of tied parts that

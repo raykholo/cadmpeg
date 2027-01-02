@@ -474,6 +474,48 @@ fn a_written_mechanism_reads_as_the_mechanism_it_was() {
     assert_eq!(again.design.contact_sets, ir.design.contact_sets);
 }
 
+#[test]
+fn a_screw_on_one_cylindrical_joint_couples_in_followers() {
+    use cadmpeg_ir::design::construction::FrameAxis;
+    use cadmpeg_ir::design::ops::shared::DriveAxis;
+    use cadmpeg_ir::queries::followers::followers;
+
+    let lead = 5.0 / std::f64::consts::TAU;
+    for (reverse, pitch, expected) in [
+        (false, "5 mm", Some(lead)),
+        (true, "5 mm", Some(-lead)),
+        (false, "0 mm", None),
+    ] {
+        let mut document = mechanism();
+        document["assembly"]["links"][2]["coupling"] = json!({
+            "type": "screw",
+            "pitch": pitch,
+            "reverse": reverse,
+        });
+        let ir = design_ir(&document);
+        let found = followers(&ir, |_| true);
+        let screw = found
+            .iter()
+            .find(|row| row.follower.feature.name.as_deref() == Some("Joint8"));
+        match expected {
+            Some(rate) => {
+                let row = screw.expect("cylindrical joint screw follower");
+                assert_eq!(row.leader.feature.id, row.follower.feature.id);
+                assert_eq!(
+                    row.leader.freedom,
+                    DriveAxis::Rotation { axis: FrameAxis::Z }
+                );
+                assert_eq!(
+                    row.follower.freedom,
+                    DriveAxis::Translation { axis: FrameAxis::Z }
+                );
+                assert!((row.rate - rate).abs() < 1e-12, "{row:?}");
+            }
+            None => assert!(screw.is_none(), "{screw:?}"),
+        }
+    }
+}
+
 /// §3.15: the lift is absent where the document does not hold it.
 #[test]
 fn a_cam_without_a_lift_reads_and_writes_the_same() {

@@ -17,7 +17,7 @@ use crate::boundary::EdgeGeometry;
 use crate::budget::{ItemBudget, ItemKind, PassAllowance};
 use crate::face::{FaceResult, Verdict};
 use crate::owners::Owners;
-use crate::value::Quantity;
+use crate::reason::UnavailableReason;
 use crate::{FastMap, MIN_PARALLEL_ITEMS};
 
 pub(crate) trait Cut<I, T> {
@@ -370,18 +370,82 @@ impl<C, M: Copy> Ahead<C, M> {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum CutPolicy {
+    #[default]
+    AnyUnavailable,
+    SkipWorkExhausted,
+}
+
+impl CutPolicy {
+    const fn stops_on(self, reason: UnavailableReason) -> bool {
+        match self {
+            Self::AnyUnavailable => true,
+            Self::SkipWorkExhausted => {
+                !matches!(reason, UnavailableReason::EvaluationWorkExhausted)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum BboxNeed {
+    #[default]
+    Decided,
+    Pending,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OpenShellFlux {
+    #[default]
+    Skip,
+    Compute,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct BodyReads {
     pub(crate) area: bool,
     pub(crate) volume: bool,
     pub(crate) every: bool,
+    pub(crate) bbox: BboxNeed,
+    pub(crate) open_flux: OpenShellFlux,
+    pub(crate) policy: CutPolicy,
 }
 
 impl BodyReads {
+    pub(crate) const fn body_totals(flux_on_open: bool) -> Self {
+        Self {
+            area: true,
+            volume: true,
+            every: false,
+            bbox: BboxNeed::Pending,
+            open_flux: if flux_on_open {
+                OpenShellFlux::Compute
+            } else {
+                OpenShellFlux::Skip
+            },
+            policy: CutPolicy::SkipWorkExhausted,
+        }
+    }
+
     pub(crate) const fn union(self, other: Self) -> Self {
         Self {
             area: self.area || other.area,
             volume: self.volume || other.volume,
             every: self.every || other.every,
+            bbox: match (self.bbox, other.bbox) {
+                (BboxNeed::Pending, _) | (_, BboxNeed::Pending) => BboxNeed::Pending,
+                (BboxNeed::Decided, BboxNeed::Decided) => BboxNeed::Decided,
+            },
+            open_flux: match (self.open_flux, other.open_flux) {
+                (OpenShellFlux::Compute, _) | (_, OpenShellFlux::Compute) => OpenShellFlux::Compute,
+                (OpenShellFlux::Skip, OpenShellFlux::Skip) => OpenShellFlux::Skip,
+            },
+            policy: match (self.policy, other.policy) {
+                (CutPolicy::SkipWorkExhausted, CutPolicy::SkipWorkExhausted) => {
+                    CutPolicy::SkipWorkExhausted
+                }
+                _ => CutPolicy::AnyUnavailable,
+            },
         }
     }
 }
@@ -400,6 +464,9 @@ enum VolumeNeed<'ir> {
 #[derive(Debug, Clone)]
 pub(super) struct FaceCut<'ir> {
     area: bool,
+    bbox: BboxNeed,
+    open_flux: OpenShellFlux,
+    policy: CutPolicy,
     witnessed: Vec<&'ir str>,
     open: BTreeSet<&'ir str>,
     volume: VolumeNeed<'ir>,
@@ -440,6 +507,9 @@ impl<'ir> FaceCut<'ir> {
         };
         Self {
             area: reads.area,
+            bbox: reads.bbox,
+            open_flux: reads.open_flux,
+            policy: reads.policy,
             witnessed: Vec::new(),
             open,
             volume,
@@ -447,11 +517,19 @@ impl<'ir> FaceCut<'ir> {
     }
 
     pub(super) fn needs_flux(&self, face: &Face) -> bool {
-        !self.open.contains(face.shell.as_str())
+        self.open_flux == OpenShellFlux::Compute || !self.open.contains(face.shell.as_str())
+    }
+
+    pub(super) fn can_cut_on_unavailable(&self) -> bool {
+        !matches!(&self.volume, VolumeNeed::Flux { positions, .. } if positions.is_empty())
     }
 
     pub(super) fn needs_closure(&self) -> bool {
         matches!(self.volume, VolumeNeed::Closure)
+    }
+
+    fn stops_on(&self, reason: UnavailableReason) -> bool {
+        self.policy.stops_on(reason)
     }
 
     pub(super) fn read_all<'a>(
@@ -472,11 +550,32 @@ impl<'ir> FaceCut<'ir> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuantityMark {
+    Available,
+    StoppingUnavailable,
+}
+
+impl QuantityMark {
+    const fn of_stop(stop: bool) -> Self {
+        if stop {
+            Self::StoppingUnavailable
+        } else {
+            Self::Available
+        }
+    }
+
+    const fn stops(self) -> bool {
+        matches!(self, Self::StoppingUnavailable)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FaceMark<'ir> {
     face: &'ir str,
-    unavailable_area: bool,
-    missing_flux: bool,
+    area: QuantityMark,
+    bbox: QuantityMark,
+    flux: QuantityMark,
     verdict: Verdict,
     shell: &'ir str,
     natural: bool,
@@ -488,8 +587,26 @@ impl<'ir> Cut<(&'ir str, &'ir Face), FaceResult<'ir>> for FaceCut<'ir> {
     fn mark(&self, &(id, face): &(&'ir str, &'ir Face), result: &FaceResult<'ir>) -> FaceMark<'ir> {
         FaceMark {
             face: id,
-            missing_flux: matches!(result.flux, Some(Err(_))),
-            unavailable_area: matches!(result.row.measures.area, Quantity::Unavailable(_)),
+            flux: QuantityMark::of_stop(matches!(
+                &result.flux,
+                Some(Err(missing)) if self.stops_on(missing.reason)
+            )),
+            area: QuantityMark::of_stop(
+                result
+                    .row
+                    .measures
+                    .area
+                    .unavailable()
+                    .is_some_and(|unavailable| self.stops_on(unavailable.reason())),
+            ),
+            bbox: QuantityMark::of_stop(
+                result
+                    .row
+                    .measures
+                    .bbox
+                    .unavailable()
+                    .is_some_and(|unavailable| self.stops_on(unavailable.reason())),
+            ),
             verdict: result.verdict,
             shell: face.shell.as_str(),
             natural: result.natural,
@@ -500,9 +617,12 @@ impl<'ir> Cut<(&'ir str, &'ir Face), FaceResult<'ir>> for FaceCut<'ir> {
         if self.area {
             if mark.verdict == Verdict::Unconfirmed {
                 self.witnessed.push(mark.face);
-            } else if mark.unavailable_area {
+            } else if mark.area.stops() {
                 self.area = false;
             }
+        }
+        if self.bbox == BboxNeed::Pending && mark.bbox.stops() {
+            self.bbox = BboxNeed::Decided;
         }
         if mark.natural {
             self.open.insert(mark.shell);
@@ -514,7 +634,7 @@ impl<'ir> Cut<(&'ir str, &'ir Face), FaceResult<'ir>> for FaceCut<'ir> {
         } = &mut self.volume
         {
             if let Some(&at) = positions.get(mark.face) {
-                available[at] = Some(!mark.missing_flux);
+                available[at] = Some(!mark.flux.stops());
                 while available.get(*next) == Some(&Some(true)) {
                     let Some(after) = next.checked_add(1_usize) else {
                         break;
@@ -529,7 +649,9 @@ impl<'ir> Cut<(&'ir str, &'ir Face), FaceResult<'ir>> for FaceCut<'ir> {
     }
 
     fn ended(&self) -> bool {
-        !self.area && !matches!(self.volume, VolumeNeed::Flux { .. })
+        !self.area
+            && self.bbox == BboxNeed::Decided
+            && !matches!(self.volume, VolumeNeed::Flux { .. })
     }
 }
 
@@ -615,12 +737,18 @@ mod tests {
 
     #[test]
     fn interleaved_shells_wait_for_the_first_missing_flux_in_shell_order() {
-        use super::{FaceCut, FaceMark, Verdict, VolumeNeed};
+        use super::{
+            BboxNeed, CutPolicy, FaceCut, FaceMark, OpenShellFlux, QuantityMark, Verdict,
+            VolumeNeed,
+        };
         let positions = [("a", 0), ("c", 1), ("b", 2), ("d", 3)]
             .into_iter()
             .collect();
         let mut cut = FaceCut {
             area: false,
+            bbox: BboxNeed::Decided,
+            open_flux: OpenShellFlux::Skip,
+            policy: CutPolicy::AnyUnavailable,
             open: std::collections::BTreeSet::new(),
             witnessed: Vec::new(),
             volume: VolumeNeed::Flux {
@@ -631,8 +759,9 @@ mod tests {
         };
         let mark = |face, missing_flux| FaceMark {
             face,
-            missing_flux,
-            unavailable_area: false,
+            flux: QuantityMark::of_stop(missing_flux),
+            area: QuantityMark::Available,
+            bbox: QuantityMark::Available,
             verdict: Verdict::Settled,
             shell: if matches!(face, "a" | "c") {
                 "first"
@@ -645,6 +774,58 @@ mod tests {
         cut.read(mark("b", true));
         assert!(!cut.ended());
         cut.read(mark("c", false));
+        assert!(cut.ended());
+        assert!(cut.needs_closure());
+    }
+
+    #[test]
+    fn body_totals_cut_ignores_work_exhausted_until_non_budget_failure() {
+        use super::{
+            BboxNeed, CutPolicy, FaceCut, FaceMark, OpenShellFlux, QuantityMark, Verdict,
+            VolumeNeed,
+        };
+        use crate::reason::UnavailableReason;
+
+        let positions = [("a", 0), ("b", 1), ("c", 2)].into_iter().collect();
+        let mut cut = FaceCut {
+            area: true,
+            bbox: BboxNeed::Pending,
+            open_flux: OpenShellFlux::Compute,
+            policy: CutPolicy::SkipWorkExhausted,
+            open: std::collections::BTreeSet::new(),
+            witnessed: Vec::new(),
+            volume: VolumeNeed::Flux {
+                positions: std::sync::Arc::new(positions),
+                available: vec![None; 3],
+                next: 0,
+            },
+        };
+        assert!(!cut.stops_on(UnavailableReason::EvaluationWorkExhausted));
+        assert!(cut.stops_on(UnavailableReason::RegionDomainUnsupported));
+
+        // Face "a" fails only due to work exhaustion: none of area/bbox/flux
+        // mark a stopping failure, so the cut advances past "a" without ending.
+        cut.read(FaceMark {
+            face: "a",
+            area: QuantityMark::Available,
+            bbox: QuantityMark::Available,
+            flux: QuantityMark::Available,
+            verdict: Verdict::Settled,
+            shell: "s0",
+            natural: false,
+        });
+        assert!(!cut.ended());
+
+        // Face "b" fails for a non-work-exhausted reason: cut ends immediately.
+        cut.read(FaceMark {
+            face: "b",
+            area: QuantityMark::StoppingUnavailable,
+            bbox: QuantityMark::StoppingUnavailable,
+            flux: QuantityMark::StoppingUnavailable,
+            verdict: Verdict::Settled,
+            shell: "s0",
+            natural: false,
+        });
         assert!(cut.ended());
         assert!(cut.needs_closure());
     }

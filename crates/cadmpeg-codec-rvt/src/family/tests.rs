@@ -474,6 +474,20 @@ fn sketch_loop_assembly_orders_outer_and_hole() {
 }
 
 #[test]
+fn a_sketch_loop_that_crosses_itself_is_refused() {
+    let corners = [[0.0, 0.0], [4.0, 4.0], [4.0, 0.0], [0.0, 3.0]];
+    let curves: Vec<Curve2> = corners
+        .iter()
+        .zip(corners.iter().cycle().skip(1))
+        .map(|(&from, &to)| Curve2::Line { from, to })
+        .collect();
+    assert_eq!(
+        assemble_profile_loops(&curves).err(),
+        Some("sketch loops cross".to_owned())
+    );
+}
+
+#[test]
 fn emit_family_doc_produces_valid_root_and_embedded_cadir() {
     let mut fdoc = FamilyDoc::new(DocKey::Main);
     fdoc.metadata = Some(FamilyMetadata {
@@ -918,4 +932,43 @@ fn blend_and_swept_blend_keep_unread_section_and_refuse_when_none_reads() {
         .iter()
         .any(|n| crate::loss::RvtLossCode::FormUnreadable.matches(n)
             && n.message.contains("has no readable sketch section")));
+}
+
+#[test]
+fn a_loose_line_at_a_corner_keeps_the_profile_loop() {
+    let line = |from, to| Curve2::Line { from, to };
+    let curves = vec![
+        line([0.0, 0.0], [4.0, 0.0]),
+        line([4.0, 0.0], [4.0, 4.0]),
+        line([4.0, 4.0], [0.0, 4.0]),
+        line([0.0, 4.0], [0.0, 0.0]),
+        line([4.0, 4.0], [6.0, 6.0]),
+    ];
+    let loops = assemble_profile_loops(&curves).expect("the closed loop");
+    assert_eq!(loops.len(), 1);
+    assert_eq!(loops[0].members.len(), 4);
+}
+
+#[test]
+fn an_outline_with_a_gap_is_not_left_out_of_the_profile() {
+    let line = |from, to| Curve2::Line { from, to };
+    let curves = vec![
+        line([0.0, 0.0], [4.0, 0.0]),
+        line([4.0, 0.0], [4.0, 4.0]),
+        line([4.0, 4.0], [0.0, 4.0]),
+        line([0.0, 4.0], [0.0, 1.0]),
+        Curve2::Arc {
+            center: [2.0, 2.0],
+            x_axis: [1.0, 0.0],
+            y_axis: [0.0, 1.0],
+            radius: 1.0,
+            start: 0.0,
+            end: std::f64::consts::TAU,
+            is_full_circle: true,
+        },
+    ];
+    let Err(reason) = assemble_profile_loops(&curves) else {
+        panic!("the outline with a gap must not give a profile");
+    };
+    assert_eq!(reason, "sketch loop failed to close");
 }

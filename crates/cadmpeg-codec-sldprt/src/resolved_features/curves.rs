@@ -33,10 +33,10 @@ use crate::sole::{same_ends, sole};
 use cadmpeg_core::decode::{bounded_len, DecodeContext, ResourceLimit, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId, SketchId};
-use cadmpeg_ir::design::regions::chains::{bounds_area, chains, Chain, Link};
+use cadmpeg_ir::design::regions::chains::{bounds_area, chains, loops, Chain, Link};
 use cadmpeg_ir::disjoint_set;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
-use cadmpeg_ir::numeric::planar::circle;
+use cadmpeg_ir::numeric::planar::{circle, product_corners};
 use cadmpeg_ir::scalar::{Angle, FinitePoint2, Length};
 use std::borrow::Borrow;
 use std::collections::{BTreeSet, HashMap};
@@ -159,6 +159,7 @@ pub(super) fn resolve_two_center_semicircle_profile(
                 | SketchGeometryDefinition::Arc { .. }
                 | SketchGeometryDefinition::Circle { .. }
                 | SketchGeometryDefinition::Ellipse { .. }
+                | SketchGeometryDefinition::Parabola { .. }
                 | SketchGeometryDefinition::Nurbs { .. }
                 | SketchGeometryDefinition::Native { .. }
         ) {
@@ -1212,6 +1213,7 @@ fn closed_marker_profiles_with_policy<E: Borrow<SketchEntity>>(
                     bounds: Some(_),
                     ..
                 }
+                | SketchGeometryDefinition::Parabola { .. }
                 | SketchGeometryDefinition::Nurbs { .. }
         );
         if let ([start, end], true) = (entity.endpoint_refs.as_slice(), joins) {
@@ -1219,14 +1221,11 @@ fn closed_marker_profiles_with_policy<E: Borrow<SketchEntity>>(
             ends.push([start.as_str(), end.as_str()]);
         }
     }
-    let mut loops = Vec::new();
-    for chain in chains(&ends) {
-        match chain {
-            Chain::Closed(links) => loops.push(links),
-            Chain::Branched(part) if !reject_branching_components => {
-                loops.extend(first_free_loops(&ends, part));
-            }
-            Chain::Branched(_) | Chain::Open(_) => {}
+    let found = loops(&ends);
+    let mut closed = found.closed;
+    if !reject_branching_components {
+        for part in found.branched {
+            closed.extend(first_free_loops(&ends, part));
         }
     }
     let is_spline = |curve: usize| {
@@ -1235,12 +1234,12 @@ fn closed_marker_profiles_with_policy<E: Borrow<SketchEntity>>(
             SketchGeometryDefinition::Nurbs { .. }
         )
     };
-    loops.retain(|links| {
+    closed.retain(|links| {
         (links.len() > 1 || is_spline(links[0].curve))
             && bounds_area(links, |curve| is_line(curves[curve]))
     });
-    loops.sort_by_key(|links| links[0].curve);
-    for links in loops {
+    closed.sort_by_key(|links| links[0].curve);
+    for links in closed {
         let mut profile = links
             .into_iter()
             .map(|link| SketchEntityUse {
@@ -1556,10 +1555,6 @@ pub(super) fn ordered_rectangle_corners(points: &[Point2]) -> Option<[Point2; 4]
     ordered_corners(points, |left, right| left == right)
 }
 
-fn product_corners<T: Copy>(u: [T; 2], v: [T; 2]) -> [(T, T); 4] {
-    [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])]
-}
-
 fn ordered_corners(points: &[Point2], same: impl Fn(f64, f64) -> bool) -> Option<[Point2; 4]> {
     if !matches!(points.len(), 3 | 4) {
         return None;
@@ -1819,12 +1814,8 @@ pub(super) fn indexed_rectangle_from_line_cycle(
             {
                 return None;
             }
-            [
-                Point2::new(*first_u, *first_v),
-                Point2::new(*first_u, *second_v),
-                Point2::new(*second_u, *first_v),
-                Point2::new(*second_u, *second_v),
-            ]
+            product_corners([*first_u, *second_u], [*first_v, *second_v])
+                .map(|(u, v)| Point2::new(u, v))
         }
         [(_, a), (_, b), (_, c)] => ordered_corners(
             &[

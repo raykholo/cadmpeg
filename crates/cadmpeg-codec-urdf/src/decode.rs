@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f64::consts::{PI, TAU};
 
-use cadmpeg_core::decode::{DecodeContext, View, WorkBudget};
+use cadmpeg_core::decode::{CompanionLoad, DecodeContext, View, WorkBudget};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::appearance::{Appearance, AppearanceBinding, AppearanceTarget};
@@ -49,6 +49,7 @@ use crate::parse::{
     self, UrdfCollision, UrdfGeometry, UrdfInertial, UrdfJoint, UrdfJointKind, UrdfLink, UrdfModel,
     UrdfVisual,
 };
+use crate::stl;
 
 const MM_PER_M: f64 = cadmpeg_ir::scalar::Magnification::MILLIMETERS_PER_METER.get();
 const KG_MM2_PER_KG_M2: f64 = 1_000_000.0;
@@ -69,6 +70,58 @@ struct MeshSpec<'a> {
     triangles: Vec<[u32; 3]>,
     color: Option<[f64; 4]>,
     visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct MeshInstanceKey {
+    cache_key: String,
+    scale_bits: [u64; 3],
+    pos_bits: [u64; 3],
+    quat_bits: [u64; 4],
+}
+
+fn canonical_f64_bits(v: f64) -> u64 {
+    if v == 0.0 {
+        0.0_f64.to_bits()
+    } else {
+        v.to_bits()
+    }
+}
+
+fn mesh_instance_key(cache_key: String, scale: [f64; 3], origin: Pose) -> MeshInstanceKey {
+    let mut q = origin.quat;
+    let first_nonzero = q.iter().copied().find(|v| *v != 0.0).unwrap_or(1.0);
+    if first_nonzero < 0.0 {
+        q = [-q[0], -q[1], -q[2], -q[3]];
+    }
+    MeshInstanceKey {
+        cache_key,
+        scale_bits: scale.map(canonical_f64_bits),
+        pos_bits: origin.pos.map(canonical_f64_bits),
+        quat_bits: q.map(canonical_f64_bits),
+    }
+}
+
+type MeshGeometry = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+
+fn transform_stl_mesh(mesh: &stl::StlMesh, scale: [f64; 3], origin: &Pose) -> Option<MeshGeometry> {
+    let [sx, sy, sz] = scale;
+    let mut verts = Vec::new();
+    for v in &mesh.vertices {
+        let scaled = [v[0] * sx, v[1] * sy, v[2] * sz];
+        let p = transform_point_mm(origin, scaled);
+        if !p.iter().all(|c| c.is_finite()) {
+            return None;
+        }
+        verts.push(p);
+    }
+    let flip = sx * sy * sz < 0.0;
+    let faces = if flip {
+        mesh.faces.iter().map(|&[a, b, c]| [a, c, b]).collect()
+    } else {
+        mesh.faces.clone()
+    };
+    Some((verts, faces))
 }
 
 #[derive(Debug, Clone)]
@@ -118,7 +171,10 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
     lower.run(ctx)?;
     ir.finalize();
 
-    let mut body = DecodeBody::new(DecodeTransfer::at(ctx.depth(), false));
+    let mut body = DecodeBody::new(DecodeTransfer::at(
+        ctx.depth(),
+        ir.has_transferred_geometry(),
+    ));
     body.losses = losses;
     Ok(Decoded {
         ir,
@@ -138,6 +194,7 @@ struct Lowerer<'m, 'i, 'l> {
     joint_lookup: BTreeMap<String, JointRecord>,
     joint_features: Vec<Feature>,
     link_occs: Vec<cadmpeg_ir::ids::OccurrenceId>,
+    mesh_cache: BTreeMap<String, Result<stl::StlMesh, String>>,
 }
 
 impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
@@ -153,6 +210,7 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
             joint_lookup: BTreeMap::new(),
             joint_features: Vec::new(),
             link_occs: Vec::new(),
+            mesh_cache: BTreeMap::new(),
         }
     }
 
@@ -180,7 +238,7 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
             def.kind = Some(ProductDefinitionKind::Part);
             def.source_name = Some(link.name.clone());
 
-            self.lower_link_geometry(&def_id, link)?;
+            self.lower_link_geometry(ctx, &def_id, link)?;
             self.ir.model.product_definitions.push(def);
 
             let world_pose = tree.world_poses.get(idx).copied().unwrap_or_default();
@@ -594,16 +652,77 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
         Ok(())
     }
 
+    fn load_external_mesh(
+        &mut self,
+        ctx: &DecodeContext<'_>,
+        filename: &str,
+        link_name: &str,
+        role: &str,
+    ) -> Result<Option<(String, String, stl::StlMesh)>, CodecError> {
+        let (request, cache_key, stem) = match stl::classify_mesh_path(filename) {
+            Ok(stl::MeshPath::Stl {
+                request,
+                cache_key,
+                stem,
+            }) => (request, cache_key, stem),
+            Ok(stl::MeshPath::UnsupportedFormat { extension }) => {
+                self.losses
+                    .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                        "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" ({role}) was not read: unsupported mesh format \".{extension}\" (only .stl is supported)"
+                    )));
+                return Ok(None);
+            }
+            Err(reason) => {
+                self.losses
+                    .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                        "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" ({role}) was refused: {reason}"
+                    )));
+                return Ok(None);
+            }
+        };
+
+        if let Some(cached) = self.mesh_cache.get(&cache_key) {
+            return match cached {
+                Ok(mesh) => Ok(Some((cache_key, stem, mesh.clone()))),
+                Err(reason) => {
+                    self.losses
+                        .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                            "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" ({role}) was not read: {reason}"
+                        )));
+                    Ok(None)
+                }
+            };
+        }
+
+        let loaded = match ctx.open_companion(None, &request)? {
+            CompanionLoad::Loaded { view, .. } => stl::parse_stl(view),
+            CompanionLoad::Unavailable(err) => Err(err.to_string()),
+        };
+        self.mesh_cache.insert(cache_key.clone(), loaded.clone());
+        match loaded {
+            Ok(mesh) => Ok(Some((cache_key, stem, mesh))),
+            Err(reason) => {
+                self.losses
+                    .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                        "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" ({role}) was not read: {reason}"
+                    )));
+                Ok(None)
+            }
+        }
+    }
+
     fn lower_link_geometry(
         &mut self,
+        ctx: &DecodeContext<'_>,
         def_id: &cadmpeg_ir::ids::ProductDefinitionId,
         link: &UrdfLink,
     ) -> Result<(), CodecError> {
+        let mut visual_meshes = BTreeSet::new();
         for visual in &link.visuals {
-            self.lower_visual(def_id, &link.name, visual)?;
+            self.lower_visual(ctx, def_id, &link.name, visual, &mut visual_meshes)?;
         }
         for collision in &link.collisions {
-            self.lower_collision(def_id, &link.name, collision)?;
+            self.lower_collision(ctx, def_id, &link.name, collision, &visual_meshes)?;
         }
         Ok(())
     }
@@ -619,21 +738,45 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
 
     fn lower_visual(
         &mut self,
+        ctx: &DecodeContext<'_>,
         def_id: &cadmpeg_ir::ids::ProductDefinitionId,
         link_name: &str,
         visual: &UrdfVisual,
+        visual_meshes: &mut BTreeSet<MeshInstanceKey>,
     ) -> Result<(), CodecError> {
+        let mut mesh_key = None;
+        let mut mesh_stem = None;
         let (verts, faces) = match &visual.geometry {
             UrdfGeometry::Box { size } => build_box_mesh(*size, &visual.origin),
             UrdfGeometry::Cylinder { radius, length } => {
                 build_cylinder_mesh(*radius, *length * 0.5, &visual.origin)
             }
             UrdfGeometry::Sphere { radius } => build_sphere_mesh(*radius, &visual.origin),
+            UrdfGeometry::Mesh { filename, scale } => {
+                let Some((cache_key, stem, mesh)) =
+                    self.load_external_mesh(ctx, filename, link_name, "visual")?
+                else {
+                    return Ok(());
+                };
+                let Some(transformed) = transform_stl_mesh(&mesh, *scale, &visual.origin) else {
+                    self.losses
+                        .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                            "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" (visual) produced non-finite coordinates after transform"
+                        )));
+                    return Ok(());
+                };
+                mesh_key = Some(mesh_instance_key(cache_key, *scale, visual.origin));
+                if !stem.is_empty() {
+                    mesh_stem = Some(stem);
+                }
+                transformed
+            }
         };
         let geom_idx = self.next_geom_idx()?;
         let label = visual
             .name
             .clone()
+            .or(mesh_stem)
             .unwrap_or_else(|| format!("{link_name}_visual_{geom_idx}"));
         let color = visual.inline_rgba.or_else(|| {
             visual
@@ -652,6 +795,9 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
             visible: true,
         });
         if let Some(tess_id) = tess_id {
+            if let Some(key) = mesh_key {
+                visual_meshes.insert(key);
+            }
             if let Some(app_id) = self.resolve_visual_appearance(visual, link_name) {
                 self.push_appearance_binding(AppearanceTarget::Tessellation(tess_id), app_id)?;
             }
@@ -661,9 +807,11 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
 
     fn lower_collision(
         &mut self,
+        ctx: &DecodeContext<'_>,
         def_id: &cadmpeg_ir::ids::ProductDefinitionId,
         link_name: &str,
         collision: &UrdfCollision,
+        visual_meshes: &BTreeSet<MeshInstanceKey>,
     ) -> Result<(), CodecError> {
         let geom_idx = self.next_geom_idx()?;
         let label = collision
@@ -718,6 +866,49 @@ impl<'m, 'i, 'l> Lowerer<'m, 'i, 'l> {
                 if tess_id.is_some() {
                     self.ir.model.colliders.push(Collider::new(
                         ids::collider(geom_idx, &label),
+                        target.into(),
+                        ColliderShape::ConvexHull,
+                        true,
+                    ));
+                }
+            }
+            UrdfGeometry::Mesh { filename, scale } => {
+                let Some((cache_key, stem, mesh)) =
+                    self.load_external_mesh(ctx, filename, link_name, "collision")?
+                else {
+                    return Ok(());
+                };
+                let Some((verts, faces)) = transform_stl_mesh(&mesh, *scale, &collision.origin)
+                else {
+                    self.losses
+                        .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                            "external <mesh filename=\"{filename}\"/> on link \"{link_name}\" (collision) produced non-finite coordinates after transform"
+                        )));
+                    return Ok(());
+                };
+                let key = mesh_instance_key(cache_key, *scale, collision.origin);
+                let col_label = collision
+                    .name
+                    .clone()
+                    .or_else(|| (!stem.is_empty()).then_some(stem))
+                    .unwrap_or(label);
+                let emit_collider = if visual_meshes.contains(&key) {
+                    true
+                } else {
+                    self.push_mesh_tessellation(MeshSpec {
+                        geom_idx,
+                        label: &col_label,
+                        def_id,
+                        vertices_mm: verts,
+                        triangles: faces,
+                        color: None,
+                        visible: false,
+                    })
+                    .is_some()
+                };
+                if emit_collider {
+                    self.ir.model.colliders.push(Collider::new(
+                        ids::collider(geom_idx, &col_label),
                         target.into(),
                         ColliderShape::ConvexHull,
                         true,

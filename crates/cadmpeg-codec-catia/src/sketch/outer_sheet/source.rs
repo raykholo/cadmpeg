@@ -8,8 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::{index_from_u32, DecodeContext, View};
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::regions::chains::{chains, Chain};
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
-use cadmpeg_ir::numeric::planar::{segments_intersect, strictly_inside_polygon};
+use cadmpeg_ir::numeric::planar::{
+    polygon_is_simple, polygons_bound_separate_areas, segments_intersect,
+};
 use cadmpeg_ir::scalar::OrthonormalFrame3;
 
 use crate::boundary_roles::MAX_PLANAR_BOUNDARY_POINTS;
@@ -49,13 +52,6 @@ fn add_to(dst: &mut usize, delta: usize, label: &'static str) -> Result<(), Code
         .checked_add(delta)
         .ok_or_else(|| CodecError::malformed(label))?;
     Ok(())
-}
-
-fn next_ring_index(index: usize, len: usize) -> Result<usize, CodecError> {
-    let next = index
-        .checked_add(1)
-        .ok_or_else(|| CodecError::malformed("outer sheet component index overflow"))?;
-    Ok(if next == len { 0 } else { next })
 }
 
 fn allocate<T: Clone>(
@@ -529,68 +525,29 @@ fn components(
     if lines.len() > MAX_PLANAR_BOUNDARY_POINTS {
         return Ok(Vec::new());
     }
-    let mut outgoing = std::collections::BTreeMap::new();
-    let mut incoming = std::collections::BTreeMap::new();
-    for (index, line) in lines.iter().enumerate() {
-        if let Some(line) = line {
-            let [(start, _), (end, _)] = line.ports();
-            cadmpeg_core::decode::insert_unique(&mut outgoing, start, index);
-            cadmpeg_core::decode::insert_unique(&mut incoming, end, ());
-        }
-    }
-    let mut seen = allocate(ctx, lines.len(), false)?;
-    let mut path = allocate(ctx, lines.len(), 0usize)?;
-    let mut result = allocate(ctx, lines.len() / 3, Vec::<SheetLine>::new())?;
-    let mut component_count = 0_usize;
-    for seed in 0..lines.len() {
-        if seen[seed] {
+    let present = lines.iter().flatten().collect::<Vec<_>>();
+    let ends = present
+        .iter()
+        .map(|line| line.ports().map(|(id, _)| id))
+        .collect::<Vec<_>>();
+    let mut result = Vec::new();
+    for chain in chains(&ends) {
+        // The loop runs each line the way that the line states.
+        let Chain::Closed(links) = chain else {
+            continue;
+        };
+        let Some(first) = links.first().map(|link| *present[link.curve]) else {
+            continue;
+        };
+        if links.len() < 3 || links.iter().any(|link| link.reversed) {
             continue;
         }
-        let Some(first) = lines[seed] else { continue };
-        let initial = first.ports()[0].0;
-        let mut current = seed;
-        let mut count = 0_usize;
-        let closed = loop {
-            if seen[current] {
-                break false;
-            }
-            seen[current] = true;
-            path[count] = current;
-            add_to(&mut count, 1, "outer sheet path length overflow")?;
-            let Some(line) = lines[current] else {
-                break false;
-            };
-            let [(start, _), (end, _)] = line.ports();
-            if outgoing.get(&start) != Some(&Some(current))
-                || incoming.get(&start) != Some(&Some(()))
-            {
-                break false;
-            }
-            if end == initial {
-                break count >= 3;
-            }
-            let Some(&Some(index)) = outgoing.get(&end) else {
-                break false;
-            };
-            current = index;
-        };
-        if closed {
-            let mut component = allocate(ctx, count, first)?;
-            for (slot, index) in component.iter_mut().zip(&path[..count]) {
-                let Some(line) = lines[*index] else {
-                    return Ok(Vec::new());
-                };
-                *slot = line;
-            }
-            result[component_count] = component;
-            add_to(
-                &mut component_count,
-                1,
-                "outer sheet component count overflow",
-            )?;
+        let mut component = allocate(ctx, links.len(), first)?;
+        for (slot, link) in component.iter_mut().zip(&links) {
+            *slot = *present[link.curve];
         }
+        result.push(component);
     }
-    result.truncate(component_count);
     if !valid_components(ctx, &result)? {
         result.clear();
     }
@@ -657,48 +614,11 @@ fn valid_components(
         .fold(1.0, f64::max);
     let coordinate_tolerance = CONTOUR_TOLERANCE * scale;
     let area_tolerance = coordinate_tolerance * scale;
-    for (outer, component) in components.iter().enumerate() {
-        if cadmpeg_ir::numeric::planar::polygon_area_twice(&polygons[outer])
-            .is_none_or(|area| area.get().abs() <= area_tolerance)
-        {
-            return Ok(false);
-        }
-        for (left, a) in component.iter().enumerate() {
-            let a0 = a.ports()[0].1;
-            let next_left = next_ring_index(left, component.len())?;
-            let a1 = component[next_left].ports()[0].1;
-            if (a1.u - a0.u).hypot(a1.v - a0.v) <= coordinate_tolerance {
-                return Ok(false);
-            }
-            for (other, candidate) in components.iter().enumerate().skip(outer) {
-                for (right, b) in candidate.iter().enumerate() {
-                    let next_right = next_ring_index(right, candidate.len())?;
-                    if outer == other && (left == right || next_left == right || next_right == left)
-                    {
-                        continue;
-                    }
-                    let b0 = b.ports()[0].1;
-                    let b1 = candidate[next_right].ports()[0].1;
-                    if segments_intersect(a0, a1, b0, b1, coordinate_tolerance) {
-                        return Ok(false);
-                    }
-                }
-            }
-        }
-        let next_outer = outer
-            .checked_add(1)
-            .ok_or_else(|| CodecError::malformed("outer sheet component index overflow"))?;
-        for (index, other) in components.iter().enumerate().skip(next_outer) {
-            let polygon = &polygons[index];
-            let reverse = &polygons[outer];
-            if strictly_inside_polygon(component[0].ports()[0].1, polygon, coordinate_tolerance)
-                || strictly_inside_polygon(other[0].ports()[0].1, reverse, coordinate_tolerance)
-            {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+    Ok(polygons.iter().all(|polygon| {
+        cadmpeg_ir::numeric::planar::polygon_area_twice(polygon)
+            .is_some_and(|area| area.get().abs() > area_tolerance)
+            && polygon_is_simple(polygon, coordinate_tolerance)
+    }) && polygons_bound_separate_areas(&polygons, coordinate_tolerance))
 }
 
 pub(super) fn plans(

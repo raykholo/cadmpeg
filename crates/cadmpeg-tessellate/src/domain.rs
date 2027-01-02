@@ -11,10 +11,11 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_ir::compare::floats_agree;
+use cadmpeg_ir::design::regions::nesting::Nesting;
 use cadmpeg_ir::geometry::periods::{ring_band, RingBand, RING_BAND_RATIO};
 use cadmpeg_ir::math::period::whole_periods;
 use cadmpeg_ir::math::Point3;
-use cadmpeg_ir::numeric::planar::encloses;
+use cadmpeg_ir::numeric::planar::{encloses, product_corners};
 
 use crate::plane::{cross, length, signed_area, sub, Uv};
 use crate::refusal::Refusal;
@@ -274,19 +275,14 @@ fn rectangle(domain: [[f64; 2]; 2], frame: &Frame, holes: &[Vec<Node>]) -> Vec<N
         low[0] + (domain[0][1] - domain[0][0]),
         low[1] + (domain[1][1] - domain[1][0]),
     ];
-    [
-        [low[0], low[1]],
-        [high[0], low[1]],
-        [high[0], high[1]],
-        [low[0], high[1]],
-    ]
-    .into_iter()
-    .map(|uv| Node {
-        uv,
-        point: None,
-        open: true,
-    })
-    .collect()
+    product_corners([low[0], high[0]], [low[1], high[1]])
+        .into_iter()
+        .map(|(u, v)| Node {
+            uv: [u, v],
+            point: None,
+            open: true,
+        })
+        .collect()
 }
 
 struct Outline {
@@ -350,18 +346,16 @@ fn assign(
         .enumerate()
         .map(|(at, region)| Outline::new(at, &region.outer))
         .collect();
-    outlines.sort_by(|a, b| a.area.total_cmp(&b.area));
     for mut hole in holes {
         let Some(probe) = hole.first().map(|node| node.uv) else {
             continue;
         };
-        let mut found = None;
-        for outline in &outlines {
-            if let Some(shift) = outline.shift_inside(probe, frame.periods)? {
-                found = Some((outline.region, shift));
-                break;
-            }
-        }
+        let found = Nesting::nearest_owner(
+            &mut outlines,
+            |outline| outline.area,
+            |outline| outline.shift_inside(probe, frame.periods),
+        )?
+        .map(|(outline, shift)| (outline.region, shift));
         let Some((region, [du, dv])) = found else {
             return Err(Refusal::misoriented(
                 "an inner loop lies outside every outer loop",

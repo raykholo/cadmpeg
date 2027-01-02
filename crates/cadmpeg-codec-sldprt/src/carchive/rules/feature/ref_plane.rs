@@ -55,6 +55,7 @@ pub(crate) const CONSTRAINTPLN: &[&str] = &[
     "moConstraintCoincLineAtAnglePlaneRefplaneData_c",
     "moConstraintCoincTwoPointsPerpPlnRefplaneData_c",
     "moConstraintCoincLinePerpLineRefplaneData_c",
+    "moConstraintPerpLineTanOneCylinderRefplaneData_c",
     "moConstraintPerpPlnTanOneCylinderRefplaneData_c",
     "moConstraintPrllPlnTanOneCylinderRefplaneData_c",
     "moConstraintTanCylAtAnglePlaneRefplaneData_c",

@@ -1390,7 +1390,7 @@ combinations have no complete checked construction rule. An instruction
 boundary found through an unread pick payload is an assumption with
 `feature.datum-record-boundary-assumed`.
 
-**Need.** Feature records whose datum constraints, hole-placement dimensions, and revolve-axis references resolve to prior entities, so the v11 constructions state their real inputs in place of the unread input. Controlled hole saves must vary the placement reference and reverse the drilling sense separately, on a blind hole and on a through hole. The straight class-911 `00 d0 10 00 00` parameter-choice production states through all. Other depth-choice productions require complete ownership and start/termination semantics before projection. The compact simple-hole table names no placement face. The keyed definition frame supplies the stored drilling sense when its axis agrees with the geometry; otherwise the compact-cylinder path still records `feature.hole-direction-assumed`. The resolved frame does not state the position dimensions or their reference bindings. Compare the defining references with the resolved position and direction; these references are required to complete both constructions.
+**Need.** Feature records whose datum constraints, hole-placement dimensions, and revolve-axis references resolve to prior entities, so the v11 constructions state their real inputs in place of the unread input. Controlled hole saves must vary the placement reference and reverse the drilling sense separately, on a blind hole and on a through hole. The straight class-911 `00 d0 10 00 00` parameter-choice production states through all. Other depth-choice productions require complete ownership and start/termination semantics before projection. The compact simple-hole table names no placement face; instructions 5 and 26 of the keyed definition entry name it. The keyed definition frame supplies the stored drilling sense when its axis agrees with the geometry; otherwise the compact-cylinder path still records `feature.hole-direction-assumed`. The resolved frame does not state the position dimensions or their reference bindings. Compare the defining references with the resolved position and direction; these references are required to complete both constructions.
 
 Save datum planes through an edge, normal or parallel to a face, at an angle,
 midway between parents, and mirrored. Reverse each reference and angle sense
@@ -1618,7 +1618,9 @@ Intrinsic edge endpoints and incident carrier intersections supply further
 constraints. A point requires one consistent candidate. Sketch
 `vert_tab.vertex_id` belongs to a separate trim namespace and does not bind a
 B-rep orbit. The defined suffix grammar does not establish a direct stored
-vertex-coordinate fallback in another record family.
+vertex-coordinate fallback in another record family. A visible
+curve row without a certain and placed vertex at each end gives no edge, and
+`topology.edge-ends-unresolved` names it.
 
 **Need.** We must know any additional owner-qualified coordinate selector to
 place an orbit whose existing evidence does not select one point. For plane

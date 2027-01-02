@@ -15,22 +15,24 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
 
+use cadmpeg_core::decode::u64_from_index;
+use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::design::regions::nesting::Nesting;
 use cadmpeg_ir::design::regions::{ArrangedEntity, EntityRole};
 use cadmpeg_ir::geometry::nurbs::crossings::{PlanarSpans, MAX_PAIR_EVALS};
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::Point2;
-use cadmpeg_ir::numeric::planar::segment::loop_winding;
+use cadmpeg_ir::numeric::planar::segment::{loop_winding, on_circle};
 use cadmpeg_ir::numeric::planar::{
     circle_intersections, circle_touch, line_circle_contacts, line_circle_touch, line_crossing,
     same_circle, LineCircleContacts,
 };
 use cadmpeg_ir::scalar::FinitePoint2;
 
-use super::{distance, polar, LoopCurve, LoopRegion, ProfileIndex, EPS_PROFILE_WIRE_POINT_MM};
+use super::{distance, LoopCurve, LoopRegion, ProfileIndex, EPS_PROFILE_WIRE_POINT_MM};
 use crate::sketch::read::{CurveUse, ReadEntity, ReadSketch};
 
-const SPLIT_LOOP_LIMIT: usize = 128;
 const EPS_PARALLEL_SINE: f64 = 1.0e-12;
 
 enum SplitCurve {
@@ -55,7 +57,7 @@ impl SplitCurve {
                 let (from, to) = if reversed { (to, from) } else { (from, to) };
                 let center = center.get();
                 PlanarSpans::of_ellipse(center, [from, to], |angle| {
-                    let (sin, cos) = angle.sin_cos();
+                    let (sin, cos) = angle.portable_sin_cos();
                     let along = a.get() * cos;
                     let across = b.get() * sin;
                     Point2::new(
@@ -84,13 +86,6 @@ impl SplitCurve {
                 let [from, to] = spans.domain();
                 spans.point_at(t.mul_add(to - from, from))
             }
-        }
-    }
-
-    fn middle(&self) -> Point2 {
-        match self {
-            Self::Basic(curve) => curve.middle(),
-            Self::Spans(_) => self.sample(0.5),
         }
     }
 
@@ -291,16 +286,14 @@ impl ProfileIndex<'_> {
             .filter(|ring| {
                 *ring != outer_idx
                     && !hole_idxs.contains(ring)
-                    && context.curves[*ring]
-                        .iter()
-                        .any(|curve| split_encloses(outer_ring, curve.middle()))
+                    && clear_points(outer_ring, &context.curves[*ring])
+                        .any(|point| split_encloses(outer_ring, point))
             })
             .collect::<Vec<_>>();
         let free = (0..count)
             .filter(|loop_| {
                 !context.selected_loops.contains(loop_)
-                    && context.curves[*loop_].iter().any(|curve| {
-                        let point = curve.middle();
+                    && clear_points(outer_ring, &context.curves[*loop_]).any(|point| {
                         split_encloses(outer_ring, point)
                             && !hole_idxs
                                 .iter()
@@ -333,7 +326,8 @@ impl ProfileIndex<'_> {
             local_indices
                 .iter()
                 .any(|index| loops_meet(std::slice::from_ref(&curve), &context.curves[*index]))
-                || split_encloses(outer_ring, curve.middle())
+                || clear_points(outer_ring, std::slice::from_ref(&curve))
+                    .any(|point| split_encloses(outer_ring, point))
         };
         let outside = self.by_id.values().any(|entity| {
             let mut arranged = ArrangedEntity::from(*entity);
@@ -367,21 +361,67 @@ impl ProfileIndex<'_> {
             return Some(RegionSplit::Refused);
         };
         let local_holes = (1..=hole_idxs.len()).collect::<Vec<_>>();
-        let local_free =
-            (1_usize.checked_add(hole_idxs.len())?..local_indices.len()).collect::<Vec<_>>();
-        let local_faces = faces_of(&local_nesting, 0, &local_holes, &local_free)?;
-        let mut mapped = Vec::new();
-        for face in local_faces {
-            let outer =
-                u32::try_from(*local_indices.get(usize::try_from(face.outer).ok()?)?).ok()?;
-            let holes = face
-                .holes
-                .into_iter()
-                .map(|hole| u32::try_from(*local_indices.get(usize::try_from(hole).ok()?)?).ok())
-                .collect::<Option<Vec<_>>>()?;
-            mapped.push(LoopRegion { outer, holes });
-        }
+        let selected_of = |local: &usize| u32::try_from(*local_indices.get(*local)?).ok();
+        let mapped = local_nesting
+            .faces(0, &local_holes)
+            .map(|(face, inside)| {
+                Some(LoopRegion {
+                    outer: selected_of(&face)?,
+                    holes: inside.iter().map(selected_of).collect::<Option<Vec<_>>>()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
         Some(RegionSplit::Split(mapped))
+    }
+
+    /// Counts a refused split where material that takes only part of a curve
+    /// may cover a loop of the sketch that runs along none of its curves.
+    pub(super) fn refuse_covering_pieces(
+        &self,
+        sketch: &ReadSketch,
+        rings: &[Vec<LoopCurve>],
+        used: &HashSet<&SketchEntityId>,
+        nested: &[(usize, Vec<usize>)],
+    ) -> Option<()> {
+        let rings = rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .copied()
+                    .map(SplitCurve::Basic)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let loops = sketch
+            .profiles
+            .iter()
+            .filter(|profile| !profile.iter().any(|use_| used.contains(&use_.entity)))
+            .map(|profile| self.split_ring(profile))
+            .collect::<Vec<_>>();
+        let covered = nested.iter().any(|(outer, holes)| {
+            let holes = holes
+                .iter()
+                .map(|hole| rings[*hole].as_slice())
+                .collect::<Vec<_>>();
+            loops
+                .iter()
+                .any(|loop_| may_cover(Some(&rings[*outer]), &holes, loop_.as_deref()))
+        });
+        if covered {
+            self.split_refused_hits
+                .set(self.split_refused_hits.get().checked_add(1)?);
+        }
+        Some(())
+    }
+
+    fn split_ring(&self, profile: &[CurveUse]) -> Option<Vec<SplitCurve>> {
+        profile
+            .iter()
+            .map(|use_| {
+                let entity = self.by_id.get(use_.entity.as_str())?;
+                SplitCurve::of_entity(entity, use_.reversed)
+            })
+            .collect()
     }
 
     pub(super) fn material_faces(
@@ -392,25 +432,45 @@ impl ProfileIndex<'_> {
         nested: &[(usize, Vec<usize>)],
         incomplete: &[Option<LoopCurve>],
     ) -> Option<Vec<LoopRegion>> {
-        let count = table.len();
         let selected_loops = selected.iter().copied().collect::<HashSet<_>>();
-        if count > SPLIT_LOOP_LIMIT {
-            self.split_limit_hits
-                .set(self.split_limit_hits.get().checked_add(1)?);
+        // Each curve is compared with each other one. A refused charge stays
+        // with the decode context, which refuses the decode.
+        let curve_count = u64_from_index(table.iter().map(Vec::len).sum());
+        let pairs = curve_count
+            .checked_mul(curve_count)?
+            .checked_sub(curve_count)?
+            / 2;
+        if self.charge.is_some_and(|charge| !charge(pairs)) {
             return None;
         }
-        let curves = table
+        let rings = table
             .iter()
-            .map(|profile| {
-                profile
+            .map(|profile| self.split_ring(profile))
+            .collect::<Vec<_>>();
+        if rings.iter().any(Option::is_none) {
+            // A loop that cannot be placed cannot be shown to lie outside the material.
+            let covers_unselected = nested.iter().any(|(outer, holes)| {
+                let holes = holes
                     .iter()
-                    .map(|use_| {
-                        let entity = self.by_id.get(use_.entity.as_str())?;
-                        SplitCurve::of_entity(entity, use_.reversed)
+                    .filter_map(|hole| rings[selected[*hole]].as_deref())
+                    .collect::<Vec<_>>();
+                (0..rings.len())
+                    .filter(|index| !selected_loops.contains(index))
+                    .any(|index| {
+                        may_cover(
+                            rings[selected[*outer]].as_deref(),
+                            &holes,
+                            rings[index].as_deref(),
+                        )
                     })
-                    .collect::<Option<Vec<_>>>()
-            })
-            .collect::<Option<Vec<_>>>()?;
+            });
+            if covers_unselected {
+                self.split_refused_hits
+                    .set(self.split_refused_hits.get().checked_add(1)?);
+            }
+            return None;
+        }
+        let curves = rings.into_iter().flatten().collect::<Vec<_>>();
         let used = table
             .iter()
             .flatten()
@@ -449,27 +509,29 @@ impl ProfileIndex<'_> {
     }
 }
 
-fn faces_of(
-    nesting: &Nesting,
-    outer: usize,
-    holes: &[usize],
-    free: &[usize],
-) -> Option<Vec<LoopRegion>> {
-    std::iter::once(&outer)
-        .chain(free)
-        .map(|face| {
-            let holes = holes
-                .iter()
-                .chain(free)
-                .filter(|member| nesting.parent(**member) == Some(*face))
-                .map(|member| u32::try_from(*member).ok())
-                .collect::<Option<Vec<_>>>()?;
-            Some(LoopRegion {
-                outer: u32::try_from(*face).ok()?,
-                holes,
-            })
-        })
-        .collect()
+/// Whether the material inside `outer` and outside `holes` may cover `ring`. A
+/// curve that cannot be placed cannot be shown to lie outside it.
+fn may_cover(
+    outer: Option<&[SplitCurve]>,
+    holes: &[&[SplitCurve]],
+    ring: Option<&[SplitCurve]>,
+) -> bool {
+    let (Some(outer), Some(ring)) = (outer, ring) else {
+        return true;
+    };
+    clear_points(outer, ring).any(|point| {
+        split_encloses(outer, point) && !holes.iter().any(|hole| split_encloses(*hole, point))
+    })
+}
+
+/// Points of `ring` that no curve of `outer` passes through.
+fn clear_points<'a>(
+    outer: &'a [SplitCurve],
+    ring: &'a [SplitCurve],
+) -> impl Iterator<Item = Point2> + 'a {
+    ring.iter()
+        .flat_map(|curve| [0.0, 0.25, 0.5, 0.75, 1.0].map(|t| curve.sample(t)))
+        .filter(|point| !outer.iter().any(|curve| curve.touches(*point)))
 }
 
 fn loops_meet(left: &[SplitCurve], right: &[SplitCurve]) -> bool {
@@ -621,7 +683,7 @@ pub(super) fn curves_meet(left: LoopCurve, right: LoopCurve) -> bool {
             },
         ) => {
             if same_circle((a, ra.get()), (b, rb.get()), EPS_PROFILE_WIRE_POINT_MM) {
-                candidates.extend([polar(a, ra, 0.0), left.middle(), right.middle()]);
+                candidates.extend([on_circle(a, ra.get(), 0.0), left.middle(), right.middle()]);
             } else if distance(a, b) > EPS_PROFILE_WIRE_POINT_MM {
                 candidates.extend(
                     circle_touch(a, ra.get(), b, rb.get(), EPS_PROFILE_WIRE_POINT_MM)

@@ -25,7 +25,7 @@ use cadmpeg_ir::CadIr;
 use crate::aggregate::{BoxUnion, ReadingSum};
 use crate::body::BodyInput;
 use crate::boundary::EdgeGeometry;
-use crate::budget::{ItemBudget, ItemKind, PassAllowance, WorkProfile};
+use crate::budget::{ItemBudget, ItemKind, PassAllowance, WorkProfile, MAX_FACE_MEASURE_WORK};
 use crate::cached_values::Placement;
 use crate::canonical::surface::Chart;
 use crate::canonical::Carrier;
@@ -72,6 +72,34 @@ pub struct MeasureOptions {
     /// The entries of the completed report on which the caller refuses the
     /// measurement (§3.5). The default refuses none.
     pub strictness: Strictness,
+    /// Optional per-face work slice cap in work units, bounded above by
+    /// [`MAX_FACE_MEASURE_WORK`].
+    ///
+    /// When `None`, each face slice draws up to [`MAX_FACE_MEASURE_WORK`]
+    /// units from the pass allowance. Values above [`MAX_FACE_MEASURE_WORK`]
+    /// are clamped to [`MAX_FACE_MEASURE_WORK`]. A value of `0` gives each
+    /// face an empty slice so its first non-zero work charge fails with
+    /// `evaluation.work-exhausted`.
+    pub face_work_limit: Option<usize>,
+}
+
+impl MeasureOptions {
+    /// Return options with the per-face work slice cap set to `limit`,
+    /// clamped to [`MAX_FACE_MEASURE_WORK`].
+    #[must_use]
+    pub fn with_face_work_limit(mut self, limit: usize) -> Self {
+        self.face_work_limit = Some(limit.min(MAX_FACE_MEASURE_WORK));
+        self
+    }
+
+    /// Effective per-face work slice cap in work units, bounded above by
+    /// [`MAX_FACE_MEASURE_WORK`].
+    #[must_use]
+    pub fn effective_face_work_limit(&self) -> usize {
+        self.face_work_limit.map_or(MAX_FACE_MEASURE_WORK, |limit| {
+            limit.min(MAX_FACE_MEASURE_WORK)
+        })
+    }
 }
 
 /// Why a measurement pass did not complete.
@@ -1125,18 +1153,36 @@ impl<'a, 'ir> MeasureSession<'a, 'ir> {
             crate::fast_map_with_capacity(needed_faces.len());
         for body in body_rows {
             let id = body.id.as_str();
-            let Some(&body_reads) = reads.and_then(|reads| reads.get(id)) else {
-                continue;
+            let (body_reads, is_declared) = match reads {
+                Some(reads) => {
+                    let Some(&body_reads) = reads.get(id) else {
+                        continue;
+                    };
+                    if body_reads.every {
+                        continue;
+                    }
+                    (body_reads, true)
+                }
+                None => (BodyReads::body_totals(work != Work::Body), false),
             };
-            if body_reads.every {
+            let body_face_ids: Vec<&'ir str> = owners
+                .body_faces(id)
+                .filter(|face_id| needed_faces.contains(face_id))
+                .collect();
+            if !is_declared && body_face_ids.len() <= 1 {
                 continue;
             }
-            let body_faces: Vec<(&'ir str, &'ir Face)> = owners
-                .body_faces(id)
-                .filter(|face_id| needed_faces.remove(face_id))
-                .filter_map(|face_id| owners.face(face_id).map(|face| (face_id, face)))
+            let body_faces: Vec<(&'ir str, &'ir Face)> = body_face_ids
+                .iter()
+                .filter_map(|&face_id| owners.face(face_id).map(|face| (face_id, face)))
                 .collect();
             let cut = FaceCut::new(body_reads, owners, &edges, body, &body_faces);
+            if !is_declared && !cut.can_cut_on_unavailable() {
+                continue;
+            }
+            for &face_id in &body_face_ids {
+                needed_faces.remove(face_id);
+            }
             let measured = MeasureRun {
                 ctx,
                 pass,
@@ -1373,7 +1419,10 @@ impl<'a, 'ir> MeasureSession<'a, 'ir> {
                 operation,
             )
         })?;
-        Ok(PassAllowance::new(allowance))
+        Ok(PassAllowance::with_face_limit(
+            allowance,
+            self.options.effective_face_work_limit(),
+        ))
     }
 
     fn body_placements(&self) -> Result<FastMap<&'ir str, Outcome<Placement>>, ResourceLimit> {

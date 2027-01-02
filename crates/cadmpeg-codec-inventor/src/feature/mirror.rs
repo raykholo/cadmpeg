@@ -128,6 +128,7 @@ pub(crate) struct MirrorIndex<'a> {
     planes: HashMap<(&'a str, u32), Option<&'a PmDcWorkPlane>>,
     plane_references: HashMap<(&'a str, u32), Option<&'a PmDcFeatureProperty>>,
     parents: HashMap<(&'a str, u32), Option<&'a super::sheet_metal::flange::Flange>>,
+    consumed: Option<&'a std::collections::BTreeMap<(String, u32), FeatureId>>,
     generated_features: Option<HashMap<(&'a str, u32), Option<&'a super::PmDcFeature>>>,
     labels: HashMap<(&'a str, u32), Option<&'a PmDcFeatureLabel>>,
 }
@@ -174,6 +175,7 @@ impl<'a> MirrorIndex<'a> {
             generated_features: None,
             labels: HashMap::new(),
             parents: HashMap::new(),
+            consumed: None,
             properties: crate::record_identity::record_index(properties),
             transforms: crate::record_identity::record_index(transforms),
             planes: crate::record_identity::record_index(planes),
@@ -238,6 +240,14 @@ impl<'a> MirrorIndex<'a> {
                 parent,
             ))
         }));
+        self
+    }
+
+    pub(crate) fn with_consumed(
+        mut self,
+        consumed: &'a std::collections::BTreeMap<(String, u32), FeatureId>,
+    ) -> Self {
+        self.consumed = Some(consumed);
         self
     }
 
@@ -583,6 +593,7 @@ impl<'a> MirrorIndex<'a> {
             return None;
         }
         let mut seen = HashSet::new();
+        let mut emitted = HashSet::new();
         let mut seeds = Vec::new();
         for reference in source.participants.references() {
             let ordinal = reference.record_ordinal()?;
@@ -595,19 +606,43 @@ impl<'a> MirrorIndex<'a> {
                 return None;
             }
             let Some(parent) = self.parents.get(&(token, ordinal)) else {
-                seeds.push(Seed::Feature(seed_feature(ordinal)?));
+                if self
+                    .consumed
+                    .is_some_and(|consumed| consumed.contains_key(&(token.to_owned(), ordinal)))
+                {
+                    return None;
+                }
+                let id = seed_feature(ordinal)?;
+                emitted.insert(id.clone());
+                seeds.push(Seed::Feature(id));
                 continue;
             };
             let children = parent.as_ref()?.children.references();
             if children.is_empty() {
                 return None;
             }
+            let mut parent_emitted = false;
             for child in children {
                 let child = child.record_ordinal()?;
                 if !seen.insert(child) {
                     return None;
                 }
-                seeds.push(Seed::Feature(seed_feature(child)?));
+                let id = seed_feature(child)?;
+                if let Some(owner) = self
+                    .consumed
+                    .and_then(|consumed| consumed.get(&(token.to_owned(), child)))
+                {
+                    if emitted.contains(owner) {
+                        continue;
+                    }
+                    return None;
+                }
+                emitted.insert(id.clone());
+                seeds.push(Seed::Feature(id));
+                parent_emitted = true;
+            }
+            if !parent_emitted {
+                return None;
             }
         }
         Some(seeds)
@@ -775,11 +810,11 @@ pub(super) fn admit_operands(
     use crate::rse::SegmentKind;
 
     let needed = operand_references(&inventory.pattern_features);
-    if needed.is_empty() {
-        return Ok(());
-    }
     let participants = participant_references(&inventory.pattern_features);
     let planes = plane_operands(&inventory.pattern_features);
+    if needed.is_empty() && participants.is_empty() && planes.is_empty() {
+        return Ok(());
+    }
     for (segment, version, table) in document.readable_tables(&[SegmentKind::PmDc]) {
         for record in &table.records {
             let key = (segment.pair.token.key().as_str(), record.ordinal);
@@ -800,11 +835,11 @@ pub(super) fn admit_operands(
                         super::sheet_metal::flange::parse(record.payload, version),
                         segment.pair.token.key(),
                         record,
-                        "admit Inventor mirror seed face",
+                        "admit Inventor pattern seed face",
                     )
                     .map(|()| None)
                 }
-                plane_reference::TYPE => {
+                plane_reference::TYPE if !planes.is_empty() => {
                     plane_reference::parse(ctx, record.payload, version).map(|parsed| {
                         parsed.filter(|property| {
                             matches!(
@@ -852,9 +887,17 @@ pub(super) fn admit_operands(
 }
 
 fn participant_references(patterns: &[PmDcPatternFeature]) -> HashSet<(&str, u32)> {
-    mirror_records(patterns, |source| {
-        source.participants.references().iter().copied()
-    })
+    patterns
+        .iter()
+        .flat_map(|source| {
+            let token = source.identity.segment_token.as_str();
+            source
+                .participants
+                .references()
+                .iter()
+                .filter_map(move |reference| Some((token, reference.record_ordinal()?)))
+        })
+        .collect()
 }
 
 fn plane_operands(patterns: &[PmDcPatternFeature]) -> HashSet<(&str, u32)> {

@@ -81,8 +81,10 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::dimension::{ParameterRef, RefTarget};
 use cadmpeg_ir::design::expr::{Expression, ExpressionDialect, Neutral, Node};
 use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::{
-    DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner, ParameterValue,
+    listed_positions, name_is_free, DesignParameter, DimensionDisplay, ParameterDefinition,
+    ParameterOwner, ParameterValue,
 };
 use cadmpeg_ir::design::units::{Quantity, Unit, UnitSymbol, ValueKind};
 use cadmpeg_ir::ids::ProductDefinitionId;
@@ -130,6 +132,8 @@ pub(super) struct Decoded<'a> {
     pub(super) loose: HashSet<(&'a str, &'a str)>,
     /// Scalars of the name of a dimension that its feature does not hold.
     pub(super) by_name: HashMap<(&'a str, &'a str), Vec<NamedScalar>>,
+    /// What the objects of the dimensions of a sketch store.
+    pub(super) sketched: HashMap<(&'a str, &'a str), Vec<StatedParameter>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -186,6 +190,7 @@ impl<'a> Decoded<'a> {
             shown: HashSet::new(),
             loose: HashSet::new(),
             by_name: HashMap::new(),
+            sketched: HashMap::new(),
         }
     }
 
@@ -315,9 +320,24 @@ impl<'a> Decoded<'a> {
         one_reading(scalars, display, unit, places)
     }
 
-    /// The one value of the scalars that the feature `feature` holds under `name`, without a text
-    /// that shows it.
+    /// The one value that the feature `feature` stores under `name`, without a text that shows it.
     fn stored_dimension(&self, feature: &str, name: &str) -> Option<Typed> {
+        let sketched = || {
+            let stored = self.sketched.get(&(feature, name))?.iter().copied();
+            let stored =
+                crate::sole::unanimous_by(stored, |own, other| same_parameter(*own, *other))?;
+            let (kind, value) = typed(stored)?;
+            Some(Typed {
+                kind,
+                value: Some(value),
+                assumed: false,
+                by_scalar: true,
+            })
+        };
+        self.stored_scalar(feature, name).or_else(sketched)
+    }
+
+    fn stored_scalar(&self, feature: &str, name: &str) -> Option<Typed> {
         // These lengths belong to a dimension only where its text shows them.
         let dimension = (feature, name);
         if self.shown.contains(&dimension) || self.loose.contains(&dimension) {
@@ -946,6 +966,13 @@ impl<'a> Entries<'a> {
         self.by_owner.get(&(owner.clone(), name.to_owned()))
     }
 
+    /// The names of the source's parameters, each with its owner.
+    pub(super) fn feature_names(&self) -> impl Iterator<Item = (&FeatureId, &NonBlankString)> {
+        self.list
+            .iter()
+            .filter_map(|entry| Some((entry.owner.as_ref()?, &entry.name)))
+    }
+
     pub(super) fn names_of(&self, owner: &FeatureId) -> Vec<&str> {
         self.by_owner
             .keys()
@@ -1023,7 +1050,7 @@ impl<'a> Entries<'a> {
         let shown_only = |read: &[Reading], place: usize| {
             let entry = &self.list[place];
             let own = (entry.feature.id.as_str(), entry.name.as_str());
-            read[place].from_text && !read[place].refers() && !self.own.contains(&own)
+            read[place].text == TextRole::Sole && !read[place].refers() && !self.own.contains(&own)
         };
         let mut taken = BTreeMap::new();
         for (place, entry) in self.list.iter().enumerate() {
@@ -1036,7 +1063,7 @@ impl<'a> Entries<'a> {
                 let Some(&source) = places.get(&(source, entry.name.as_str())) else {
                     continue;
                 };
-                if shown && read[source].from_text {
+                if shown && read[source].text == TextRole::Sole {
                     continue;
                 }
                 let text = self.list[source].text;
@@ -1386,22 +1413,16 @@ fn entries<'a>(
             });
         }
     }
-    let mut lists = HashMap::<Option<&FeatureId>, HashSet<&str>>::new();
-    for entry in &entries {
-        lists
-            .entry(entry.owner.as_ref())
-            .or_default()
-            .insert(entry.feature.id.as_str());
-    }
-    let merged = lists
-        .into_iter()
-        .filter(|(_, features)| features.len() > 1)
-        .map(|(owner, _)| owner.cloned())
-        .collect::<HashSet<_>>();
-    for entry in &mut entries {
-        if merged.contains(&entry.owner) {
-            entry.position = None;
-        }
+    let positions = listed_positions(entries.iter().enumerate().map(|(index, entry)| {
+        (
+            entry.owner.as_ref(),
+            entry.feature.id.as_str(),
+            index,
+            entry.position,
+        )
+    }));
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.position = positions.get(&index).copied();
     }
     Ok(Entries {
         list: entries,
@@ -1417,6 +1438,11 @@ fn parameter(
     scope: &ProductDefinitionId,
     readings: &Readings<'_>,
 ) -> DesignParameter {
+    let mut source_settings = NativeOptions::new();
+    if reading.text == TextRole::Label {
+        let name = cadmpeg_ir::codec_name!("sldprt:dimension_text");
+        source_settings.insert(name, NativeOption::text(entry.text));
+    }
     DesignParameter {
         owner: entry.owner.clone().map(ParameterOwner::Feature),
         position: entry.position,
@@ -1424,6 +1450,7 @@ fn parameter(
         kind: Some(reading.kind),
         value: reading.value,
         display: reading.display,
+        source_settings,
         native_ref: readings
             .decoded
             .parameter(&entry.id, entry.name.as_str())
@@ -1505,9 +1532,29 @@ struct Reading {
     assumed: bool,
     scalar: Option<ScalarSource>,
     decided: bool,
-    /// Whether the value is only the number of the text, which no stored value confirms.
-    from_text: bool,
+    text: TextRole,
     unvalued: Option<Unvalued>,
+}
+
+/// What the text of a dimension is for its value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TextRole {
+    /// A stored value has the number of the text, or the dimension has no text.
+    Confirmed,
+    /// The value is only the number of the text, which no stored value confirms.
+    Sole,
+    /// The text is a label that stands in place of the value.
+    Label,
+}
+
+impl TextRole {
+    fn unless(confirmed: bool) -> Self {
+        if confirmed {
+            Self::Confirmed
+        } else {
+            Self::Sole
+        }
+    }
 }
 
 impl Reading {
@@ -1538,7 +1585,7 @@ impl Reading {
             assumed: self.assumed,
             scalar: None,
             decided: self.decided,
-            from_text: self.from_text,
+            text: TextRole::unless(self.text != TextRole::Sole),
             unvalued: None,
         })
     }
@@ -1640,7 +1687,7 @@ fn dimensionless(number: f64) -> Option<Reading> {
         assumed: false,
         scalar: None,
         decided: false,
-        from_text: false,
+        text: TextRole::Confirmed,
         unvalued: None,
     })
 }
@@ -1661,13 +1708,18 @@ fn read(
     places: Option<u32>,
 ) -> Reading {
     let mut reading = read_text(entry, names, readings, places);
-    if entry.text.is_empty() && entry.owner.is_some() && !entry.added {
+    let dimension = entry.owner.is_some() && !entry.added;
+    let label = reading.kind == ValueKind::Text;
+    if dimension && (label || entry.text.is_empty()) {
         textless(entry, readings, &mut reading);
+        if label && reading.kind != ValueKind::Text {
+            reading.text = TextRole::Label;
+        }
     }
     reading
 }
 
-/// Gives a dimension for which the history shows no text the value that its feature stores.
+/// Gives a dimension for which the history shows no value the one that its feature stores.
 fn textless(entry: &Entry<'_>, readings: &Readings<'_>, reading: &mut Reading) {
     let stored = readings
         .decoded
@@ -1716,7 +1768,7 @@ fn read_text(
             assumed: false,
             scalar: None,
             decided: false,
-            from_text,
+            text: TextRole::unless(!from_text),
             unvalued: None,
         };
     }
@@ -1739,7 +1791,7 @@ fn read_text(
             assumed: false,
             scalar: None,
             decided: false,
-            from_text: false,
+            text: TextRole::Confirmed,
             unvalued: None,
         };
     }
@@ -1961,7 +2013,7 @@ fn read_text(
                     assumed,
                     scalar,
                     decided,
-                    from_text: from_text || value.is_none(),
+                    text: TextRole::unless(!from_text && value.is_some()),
                     unvalued: None,
                 },
             );
@@ -1986,7 +2038,7 @@ fn read_text(
             assumed,
             scalar,
             decided,
-            from_text,
+            text: TextRole::unless(!from_text),
             unvalued,
         },
     )
@@ -2083,7 +2135,7 @@ fn added(entry: &Entry<'_>, readings: &Readings<'_>) -> Reading {
         assumed,
         scalar: None,
         decided: false,
-        from_text: false,
+        text: TextRole::Confirmed,
         unvalued: None,
     }
 }
@@ -2119,11 +2171,9 @@ pub(super) fn references_unbound(
             unbound.push(format!("{} = {}", parameter.id, parameter.expression));
             continue;
         };
-        let owned = ParameterOwner::Feature(owner.clone());
         let name = NonBlankString::new(parameter.name.clone()).filter(|name| {
-            stated.iter().all(|other| {
-                other.owner.as_ref() != Some(&owned) || other.name.as_ref() != Some(name)
-            })
+            let held = stated.iter().filter_map(DesignParameter::feature_name);
+            name_is_free(name, owner, held)
         });
         let mut driven =
             super::driven::parameter(&parameter.id, Some(parameter), quantity, scope, owner, name);

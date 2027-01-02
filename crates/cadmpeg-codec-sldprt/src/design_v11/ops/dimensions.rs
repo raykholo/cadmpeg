@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The dimensions that the sketch objects store with their operands.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::Feature;
 use cadmpeg_ir::design::ids::{FeatureId, ParameterId, SketchConstraintId, SketchId};
 use cadmpeg_ir::design::ops::sketch::{
-    AngleOperands, DefiningRole, DistanceAxis, Operand, Planar, PlanarCurve, RadialMeasure,
-    SketchConstraint, SketchEntity, SketchRelation,
+    AngleOperands, CircleSide, DefiningRole, DistanceAxis, Operand, Planar, PlanarCurve,
+    RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
 };
 use cadmpeg_ir::design::stated_relation::Statement;
 use cadmpeg_ir::math::Point2;
@@ -20,6 +21,7 @@ use super::relation_groups::curve;
 use super::sizes::{ANGLE, LENGTH};
 use super::{Out, Reader};
 use crate::design_read::relations::{ArrayKind, RowRelations};
+use crate::stored::NATIVE_TO_IR;
 
 /// The dimensions that size the relations of an offset, which hold their value.
 const OFFSET_CLASSES: [&str; 2] = ["sgOffsetDim", "sgSkOffsetDim"];
@@ -28,6 +30,14 @@ const EPS_DIMENSION: f64 = 1.0e-6;
 /// The relation codes of what a circle dimension measures.
 const RADIUS: u32 = 3;
 const DIAMETER: u32 = 15;
+/// The relation code of a distance that is measured to both sides of a center line.
+const DOUBLED: u32 = 41;
+/// The relation code of an angle that is measured to both sides of a center line, which the design
+/// does not state.
+const DOUBLED_ANGLE: u32 = 84;
+/// The numbers of the sides of an arc toward the other operand of a distance and away from it.
+const NEAR: u16 = 2;
+const FAR: u16 = 3;
 
 /// A dimension of a sketch of the feature `owner`.
 #[derive(Debug, Clone)]
@@ -37,23 +47,36 @@ pub(in crate::design_v11) struct RowDimension {
     pub(in crate::design_v11) owner: FeatureId,
     pub(in crate::design_v11) class: String,
     pub(in crate::design_v11) name: String,
+    /// The value that the sketch stores with the dimension, in metres or in radians: that of the
+    /// configuration whose geometry the sketch has.
+    pub(in crate::design_v11) value: Option<f64>,
     pub(in crate::design_v11) measure: Option<u32>,
     /// The operands, or none where a handle names nothing that the design states.
     pub(in crate::design_v11) operands: Option<Vec<(ArrayKind, Place)>>,
+    /// The number of the side of each operand at which an arc is measured.
+    pub(in crate::design_v11) sides: Option<[u16; 2]>,
+}
+
+impl RowDimension {
+    /// The value that the sketch stores, as a length of the design.
+    fn length(&self) -> Option<f64> {
+        self.value.map(|value| value * NATIVE_TO_IR)
+    }
 }
 
 /// The dimensions that the design states.
 #[derive(Debug, Default)]
 pub(in crate::design_v11) struct Sized {
     pub(in crate::design_v11) added: Vec<SketchConstraint<Planar>>,
-    /// The dimensions whose stored value the geometry does not have, or whose class the decoder
-    /// does not state.
+    /// The dimensions whose class or operands the decoder does not state.
     pub(in crate::design_v11) unstated: Vec<SketchConstraintId>,
+    /// The dimensions whose value the stored geometry does not have.
+    pub(in crate::design_v11) differing: Vec<SketchConstraintId>,
 }
 
 /// What a dimension measures, before its value is known.
 enum Form {
-    Distance([Operand<Planar>; 2], DistanceAxis<Planar>),
+    Distance([DistanceEnd; 2], DistanceAxis<Planar>),
     Angle([Operand<Planar>; 2]),
     Radial(Operand<Planar>),
     Length(Operand<Planar>),
@@ -107,10 +130,13 @@ pub(in crate::design_v11) fn state(
             body: true,
             out,
         };
-        let Some(relation) = reader.sized(row, read) else {
+        let Some((relation, held)) = reader.sized(row, read) else {
             sized.unstated.push(row.relation.clone());
             continue;
         };
+        if !held {
+            sized.differing.push(row.relation.clone());
+        }
         match known {
             Some((native, _)) => {
                 let statement = Statement::Relations(relation, Vec::new());
@@ -124,6 +150,13 @@ pub(in crate::design_v11) fn state(
         }
     }
     sized
+}
+
+/// An operand of a distance.
+struct DistanceEnd {
+    operand: Operand<Planar>,
+    /// The place of an arc or a circle that the distance is measured at.
+    side: Option<CircleSide>,
 }
 
 /// The parameter that the value of `relation` is bound to.
@@ -149,10 +182,11 @@ fn parameter(relation: &SketchRelation<Planar>) -> Option<&ParameterId> {
     }
 }
 
-/// The point or the line of an operand of a distance.
+/// The point or the line of an operand of a distance. An arc has its center and its radius.
 enum Locus {
     Point(Point2),
     Line([Point2; 2]),
+    Arc(Point2, f64),
 }
 
 fn locus(context: &Context<'_>, operand: &Operand<Planar>) -> Option<Locus> {
@@ -162,6 +196,9 @@ fn locus(context: &Context<'_>, operand: &Operand<Planar>) -> Option<Locus> {
     match curve(context, entity)? {
         PlanarCurve::Point(point) => Some(Locus::Point(point.get())),
         PlanarCurve::Line { start, end } => Some(Locus::Line([start.get(), end.get()])),
+        PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. } => {
+            Some(Locus::Arc(center.get(), radius.get()))
+        }
         _ => None,
     }
 }
@@ -183,6 +220,15 @@ fn center(entities: &[SketchEntity<Planar>], operand: Operand<Planar>) -> Option
     };
     let point = crate::sole::sole(entities.iter().filter(defines))?;
     Some(Operand::Entity(point.id.clone()))
+}
+
+/// The place on an arc that the stored `number` of a side names.
+fn side(number: u16) -> CircleSide {
+    match number {
+        NEAR => CircleSide::Near,
+        FAR => CircleSide::Far,
+        _ => CircleSide::Center,
+    }
 }
 
 /// The distance of `point` from the line through `line`.
@@ -208,40 +254,77 @@ fn distance(a: &Locus, b: &Locus, along: &DistanceAxis<Planar>) -> Option<f64> {
     }
 }
 
+/// The distance of two operands, each arc measured at its side. Where two arcs have one center, both
+/// places lie on one ray from it.
+fn measured_distance(
+    a: (&Locus, Option<CircleSide>),
+    b: (&Locus, Option<CircleSide>),
+    along: &DistanceAxis<Planar>,
+) -> Option<f64> {
+    let middle = |(locus, side): (&Locus, Option<CircleSide>)| match *locus {
+        Locus::Arc(center, radius) => Some((Locus::Point(center), side?.reach(radius))),
+        Locus::Point(point) => Some((Locus::Point(point), 0.0)),
+        Locus::Line(line) => Some((Locus::Line(line), 0.0)),
+    };
+    let ((a, first), (b, second)) = (middle(a)?, middle(b)?);
+    let apart = distance(&a, &b, along)?;
+    if first == 0.0 && second == 0.0 {
+        return Some(apart);
+    }
+    let measured = if near(apart, 0.0) {
+        first.abs() - second.abs()
+    } else {
+        apart.abs() + first + second
+    };
+    Some(measured.abs().copysign(apart))
+}
+
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() <= EPS_DIMENSION * a.abs().max(b.abs()).max(1.0)
 }
 
 impl Reader<'_> {
-    /// The relation that the dimension `row` states, where the geometry of the sketch has its
-    /// value or an operand lies outside the sketch.
-    fn sized(&mut self, row: &RowDimension, read: &RowRelations) -> Option<SketchRelation<Planar>> {
+    /// The relation that the dimension `row` states, and whether the geometry of the sketch has its
+    /// value, or the one that the sketch stores for its own configuration. An operand outside the
+    /// sketch has no geometry to compare.
+    fn sized(
+        &mut self,
+        row: &RowDimension,
+        read: &RowRelations,
+    ) -> Option<(SketchRelation<Planar>, bool)> {
         let form = self.measured(row, read)?;
         let context = self.context;
         match form {
             Form::Angle([a, b]) => {
                 let turn = |operand: &Operand<Planar>| match locus(context, operand)? {
                     Locus::Line([start, end]) => Some((end.v - start.v).atan2(end.u - start.u)),
-                    Locus::Point(_) => None,
+                    Locus::Point(_) | Locus::Arc(..) => None,
                 };
                 let between = turn(&a).zip(turn(&b)).map(|(a, b)| b - a);
-                let holds = |value: f64| {
-                    let agrees = between.is_none_or(|between| {
+                let held = Cell::new(true);
+                let agrees = |value: f64| {
+                    between.is_none_or(|between| {
                         let whole = std::f64::consts::PI;
                         let rest = |angle: f64| {
                             let rest = f64::rem_euclid(angle, whole);
                             rest.min(whole - rest)
                         };
                         near(rest(between), rest(value))
-                    });
-                    Angle::new(value).filter(|_| agrees)
+                    })
+                };
+                let holds = |value: f64| {
+                    held.set(agrees(value) || row.value.is_some_and(agrees));
+                    Angle::new(value)
                 };
                 let value = self.named_size(&row.name, &ANGLE, holds)?;
-                Some(SketchRelation::Angle {
-                    between: AngleOperands::Between([a, b]),
-                    sector: None,
+                let between = AngleOperands::Between([a, b]);
+                let sector = None;
+                let relation = SketchRelation::Angle {
+                    between,
+                    sector,
                     value,
-                })
+                };
+                Some((relation, held.get()))
             }
             Form::Radial(of) => {
                 let Operand::Entity(of) = of else {
@@ -258,55 +341,61 @@ impl Reader<'_> {
                     DIAMETER => (RadialMeasure::Diameter, 2.0 * radius),
                     _ => return None,
                 };
-                let holds = |value| Length::new(value).filter(|_| near(value, size));
+                let held = Cell::new(true);
+                let holds = |value| {
+                    held.set(near(value, size) || row.length().is_some_and(|own| near(own, size)));
+                    Length::new(value)
+                };
                 let value = self.named_size(&row.name, &LENGTH, holds)?;
-                Some(SketchRelation::Radial { of, measure, value })
+                Some((SketchRelation::Radial { of, measure, value }, held.get()))
             }
             Form::Length(of) => {
                 let Operand::Entity(of) = of else {
                     return None;
                 };
                 let value = self.named_size(&row.name, &LENGTH, Length::new)?;
-                Some(SketchRelation::Length {
-                    of: vec![of],
-                    value,
-                })
+                let of = vec![of];
+                Some((SketchRelation::Length { of, value }, true))
             }
             Form::Distance([a, b], along) => {
-                let loci = locus(context, &a).zip(locus(context, &b));
-                let apart = loci.and_then(|(a, b)| distance(&a, &b, &along));
-                let own = matches!((&a, &b), (Operand::Entity(_), Operand::Entity(_)));
+                let loci = locus(context, &a.operand).zip(locus(context, &b.operand));
+                let apart = loci.and_then(|(first, second)| {
+                    measured_distance((&first, a.side), (&second, b.side), &along)
+                });
+                let own = matches!(
+                    (&a.operand, &b.operand),
+                    (Operand::Entity(_), Operand::Entity(_))
+                );
+                let sided = a.side.is_some() || b.side.is_some();
                 if own && apart.is_none() {
                     return None;
                 }
-                let mut doubled = false;
-                let holds = |value: f64| {
-                    let agrees = apart.is_none_or(|apart| near(value.abs(), apart.abs()));
-                    Length::new(value).filter(|_| agrees)
+                let doubled = row.measure == Some(DOUBLED);
+                let held = Cell::new(true);
+                let agrees = |value: f64| {
+                    let whole = |apart: f64| if doubled { 2.0 * apart } else { apart }.abs();
+                    apart.is_none_or(|apart| near(value.abs(), whole(apart)))
                 };
-                let mut value = self.named_size(&row.name, &LENGTH, holds);
-                if value.is_none() {
-                    let twice = |value: f64| {
-                        let agrees =
-                            apart.is_some_and(|apart| near(value.abs(), 2.0 * apart.abs()));
-                        Length::new(value).filter(|_| agrees)
-                    };
-                    value = self.named_size(&row.name, &LENGTH, twice);
-                    doubled = value.is_some();
-                }
+                let holds = |value: f64| {
+                    held.set(agrees(value) || row.length().is_some_and(agrees));
+                    Length::new(value)
+                };
+                let value = self.named_size(&row.name, &LENGTH, holds)?;
                 let (a, b) = if apart.is_some_and(|apart| apart < 0.0) {
                     (b, a)
                 } else {
                     (a, b)
                 };
-                Some(SketchRelation::Distance {
-                    a,
-                    b,
+                let sides = [a.side, b.side].map(|side| side.unwrap_or(CircleSide::Center));
+                let relation = SketchRelation::Distance {
+                    a: a.operand,
+                    b: b.operand,
                     along: Some(along),
                     doubled: doubled.then_some(true),
-                    sides: None,
-                    value: value?,
-                })
+                    sides: sided.then_some(sides),
+                    value,
+                };
+                Some((relation, held.get()))
             }
         }
     }
@@ -325,7 +414,9 @@ impl Reader<'_> {
         let mut operands = operands.into_iter().map(|(_, operand)| operand);
         match (row.class.as_str(), kinds.as_slice()) {
             ("sgCircleDim" | "sgSameCircleDim", [Arc]) => Some(Form::Radial(operands.next()?)),
-            ("sgAnglDim", [Line, Line]) => Some(Form::Angle([operands.next()?, operands.next()?])),
+            ("sgAnglDim", [Line, Line]) if row.measure != Some(DOUBLED_ANGLE) => {
+                Some(Form::Angle([operands.next()?, operands.next()?]))
+            }
             (class, [Point | Arc | Line, Point | Arc | Line]) => {
                 let along = match class {
                     "sgPntPntDist" | "sgPntLineDist" | "sgLLDist" => DistanceAxis::Aligned,
@@ -333,10 +424,22 @@ impl Reader<'_> {
                     "sgPntPntVerDist" | "sgPntPntVertDist" => DistanceAxis::Vertical,
                     _ => return None,
                 };
-                let [a, b] = [operands.next()?, operands.next()?];
-                let ends = kinds.iter().zip([a, b]).map(|(kind, operand)| match kind {
-                    Arc => center(self.context.entities, operand),
-                    _ => Some(operand),
+                let sides = row
+                    .sides
+                    .map_or([CircleSide::Center; 2], |sides| sides.map(side));
+                let ends = kinds.iter().zip(operands).zip(sides);
+                let ends = ends.map(|((kind, operand), side)| {
+                    if *kind != Arc {
+                        let side = None;
+                        return Some(DistanceEnd { operand, side });
+                    }
+                    if side == CircleSide::Center && matches!(operand, Operand::Entity(_)) {
+                        let operand = center(self.context.entities, operand)?;
+                        let side = None;
+                        return Some(DistanceEnd { operand, side });
+                    }
+                    let side = Some(side);
+                    Some(DistanceEnd { operand, side })
                 });
                 let ends = ends.collect::<Option<Vec<_>>>()?;
                 Some(Form::Distance(ends.try_into().ok()?, along))
@@ -390,6 +493,35 @@ mod tests {
         let from = |name: &str| center(&points, Operand::Entity(id(name)));
         assert_eq!(from("arc"), Some(Operand::Entity(id("center"))));
         assert_eq!(from("other"), None);
+    }
+
+    #[test]
+    fn a_distance_is_measured_at_the_stored_side_of_each_arc() {
+        let arc = |u, v, radius| Locus::Arc(Point2::new(u, v), radius);
+        let (large, small) = (arc(0.0, 0.0, 5.0), arc(-6.0, 8.0, 2.0));
+        let inner = arc(0.0, 0.0, 2.0);
+        let point = Locus::Point(Point2::new(-6.0, 8.0));
+        let line = Locus::Line([Point2::new(0.0, 8.0), Point2::new(4.0, 8.0)]);
+        let (aligned, across) = (DistanceAxis::Aligned, DistanceAxis::Horizontal);
+        for (a, b, sides, along, expected) in [
+            (&large, &small, [1, 1], &aligned, 10.0),
+            (&large, &small, [2, 2], &aligned, 3.0),
+            (&large, &small, [3, 2], &aligned, 13.0),
+            (&large, &small, [3, 3], &aligned, 17.0),
+            (&large, &small, [3, 3], &across, -13.0),
+            (&large, &point, [2, 2], &aligned, 5.0),
+            (&line, &large, [3, 2], &aligned, 3.0),
+            (&large, &inner, [3, 3], &aligned, 3.0),
+            (&large, &inner, [2, 3], &aligned, 3.0),
+        ] {
+            let [first, second] = sides.map(side);
+            let value = measured_distance((a, Some(first)), (b, Some(second)), along);
+            assert!(near(value.unwrap(), expected), "{sides:?} {value:?}");
+        }
+        assert_eq!(
+            measured_distance((&large, None), (&point, None), &aligned),
+            None
+        );
     }
 
     #[test]

@@ -8,13 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_core::bytes::find;
 use cadmpeg_core::decode::{index_from_u32, View};
 
+use super::header_references::holds_header_marker;
 use super::model_objects::{read_model_ref, read_saves, ModelRef, OBJECT_BASE};
-
-/// The first bytes of an operation header.
-const HEADER_MARKER: [u8; 5] = [0x80, 0xcd, 0x01, 0x04, 0x01];
 
 /// The object starts of a feature-history section, in ascending order.
 pub(super) struct ObjectStarts<'a> {
@@ -141,7 +138,7 @@ pub(crate) fn operation_saves(section: &[u8], headers: &[usize]) -> Vec<Option<O
                 .copied()
                 .unwrap_or(section.len());
             let object = section.get(start..end)?;
-            find(object, &HEADER_MARKER)?;
+            holds_header_marker(object).then_some(())?;
             let [introduced, modified] = read_saves(object, &mut 0)?;
             Some(ObjectSaves {
                 before_header: header.checked_sub(start)?,
@@ -166,11 +163,7 @@ pub(crate) fn operation_places(
         .map(|header| objects.containing(*header))
         .collect::<Option<Vec<_>>>()?;
     let operations: BTreeSet<usize> = (0..objects.starts.len())
-        .filter(|index| {
-            objects
-                .object(*index)
-                .is_some_and(|object| find(object, &HEADER_MARKER).is_some())
-        })
+        .filter(|index| objects.object(*index).is_some_and(holds_header_marker))
         .collect();
     let apart = apart
         .iter()

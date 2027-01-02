@@ -86,10 +86,11 @@ use cadmpeg_core::text::NamedCount;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::annotations::Annotations;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
-use cadmpeg_ir::design::regions::linear_form::Side;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::numeric::planar::rings::loop_crosses_itself;
+use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
 use cadmpeg_ir::scalar::FinitePoint2;
-use cadmpeg_ir::scalar::{Angle, Length};
+use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
 use cadmpeg_ir::scalar::{FiniteVector3, UnitVector3};
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::AnnotationBuilder;
@@ -2074,34 +2075,19 @@ enum CompactLoop {
 
 fn compact_loop(segments: &[(Point2, Point2)]) -> CompactLoop {
     const CROSSING_DISTANCE_TOLERANCE: f64 = 1.0e-8;
-    let side = |a: Point2, b: Point2, p: Point2| {
-        let du = b.u - a.u;
-        let dv = b.v - a.v;
-        let length = du.hypot(dv);
-        ((du * (p.v - a.v) - dv * (p.u - a.u)) / length, length)
-    };
-    let opposite =
-        |a: f64, b: f64| Side::of_values([a, b], CROSSING_DISTANCE_TOLERANCE) == Side::Both;
     if segments.len() < 3
         || !segments.iter().all(|&(a, b)| {
-            let (_, length) = side(a, b, a);
+            let length = (b.u - a.u).hypot(b.v - a.v);
             length.is_finite() && length > CROSSING_DISTANCE_TOLERANCE
         })
     {
         return CompactLoop::Rejected;
     }
-    let crossing = segments.iter().enumerate().any(|(index, &(a, b))| {
-        index
-            .checked_add(1)
-            .and_then(|next| segments.get(next..))
-            .is_some_and(|rest| {
-                rest.iter().any(|&(c, d)| {
-                    opposite(side(a, b, c).0, side(a, b, d).0)
-                        && opposite(side(c, d, a).0, side(c, d, b).0)
-                })
-            })
-    });
-    if crossing {
+    let sides: Vec<_> = segments
+        .iter()
+        .map(|&(start, end)| PlanarSegment::Line { start, end })
+        .collect();
+    if loop_crosses_itself(&sides, CROSSING_DISTANCE_TOLERANCE) {
         CompactLoop::Crossing
     } else {
         CompactLoop::Simple
@@ -5004,7 +4990,8 @@ struct BlockCopy {
 
 impl BlockCopy {
     /// Whether the copy of `geometry` runs against the image of `geometry`:
-    /// a mirror turns the counterclockwise sweep of an arc.
+    /// a mirror turns the counterclockwise sweep of an arc, and the side that
+    /// the parameters of a parabola count to.
     fn reverses(&self, geometry: &SketchGeometry) -> bool {
         self.placed.mirrored
             && matches!(
@@ -5014,6 +5001,7 @@ impl BlockCopy {
                         bounds: Some(_),
                         ..
                     }
+                    | SketchGeometryDefinition::Parabola { .. }
             )
     }
 
@@ -5102,6 +5090,20 @@ impl BlockCopy {
                     bounds => bounds,
                 },
             },
+            SketchGeometryDefinition::Parabola {
+                vertex,
+                focus,
+                bounds: [start, end],
+            } => {
+                let side = if mirrored { -scale.get() } else { scale.get() };
+                let bounds = if mirrored { [end, start] } else { [start, end] };
+                let [start, end] = bounds.map(|bound| FiniteReal::new(bound.get() * side));
+                SketchGeometryDefinition::Parabola {
+                    vertex: point(*vertex)?,
+                    focus: point(*focus)?,
+                    bounds: [start?, end?],
+                }
+            }
             SketchGeometryDefinition::Nurbs { curve } => {
                 let mut copied = curve.clone();
                 copied
@@ -6353,8 +6355,12 @@ mod detached_legacy_sketch_tests {
                 start_angle,
                 end_angle,
             } => [start_angle, end_angle].map(|at| {
-                let (sin, cos) = at.get().sin_cos();
-                [center.u + radius.get() * cos, center.v + radius.get() * sin]
+                let point = cadmpeg_ir::numeric::planar::segment::on_circle(
+                    Point2::new(center.u, center.v),
+                    radius.get(),
+                    at.get(),
+                );
+                [point.u, point.v]
             }),
             SketchGeometryDefinition::Ellipse {
                 center,
