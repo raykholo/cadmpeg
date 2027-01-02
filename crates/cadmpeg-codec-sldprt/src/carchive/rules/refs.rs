@@ -767,8 +767,8 @@ pub(crate) fn handle_only_at(r: &Reader<'_>) -> bool {
 }
 
 /// Where the plane of a face stands behind its [`handle_only`] block in a file of `swVersion` below
-/// 9000: the block holds two i32 `-12345`, u32 `0` and the version, and the box of the plane follows
-/// the version at once.
+/// 9000: the block holds the number of a configuration, two i32 `-12345`, u32 `0` and the version,
+/// and the box of the plane follows the version at once.
 pub(crate) fn early_handle_only_plane(r: &Reader<'_>) -> Res<Option<usize>> {
     let run = r.p.checked_add(HANDLE_ONLY_RUN);
     let Some((run, plane)) = run.and_then(|run| Some((run, run.checked_add(16)?))) else {
@@ -777,7 +777,9 @@ pub(crate) fn early_handle_only_plane(r: &Reader<'_>) -> Res<Option<usize>> {
     let back_end = r.p.checked_add(HANDLE_ONLY_RUN - HANDLE_ONLY_ZEROS);
     let block = super::sketch::before_handle_gap(r)
         && r.eq(r.p, &HANDLE_ONLY_LEAD)
-        && back_end.is_some_and(|at| r.zeros(at, HANDLE_ONLY_ZEROS))
+        // Six zero bytes, the number of a configuration and four zero bytes.
+        && back_end.is_some_and(|at| r.zeros(at, 6))
+        && run.checked_sub(4).is_some_and(|at| r.zeros(at, 4))
         && r.eq(run, &M12345[..8])
         && run.checked_add(8).is_some_and(|at| r.zeros(at, 4))
         && run

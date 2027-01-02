@@ -1672,20 +1672,25 @@ mod tests {
     /// of a plane in an early file.
     #[test]
     fn the_plane_of_a_face_follows_the_version_of_its_handles_at_once_before_9000() {
-        const HANDLES: &str = "00 00 u32:1 u32:0 05 00 00*14 i32:-12345 i32:-12345 u32:0";
+        const HANDLES: &str = "i32:-12345 i32:-12345 u32:0";
         const PLANE: &str = "f64:-1 f64:1 f64:1 f64:-1 f64:0.5 f64:0 f64:0.25 f64:0 f64:0 f64:1 \
                              00 f64:0 f64:0 f64:0 f64:1";
-        let left = |file: u32, version: &str| {
+        let left = |file: u32, configuration: i32, version: &str| {
             let mut tail = Vec::new();
             push_fields(
                 &mut tail,
-                &format!("{HANDLES} {version} {PLANE} 00*29 u32:1 01 80 02 80"),
+                &format!(
+                    "00 00 u32:1 u32:0 05 00 00*6 i32:{configuration} 00*4 {HANDLES} {version} \
+                     {PLANE} 00*29 u32:1 01 80 02 80"
+                ),
             );
             plane_of_version(file, &tail).ok()
         };
-        assert_eq!(left(6000, "u32:6000"), Some(14));
-        assert_eq!(left(6000, "u32:7"), None);
-        assert_eq!(left(9000, "u32:9000"), None);
+        for configuration in [0, 2976] {
+            assert_eq!(left(6000, configuration, "u32:6000"), Some(14));
+        }
+        assert_eq!(left(6000, 0, "u32:7"), None);
+        assert_eq!(left(9000, 0, "u32:9000"), None);
     }
 
     /// `docs/formats/sldprt.md` §2.3: the words before the handle block of a geometry object.
