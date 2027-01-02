@@ -257,6 +257,31 @@ fn late_flag_tail_at(reader: &Reader<'_>, at: usize) -> bool {
         && off(UPTOFACE_TAIL).is_some_and(|p| objat(reader, p))
 }
 
+/// The bytes of an up-to-face block's tail that ends four zero bytes after its last flag.
+const UPTOFACE_TAIL_NEAR: usize = 67;
+
+/// Whether an up-to-face block's tail of [`UPTOFACE_TAIL_NEAR`] bytes stands at `at`, in a file
+/// whose `swVersion` is below 10000: `01 00 00`, the f64 offset, 28 zero bytes, u32 `0` or `1`,
+/// sixteen zero bytes, u32 `0` or `1` and four zero bytes, before an object.
+fn near_tail_at(reader: &Reader<'_>, at: usize) -> bool {
+    const OFFSET: usize = 3;
+    const ZEROS: usize = 11;
+    const FLAG: usize = 39;
+    const LAST_FLAG: usize = 59;
+    let off = |delta: usize| at.checked_add(delta);
+    let flag =
+        |delta: usize| off(delta).is_some_and(|p| reader.pu32(p).is_ok_and(|word| word <= 1));
+    super::feature::before_named_string(reader)
+        && reader.eq(at, &FIRST_TARGET_END)
+        && off(OFFSET).is_some_and(|p| reader.pf64(p).is_ok_and(f64::is_finite))
+        && off(ZEROS).is_some_and(|p| reader.zeros(p, FLAG - ZEROS))
+        && flag(FLAG)
+        && off(FLAG + 4).is_some_and(|p| reader.zeros(p, LAST_FLAG - FLAG - 4))
+        && flag(LAST_FLAG)
+        && off(LAST_FLAG + 4).is_some_and(|p| reader.zeros(p, UPTOFACE_TAIL_NEAR - LAST_FLAG - 4))
+        && off(UPTOFACE_TAIL_NEAR).is_some_and(|p| objat(reader, p))
+}
+
 pub(crate) fn uptoface_tail(reader: &mut Reader<'_>) -> Res<()> {
     if reader.eq(reader.p, &UPTOFACE_SHORT_LEAD)
         && reader
@@ -274,6 +299,10 @@ pub(crate) fn uptoface_tail(reader: &mut Reader<'_>) -> Res<()> {
     {
         if late_flag_tail_at(reader, reader.p) {
             reader.skip(UPTOFACE_TAIL);
+            return Ok(());
+        }
+        if near_tail_at(reader, reader.p) {
+            reader.skip(UPTOFACE_TAIL_NEAR);
             return Ok(());
         }
         if reader
@@ -1546,6 +1575,24 @@ mod tests {
         assert_eq!(left("00*48 u32:1 00*8"), Ok(10));
         assert_eq!(left("00*32 u32:1 00*16 u32:1 00*4"), Ok(10));
         assert!(left("00*32 u32:7 00*16 u32:1 00*4").is_err());
+    }
+
+    /// Below `swVersion` 10000 the next object can stand four zero bytes after the last flag.
+    #[test]
+    fn an_up_to_face_tail_can_end_four_bytes_earlier_before_10000() {
+        let left = |version: u32, tail: &str| {
+            let mut bytes = vec![1, 0, 0, 0, 0, 0, 0xe0, 0x7f, 0, 0xd0, 0x3f];
+            push_fields(&mut bytes, tail);
+            push_fields(&mut bytes, NEXT);
+            let classes = HashMap::from([(2, "moFromEndSpec_c".into())]);
+            read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+                uptoface_tail(reader)?;
+                Ok::<_, Stop>(bytes.len() - reader.p)
+            })
+        };
+        assert_eq!(left(9000, "00*28 u32:1 00*16 u32:1 00*4"), Ok(10));
+        assert!(left(9000, "00*28 u32:7 00*16 u32:1 00*4").is_err());
+        assert!(left(12_000, "00*28 u32:1 00*16 u32:1 00*4").is_err());
     }
 
     /// The line of the direction, then at most eight zero bytes and u16 `3` before the header.
