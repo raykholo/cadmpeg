@@ -58,29 +58,33 @@ pub(super) fn helix_flag(reader: &mut Reader<'_>) -> Res<u32> {
     }
 }
 
-/// The bytes between a helix's u32 `6` and its two flag words: six zero
-/// bytes and an f64.
-const HELIX_FLAGS_LEAD: usize = 14;
-/// The same bytes in an early file: four zero bytes and the f64.
-const HELIX_EARLY_FLAGS_LEAD: usize = 12;
+/// The `swVersion` from which six zero bytes, not four, follow a helix's u32 `6`.
+const HELIX_SIX_ZEROS_VERSION: u32 = 5000;
+
+/// The bytes between a helix's u32 `6` and its two flag words: zero bytes and an f64.
+fn helix_flags_lead(reader: &Reader<'_>) -> usize {
+    if super::ver_or(reader, u32::MAX) < HELIX_SIX_ZEROS_VERSION {
+        12
+    } else {
+        14
+    }
+}
 
 /// Skips the u16 `0` before the count of a helix's identity hops. An early file writes the count at
-/// once: the feature's last word is that count then, and the first hop stands at the reader. Returns
-/// whether the helix has this early form.
-fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<bool> {
+/// once: the feature's last word is that count then, and the first hop stands at the reader.
+fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<()> {
     if let Some(count_at) = reader.p.checked_sub(2).filter(|&at| {
         super::before_named_string(reader) && !reader.zeros(at, 2) && super::objat(reader, reader.p)
     }) {
         reader.p = count_at;
-        return Ok(true);
+        return Ok(());
     }
-    reader.expect_bytes(&[0, 0], "helix u16 0")?;
-    Ok(false)
+    reader.expect_bytes(&[0, 0], "helix u16 0")
 }
 
 pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
     let count = feature(reader, "moHelix_c")?;
-    let early = helix_hops_lead(reader)?;
+    helix_hops_lead(reader)?;
     let found = reader.u16()?;
     ptrs(reader, usize::from(found))?;
     let mut length = 142_usize;
@@ -99,11 +103,7 @@ pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
     reader.skip(length);
     sketch::blob(reader)?;
     reader.expect_bytes(&[6, 0, 0, 0], "helix u32 6")?;
-    reader.skip(if early {
-        HELIX_EARLY_FLAGS_LEAD
-    } else {
-        HELIX_FLAGS_LEAD
-    });
+    reader.skip(helix_flags_lead(reader));
     let first = reader.u32()?;
     let flag = helix_flag(reader)?;
     if flag == 0 && first > 1 {
@@ -146,7 +146,9 @@ pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{helix_hops_lead, helix_table, HELIX_RECORD_HEAD, HELIX_TABLE_MARK};
+    use super::{
+        helix_flags_lead, helix_hops_lead, helix_table, HELIX_RECORD_HEAD, HELIX_TABLE_MARK,
+    };
     use crate::test_support::carchive::{read_with, read_with_classes};
 
     #[test]
@@ -155,17 +157,22 @@ mod tests {
             let classes = std::collections::HashMap::from([(1, "moWireEdgeIdRep_c".into())]);
             read_with_classes(bytes, classes, 9, Some(version), |reader| {
                 reader.p = 2;
-                helix_hops_lead(reader).ok().map(|early| (early, reader.p))
+                helix_hops_lead(reader).ok().map(|()| reader.p)
             })
         };
         let counted = [1, 0, 1, 0x80, 7, 7, 7, 7, 7, 7];
-        assert_eq!(lead(5000, &counted), Some((true, 0)));
+        assert_eq!(lead(5000, &counted), Some(0));
         assert_eq!(lead(12_000, &counted), None);
-        assert_eq!(
-            lead(5000, &[1, 0, 0, 0, 1, 0, 1, 0x80, 7, 7]),
-            Some((false, 4))
-        );
+        assert_eq!(lead(5000, &[1, 0, 0, 0, 1, 0, 1, 0x80, 7, 7]), Some(4));
         assert_eq!(lead(5000, &[0, 0, 1, 0x80, 7, 7, 7, 7]), None);
+    }
+
+    #[test]
+    fn six_zero_bytes_stand_before_the_start_angle_from_version_5000() {
+        let lead = |version| read_with(&[], version, |reader| helix_flags_lead(reader));
+        assert_eq!([4400, 4700].map(|v| lead(Some(v))), [12, 12]);
+        assert_eq!([5000, 6000].map(|v| lead(Some(v))), [14, 14]);
+        assert_eq!(lead(None), 14);
     }
 
     #[test]
