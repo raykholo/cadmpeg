@@ -7,8 +7,8 @@ use super::super::feature::before_named_string;
 use super::{
     arc_circle, arc_circle_at, arc_range_before_circle_at, at_off, backed_geometry_at, bad,
     before_handle_gap, blob, body_handle_block, comp_profile_point_end, context_component_at,
-    cseh_tail, cseh_transforms, curve_body_block_at, early_vertex_point, edge_circle,
-    edge_circle_mark, edge_circle_values, edge_lead_narrow, entname, extent_face_box,
+    cseh_tail, cseh_transforms, curve_body_block_at, early_edge_point, early_vertex_point,
+    edge_circle, edge_circle_mark, edge_circle_values, edge_lead_narrow, entname, extent_face_box,
     extent_face_tail_at, f64s, face_two_handle_box, frame, group_curve_end, handle_run,
     handle_tail_at, handle_transforms_after_zeros, handle_version, in_context_body_ffs_lead,
     in_context_cylinder_at, in_context_face_body_at, isclass, iscomp, isver, line_direction,
@@ -928,6 +928,13 @@ fn sketchextref_end_point_and_block(
     me: &str,
     eclass: Option<&str>,
 ) -> Res<Option<V>> {
+    if let Some(lead) = early_edge_point(reader, at)
+        .filter(|_| me == "moPointRef_w" && eclass == Some("moCompEdge_c"))
+    {
+        reader.skip(lead);
+        let point = f64s(reader, 3)?;
+        return Ok(Some(V::List(vec![V::from(entry.clone()), point])));
+    }
     let zeros_ = reader.zero_run(at, CSEH_ZEROS);
     if me == "moEndPointRef_w" && zeros_ >= 2 {
         if let Some(z_at) = at.checked_add(zeros_) {

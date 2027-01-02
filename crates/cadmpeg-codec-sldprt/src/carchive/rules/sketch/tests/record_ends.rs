@@ -866,6 +866,27 @@ fn an_early_vertex_reference_ends_with_its_point() {
     assert_eq!(lead(9000, 1, ""), None);
 }
 
+/// An edge writes 56 zero bytes before the same words and point.
+#[test]
+fn an_early_edge_reference_can_end_with_a_point() {
+    let lead = |zeros: usize| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00*{zeros} 00 00 u32:1 00*4 u32:7 00*12 i32:-12345 i32:-12345 00*4 u32:6000 \
+                 f64:0.25 f64:0 f64:-2 04 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(4, "moNodeName_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(6000), |reader| {
+            super::super::early_edge_point(reader, 0)
+        })
+    };
+    assert_eq!(lead(56), Some(98));
+    assert_eq!(lead(54), None);
+}
+
 /// A null pointer can stand in place of the backed-up geometry of an early reference.
 #[test]
 fn an_early_handle_block_can_end_with_a_null_pointer() {

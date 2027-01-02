@@ -162,6 +162,28 @@ fn a_repeated_hop_leaves_the_end_of_an_early_external_edge() {
     assert_eq!(left(4), Ok(behind));
 }
 
+/// The identifier of a face's handle block stands twenty bytes behind the last hop in an early file.
+#[test]
+fn a_repeated_hop_leaves_the_end_of_an_early_face() {
+    let left = |zeros: usize| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "01 80 00 00 02 80 00 00 u32:67 u32:99 00 00 u32:2 00*{zeros} u32:733 00*12 \
+                 i32:-12345 i32:-12345 00*4 u32:6000 11*8"
+            ),
+        );
+        let classes = HashMap::from([(1, "moCirPatternSurfIdRep_c".into()), (2, "moFR_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(6000), |reader| {
+            reader.obj(None).map(|_| bytes.len() - reader.p)
+        })
+    };
+    let behind = 20 + 4 + 12 + 8 + 4 + 4 + 8;
+    assert_eq!(left(20), Ok(behind));
+    assert_eq!(left(24), Ok(behind));
+}
+
 /// The values of a cylinder follow the version at once in an early file.
 #[test]
 fn an_early_cylinder_reference_writes_its_values_behind_the_version() {

@@ -4691,6 +4691,18 @@ fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
         && (objat(r, end) || plane_words())
 }
 
+/// The zero bytes an edge component writes before the words of [`early_vertex_point`].
+const EARLY_EDGE_ZEROS: usize = 56;
+
+/// The bytes from the end of an edge component at `at` to the point of its reference, in a file
+/// below [`HANDLE_GAP_VERSION`]: [`EARLY_EDGE_ZEROS`] and the words of [`early_vertex_point`].
+fn early_edge_point(r: &Reader<'_>, at: usize) -> Option<usize> {
+    if !r.zeros(at, EARLY_EDGE_ZEROS) {
+        return None;
+    }
+    early_vertex_point(r, off(at, EARLY_EDGE_ZEROS)?)?.checked_add(EARLY_EDGE_ZEROS)
+}
+
 /// The bytes from the end of a vertex component at `at` to the point of its reference, in a file
 /// below [`HANDLE_GAP_VERSION`]: u16 `0`, u32 `0` or `1` and a handle block with two i32 `-12345`
 /// whose point follows the version at once, before the next object.
@@ -4709,6 +4721,18 @@ fn early_vertex_point(r: &Reader<'_>, at: usize) -> Option<usize> {
         && near_point_block(r, block)
         && off(block, NEAR_POINT + POINT_BYTES).is_some_and(|p| objat(r, p)))
     .then_some(BLOCK + NEAR_POINT)
+}
+
+/// Whether the face reference of a file below `swVersion` 10000 ends at `at` with twenty zero bytes
+/// before the identifier of its handle block, twelve zero bytes and two i32 `-12345`.
+pub(crate) fn face_end_before_short_block(r: &Reader<'_>, at: usize) -> bool {
+    const ZEROS: usize = 20;
+    const PAIR: usize = ZEROS + 4 + 12;
+    before_named_string(r)
+        && r.zeros(at, ZEROS)
+        && off(at, ZEROS).is_some_and(|p| !r.zeros(p, 4))
+        && off(at, ZEROS + 4).is_some_and(|p| r.zeros(p, PAIR - ZEROS - 4))
+        && off(at, PAIR).is_some_and(|p| r.eq(p, &M12345[..8]))
 }
 
 /// Whether the edge reference of a file below `swVersion` 10000 ends with eight zero bytes at `at`

@@ -63,14 +63,12 @@ pub(super) fn helix_flag(reader: &mut Reader<'_>) -> Res<u32> {
 const HELIX_FLAGS_LEAD: usize = 14;
 
 /// Skips the u16 `0` before the count of a helix's identity hops. An early file writes the count at
-/// once.
+/// once: the feature's last word is that count then, and the first hop stands at the reader.
 fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<()> {
-    let counted = !reader.zeros(reader.p, 2)
-        && reader
-            .p
-            .checked_add(2)
-            .is_some_and(|at| super::objat(reader, at));
-    if counted && super::before_named_string(reader) {
+    if let Some(count_at) = reader.p.checked_sub(2).filter(|&at| {
+        super::before_named_string(reader) && !reader.zeros(at, 2) && super::objat(reader, reader.p)
+    }) {
+        reader.p = count_at;
         return Ok(());
     }
     reader.expect_bytes(&[0, 0], "helix u16 0")?;
@@ -149,14 +147,15 @@ mod tests {
         let lead = |version: u32, bytes: &[u8]| {
             let classes = std::collections::HashMap::from([(1, "moWireEdgeIdRep_c".into())]);
             read_with_classes(bytes, classes, 9, Some(version), |reader| {
+                reader.p = 2;
                 helix_hops_lead(reader).ok().map(|()| reader.p)
             })
         };
         let counted = [1, 0, 1, 0x80, 7, 7, 7, 7, 7, 7];
         assert_eq!(lead(5000, &counted), Some(0));
         assert_eq!(lead(12_000, &counted), None);
-        assert_eq!(lead(5000, &[0, 0, 1, 0, 1, 0x80, 7, 7, 7, 7]), Some(2));
-        assert_eq!(lead(5000, &[0, 0, 0, 0, 9, 9, 9, 9]), Some(2));
+        assert_eq!(lead(5000, &[1, 0, 0, 0, 1, 0, 1, 0x80, 7, 7]), Some(4));
+        assert_eq!(lead(5000, &[0, 0, 1, 0x80, 7, 7, 7, 7]), None);
     }
 
     #[test]
