@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `CATPropertySets` summary metadata and `CATPreview` JPEG thumbnail parsing.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_core::bytes::find;
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_core::decode::{bounded_len, index_from_u32, View};
 
 /// Little-endian byte-order marker opening a `CATPropertySets` stream.
@@ -186,10 +189,7 @@ impl<'a> Reader<'a> {
     }
 
     fn read_bytes(&mut self, len: usize) -> Option<&'a [u8]> {
-        let end = self.at.checked_add(len)?;
-        let slice = self.data.get(self.at..end)?;
-        self.at = end;
-        Some(slice)
+        cadmpeg_core::bytes::take_at(self.data, &mut self.at, len)
     }
 
     fn read_utf8_u16(&mut self) -> Option<&'a str> {
@@ -215,9 +215,10 @@ impl<'a> Reader<'a> {
                 let raw_count = self.read_u32()?;
                 let remaining = self.data.len().checked_sub(self.at)?;
                 let count = bounded_len(u64::from(raw_count), MIN_LIST_ITEM_BYTES, remaining)?;
+                let next_depth = depth.checked_add(1)?;
                 for _ in 0..count {
                     let elem_type = self.read_u32()?;
-                    self.read_value(elem_type, depth + 1)?;
+                    self.read_value(elem_type, next_depth)?;
                 }
                 Some(PropertyValue::Skipped)
             }
@@ -370,29 +371,37 @@ fn tagged_value<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
     rest.get(..end)
 }
 
+/// The bytes of a `CATPreview` logical stream behind its optional zero prefix.
+pub(crate) fn preview_body(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(&PREVIEW_PREFIX).unwrap_or(bytes)
+}
+
 /// Validates a `CATPreview` logical stream and returns its JPEG dimensions.
 pub(crate) fn parse_preview(bytes: &[u8]) -> Option<PreviewInfo> {
-    let body = bytes.strip_prefix(&PREVIEW_PREFIX).unwrap_or(bytes);
+    let body = preview_body(bytes);
     if body.get(..2) != Some(&[0xff, 0xd8]) {
         return None;
     }
     let mut at = 2usize;
     let mut frame: Option<(u16, u16, u8)> = None;
     let mut in_entropy = false;
-    while at + 1 < body.len() {
+    while let Some(next_at) = at.checked_add(1) {
+        if next_at >= body.len() {
+            break;
+        }
         if body[at] != 0xff {
             if in_entropy {
-                at += 1;
+                at = next_at;
                 continue;
             }
             return None;
         }
-        at += 1;
+        at = next_at;
         while body.get(at) == Some(&0xff) {
-            at += 1;
+            at = at.checked_add(1)?;
         }
         let marker = *body.get(at)?;
-        at += 1;
+        at = at.checked_add(1)?;
         if in_entropy && marker == 0x00 {
             continue;
         }
@@ -412,9 +421,8 @@ pub(crate) fn parse_preview(bytes: &[u8]) -> Option<PreviewInfo> {
         if length < 2 {
             return None;
         }
-        let payload = at.checked_add(2)?;
-        let end = at.checked_add(length)?;
-        let segment = body.get(payload..end)?;
+        // The length counts its own two bytes.
+        let segment = take_at(body, &mut at, length)?.get(2..)?;
         if matches!(marker, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
             let height = View::u16_be_at(segment, 1)?;
             let width = View::u16_be_at(segment, 3)?;
@@ -426,7 +434,6 @@ pub(crate) fn parse_preview(bytes: &[u8]) -> Option<PreviewInfo> {
         } else if marker == 0xda {
             in_entropy = true;
         }
-        at = end;
     }
     None
 }

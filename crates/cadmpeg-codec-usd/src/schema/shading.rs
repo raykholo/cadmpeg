@@ -207,14 +207,25 @@ pub(crate) enum Bound {
     Other(String),
 }
 
+pub(crate) const BIND_STRENGTH: &[(&str, bool)] = &[
+    ("weakerThanDescendants", false),
+    ("strongerThanDescendants", true),
+];
+
+fn is_stronger(prim: &Prim<'_>, name: &str) -> bool {
+    prim.relationship_metadata_text(name, "bindMaterialAs")
+        .and_then(|stated| {
+            crate::schema::choose(stated, "bindMaterialAs", BIND_STRENGTH, &mut Vec::new())
+        })
+        .unwrap_or(false)
+}
+
 pub(crate) fn direct_binding(prim: &Prim<'_>) -> Option<(String, bool)> {
     ["material:binding:preview", BINDING]
         .into_iter()
         .find_map(|name| {
             let target = prim.relationship_targets(name).into_iter().next()?;
-            let outer = prim.relationship_metadata_text(name, "bindMaterialAs")
-                == Some("strongerThanDescendants");
-            Some((target, outer))
+            Some((target, is_stronger(prim, name)))
         })
 }
 
@@ -235,8 +246,7 @@ pub(crate) fn inherited_preview(
         let ancestor = stage.prims.get(index)?;
         let name = "material:binding:preview";
         if let Some(target) = ancestor.relationship_targets(name).into_iter().next() {
-            let outer = ancestor.relationship_metadata_text(name, "bindMaterialAs")
-                == Some("strongerThanDescendants");
+            let outer = is_stronger(ancestor, name);
             if selected.is_none() || outer {
                 selected = Some((target, ancestor.path.clone()));
             }
@@ -416,6 +426,7 @@ fn input_value(
             })
         })?;
         if space == Some(crate::color::ColorSpace::Srgb) && numbers.len() == 3 {
+            issues.note_clamped(&format!("{}.{property}", owner.path), &numbers);
             let rgb = [numbers[0], numbers[1], numbers[2]]
                 .map(|v| f64::from(crate::text::value::round_f32(v.clamp(0.0, 1.0))));
             numbers = rgb.map(crate::color::decode).to_vec();

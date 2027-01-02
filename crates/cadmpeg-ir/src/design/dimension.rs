@@ -14,25 +14,63 @@ use super::ids::ProcessParameterId;
 use super::selection::OccurrencePath;
 use crate::design::ids::ParameterId;
 use crate::design::options::Hand;
-use crate::design::units::{Area, PositiveArea, Quantity, ValueKind};
+use crate::design::units::{AngularSpeed, Area, Duration, Feed, PositiveArea, Quantity, ValueKind};
 use crate::ids::ProductDefinitionId;
 use crate::scalar::{
     Angle, FiniteReal, Fraction, InteriorAngle, Length, NonNegativeLength, NonZeroLength,
     NonZeroReal, PositiveLength, PositiveReal, SlopeAngle,
 };
 
+/// The serde struct name used by [`Dimension<T, P>`] so streaming walkers can
+/// distinguish length, angle, and dimensionless dimensions without changing
+/// the wire JSON representation.
+#[doc(hidden)]
+pub trait DimensionStructName {
+    const DIMENSION_STRUCT: &'static str;
+}
+
+macro_rules! dimension_struct_name {
+    ($($type:ty => $name:literal;)*) => {$(
+        impl DimensionStructName for $type {
+            const DIMENSION_STRUCT: &'static str = $name;
+        }
+    )*};
+}
+
+dimension_struct_name! {
+    Length => "Dimension:length";
+    NonZeroLength => "Dimension:length";
+    PositiveLength => "Dimension:length";
+    NonNegativeLength => "Dimension:length";
+    Angle => "Dimension:angle";
+    SlopeAngle => "Dimension:angle";
+    InteriorAngle => "Dimension:angle";
+    FiniteReal => "Dimension:real";
+    NonZeroReal => "Dimension:real";
+    PositiveReal => "Dimension:real";
+    Fraction => "Dimension:real";
+    Area => "Dimension:real";
+    PositiveArea => "Dimension:real";
+    bool => "Dimension";
+    i64 => "Dimension";
+    u32 => "Dimension";
+    NonZeroU32 => "Dimension";
+    NonBlankString => "Dimension";
+    Hand => "Dimension";
+    AngularSpeed => "Dimension";
+    Duration => "Dimension";
+    Feed => "Dimension";
+}
+
 /// A value that a parameter can drive: a literal, or a binding to a
 /// parameter. A bound dimension stores no value.
-#[derive(Debug, Clone, PartialEq, Serialize, cadmpeg_derive::DeserializeTagged)]
+#[derive(Debug, Clone, PartialEq, cadmpeg_derive::DeserializeTagged)]
 #[serde(
     tag = "kind",
     content = "value",
     rename_all = "snake_case",
     deny_unknown_fields,
-    bound(
-        serialize = "T: Serialize, P: Serialize",
-        deserialize = "T: ::serde::de::DeserializeOwned, P: ::serde::de::DeserializeOwned"
-    )
+    bound(deserialize = "T: ::serde::de::DeserializeOwned, P: ::serde::de::DeserializeOwned")
 )]
 pub enum Dimension<T, P = ParameterId> {
     /// The value itself.
@@ -42,6 +80,28 @@ pub enum Dimension<T, P = ParameterId> {
     /// A binding to a parameter with the opposite sign, or the complement
     /// where `T` is `bool`. It occurs only where `T` is a quantity or `bool`.
     Negated(P),
+}
+
+impl<T: Serialize + DimensionStructName, P: Serialize> Serialize for Dimension<T, P> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct(T::DIMENSION_STRUCT, 2)?;
+        match self {
+            Self::Literal(value) => {
+                state.serialize_field("kind", "literal")?;
+                state.serialize_field("value", value)?;
+            }
+            Self::Parameter(parameter) => {
+                state.serialize_field("kind", "parameter")?;
+                state.serialize_field("value", parameter)?;
+            }
+            Self::Negated(parameter) => {
+                state.serialize_field("kind", "negated")?;
+                state.serialize_field("value", parameter)?;
+            }
+        }
+        state.end()
+    }
 }
 
 impl<T: Copy, P> Dimension<T, P> {
@@ -55,6 +115,62 @@ impl<T: Copy, P> Dimension<T, P> {
 }
 
 impl<T, P> Dimension<T, P> {
+    /// The bound parameter and whether it is negated, `None` for a literal.
+    #[must_use]
+    pub const fn binding(&self) -> Option<(&P, bool)> {
+        match self {
+            Self::Literal(_) => None,
+            Self::Parameter(parameter) => Some((parameter, false)),
+            Self::Negated(parameter) => Some((parameter, true)),
+        }
+    }
+
+    /// Reads a dimension value of type `T` from a parameter cache, negating
+    /// numbers and integers or complementing Booleans when `negated` is set,
+    /// and matching plain, tagged, and native text wire forms (§5.14).
+    ///
+    /// # Errors
+    ///
+    /// Returns a reason string when `cache` is not admitted by `T`.
+    pub fn from_cache<V: DeserializeOwned>(
+        cache: &super::parameter::ParameterValue,
+        negated: bool,
+    ) -> Result<V, String> {
+        use super::parameter::ParameterValue;
+        use serde_json::Value as Json;
+
+        let wire = match (cache, negated) {
+            (ParameterValue::Number(value), false) => Json::from(value.get()),
+            (ParameterValue::Number(value), true) => Json::from(-value.get() + 0.0),
+            (ParameterValue::Integer(value), false) => Json::from(*value),
+            (ParameterValue::Integer(value), true) => Json::from(
+                value
+                    .checked_neg()
+                    .ok_or_else(|| "integer overflow".to_owned())?,
+            ),
+            (ParameterValue::Boolean(value), negated) => Json::from(*value != negated),
+            (ParameterValue::Text(text), false) => {
+                let forms = [
+                    Json::from(text.as_str()),
+                    cadmpeg_core::json!({ "kind": text }),
+                    cadmpeg_core::json!({ "kind": "native", "value": text }),
+                ];
+                let mut last = None;
+                for form in forms {
+                    match cadmpeg_core::serde_erase::from_json_value::<V>(&form) {
+                        Ok(value) => return Ok(value),
+                        Err(error) => last = Some(error),
+                    }
+                }
+                return Err(last.map_or_else(String::new, |error| error.to_string()));
+            }
+            (ParameterValue::Text(_), true) => {
+                return Err("a negated binding takes a quantity, an integer, or a Boolean".into());
+            }
+        };
+        cadmpeg_core::serde_erase::from_json_value(&wire).map_err(|error| error.to_string())
+    }
+
     /// The dimension of the opposite sign, or the complement where `T` is
     /// `bool`. `value` gives the opposite of a literal.
     #[must_use]

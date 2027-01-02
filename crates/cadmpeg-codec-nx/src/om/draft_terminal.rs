@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End-anchored draft indices with positions derived from the fixed frame.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::compact::{ExtendedCompactIndex, LocatedCompactIndex};
 use super::operation_record::OperationPayload;
-use std::ops::Add;
+use cadmpeg_core::bytes::take_at;
 
 const FIXED: [u8; 11] = [
     0x01, 0x03, 0x02, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00,
@@ -13,11 +15,12 @@ const BYTE_LEN: u16 = 4 + 11 + 4;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DraftTerminalLane<O = usize> {
     offset: O,
+    second_offset: O,
     indices: [ExtendedCompactIndex; 2],
     tail: [u8; 3],
 }
 
-impl<O: Copy + Add<Output = O> + From<u16>> DraftTerminalLane<O> {
+impl<O: Copy> DraftTerminalLane<O> {
     pub(crate) fn offset(&self) -> O {
         self.offset
     }
@@ -29,7 +32,7 @@ impl<O: Copy + Add<Output = O> + From<u16>> DraftTerminalLane<O> {
             },
             LocatedCompactIndex {
                 atom: self.indices[1],
-                offset: self.offset + O::from(2),
+                offset: self.second_offset,
             },
         ]
     }
@@ -46,9 +49,11 @@ macro_rules! checked_origin {
                 tail: [u8; 3],
                 offset: $offset,
             ) -> Option<Self> {
+                let second_offset = offset.checked_add(2)?;
                 offset.checked_add(<$offset>::from(BYTE_LEN))?;
                 Some(Self {
                     offset,
+                    second_offset,
                     indices,
                     tail,
                 })
@@ -64,7 +69,7 @@ impl DraftTerminalLane<usize> {
         DraftTerminalLane::<u64>::new(
             self.indices,
             self.tail,
-            base.checked_add(cadmpeg_core::decode::u64_from_index(self.offset))?,
+            super::checked_relocate(base, self.offset)?,
         )
     }
 }
@@ -75,12 +80,11 @@ pub(crate) fn scan(record: OperationPayload<'_>) -> Option<DraftTerminalLane> {
     }
     let start = record.payload().len().checked_sub(usize::from(BYTE_LEN))?;
     let first = ExtendedCompactIndex::read(record.payload().get(start..)?)?;
-    let second = ExtendedCompactIndex::read(record.payload().get(start + 2..)?)?;
-    let at = start + 4;
-    (record.payload().get(at..at + FIXED.len()) == Some(&FIXED)).then_some(())?;
-    let at = at + FIXED.len();
-    let tail = record.payload().get(at..at + 3)?.try_into().ok()?;
-    (record.payload().get(at + 3) == Some(&0x00)).then_some(())?;
+    let second = ExtendedCompactIndex::read(record.payload().get(start.checked_add(2_usize)?..)?)?;
+    let mut at = start.checked_add(4_usize)?;
+    (take_at(record.payload(), &mut at, FIXED.len())? == FIXED).then_some(())?;
+    let tail = take_at(record.payload(), &mut at, 3)?.try_into().ok()?;
+    (record.payload().get(at) == Some(&0x00)).then_some(())?;
     DraftTerminalLane::<usize>::new(
         [first, second],
         tail,

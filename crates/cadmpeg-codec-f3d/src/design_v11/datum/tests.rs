@@ -50,6 +50,8 @@ fn codes(losses: &[LossNote]) -> Vec<&str> {
 }
 
 mod compact_angle_plane;
+mod derivation_datums;
+mod edge_reference_list;
 mod foreign_offset_parent;
 mod line_angle_plane;
 mod one_selection_work_plane;
@@ -58,6 +60,27 @@ mod sketch_points;
 mod three_point_plane;
 mod work_point_origin_plane;
 mod work_point_rules;
+
+/// f3d.md: the plane entity stores the plane in the component of the feature.
+#[test]
+fn a_work_plane_states_the_frame_of_its_plane_entity() {
+    let mut scope = scope(DesignFeatureKind::WorkPlane);
+    scope.with_work_plane_transform(SketchPlacementMatrix::IDENTITY);
+    scope
+        .work_plane_frame_mut()
+        .unwrap()
+        .work_plane_component_transform = Some(SketchPlacementMatrix::try_from(ROWS).unwrap());
+    let FeatureOperation::Datum(datum) = Document::new([scope]).stated().operation else {
+        panic!("expected a datum")
+    };
+    let DatumElement::Plane(plane) = datum.element else {
+        panic!("expected a plane")
+    };
+    let resolved = plane.resolved.expect("the plane has a frame");
+    assert_eq!(resolved.origin.get(), Point3::new(10.0, -20.0, 30.0));
+    assert_eq!(*resolved.normal.as_raw(), Vector3::new(0.0, 0.0, 1.0));
+    assert_eq!(*resolved.x_axis.as_raw(), Vector3::new(0.0, 1.0, 0.0));
+}
 
 #[test]
 fn a_joint_origin_states_its_frame_and_leaves_its_input_unread() {

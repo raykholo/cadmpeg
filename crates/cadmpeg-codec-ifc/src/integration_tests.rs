@@ -19,6 +19,12 @@ use crate::test_support::{
 };
 use crate::IfcCodec;
 
+mod advanced_brep_wave3;
+mod csg_pcurves_wave4;
+mod geometry_wave2;
+mod projection;
+mod wave5_tests;
+
 #[test]
 fn detects_ifc_and_rejects_step_and_arbitrary_bytes() {
     let codec = IfcCodec;
@@ -107,16 +113,16 @@ fn decodes_header_escapes_units_spatial_and_inventory_attributes() {
     assert!(attrs["ifc.si_units"].contains("LENGTHUNIT:MILLI_METRE"));
     assert_eq!(attrs["ifc.conversion_units"], "DEGREE");
 
+    // Spatial hierarchy and product definitions are now projected into CADIR.
+    let ir = decoded.ir();
+    assert!(ir.model.product_definitions.len() >= 6);
+    assert!(ir.model.occurrences.len() >= 5);
+    assert_eq!(ir.up_axis, Some(cadmpeg_ir::up_axis::UpAxis::Z));
     let losses = &decoded.report().losses;
+    // rich_ifc's stubbed IFCEXTRUDEDAREASOLID references omitted #17/#18/#19, reported honestly.
     assert!(losses
         .iter()
-        .any(|l| IfcLossCode::GeometryPending.matches(l)));
-    assert!(losses
-        .iter()
-        .any(|l| IfcLossCode::PropertiesPending.matches(l)));
-    assert!(losses
-        .iter()
-        .any(|l| IfcLossCode::SpatialPending.matches(l)));
+        .any(|l| IfcLossCode::GeometryInvalid.matches(l)));
 
     // Verify Unicode Part 21 escape decoding in FILE_NAME and string escapes in DATA.
     let escaped = "ISO-10303-21;\n\
@@ -143,6 +149,31 @@ fn decodes_header_escapes_units_spatial_and_inventory_attributes() {
         .attributes;
     assert_eq!(eattrs["ifc.file_name"], "AB");
     assert!(eattrs["ifc.project.name"].contains("'ok'"));
+}
+
+#[test]
+fn a_repeated_instance_number_names_each_statement_that_is_left_out() {
+    let source = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+        #1=IFCPERSON($,'first',$,$,$,$,$,$);\n\
+        #1=IFCPERSON($,'second',$,$,$,$,$,$);\n\
+        ENDSEC;\nEND-ISO-10303-21;\n";
+    let decoded = IfcCodec
+        .decode(
+            &mut Cursor::new(source.as_bytes()),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let start = source.rfind("#1=").expect("second statement");
+    let end = source
+        .rfind("ENDSEC")
+        .map_or(0, |at| source[..at].rfind(';').map_or(0, |at| at + 1));
+    let note = decoded
+        .report()
+        .losses
+        .iter()
+        .find(|loss| IfcLossCode::EntityRepeated.matches(loss))
+        .expect("repeat loss");
+    assert!(note.message.contains(&format!("#1 (bytes {start}..{end})")));
 }
 
 #[test]

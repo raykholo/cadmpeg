@@ -12,6 +12,7 @@ use crate::design::decode::parameters::UnparsedParameterRecords;
 use crate::loss::named_records::NamedRecords;
 use crate::xref::XrefTable;
 use cadmpeg_f3d_native::native::F3dNative;
+use cadmpeg_f3d_native::records::feature::derived_base::OrderRecords;
 use cadmpeg_f3d_native::records::{
     bodies::{DesignBodyBinding, DesignBodyMember},
     decal::DesignRecordHeader,
@@ -118,6 +119,14 @@ impl ProductPrereqs {
 
     pub(super) fn feature_timelines(&self) -> Option<&[DesignFeatureTimeline]> {
         self.design_feature_timelines.as_deref().ok()
+    }
+
+    /// A design without readable timelines has none.
+    pub(super) fn order_records(&self) -> OrderRecords<'_> {
+        OrderRecords {
+            timelines: self.feature_timelines().unwrap_or_default(),
+            bodies: &self.design_body_bindings,
+        }
     }
 
     pub(super) fn record_headers(&self) -> Vec<DesignRecordHeader> {
@@ -332,7 +341,11 @@ fn read(
             )?;
             Ok::<_, CodecError>(decoded)
         });
-        let body_members = scan_on!(9, || crate::design::decode::body::decode_body_members(scan));
+        let body_members = scan_on!(9, || {
+            let mut losses = Vec::new();
+            let members = crate::design::decode::body::decode_body_members(scan, &mut losses)?;
+            Ok::<_, CodecError>((members, losses))
+        });
         let occurrences = if workers > 1 {
             let arena = cadmpeg_core::decode::DecodeArena::new();
             let local = ctx.checkpoint().resume(&arena);
@@ -483,12 +496,17 @@ fn read(
         } else {
             crate::design::decode::scopes::parameter_scope::SupersededScopeEnvelopes::default()
         };
+    let mut design_record_losses = Vec::new();
     let design_persistent_identities = if full_design {
-        crate::design::decode::scope_tables::attach(ctx, scan, &mut design_parameter_scopes)?
+        crate::design::decode::scope_tables::attach(
+            ctx,
+            scan,
+            &mut design_parameter_scopes,
+            &mut design_record_losses,
+        )?
     } else {
         std::collections::HashMap::new()
     };
-    let mut design_record_losses = Vec::new();
     given_up.extend(crate::design::decode::record::give_up_frames(
         ctx,
         scan,
@@ -506,11 +524,8 @@ fn read(
         }
         other => other,
     };
-    let design_new_components = if full_design {
-        crate::design::decode::new_component::decode(ctx, scan, &mut design_record_losses)?
-    } else {
-        Vec::new()
-    };
+    let design_new_components =
+        crate::design::decode::new_component::decode(ctx, scan, &mut design_record_losses)?;
     let design_derived_contexts = if full_design {
         crate::design::decode::derived_context::decode(ctx, scan, &mut design_record_losses)?
     } else {
@@ -529,7 +544,8 @@ fn read(
     design_record_losses.extend(crate::design::decode::components::reference_contexts_loss(
         &reference_contexts,
     ));
-    let design_body_members = body_members?;
+    let (design_body_members, body_member_losses) = body_members?;
+    design_record_losses.extend(body_member_losses);
     let mut xref_unread = Vec::new();
     let mut xref = match crate::xref::decode_with_scopes(
         ctx,

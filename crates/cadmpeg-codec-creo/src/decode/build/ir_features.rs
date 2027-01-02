@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Feature-tree emission, dimension parameters, and expression coverage.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,15 +25,16 @@ use super::super::feature_history::draft::{
     datum_plane_operation, schema_operation, unbounded_feature_plane_operation,
 };
 use super::super::feature_history::link::link_feature_sketch_history;
+use super::super::feature_history::mirror_copies::state_mirror_copies;
 use super::super::feature_history::named::{named_operation_with, named_or_referenced_operation};
 use super::super::feature_history::outputs::{
-    feature_parameters, feature_reference_name, has_rejected_state, schema_operation_kind,
-    FeatureOutputIndex,
+    feature_display_name, feature_parameters, has_rejected_state, operation_reference_name,
+    schema_operation_kind, FeatureOutputIndex,
 };
 use super::super::feature_record::FeatureRecord;
 use super::super::native::annotate;
 use super::super::operation::Operation;
-use super::super::sketch_ids::owning_feature_definition_ref;
+use super::super::sketch_ids::owning_feature_definition_ref_with_counts;
 use super::super::source_carriers::SourceUnitCarriers;
 use super::super::uniqueness::unique_feature_datum_plane;
 use crate::decode::sketch_transfer::recipe::{
@@ -87,23 +89,29 @@ fn listings(features: &FeatureScan) -> Vec<Listing<'_>> {
             operations.push(operation);
         }
     }
-    let mut followers = vec![Vec::new(); operations.len() + 1];
-    let mut reached = 0;
+    let mut leading = Vec::new();
+    let mut after: Vec<Vec<&FeatureRow>> = operations.iter().map(|_| Vec::new()).collect();
+    let mut reached: Option<usize> = None;
     let mut seen = BTreeSet::new();
     for row in &features.rows {
         if !seen.insert(row.feature_id) {
             continue;
         }
         match places.get(&row.feature_id) {
-            Some(place) => reached = reached.max(place + 1),
-            None => followers[reached].push(row),
+            Some(&place) => {
+                reached = Some(reached.map_or(place, |current| current.max(place)));
+            }
+            None => match reached {
+                None => leading.push(row),
+                Some(place) => after[place].push(row),
+            },
         }
     }
-    let mut operations = operations.into_iter();
     let mut listings = Vec::new();
-    for rows in followers {
+    listings.extend(leading.into_iter().map(Listing::Row));
+    for (operation, rows) in operations.into_iter().zip(after) {
+        listings.push(Listing::Operation(operation));
         listings.extend(rows.into_iter().map(Listing::Row));
-        listings.extend(operations.next().map(Listing::Operation));
     }
     listings
 }
@@ -125,15 +133,17 @@ pub(super) fn emit_model_features(
             Listing::Row(row) => row.feature_id,
         })
         .collect::<BTreeSet<_>>();
-    let listed = |carriers: &SourceUnitCarriers, id: &IrFeatureId| {
-        carriers.features().iter().any(|feature| feature.id == *id)
-    };
+    let mut admitted_ids = source_carriers
+        .features()
+        .iter()
+        .map(|feature| feature.id.clone())
+        .collect::<BTreeSet<_>>();
     for datum in &scan.planes.datums {
         if listed_ids.contains(&datum.feature_id) || has_rejected_state(scan, datum.feature_id) {
             continue;
         }
         let id = compose_feature_id(datum.feature_id)?;
-        if listed(source_carriers, &id) {
+        if admitted_ids.contains(&id) {
             continue;
         }
         annotate(
@@ -145,14 +155,19 @@ pub(super) fn emit_model_features(
             Exactness::Derived,
         )?;
         ctx.charge_entities(1, "admit Creo model features")?;
-        source_carriers.admit_feature(FeatureRecord::new(id, datum_operation(scan, datum)));
+        admitted_ids.insert(id.clone());
+        source_carriers.admit_feature(FeatureRecord {
+            name: feature_display_name(scan, datum.feature_id),
+            ..FeatureRecord::new(id, datum_operation(scan, datum))
+        });
     }
-    let mut geometry_generator_feature_count = 0;
-    let mut pending_outputs = false;
+    let mut geometry_generator_feature_count = 0_usize;
+    let mut refreshed = 0;
+    let mut positions = BTreeMap::new();
     for generator in geometry_generator_features(scan) {
         let feature_id = generator.feature_id;
         let id = compose_feature_id(feature_id)?;
-        if listed(source_carriers, &id) {
+        if admitted_ids.contains(&id) {
             continue;
         }
         annotate(
@@ -170,8 +185,16 @@ pub(super) fn emit_model_features(
             .iter()
             .any(|round| round.feature_id == feature_id)
         {
-            if pending_outputs {
-                refresh_feature_outputs(&output_index, source_carriers)?;
+            if refreshed < source_carriers.features().len() {
+                if FeatureOutputIndex::index_features(
+                    &mut positions,
+                    source_carriers.features(),
+                    refreshed,
+                ) {
+                    refreshed = 0;
+                }
+                refresh_outputs_from(&output_index, source_carriers, &positions, refreshed)?;
+                refreshed = source_carriers.features().len();
             }
             schema_operation(
                 ctx,
@@ -185,15 +208,23 @@ pub(super) fn emit_model_features(
         } else {
             Operation::StoredGeometry
         };
-        source_carriers.admit_feature(FeatureRecord::new(id, operation));
-        pending_outputs = true;
-        geometry_generator_feature_count += 1;
+        admitted_ids.insert(id.clone());
+        source_carriers.admit_feature(FeatureRecord {
+            name: feature_display_name(scan, feature_id),
+            ..FeatureRecord::new(id, operation)
+        });
+        geometry_generator_feature_count = geometry_generator_feature_count
+            .checked_add(1_usize)
+            .ok_or_else(|| {
+                cadmpeg_core::CodecError::malformed("geometry generator feature count overflows")
+            })?;
     }
-    let mut refreshed = 0;
-    let mut positions = BTreeMap::new();
-    FeatureOutputIndex::index_features(&mut positions, source_carriers.features(), 0);
-    if pending_outputs {
-        refresh_outputs_from(&output_index, source_carriers, &positions, 0)?;
+    if refreshed < source_carriers.features().len() {
+        if FeatureOutputIndex::index_features(&mut positions, source_carriers.features(), refreshed)
+        {
+            refreshed = 0;
+        }
+        refresh_outputs_from(&output_index, source_carriers, &positions, refreshed)?;
         refreshed = source_carriers.features().len();
     }
     let listing_count = listings.len();
@@ -221,14 +252,54 @@ pub(super) fn emit_model_features(
             Listing::Row(_) => {}
         }
         if FeatureOutputIndex::index_features(&mut positions, source_carriers.features(), before)
-            || position + 1 == listing_count
+            || position.checked_add(1_usize) == Some(listing_count)
         {
             refreshed = 0;
         }
         refresh_outputs_from(&output_index, source_carriers, &positions, refreshed)?;
         refreshed = source_carriers.features().len();
     }
+    state_mirror_copies(scan, source_carriers);
+    charge_differing_names(scan, source_carriers)?;
     Ok(geometry_generator_feature_count)
+}
+
+/// Charge every step that has no name because the reference names of its
+/// feature disagree.
+fn charge_differing_names(
+    scan: &ContainerScan,
+    source_carriers: &SourceUnitCarriers,
+) -> Result<(), cadmpeg_core::CodecError> {
+    let mut agreed = BTreeMap::<u32, Option<&[u8]>>::new();
+    for reference in &scan.features.reference_names {
+        let name = Some(reference.name_bytes.as_slice());
+        agreed
+            .entry(reference.feature_id)
+            .and_modify(|first| {
+                if *first != name {
+                    *first = None;
+                }
+            })
+            .or_insert(name);
+    }
+    let differing = agreed
+        .into_iter()
+        .filter(|(_, name)| name.is_none())
+        .map(|(feature_id, _)| compose_feature_id(feature_id))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let unnamed = source_carriers
+        .features()
+        .iter()
+        .filter(|feature| feature.name.is_none() && differing.contains(&feature.id))
+        .map(|feature| feature.id.to_string())
+        .collect::<Vec<_>>();
+    for note in crate::loss::CreoLossCode::FeatureReferenceNamesDiffer.notes_about(
+        "The stored reference names of this feature disagree, so its step has no name",
+        &unnamed,
+    ) {
+        source_carriers.push_loss(note);
+    }
+    Ok(())
 }
 
 fn datum_operation(scan: &ContainerScan, datum: &crate::datum::DatumPlaneRecord) -> Operation {
@@ -278,7 +349,8 @@ fn emit_operation_feature(
     let name = current_operation
         .filter(|operation| operation.display_name_stored())
         .and_then(|operation| operation.name.stored_name_bytes())
-        .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
+        .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+        .or_else(|| feature_display_name(scan, feature_id));
     let (operation_annotation_kind, operation_exactness) = if operation.display_state_conflict {
         ("feature_operation_state_consensus", Exactness::Derived)
     } else if operation.display_name_stored() {
@@ -305,7 +377,11 @@ fn emit_operation_feature(
         family,
         choices: has_choices(scan, feature_id),
         parameters: feature_parameters(scan, feature_id),
-        native_ref: owning_feature_definition_ref(scan, feature_id),
+        native_ref: owning_feature_definition_ref_with_counts(
+            scan,
+            source_carriers.definition_counts(scan),
+            feature_id,
+        ),
         ..FeatureRecord::new(id, read)
     });
     Ok(())
@@ -324,9 +400,9 @@ fn emit_row_feature(
     let id = compose_feature_id(feature_id)?;
     let schema_class = schema_classes.get(feature_id);
     ctx.charge_entities(1, "admit Creo model features")?;
-    let name = feature_reference_name(scan, feature_id)
-        .map(|name| String::from_utf8_lossy(name).into_owned());
-    let kind = name.as_deref().unwrap_or_else(|| {
+    let name = feature_display_name(scan, feature_id);
+    let operation_name = operation_reference_name(scan, feature_id).map(String::from_utf8_lossy);
+    let kind = operation_name.as_deref().unwrap_or_else(|| {
         schema_class
             .and_then(schema_operation_kind)
             .unwrap_or("Native Feature")
@@ -362,7 +438,11 @@ fn emit_row_feature(
         row_classes: feature_row_schema_classes(scan, feature_id),
         choices: has_choices(scan, feature_id),
         parameters: feature_parameters(scan, feature_id),
-        native_ref: owning_feature_definition_ref(scan, feature_id),
+        native_ref: owning_feature_definition_ref_with_counts(
+            scan,
+            source_carriers.definition_counts(scan),
+            feature_id,
+        ),
         ..FeatureRecord::new(id, read)
     });
     Ok(())
@@ -669,12 +749,23 @@ pub(super) fn finish_feature_transfers(
             .iter()
             .filter_map(|definition| definition.dimensions.as_ref())
             .flat_map(|table| &table.rows)
-            .fold((0usize, 0usize), |(decoded, resolved), dimension| {
-                (
-                    decoded + 1,
-                    resolved + usize::from(dimension.value.resolved().is_some()),
-                )
-            });
+            .try_fold(
+                (0_usize, 0_usize),
+                |(decoded, resolved), dimension| -> Result<_, cadmpeg_core::CodecError> {
+                    Ok((
+                        decoded.checked_add(1_usize).ok_or_else(|| {
+                            cadmpeg_core::CodecError::malformed("decoded dimension count overflows")
+                        })?,
+                        resolved
+                            .checked_add(usize::from(dimension.value.resolved().is_some()))
+                            .ok_or_else(|| {
+                                cadmpeg_core::CodecError::malformed(
+                                    "resolved dimension count overflows",
+                                )
+                            })?,
+                    ))
+                },
+            )?;
         coverage.record(
             crate::coverage::DECODED_FEATURE_DIMENSION_COUNT,
             decoded_dimension_count,

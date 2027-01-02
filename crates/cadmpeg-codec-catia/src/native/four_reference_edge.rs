@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Complete compact class-0x5e records with four unassigned operands.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -123,22 +124,8 @@ impl TryFrom<FourReferenceEdgeWire> for CatiaConsolidatedFourReferenceEdge {
     }
 }
 
-fn candidates<'a>(
-    bytes: &'a [u8],
-    records: &'a [ConsolidatedRecord],
-) -> impl Iterator<Item = (&'a ConsolidatedRecord, &'a [u8], Fields)> + 'a {
-    records
-        .iter()
-        .filter(|record| record.family() == ConsolidatedFamily::B && record.class() == 0x5e)
-        .filter_map(|record| {
-            let payload = bytes.get(record.payload()?)?;
-            Some((record, payload, fields(payload)?))
-        })
-}
-
 fn admit(
     ctx: &DecodeContext<'_>,
-    ordinal: usize,
     record: &ConsolidatedRecord,
     payload: &[u8],
     parsed: Fields,
@@ -146,7 +133,7 @@ fn admit(
     let mut retained = ctx.alloc_filled(body::LEN, 0u8, "CATIA four-reference edge bytes")?;
     retained.copy_from_slice(payload);
     Ok(CatiaConsolidatedFourReferenceEdge {
-        id: format!("catia:consolidated:four-reference-edge#{ordinal}"),
+        id: super::consolidated_id("four-reference-edge", u64_from_index(record.byte_offset())),
         source_index: u64_from_index(record.source_index()),
         source_offset: u64_from_index(record.source_range().start),
         frame: ConsolidatedRawFrame::from_record(record, retained)?.into(),
@@ -162,14 +149,18 @@ pub(super) fn derive(
     bytes: &[u8],
     records: &[ConsolidatedRecord],
 ) -> Result<Vec<CatiaConsolidatedFourReferenceEdge>, CodecError> {
-    super::admit_records(
+    super::derive_consolidated_records(
         ctx,
-        candidates(bytes, records)
-            .enumerate()
-            .map(|(ordinal, (record, payload, parsed))| {
-                admit(ctx, ordinal, record, payload, parsed)
-            }),
-        "admit CATIA four-reference edges",
+        bytes,
+        records,
+        (
+            ConsolidatedFamily::B,
+            0x5e,
+            "admit CATIA four-reference edges",
+        ),
+        |_| true,
+        fields,
+        admit,
     )
 }
 

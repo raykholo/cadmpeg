@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::design::decode::body::decode_stream;
-use crate::test_support::lp_ascii;
 use cadmpeg_f3d_native::records::recipes::ConstructionRecipe;
+use cadmpeg_test_support::bytes::push_lp;
 
 type Entry<'a> = (&'a str, u32, &'a [u32]);
 
@@ -15,7 +15,7 @@ fn push(out: &mut Vec<u8>, words: &[u32]) {
 fn push_entries(out: &mut Vec<u8>, entries: &[Entry<'_>]) {
     push(out, &[u32::try_from(entries.len()).unwrap()]);
     for (identity, key, identities) in entries {
-        lp_ascii(out, identity);
+        push_lp(out, identity);
         push(out, &[*key, u32::try_from(identities.len()).unwrap()]);
         push(out, identities);
         push(out, &[0]);
@@ -121,4 +121,29 @@ fn a_table_that_does_not_end_at_the_family_name_names_no_entry() {
     // The zero word that ends the entry of the further item.
     bytes[name_at - 8] = 1;
     assert!(super::last_entry(&bytes, 0, name_at).is_none());
+}
+
+#[test]
+fn the_entries_before_the_last_one_give_the_earlier_links() {
+    let item: &[Entry<'_>] = &[("1009", 9, &[])];
+    let entries: [Entry<'_>; 3] = [("1001", 1, &[]), ("1002", 2, &[]), ("1003", 3, &[])];
+    let cases: [(usize, usize, &[&[Entry<'_>]]); 4] =
+        [(3, 2, &[item]), (3, 2, &[]), (1, 0, &[item]), (0, 0, &[])];
+    for (count, earlier, items) in cases {
+        let bytes = recipe(&entries[..count], items);
+        let name_at = bytes
+            .windows(16)
+            .position(|window| window == b"body_recipe_data")
+            .unwrap();
+        let links = super::earlier_links(&bytes, 0, name_at);
+        let expected = [("1001", 1), ("1002", 2)];
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| (link.design_id.as_str(), link.design_reference))
+                .collect::<Vec<_>>(),
+            expected[..earlier]
+        );
+        assert!(super::earlier_links(&bytes, 12, name_at).is_empty());
+    }
 }

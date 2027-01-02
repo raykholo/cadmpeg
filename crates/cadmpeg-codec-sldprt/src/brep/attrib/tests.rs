@@ -2,7 +2,6 @@
 //! Host attribute binding tests: `SolidWorks` family selection, feature identity, and payload bindings.
 
 use cadmpeg_test_support::bytes::push_fields;
-use cadmpeg_test_support::ids::mint;
 use std::collections::HashMap;
 
 use super::{FACE_FIELDS, FACE_ID, LAST_BODY_MODIFIER};
@@ -37,7 +36,7 @@ fn scan(buf: &[u8]) -> Vec<super::RawFaceAtom> {
 }
 
 fn scan_body_modifiers(buf: &[u8]) -> Vec<super::BodyModifier> {
-    super::body_modifiers(&facts(buf))
+    crate::brep::site::unique_body_modifiers(super::body_modifiers(&facts(buf)))
 }
 
 fn scan_face_payloads(buf: &[u8]) -> Vec<(u32, Vec<u32>)> {
@@ -510,71 +509,15 @@ fn wide_instance_and_owner_numbers_bind_a_face_identity() {
 }
 
 #[test]
-fn wrapped_face_lists_keep_the_face_lists_longer_than_a_native_list() {
-    use cadmpeg_ir::attributes::{AttributeTarget, AttributeValue, SourceAttribute};
-    use cadmpeg_ir::ids::{AttributeId, FaceId};
-
-    let face = mint::<FaceId>("sldprt:test:face#1");
-    let other = mint::<FaceId>("sldprt:test:face#2");
-    let attribute =
-        |key: usize, name: &str, target: AttributeTarget, values: &[i64]| SourceAttribute {
-            values: values
-                .iter()
-                .map(|value| Some(AttributeValue::Integer(*value)))
-                .collect(),
-            ..SourceAttribute::new(
-                AttributeId::mint(format!("sldprt:test:attribute#{key}")).unwrap(),
-                target.into(),
-                name.into(),
-            )
-        };
-    let copy = [52, 30, 200, 0, 1, 74, 8, 100, 0, 1];
-    let attributes = [
-        attribute(
-            0,
-            "FACE_ID_2001.field2",
-            AttributeTarget::Face(face.clone()),
-            &copy,
-        ),
-        attribute(
-            1,
-            "FACE_ID_2001.field2",
-            AttributeTarget::Face(face.clone()),
-            &copy[5..],
-        ),
-        attribute(
-            2,
-            "FACE_ID_2001.field3",
-            AttributeTarget::Face(face.clone()),
-            &[1035, 0, 0],
-        ),
-        attribute(
-            3,
-            "OTHER_ID.field2",
-            AttributeTarget::Face(face.clone()),
-            &copy,
-        ),
-        attribute(4, "FACE_ID_2001.field2", AttributeTarget::Document, &copy),
-        attribute(
-            5,
-            "FACE_ID_2001.field2",
-            AttributeTarget::Face(face.clone()),
-            &[-1; 8],
-        ),
-        attribute(
-            6,
-            "FACE_ID_2001.field2",
-            AttributeTarget::Face(other),
-            &copy,
-        ),
-    ];
-    let wrapped = super::wrapped_face_lists(&attributes, &std::iter::once(&face).collect());
-    let [identity] = wrapped.as_slice() else {
-        panic!("one wrapped list");
-    };
-    assert_eq!(identity.target, face);
-    assert_eq!(
-        identity.values,
-        copy.map(|value| u32::try_from(value).unwrap())
+fn cross_stream_body_modifier_conflict_invalidates_body() {
+    let mut modifiers = super::body_modifiers(&facts(&body_modifier_stream(&[&[2], &[3]], 333)));
+    modifiers.extend(super::body_modifiers(&facts(&body_modifier_stream(
+        &[&[2]],
+        333,
+    ))));
+    let unique = crate::brep::site::unique_body_modifiers(modifiers);
+    assert!(
+        unique.is_empty(),
+        "conflict in stream 1 must poison stream 2's observation"
     );
 }

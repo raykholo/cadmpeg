@@ -412,22 +412,22 @@ fn counted_linear_graph_projects_exact_auxiliary_relations() {
     assert!(exact_counted_dimension_relation(&[&outside_arc, &arc]).is_none());
 }
 
-struct ExactPair {
+pub(super) struct ExactPair {
     stream: &'static str,
     placement: DesignSketchPlacement,
     parameter: cadmpeg_f3d_native::records::parameters::DesignParameter,
     owner: cadmpeg_f3d_native::records::parameters::DesignParameterOwner,
     companion: DesignParameterCompanion,
-    pair: DesignDimensionLocusPair,
-    group: DesignDimensionLocusGroup,
+    pub(super) pair: DesignDimensionLocusPair,
+    pub(super) group: DesignDimensionLocusGroup,
     points: [SketchPoint; 2],
     sketch: SketchId,
     entities: Vec<SketchEntity>,
 }
 
-fn exact_pair() -> ExactPair {
-    let stream = "f3d:A";
-    let placement = DesignSketchPlacement {
+/// The placement of the sketch `0_100` in `stream`.
+pub(super) fn offset_placement(stream: &str) -> DesignSketchPlacement {
+    DesignSketchPlacement {
         display_name: None,
         frame: cadmpeg_f3d_native::records::sketch_placement::DesignSketchFrame::new(
             0,
@@ -454,39 +454,19 @@ fn exact_pair() -> ExactPair {
             "259".to_owned(),
         )
         .unwrap(),
-    };
-    let parameter = cadmpeg_f3d_native::records::parameters::DesignParameter::try_from(
-        cadmpeg_f3d_native::records::parameters::DesignParameterDraft {
-            id: format!("{stream}:design-parameter#20"),
-            byte_offset: 0,
-            class_tag: cadmpeg_f3d_native::records::references::DesignClassTag::try_from("305".to_owned())
-                .unwrap(),
-            record_index: 20,
-            source_ordinal: 4,
-            source: cadmpeg_f3d_native::records::parameters::DesignParameterSource::new(
-                "Linear Dimension-4".into(),
-                Some(21),
-                Some(cadmpeg_f3d_native::records::identity::Located {
-                    value: cadmpeg_f3d_native::records::parameters::DesignParameterDiscriminator::Code0,
-                    offset: 22,
-                }),
-            )
-            .unwrap(),
-            expression: "2 mm".into(),
-            expression_offset: 40,
-            source_kind_offset: 60,
+    }
+}
 
-            unit: Some(cadmpeg_f3d_native::records::identity::RecordedValue {
-                value: "mm".into(),
-                offset: 70,
-            }),
-            name: "d4".into(),
-            name_offset: 80,
-            evaluated_value: 0.2,
-            evaluated_value_offset: 90,
-        },
-    )
-    .unwrap();
+pub(super) fn exact_pair() -> ExactPair {
+    let stream = "f3d:A";
+    let placement = offset_placement(stream);
+    let parameter = crate::design::test_support::millimetre_parameter(
+        4,
+        "Linear Dimension-4",
+        "2 mm",
+        "d4",
+        0.2,
+    );
     let owner = cadmpeg_f3d_native::records::parameters::DesignParameterOwner::try_from(
         cadmpeg_f3d_native::records::parameters::DesignParameterOwnerWire {
             id: format!("{stream}:design-parameter-owner#21"),
@@ -1135,7 +1115,7 @@ fn repeated_linear_dimension_requires_disjoint_measurement_pairs() {
 
 mod presentation_frames;
 
-mod driven;
+pub(super) mod driven;
 
 mod repeated;
 
@@ -1178,38 +1158,13 @@ fn project_two_point_annotation(
         )
         .unwrap(),
     };
-    let parameter = cadmpeg_f3d_native::records::parameters::DesignParameter::try_from(
-        cadmpeg_f3d_native::records::parameters::DesignParameterDraft {
-            id: format!("{stream}:design-parameter#20"),
-            byte_offset: 0,
-            class_tag: cadmpeg_f3d_native::records::references::DesignClassTag::try_from("305".to_owned())
-                .unwrap(),
-            record_index: 20,
-            source_ordinal: 4,
-            source: cadmpeg_f3d_native::records::parameters::DesignParameterSource::new(
-                "Linear Dimension-4".into(),
-                Some(21),
-                Some(cadmpeg_f3d_native::records::identity::Located {
-                    value: cadmpeg_f3d_native::records::parameters::DesignParameterDiscriminator::Code0,
-                    offset: 22,
-                }),
-            )
-            .unwrap(),
-            expression: format!("{} mm", value_mm),
-            expression_offset: 40,
-            source_kind_offset: 60,
-
-            unit: Some(cadmpeg_f3d_native::records::identity::RecordedValue {
-                value: "mm".into(),
-                offset: 70,
-            }),
-            name: "d4".into(),
-            name_offset: 80,
-            evaluated_value: value_mm / 10.0,
-            evaluated_value_offset: 90,
-        },
-    )
-    .unwrap();
+    let parameter = crate::design::test_support::millimetre_parameter(
+        4,
+        "Linear Dimension-4",
+        &format!("{value_mm} mm"),
+        "d4",
+        value_mm / 10.0,
+    );
     let owner = cadmpeg_f3d_native::records::parameters::DesignParameterOwner::try_from(
         cadmpeg_f3d_native::records::parameters::DesignParameterOwnerWire {
             id: format!("{stream}:design-parameter-owner#21"),

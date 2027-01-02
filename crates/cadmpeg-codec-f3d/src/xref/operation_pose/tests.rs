@@ -293,6 +293,7 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
             carrier_record_index: 41,
             frame_bytes: Vec::new().into(),
             transform: None,
+            last_operation_record_index: None,
             superseded: false,
         });
         let mut records = vec![inner];
@@ -376,6 +377,7 @@ fn operation_pose_does_not_claim_a_solved_world_pose() {
         carrier_record_index: definition.carrier_record_index,
         frame_bytes: definition.frame_bytes,
         transform: definition.transform,
+        last_operation_record_index: None,
         superseded: false,
     });
     assert!(!crate::xref::current_pose_matches(&refs[0]));
@@ -453,6 +455,38 @@ fn history_frame(marker: u8, values: &[u32], cursor: u32, translations: &[f64]) 
         }
     }
     body
+}
+
+/// The entry at the cursor gives the pose of the saved timeline position. The
+/// entries of rolled-back items follow it.
+#[test]
+fn a_table_gives_the_pose_of_the_entry_at_its_cursor() {
+    let world = |x: f64| {
+        let mut world = IDENTITY_ROWS;
+        world[0][3] = x;
+        world
+    };
+    // One entry is a flag pair, a reference of eleven bytes, the identity flag
+    // and a matrix.
+    let entry_length = 2 + 11 + 1 + 128;
+    let entries = 3;
+    let last = entry_frame(1, &[10], 3, [1, 0], world(4.0));
+    let run_at = last.len() - entries * entry_length;
+    let with_cursor = |cursor: u32| {
+        let mut body = last.clone();
+        body[run_at - 8..run_at - 4].copy_from_slice(&cursor.to_le_bytes());
+        for (at, x) in [(0, 1.0_f64), (1, 2.0)] {
+            let translation_at = run_at + at * entry_length + 14 + 24;
+            body[translation_at..translation_at + 8].copy_from_slice(&x.to_le_bytes());
+        }
+        body
+    };
+    for (cursor, x) in [(0, 1.0), (1, 2.0), (2, 4.0)] {
+        assert_eq!(parse(&with_cursor(cursor)).unwrap().matrix, world(x));
+    }
+    assert!(parse(&with_cursor(3)).is_none());
+    // No operation is applied, so no entry gives a pose.
+    assert!(parse(&with_cursor(u32::MAX)).is_none());
 }
 
 #[test]
@@ -552,7 +586,7 @@ fn a_table_that_names_an_occurrence_without_an_entry_counts_as_unread() {
         let history = parse_history(&body, 4);
         assert!(history.is_some(), "{name}");
         let mut found = StreamPoseHistories::default();
-        found.add(history);
+        found.add(history).expect("record pose history");
         assert_eq!(
             (found.histories.len(), found.unread),
             (histories, unread),
@@ -560,7 +594,7 @@ fn a_table_that_names_an_occurrence_without_an_entry_counts_as_unread() {
         );
     }
     let mut found = StreamPoseHistories::default();
-    found.add(None);
+    found.add(None).expect("record unread pose history");
     assert_eq!(found.unread, 1);
 }
 
@@ -772,6 +806,23 @@ fn an_unsettled_table_form_keeps_its_losses() {
     }
 }
 
+/// The entries of rolled-back items do not settle the form of a table.
+#[test]
+fn only_the_entries_up_to_the_cursor_settle_a_form() {
+    for version in [1, 2] {
+        let mut pose = model().1.into_values().next().unwrap();
+        pose.table_version = Some(version);
+        pose.path_ordinal = None;
+        pose.frame = entry_frame(version, &[10], 2, [1, 0], TURNED_30);
+        assert!(pose.has_settled_form(), "{version}");
+        let cursor_at = pose.frame.len() - 2 * (2 + 11 + 1 + 128) - 8;
+        assert_eq!(pose.frame[cursor_at..cursor_at + 4], 1_u32.to_le_bytes());
+        pose.frame[cursor_at..cursor_at + 4].copy_from_slice(&0_u32.to_le_bytes());
+        assert!(parse(&pose.frame).is_some(), "{version}");
+        assert!(!pose.has_settled_form(), "{version}");
+    }
+}
+
 #[test]
 fn a_mirrored_outer_occurrence_gives_its_mirrored_inner_placement() {
     let mirror = |x: f64, y: f64| {
@@ -865,4 +916,52 @@ fn a_definition_whose_owners_hold_each_other_binds_no_table() {
         &mut Vec::new(),
     );
     assert!(matches!(bound, Err(CodecError::Malformed(_))), "{bound:?}");
+}
+
+/// Each table has the final entry of operation 31.
+#[test]
+fn the_last_operation_is_that_of_the_table_of_the_placement_alone() {
+    let stream = cadmpeg_f3d_native::ids::native_scope("Design/BulkStream.dat");
+    for (paths, expected) in [
+        (&[&[10_u64][..]][..], Some(31)),
+        (&[&[12, 10]], Some(31)),
+        (&[&[12, 10], &[13, 10]], None),
+        (&[&[10], &[12, 10]], Some(31)),
+        (&[&[10], &[10]], None),
+        (&[&[12]], None),
+    ] {
+        let mut last = LastOperations::default();
+        for path in paths {
+            let ordinals = (1..).take(path.len()).collect::<Vec<u32>>();
+            let count = u32::try_from(path.len()).unwrap();
+            let body = path_ordinal_frame(path, count, &ordinals);
+            let history = parse_history(&body, 4).unwrap();
+            last.add(stream.clone(), &history, &BTreeMap::new());
+        }
+        assert_eq!(last.of(&stream, 10), expected, "{paths:?}");
+        assert_eq!(last.of("f3d:other", 10), None);
+    }
+}
+
+#[test]
+fn a_table_that_stores_occurrence_numbers_names_its_occurrence_by_number() {
+    let history = |removed: bool| PoseHistory {
+        path_record_indices: Vec::new(),
+        path_numbers: vec![4],
+        cursor: Some(0),
+        entries: vec![PoseEntry {
+            operation_record_index: 30,
+            flags: if removed { [1, 1] } else { [1, 0] },
+            matrix: IDENTITY_ROWS,
+        }],
+    };
+    for (removed, number, expected) in [(false, 4, Some(30)), (false, 5, None), (true, 4, None)] {
+        let mut last = LastOperations::default();
+        last.add(
+            "f3d:design".to_owned(),
+            &history(removed),
+            &BTreeMap::from([(number, 10)]),
+        );
+        assert_eq!(last.of("f3d:design", 10), expected, "{removed}, {number}");
+    }
 }

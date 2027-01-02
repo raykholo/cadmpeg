@@ -8,12 +8,14 @@
 //! [`RowEdit::Historical`] / [`RowEdit::Current`] deltas with zero full-`Topology`
 //! scans or clones on the hot path.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, HashSet};
 use std::hash::BuildHasher;
 use std::sync::Arc;
 
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
-use cadmpeg_ir::brep::Topology;
+use cadmpeg_ir::brep::{ProceduralOwners, Topology};
 use cadmpeg_ir::design::evaluation::StateDelta;
 use cadmpeg_ir::design::refs::RecordRef;
 use cadmpeg_ir::ids::{BodyId, ProceduralCurveId, ProceduralSurfaceId};
@@ -40,7 +42,7 @@ use crate::history::stored_states::{Revisions, Sink, Slots, StateRecords, Want};
 ///   [`Arc::try_unwrap`] at final materialization when uniquely owned).
 /// - [`RowEdit::Current`]: compact 16-byte handle addressing `&CadIr::geometry`
 ///   directly for BOTH whole and partial [`ResolvedStateView`] extents.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum RowEdit<T> {
     Historical(Arc<T>),
     Current(GlobalRowHandle),
@@ -61,14 +63,6 @@ impl<T: Clone> RowEdit<T> {
             Self::Historical(arc) => {
                 Arc::try_unwrap(arc).unwrap_or_else(|shared| (*shared).clone())
             }
-            Self::Current(handle) => global_arena[handle.global_index()].clone(),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn clone_owned(&self, global_arena: &[T]) -> T {
-        match self {
-            Self::Historical(arc) => (**arc).clone(),
             Self::Current(handle) => global_arena[handle.global_index()].clone(),
         }
     }
@@ -99,7 +93,13 @@ impl CompactTopologyEdits {
         let mut count = 0_usize;
         macro_rules! add {
             ($($field:ident $arm:ident),*) => {
-                $(count += self.$field.len();)*
+                $(
+                    if let Some(next) = count.checked_add(self.$field.len()) {
+                        count = next;
+                    } else {
+                        return usize::MAX;
+                    }
+                )*
             };
         }
         topology_arenas!(add);
@@ -126,33 +126,43 @@ impl CompactTopologyEdits {
     /// and cloning multiply-referenced rows and `RowEdit::Current` handles from
     /// `global_geometry`.
     pub(crate) fn materialize_into(self, global_geometry: &Topology, out: &mut Topology) {
-        macro_rules! emit {
-            ($($field:ident $arm:ident),*) => {
-                $(
-                    if !self.$field.is_empty() {
-                        out.$field.reserve(self.$field.len());
-                        for edit in self.$field {
-                            out.$field.push(edit.into_owned(&global_geometry.$field));
-                        }
-                    }
-                )*
-            };
-        }
-        topology_arenas!(emit);
+        Self::write_into(std::borrow::Cow::Owned(self), global_geometry, out);
     }
 
     /// Clones edits into `out` when the owning `CompactChangeDelta` is shared.
     pub(crate) fn clone_into(&self, global_geometry: &Topology, out: &mut Topology) {
+        Self::write_into(std::borrow::Cow::Borrowed(self), global_geometry, out);
+    }
+
+    fn write_into(
+        edits: std::borrow::Cow<'_, Self>,
+        global_geometry: &Topology,
+        out: &mut Topology,
+    ) {
         macro_rules! emit {
             ($($field:ident $arm:ident),*) => {
-                $(
-                    if !self.$field.is_empty() {
-                        out.$field.reserve(self.$field.len());
-                        for edit in &self.$field {
-                            out.$field.push(edit.clone_owned(&global_geometry.$field));
-                        }
+                match edits {
+                    std::borrow::Cow::Owned(owned) => {
+                        $(
+                            if !owned.$field.is_empty() {
+                                out.$field.reserve(owned.$field.len());
+                                for edit in owned.$field {
+                                    out.$field.push(edit.into_owned(&global_geometry.$field));
+                                }
+                            }
+                        )*
                     }
-                )*
+                    std::borrow::Cow::Borrowed(borrowed) => {
+                        $(
+                            if !borrowed.$field.is_empty() {
+                                out.$field.reserve(borrowed.$field.len());
+                                for edit in &borrowed.$field {
+                                    out.$field.push(edit.resolve(&global_geometry.$field).clone());
+                                }
+                            }
+                        )*
+                    }
+                }
             };
         }
         topology_arenas!(emit);
@@ -255,6 +265,7 @@ pub(crate) struct CompactSteps {
     pub(crate) changes: Vec<CompactChange>,
     pub(crate) unnamed: bool,
     pub(crate) stops_at: Option<usize>,
+    pub(crate) stops_chain: bool,
 }
 
 #[cfg(test)]
@@ -275,6 +286,7 @@ impl CompactSteps {
             changes,
             unnamed: self.unnamed,
             stops_at: self.stops_at,
+            stops_chain: self.stops_chain,
         }
     }
 }
@@ -291,6 +303,8 @@ pub(crate) struct Steps {
     pub(crate) changes: Vec<Change>,
     pub(crate) unnamed: bool,
     pub(crate) stops_at: Option<usize>,
+    #[cfg(test)]
+    pub(crate) stops_chain: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -351,15 +365,30 @@ impl StepperSnapshots {
     }
 
     fn keep(&mut self, want: Want, snapshot: Result<RequestedSnapshot, String>) {
-        self.kept += Self::snapshot_count(&snapshot);
+        let added = Self::snapshot_count(&snapshot);
         if let Some(replaced) = self.pending.insert(want, snapshot) {
-            self.kept -= Self::snapshot_count(&replaced);
+            let removed = Self::snapshot_count(&replaced);
+            if removed >= self.kept {
+                self.kept = 0;
+            } else if let Some(left) = self.kept.checked_sub(removed) {
+                self.kept = left;
+            }
+        }
+        if let Some(sum) = self.kept.checked_add(added) {
+            self.kept = sum;
+        } else {
+            self.kept = usize::MAX;
         }
     }
 
     fn take(&mut self, want: &Want) -> Option<Result<RequestedSnapshot, String>> {
         let snapshot = self.pending.remove(want)?;
-        self.kept -= Self::snapshot_count(&snapshot);
+        let removed = Self::snapshot_count(&snapshot);
+        if removed >= self.kept {
+            self.kept = 0;
+        } else if let Some(left) = self.kept.checked_sub(removed) {
+            self.kept = left;
+        }
         Some(snapshot)
     }
 
@@ -443,8 +472,10 @@ impl Sink for Stepper<'_, '_> {
         !self.stopped()
             && self.targets.first().and_then(Option::as_ref) != Some(want)
             && self
-                .targets
-                .get(self.changes.len() + 1)
+                .changes
+                .len()
+                .checked_add(1)
+                .and_then(|idx| self.targets.get(idx))
                 .and_then(Option::as_ref)
                 == Some(want)
             && !self.snapshots.pending.contains_key(want)
@@ -459,7 +490,10 @@ impl Sink for Stepper<'_, '_> {
             return true;
         }
         let head = self.targets.first().and_then(Option::as_ref);
-        match self.targets.get(self.changes.len() + 2) {
+        let Some(next_idx) = self.changes.len().checked_add(2) else {
+            return false;
+        };
+        match self.targets.get(next_idx) {
             None => false,
             Some(Some(next)) => {
                 head == Some(next)
@@ -495,8 +529,10 @@ impl Sink for Stepper<'_, '_> {
             return;
         }
         if self
-            .targets
-            .get(self.changes.len() + 1)
+            .changes
+            .len()
+            .checked_add(1)
+            .and_then(|idx| self.targets.get(idx))
             .and_then(Option::as_ref)
             != Some(want)
             || self.snapshots.pending.contains_key(want)
@@ -559,7 +595,7 @@ impl Sink for Stepper<'_, '_> {
     fn done(&self) -> bool {
         if let Some((reach, items)) = self.reach {
             use std::sync::atomic::Ordering::Relaxed;
-            if self.stopped() {
+            if matches!(self.stop, Stopping::Stopped) {
                 if let Some(last) = self.changes.len().checked_sub(1) {
                     reach.fetch_min(items[last], Relaxed);
                 }
@@ -571,7 +607,12 @@ impl Sink for Stepper<'_, '_> {
                 return true;
             }
         }
-        self.stopped() || self.changes.len() + 1 >= self.targets.len()
+        self.stopped()
+            || self
+                .changes
+                .len()
+                .checked_add(1)
+                .is_none_or(|next| next >= self.targets.len())
     }
 
     fn state(&mut self, want: &Want, records: Result<StateRecords, String>) {
@@ -602,8 +643,10 @@ impl Sink for Stepper<'_, '_> {
         if matches!(self.changes.last(), Some(CompactChange::Failed(_)))
             || self.targets.first().and_then(Option::as_ref) == Some(want)
             || self
-                .targets
-                .get(self.changes.len() + 1)
+                .changes
+                .len()
+                .checked_add(1)
+                .and_then(|idx| self.targets.get(idx))
                 .and_then(Option::as_ref)
                 != Some(want)
         {
@@ -685,7 +728,11 @@ impl<'c, 'r> Stepper<'c, 'r> {
             let earlier = match target {
                 Some(want) if at > 0 => {
                     let uses = uses.entry(want.clone()).or_default();
-                    *uses += 1;
+                    if let Some(next) = uses.checked_add(1) {
+                        *uses = next;
+                    } else {
+                        *uses = usize::MAX;
+                    }
                     *uses > 1
                 }
                 _ => false,
@@ -754,13 +801,18 @@ impl<'c, 'r> Stepper<'c, 'r> {
     pub(crate) fn finish_compact(mut self) -> CompactSteps {
         self.settled = true;
         self.advance();
+        let stops_chain = matches!(self.stop, Stopping::Stopped);
         let stops_at = if self.stopped() {
             self.changes.len().checked_sub(1)
         } else {
-            Some(self.changes.len()).filter(|read| read + 1 < self.targets.len())
+            Some(self.changes.len()).filter(|&read| {
+                read.checked_add(1)
+                    .is_some_and(|next| next < self.targets.len())
+            })
         };
         CompactSteps {
             stops_at,
+            stops_chain,
             unnamed: self
                 .targets
                 .get(1)
@@ -778,7 +830,12 @@ impl<'c, 'r> Stepper<'c, 'r> {
     }
 
     fn advance(&mut self) {
-        while let Some(target) = self.targets.get(self.changes.len() + 1) {
+        while let Some(target) = self
+            .changes
+            .len()
+            .checked_add(1)
+            .and_then(|idx| self.targets.get(idx))
+        {
             if self.stopped() {
                 return;
             }
@@ -861,7 +918,13 @@ impl<'c, 'r> Stepper<'c, 'r> {
                         .as_ref()
                         .and_then(|w| self.snapshots.saved_revisions.get(&w.state));
                     let work = match after_rev {
-                        Some(after_tree) if self.repeated[self.changes.len() + 1] => {
+                        Some(after_tree)
+                            if self
+                                .changes
+                                .len()
+                                .checked_add(1)
+                                .is_some_and(|idx| self.repeated[idx]) =>
+                        {
                             after_tree.len()
                         }
                         _ => 0,
@@ -1100,10 +1163,12 @@ impl ArenaIdIndex {
             .len()
             .checked_mul(2)
             .and_then(usize::checked_next_power_of_two)
-            .map_or(16, |n| n.max(16));
+            .map_or(16_usize, |n| n.max(16));
         let mut slots: Vec<usize> = (0..cap).map(|_| 0_usize).collect();
         let mut entries = Vec::with_capacity(arena.len());
-        let mask = cap - 1;
+        let Some(mask) = cap.checked_sub(1) else {
+            return Self::default();
+        };
         let hasher = cadmpeg_ir::identity_hash::FastBuildHasher::default();
         for (at, record) in arena.iter().enumerate() {
             let id = record.record_identity();
@@ -1115,20 +1180,29 @@ impl ArenaIdIndex {
                 let stored = slots[slot];
                 if stored == 0 {
                     let entry_idx = entries.len();
-                    entries.push(ArenaIdEntry {
-                        hash,
-                        first: at,
-                        last: at,
-                    });
-                    slots[slot] = entry_idx + 1;
+                    if let Some(stored_idx) = entry_idx.checked_add(1) {
+                        entries.push(ArenaIdEntry {
+                            hash,
+                            first: at,
+                            last: at,
+                        });
+                        slots[slot] = stored_idx;
+                    }
                     break;
                 }
-                let entry = &mut entries[stored - 1];
+                let Some(prev_idx) = stored.checked_sub(1) else {
+                    break;
+                };
+                let entry = &mut entries[prev_idx];
                 if entry.hash == hash && arena[entry.first].record_identity() == id {
                     entry.last = at;
                     break;
                 }
-                slot = (slot + 1) & mask;
+                if slot == mask {
+                    slot = 0;
+                } else if let Some(next_slot) = slot.checked_add(1) {
+                    slot = next_slot;
+                }
             }
         }
         Self {
@@ -1152,11 +1226,15 @@ impl ArenaIdIndex {
             if stored == 0 {
                 return None;
             }
-            let entry = self.entries[stored - 1];
+            let entry = self.entries[stored.checked_sub(1)?];
             if entry.hash == hash && arena[entry.first].record_identity() == key {
                 return Some(entry);
             }
-            slot = (slot + 1) & mask;
+            if slot == mask {
+                slot = 0;
+            } else {
+                slot = slot.checked_add(1)?;
+            }
         }
     }
 
@@ -1290,7 +1368,14 @@ macro_rules! versions {
 
         impl CurrentIndex {
             fn build_arenas(records: &Topology) -> ArenaIndices {
-                let total = 0_usize $(+ records.$field.len())*;
+                let mut total = 0_usize;
+                $(
+                    if let Some(next) = total.checked_add(records.$field.len()) {
+                        total = next;
+                    } else {
+                        total = usize::MAX;
+                    }
+                )*
                 let workers = cadmpeg_core::parallelism::parallelism();
                 let indices: Vec<ArenaIdIndex> = cadmpeg_core::parallelism::Schedule::at_once(workers)
                     .when(total >= 4_096 && workers > 1)
@@ -1359,7 +1444,12 @@ macro_rules! versions {
 
             fn sorted(&self, records: &Topology) -> &[SortedRecordRef] {
                 self.sorted.get_or_init(|| {
-                    let total = 0_usize $(+ self.arenas.$field.entries.len())*;
+                    let mut total = 0_usize;
+                    $(
+                        if let Some(next) = total.checked_add(self.arenas.$field.entries.len()) {
+                            total = next;
+                        }
+                    )*
                     let mut refs = Vec::with_capacity(total);
                     $(
                         for entry in &self.arenas.$field.entries {
@@ -1724,7 +1814,10 @@ fn diff_paged_arena<R: ArenaRecord + PartialEq + Clone>(
             let take_updated = match (updated_entries.get(u_idx), revised_keys.get(r_idx)) {
                 (Some(&(uk, _, _)), Some(&rk)) => {
                     if uk == rk {
-                        r_idx += 1;
+                        let Some(next) = r_idx.checked_add(1) else {
+                            break;
+                        };
+                        r_idx = next;
                         true
                     } else {
                         uk < rk
@@ -1736,11 +1829,17 @@ fn diff_paged_arena<R: ArenaRecord + PartialEq + Clone>(
             };
             if take_updated {
                 let (uk, _, new) = updated_entries[u_idx];
-                u_idx += 1;
+                let Some(next) = u_idx.checked_add(1) else {
+                    break;
+                };
+                u_idx = next;
                 out_edits.push(version_edit(uk, new, ctx, revisions));
             } else {
                 let rk = revised_keys[r_idx];
-                r_idx += 1;
+                let Some(next) = r_idx.checked_add(1) else {
+                    break;
+                };
+                r_idx = next;
                 if let Some(row) = after.get(rk) {
                     if revisions.contains_changed(rk, row.record_identity()) {
                         out_edits.push(version_edit(rk, row, ctx, revisions));
@@ -1762,8 +1861,14 @@ fn diff_paged_arena<R: ArenaRecord + PartialEq + Clone>(
         earlier_by_id.insert(old.record_identity(), old);
     }
 
-    let mut after_candidates: Vec<(RowOrderKey, &Arc<R>)> =
-        Vec::with_capacity(added_entries.len() + updated_entries.len() + revised_keys.len());
+    let mut after_candidates: Vec<(RowOrderKey, &Arc<R>)> = Vec::new();
+    if let Some(cap) = added_entries
+        .len()
+        .checked_add(updated_entries.len())
+        .and_then(|n| n.checked_add(revised_keys.len()))
+    {
+        after_candidates.reserve(cap);
+    }
     after_candidates.extend(added_entries.iter().copied());
     for &(k, _, new) in &updated_entries {
         after_candidates.push((k, new));
@@ -1794,8 +1899,10 @@ fn diff_paged_arena<R: ArenaRecord + PartialEq + Clone>(
     }
 
     // Emit `delta.removed` strictly in ascending before-`RowOrderKey` order!
-    let mut before_candidates: Vec<(RowOrderKey, &Arc<R>)> =
-        Vec::with_capacity(removed_entries.len() + updated_entries.len());
+    let mut before_candidates: Vec<(RowOrderKey, &Arc<R>)> = Vec::new();
+    if let Some(cap) = removed_entries.len().checked_add(updated_entries.len()) {
+        before_candidates.reserve(cap);
+    }
     before_candidates.extend(removed_entries.iter().copied());
     for &(k, old, _) in &updated_entries {
         before_candidates.push((k, old));
@@ -1877,12 +1984,7 @@ fn carry_owners_compact(
                 .map(ProceduralSurfaceId::as_str)
         },
     )
-    .map_err(|(procedural, owner)| match owner {
-        None => format!("the procedural surface {procedural} has no unique owning surface"),
-        Some(owner) => format!(
-            "the surface {owner} of the change does not own its procedural surface {procedural}"
-        ),
-    })?
+    .map_err(|err| owner_error("surface", err))?
     .into_iter()
     .map(|(key, owner)| {
         version_edit(
@@ -1913,12 +2015,7 @@ fn carry_owners_compact(
                 .map(ProceduralCurveId::as_str)
         },
     )
-    .map_err(|(procedural, owner)| match owner {
-        None => format!("the procedural curve {procedural} has no unique owning curve"),
-        Some(owner) => format!(
-            "the curve {owner} of the change does not own its procedural curve {procedural}"
-        ),
-    })?
+    .map_err(|err| owner_error("curve", err))?
     .into_iter()
     .map(|(key, owner)| {
         version_edit(
@@ -1944,6 +2041,18 @@ fn carry_owners_compact(
 type KeyedOwner<'t, R> = (RowOrderKey, &'t Arc<R>);
 type OwnerLookupError = (String, Option<String>);
 
+fn owner_error(noun: &str, (procedural, owner): OwnerLookupError) -> String {
+    match owner {
+        None => format!(
+            "the {}",
+            cadmpeg_ir::brep::procedural::missing_owner_message(noun, &procedural)
+        ),
+        Some(owner) => format!(
+            "the {noun} {owner} of the change does not own its procedural {noun} {procedural}"
+        ),
+    }
+}
+
 fn owners_of_compact<'t, P: ArenaRecord + Clone, R: ArenaRecord + Clone>(
     procedurals: &[RowEdit<P>],
     global_procedurals: &[P],
@@ -1955,23 +2064,21 @@ fn owners_of_compact<'t, P: ArenaRecord + Clone, R: ArenaRecord + Clone>(
     if procedurals.is_empty() {
         return Ok(Vec::new());
     }
-    let mut stated = FastMap::<&str, Option<()>>::default();
-    cadmpeg_core::decode::extend_unique(
-        &mut stated,
+    let stated = ProceduralOwners::from_claims(
         held.iter()
             .filter_map(|edit| Some((construction(edit.resolve(global_held))?, ()))),
     );
     if procedurals.iter().all(|procedural| {
-        stated.get(procedural.resolve(global_procedurals).record_identity()) == Some(&Some(()))
+        let id = procedural.resolve(global_procedurals).record_identity();
+        stated.get(id).is_some()
     }) {
         return Ok(Vec::new());
     }
-    let mut owners = FastMap::<&str, Option<(RowOrderKey, &'t Arc<R>)>>::default();
-    for (key, record) in after.iter() {
-        if let Some(c) = construction(record.as_ref()) {
-            cadmpeg_core::decode::insert_unique(&mut owners, c, (key, record));
-        }
-    }
+    let owners = ProceduralOwners::from_claims(
+        after
+            .iter()
+            .filter_map(|(key, record)| Some((construction(record.as_ref())?, (key, record)))),
+    );
     let ids = held
         .iter()
         .map(|edit| edit.resolve(global_held).record_identity())
@@ -1979,10 +2086,10 @@ fn owners_of_compact<'t, P: ArenaRecord + Clone, R: ArenaRecord + Clone>(
     let mut out = Vec::new();
     for procedural in procedurals {
         let id = procedural.resolve(global_procedurals).record_identity();
-        if stated.get(id) == Some(&Some(())) {
+        if stated.get(id).is_some() {
             continue;
         }
-        let Some((key, owner)) = owners.get(id).copied().flatten() else {
+        let Some((key, owner)) = owners.get(id) else {
             return Err((id.to_owned(), None));
         };
         if ids.contains(owner.record_identity()) {

@@ -39,10 +39,7 @@ use stats::Stats;
 mod topology;
 pub mod transfer;
 
-use crate::asm_header;
-use crate::fast_hash::FastMap;
-#[cfg(test)]
-use crate::fast_hash::FastSet;
+use crate::fast_hash::{FastMap, FastSet};
 use crate::ids::{BrepIdScope, IdFormat};
 use crate::nurbs;
 use crate::nurbs::proc_curve::ProceduralCurveConstruction;
@@ -549,6 +546,9 @@ struct Carriers {
     procedural_curve_defs: FastMap<i64, ProceduralCurveSource>,
     pcurve_geo: FastMap<PcurveRecordIndex, PcurveGeometry>,
     pcurve_parameter_ranges: FastMap<CoedgeRecordIndex, [f64; 2]>,
+    /// The surface and curve records whose shape the decoder computes from
+    /// their construction or their supports.
+    computed_shapes: FastSet<i64>,
 }
 
 #[cfg(test)]
@@ -635,7 +635,7 @@ pub fn decode_with_purpose_workers(
     purpose: DecodePurpose,
     workers: usize,
 ) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    let header = asm_header::parse(bytes).map(|header| header.metadata);
+    let header = crate::kernel_header::BinaryHeader::parse(bytes).map(|header| header.metadata);
     let token_table = nurbs::toks::SubtypeTable::from_records(records).with_save_format_version(
         header
             .as_ref()
@@ -693,7 +693,7 @@ pub fn decode_history_with_subtypes(
     format: IdFormat,
     subtypes: &nurbs::toks::SubtypeTable,
 ) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    let header = asm_header::parse(bytes).map(|header| header.metadata);
+    let header = crate::kernel_header::BinaryHeader::parse(bytes).map(|header| header.metadata);
     decode_history_with_header_and_subtypes(ctx, records, bytes, header.as_ref(), format, subtypes)
 }
 
@@ -738,6 +738,62 @@ pub fn decode_with_table(
     decode_graph(ctx, records, tables, stream, format, purpose, None)
 }
 
+/// Subtype numbering and optional stream-wide carrier cache for [`inspect`].
+#[derive(Clone, Copy)]
+pub enum SubtypeSource<'a> {
+    /// Build a subtype table from the records and kernel header.
+    Auto,
+    /// Use a subtype table built by the caller for the stream.
+    Table(&'a nurbs::toks::SubtypeTable),
+    /// Share decoded carriers (and their subtype table) across tables of one stream.
+    Carriers(&'a carriers::StreamCarriers<'a>),
+}
+
+/// Optional inputs shared by [`inspect`] and carrier-backed decodes.
+#[derive(Clone, Copy)]
+pub struct DecodeOptions<'a> {
+    /// Pre-parsed kernel header metadata, if available.
+    pub header: Option<&'a crate::kernel_header::KernelHeader>,
+    /// Source bytes for retaining unknown-record extents.
+    pub source_bytes: Option<&'a [u8]>,
+    /// Subtype numbering and optional carrier cache.
+    pub subtypes: SubtypeSource<'a>,
+    /// Identifier stream prefix.
+    pub stream: &'a str,
+    /// Owning format id.
+    pub format: IdFormat,
+}
+
+fn decode_with_options(
+    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+    records: &[impl AsRef<Record>],
+    options: DecodeOptions<'_>,
+    purpose: Purpose<'_>,
+) -> Result<AsmBrep, cadmpeg_core::CodecError> {
+    let built_table;
+    let (table, shared) = match options.subtypes {
+        SubtypeSource::Auto => {
+            built_table =
+                nurbs::toks::SubtypeTable::from_record_iter(records.iter().map(AsRef::as_ref))
+                    .with_save_format_version(
+                        options.header.and_then(|header| header.save_format_version),
+                    );
+            (&built_table, None)
+        }
+        SubtypeSource::Table(table) => (table, None),
+        SubtypeSource::Carriers(carriers) => (carriers.table(), Some(carriers)),
+    };
+    decode_graph(
+        ctx,
+        records,
+        (options.header, table),
+        options.stream,
+        options.format,
+        purpose,
+        shared,
+    )
+}
+
 /// Decode a materialized record table of a stream whose decoded carriers
 /// `carriers` shares between the stream's record tables, as
 /// [`decode_with_table`] decodes it for [`DecodePurpose::Model`], for a
@@ -754,14 +810,17 @@ pub fn decode_with_carriers(
     stream: &str,
     format: IdFormat,
 ) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    decode_graph(
+    decode_with_options(
         ctx,
         records,
-        (header, carriers.table()),
-        stream,
-        format,
+        DecodeOptions {
+            header,
+            source_bytes: Some(bytes),
+            subtypes: SubtypeSource::Carriers(carriers),
+            stream,
+            format,
+        },
         Purpose::State(bytes),
-        Some(carriers),
     )
 }
 
@@ -777,14 +836,17 @@ pub fn decode_model_with_carriers(
     stream: &str,
     format: IdFormat,
 ) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    decode_graph(
+    decode_with_options(
         ctx,
         records,
-        (header, carriers.table()),
-        stream,
-        format,
+        DecodeOptions {
+            header,
+            source_bytes: Some(bytes),
+            subtypes: SubtypeSource::Carriers(carriers),
+            stream,
+            format,
+        },
         Purpose::Model(bytes),
-        Some(carriers),
     )
 }
 
@@ -793,113 +855,20 @@ pub fn decode_model_with_carriers(
 ///
 /// The decode runs on a [`ScratchContext`], which releases the bytes the graph
 /// retains. The caller charges what it keeps. The graph includes shell
-/// membership marks. The Model path supplies source records and annotations.
-pub fn inspect_with_header(
-    scratch: &ScratchContext<'_>,
-    records: &[Record],
-    header: Option<&crate::kernel_header::KernelHeader>,
-    stream: &str,
-    format: IdFormat,
-) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    let token_table = header_token_table(records, header);
-    inspect_with_table(scratch, records, (header, &token_table), stream, format)
-}
-
-/// [`inspect_with_header`] with the stream subtype ordinals of a materialized
-/// record table.
-pub fn inspect_with_table(
+/// membership marks. When [`DecodeOptions::source_bytes`] is set, the graph
+/// keeps the source locations of its unknown records only. When
+/// [`DecodeOptions::subtypes`] is [`SubtypeSource::Carriers`], the caller ends
+/// the carrier table after the decode, including when the decode fails.
+pub fn inspect(
     scratch: &ScratchContext<'_>,
     records: &[impl AsRef<Record>],
-    tables: (
-        Option<&crate::kernel_header::KernelHeader>,
-        &nurbs::toks::SubtypeTable,
-    ),
-    stream: &str,
-    format: IdFormat,
+    options: DecodeOptions<'_>,
 ) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    decode_graph(
+    decode_with_options(
         scratch,
         records,
-        tables,
-        stream,
-        format,
-        Purpose::Inspect(None),
-        None,
-    )
-}
-
-/// Inspect a materialized state with its source bytes. The graph keeps the
-/// source locations of its unknown records only.
-pub fn inspect_with_source(
-    scratch: &ScratchContext<'_>,
-    records: &[Record],
-    bytes: &[u8],
-    header: Option<&crate::kernel_header::KernelHeader>,
-    stream: &str,
-    format: IdFormat,
-) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    let token_table = header_token_table(records, header);
-    inspect_with_source_table(
-        scratch,
-        records,
-        bytes,
-        (header, &token_table),
-        stream,
-        format,
-    )
-}
-
-/// [`inspect_with_source`] against a subtype table the caller built.
-///
-/// A history state materializes one revision of each entity slot. A `{ref N}`
-/// in those records indexes definition `N` of the carrier stream, whose
-/// definitions continue through records the state does not list.
-pub fn inspect_with_source_table(
-    scratch: &ScratchContext<'_>,
-    records: &[impl AsRef<Record>],
-    bytes: &[u8],
-    tables: (
-        Option<&crate::kernel_header::KernelHeader>,
-        &nurbs::toks::SubtypeTable,
-    ),
-    stream: &str,
-    format: IdFormat,
-) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    decode_graph(
-        scratch,
-        records,
-        tables,
-        stream,
-        format,
-        Purpose::Inspect(Some(bytes)),
-        None,
-    )
-}
-
-/// [`inspect_with_source_table`] sharing the decoded carriers of one stream.
-///
-/// The history states of one carrier are record tables of that stream. A
-/// record that several tables hold decodes to the same carrier in each.
-/// `carriers` keeps each carrier the last table decoded or took, and the next
-/// table takes it where its context accepts that decode. The caller ends the
-/// table after the decode, including when the decode fails.
-pub fn inspect_with_source_carriers(
-    scratch: &ScratchContext<'_>,
-    records: &[impl AsRef<Record>],
-    bytes: &[u8],
-    header: Option<&crate::kernel_header::KernelHeader>,
-    carriers: &carriers::StreamCarriers<'_>,
-    stream: &str,
-    format: IdFormat,
-) -> Result<AsmBrep, cadmpeg_core::CodecError> {
-    decode_graph(
-        scratch,
-        records,
-        (header, carriers.table()),
-        stream,
-        format,
-        Purpose::Inspect(Some(bytes)),
-        Some(carriers),
+        options,
+        Purpose::Inspect(options.source_bytes),
     )
 }
 
@@ -1126,7 +1095,9 @@ fn decode_graph_with_workers(
             &mut dense,
         )?
     };
-    if topology != DecodePurpose::History {
+    let extended_pcurves = if topology == DecodePurpose::History {
+        FastSet::default()
+    } else {
         let mut tolerant_intervals = Vec::new();
         for (pos, raw) in records.iter().enumerate() {
             if view.kinds[pos] != dense::RecordKind::TCoedge {
@@ -1143,8 +1114,8 @@ fn decode_graph_with_workers(
             }
         }
         let resabs = header.and_then(crate::kernel_header::KernelHeader::linear_tolerance);
-        line_pcurves::restate_line_pcurves(ctx, &mut out, &tolerant_intervals, resabs)?;
-    }
+        line_pcurves::restate_line_pcurves(ctx, &mut out, &tolerant_intervals, resabs)?
+    };
     emit_attributes_dense(
         &mut out,
         records,
@@ -1165,6 +1136,8 @@ fn decode_graph_with_workers(
             format,
         )?;
     }
+    let point_edges =
+        attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
     if topology == DecodePurpose::Model {
         given_up::list_withheld_dense(
             ctx,
@@ -1188,6 +1161,8 @@ fn decode_graph_with_workers(
                 reach: &reach_bits,
                 carriers: &carriers,
                 carrier_out_idx: &carrier_out_idx,
+                extended_pcurves: &extended_pcurves,
+                point_edges: &point_edges,
                 stream,
                 format,
             };
@@ -1203,11 +1178,8 @@ fn decode_graph_with_workers(
             }
         }
 
-        attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
         let collapsed = collapsed_edges_dense(records, &view, &reach_bits, &mut id_cache);
         classify_body_kinds(&mut out, &collapsed);
-    } else {
-        attach_point_edge_carriers_dense(&mut out, records, &view, &mut id_cache, format);
     }
     clamp_edge_ranges_to_carrier_domains(&mut out)?;
     if matches!(purpose, Purpose::Neutral(_)) {

@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Evaluated mate connector projection.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::Rows;
 use super::{key, Structure};
 use crate::archive::source_record;
 use crate::error::Error;
 use crate::loss::OnshapeLossCode;
 use crate::reader::history::History;
+use crate::reader::MM_PER_METRE;
 use crate::reader::{expression, parameter};
 use crate::reader::{id, optional_rows, rows, text, Mapping};
 use cadmpeg_ir::design::construction::FrameAxis;
 use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::ops::joint::Reversed;
 use cadmpeg_ir::design::ops::shared::{Alignment, AxisLimits, Bounds, DriveAxis, JointMotion};
 use cadmpeg_ir::ids::Identity;
 use cadmpeg_ir::products::JointId;
@@ -118,6 +122,14 @@ pub(super) fn project(
                     continue;
                 }
                 kept.insert(mate.id.clone(), feature);
+                if let Err(reason) = super::super::boolean_field(feature, "suppressed") {
+                    structure.mate_loss(
+                        &mut notes,
+                        native,
+                        OnshapeLossCode::AssemblyRecordUnsupported,
+                        format!("{reason}; the mate is stated as not suppressed by its own record"),
+                    )?;
+                }
                 if mate.nested {
                     structure.mate_loss(
                         &mut notes,
@@ -181,8 +193,9 @@ fn dropped_joint(
     let mut needs = None;
     for entity in [first, second] {
         let occurrence = occurrence_path(entity, path).ok()?;
-        let given_up = (path.len() + 1..=occurrence.len())
-            .find_map(|end| structure.given_up.get(&occurrence[..end]));
+        let start = path.len().checked_add(1)?;
+        let given_up =
+            (start..=occurrence.len()).find_map(|end| structure.given_up.get(&occurrence[..end]));
         match given_up {
             Some(record) => {
                 mated_frame(entity).ok()?;
@@ -253,11 +266,8 @@ fn mate(
     let joint = id("joint", &format!("{}:{native}", key(path)))
         .try_into()
         .map_err(|e| unsupported(format!("{e}")))?;
-    let suppressed = suppressed
-        || feature
-            .get("suppressed")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+    let suppressed =
+        super::super::boolean_field(feature, "suppressed").unwrap_or(false) || suppressed;
     let nested = first.nested || second.nested;
     Ok(Mate {
         id: joint,
@@ -279,7 +289,11 @@ fn alignment(first: Option<Transform>, second: Option<Transform>) -> Option<Alig
 fn occurrence_path(entity: &Value, parent: &[String]) -> Mapping<Vec<String>> {
     let mut path = parent.to_vec();
     let components = rows(entity, "matedOccurrence")?;
-    if parent.len() + components.len() > super::ASSEMBLY_DEPTH {
+    let depth = parent
+        .len()
+        .checked_add(components.len())
+        .ok_or("mate occurrence path exceeds the supported depth")?;
+    if depth > super::ASSEMBLY_DEPTH {
         return Err("mate occurrence path exceeds the supported depth".into());
     }
     for component in components {
@@ -310,10 +324,14 @@ fn connector(
         .map(|world| world.compose(frame))
         .transpose()
         .map_err(|reason| format!("solved connector world frame is invalid: {reason}"))?;
+    let nested = path
+        .len()
+        .checked_sub(parent.len())
+        .is_some_and(|delta| delta > 1);
     Ok(Connector {
         frame,
         world,
-        nested: path.len() - parent.len() > 1,
+        nested,
         steps: path,
     })
 }
@@ -338,9 +356,9 @@ fn mated_frame(entity: &Value) -> Mapping<Transform> {
     let [yx, yy, yz] = vector("yAxis")?;
     let [zx, zy, zz] = vector("zAxis")?;
     let frame = Transform::affine([
-        [xx, yx, zx, ox * 1000.0],
-        [xy, yy, zy, oy * 1000.0],
-        [xz, yz, zz, oz * 1000.0],
+        [xx, yx, zx, ox * MM_PER_METRE],
+        [xy, yy, zy, oy * MM_PER_METRE],
+        [xz, yz, zz, oz * MM_PER_METRE],
     ])
     .ok_or("mate frame exceeds finite coordinates")?;
     if !frame.is_proper_rigid() {
@@ -596,46 +614,29 @@ fn quantities(
         };
         unread.add(cause, name);
     }
-    for ((angle, axis), [min, max]) in bounds {
-        if let (Some(min), Some(max)) = (&min, &max) {
-            if min
-                .number
-                .zip(max.number)
-                .is_some_and(|(min, max)| min > max)
-            {
-                unread.add(Unbound::Inverted, min.parameter.name.clone());
-                unread.add(Unbound::Inverted, max.parameter.name.clone());
-                continue;
-            }
-        }
-        let [min, max] = [min, max].map(|bound| {
-            bound.map(|bound| {
-                let id = bound.parameter.id.clone();
-                mate.parameters.push(bound.parameter);
-                id
+    for ((angle, axis), pair) in bounds {
+        let limit = if angle {
+            parameter_bounds(&pair).map(|limits| AxisLimits::Rotation {
+                axis,
+                limits,
+                rest: None,
             })
-        });
-        mate.limits.push(if angle {
-            AxisLimits::Rotation {
-                axis,
-                limits: Some(Bounds {
-                    min: min.map(Dimension::Parameter),
-                    max: max.map(Dimension::Parameter),
-                    ..Bounds::new()
-                }),
-                rest: None,
-            }
         } else {
-            AxisLimits::Translation {
+            parameter_bounds(&pair).map(|limits| AxisLimits::Translation {
                 axis,
-                limits: Some(Bounds {
-                    min: min.map(Dimension::Parameter),
-                    max: max.map(Dimension::Parameter),
-                    ..Bounds::new()
-                }),
+                limits,
                 rest: None,
+            })
+        };
+        let Ok(limit) = limit else {
+            for bound in pair.into_iter().flatten() {
+                unread.add(Unbound::Inverted, bound.parameter.name);
             }
-        });
+            continue;
+        };
+        mate.limits.push(limit);
+        mate.parameters
+            .extend(pair.into_iter().flatten().map(|bound| bound.parameter));
     }
     if !mate.limits.is_empty() {
         structure.mate_loss(
@@ -668,6 +669,19 @@ fn same_quantity(first: &Value, second: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+fn parameter_bounds<Q: PartialOrd>(
+    pair: &[Option<LimitBound>; 2],
+) -> Result<Option<Bounds<Q>>, Reversed> {
+    let [min, max] = pair.each_ref().map(|bound| {
+        let bound = bound.as_ref()?;
+        Some((
+            Dimension::Parameter(bound.parameter.id.clone()),
+            bound.number,
+        ))
+    });
+    Bounds::dimensioned(min, max)
 }
 
 /// The expression of a parameter row, or its value where the expression is blank.

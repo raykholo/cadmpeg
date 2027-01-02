@@ -21,8 +21,8 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{FinitePoint3, UnitVector3};
 
 use super::{
-    chart_tangents, chart_work_limit, native_chart_parameters, shared_chart_parameters,
-    solve_shared_chart_batch, PointChart, SpinePoints,
+    chart_tangents, chart_work_limit, shared_chart_parameters, solve_shared_chart_batch,
+    PointChart, SpinePoints,
 };
 use crate::xt::carrier::geometry_work::{GeometryWorkBudget, MAX_POINT_CHART_GEOMETRY_WORK};
 use crate::xt::emitted::replay_solves::ReplaySolves;
@@ -216,8 +216,10 @@ impl Model {
 
     fn parameters(&self, supports: [&SurfaceId; 2], points: Vec<Point3>) -> Option<Vec<f64>> {
         self.evaluated(|index, budget| {
-            native_chart_parameters(index, supports, &chart(points), budget)
+            let chart = chart(points);
+            chart_tangents(index, supports, &chart, budget, |_| true)
                 .expect("the evaluation stays within limits")
+                .and_then(|tangents| chart.parameters(&tangents))
         })
     }
 
@@ -803,16 +805,19 @@ fn parallel_chart_batch_matches_serial_under_tight_budget_and_duplicate_keys() {
         let solves = ReplaySolves::default();
         let charts: Vec<PointChart> = numbers.iter().copied().map(&make_chart).collect();
         let (solved, consumed, exhausted) = model.evaluated_within(limit, |index, budget| {
-            let out = solve_shared_chart_batch(
-                use_solves.then_some(&solves),
-                index,
-                &model.ir.geometry.surfaces,
-                &charts,
-                |chart| Some((supports, chart)),
-                budget,
-                workers,
-            )
-            .expect("the evaluation stays within limits");
+            let solve = || {
+                solve_shared_chart_batch(
+                    use_solves.then_some(&solves),
+                    index,
+                    &model.ir.geometry.surfaces,
+                    &charts,
+                    |chart| Some((supports, chart)),
+                    budget,
+                )
+            };
+            let out = budget
+                .with_workers(workers, solve)
+                .expect("the evaluation stays within limits");
             (out, budget.consumed(), budget.exhausted())
         });
         let cached: Vec<bool> = if use_solves {

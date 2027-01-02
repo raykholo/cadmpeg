@@ -801,7 +801,15 @@ whose label is `label` when exactly one object has that label. A path `name.prop
 object named `name`, or else the object whose label is `name` when exactly one object has that label.
 Where that object has no property `property` and the owning object has a property `name`, the path is
 one of that property: `Length.Value` in a formula of a box is the box's own length although an object
-`Length` exists.
+`Length` exists. A member or alias name after `.` may spell an alphabetic unit symbol or constant
+word (such as `H`, `m`, `e`, or `pi`).
+
+CADIR decision: a native CAM property bag states `geometry: None` when its full property list
+has no shape, geometry, object-link, unknown-type, or unreadable property. A shape-list property
+also prevents this statement, and so does a geometry property whose archive member does not open. A
+native object with a `Part::PropertyPartShape` property whose payload is missing, does not open, or
+is unread states `geometry: Unread`. A decoded shape leaves the field absent.
+Object labels and the object type alone establish neither value.
 
 `Placement.Base.x`, `.y`, and `.z` identify the translation components of a
 `PropertyPlacement`; each component is a length in millimetres. An expression target
@@ -1567,18 +1575,30 @@ A `PathArray` without `ArrayType` is a `PatternLayout::Path` `ComponentPattern` 
 is absent or false, `Count` is at
 least 2, and `StartOffset` and `EndOffset` are nonnegative lengths leaving a positive span
 `length − StartOffset − EndOffset`. The sketch's `Placement` (identity when absent with no
-`AttachmentSupport`) rotates the segment vector into the array frame. Each copy must agree with
+attachment support link, `AttachmentSupport` or legacy `Support`) rotates the segment vector into the array frame. Each copy must agree with
 copy 0 translated by `i · (span / (Count − 1))` along that direction within the same position and
 axis tolerances. The layout names the path sketch, `Spacing::Span` with `Count` and the net span,
 and `InstanceOrientation::Fixed`. Any other `PathArray` keeps its placed copies and emits
 `feature.array-layout-unstated` with the reason.
+
+When another object takes a `PathArray`'s stored `Shape` as an operand (such as a `Part::Cut`
+tool), it is not stated as a `ComponentPattern`. Instead, where `Shape` holds a
+readable compound of copies agreeing with the line-path rule above (with `Count` at least 1,
+`ExpandArray` absent or false, `Fuse` readable, and a single local `Base` link to a design
+object), it projects as a design `Pattern` feature with `WholeShape` seed (`join` from `Fuse`),
+`PatternLayout::Path`, `Spacing::Span` (`Count` bound when driven by an expression; span `0`
+when `Count` is `1`, and `length − StartOffset − EndOffset` when `Count` is at least `2`), and
+`InstanceOrientation::Fixed`, without emitting `feature.array-copies-unstated`. When any of
+those checks fails, the array continues to emit `feature.array-copies-unstated`.
 
 An array whose copies the file does not prove emits `feature.array-copies-unstated`, which names
 the reason. Its stored shape stays where it has one. The reasons are: `Fuse` or `ExpandArray` is
 true; `Base` is absent, in another document, a link, a datum, or a member of a `PartDesign::Body`;
 `Count` is absent or different from the number of placements; the array stores neither carrier, or a
 `PlacementList` and a `Shape` that place different copies; a value does not read; the stored compound
-does not have the form above; another object takes the stored shape as an operand; the chain of
+does not have the form above; another object takes the stored shape as an operand (entries in
+`Group`, `ElementList`, `LinkedObject`, and the `App::PropertyLinkList` `Objects` selection of an
+`App::FeaturePython` with `Proxy` `ArchSectionPlane._SectionPlane` are excluded); the chain of
 bases returns to the array; or the base is such an array and stores no shape.
 
 A `Part::Mirroring` whose `Source` is an `App::Part`, an assembly, or an array of its own container
@@ -1619,11 +1639,14 @@ or multiple targets are malformed. `Angle`, `AngleMin`, and `AngleMax` are
 `App::PropertyFloat` properties with one `Float` value. Their values are in millimetres, except
 that an `Angle` joint's `Distance` of type `App::PropertyFloat` is the joint angle in degrees: that
 is the form that precedes the `Angle` property, which `FreeCAD` migrates by the property type.
+Where both limits of a pair are enabled and the minimum is greater than the maximum, `FreeCAD`
+swaps the two values. The decoder states the smaller value as the minimum, over the parameter
+that holds it.
 `EnableAngleMin`,
 `EnableAngleMax`, `EnableLengthMin`, `EnableLengthMax`, `Detach1`, `Detach2`, `Suppressed`, and
 `Activated` are `App::PropertyBool` properties with one `Bool` value. `Activated` is the form that
 precedes `Suppressed`, and `FreeCAD`'s migration sets `Suppressed` to its negation. Wrong runtime
-types, root value tags, missing values, and duplicate values are malformed. A malformed property of a
+types, root value tags, missing values, duplicate values, and invalid value text are malformed. A malformed property of a
 joint is given up as `record.unreadable`, and the joint keeps its other properties; a joint whose
 `JointType` is malformed is given up alone. `Activated` is an exception: an `Activated` property of another form stays in its native property, the joint's
 suppression comes from `Suppressed`, and the joint emits `feature.joint-flag-unread`.
@@ -1632,7 +1655,10 @@ most one `PropertyPlacement` value and the same representation discriminator, nu
 and finite position and rotation-component rules as product placements.
 
 A paired joint is stated once, as a design `Joint`. A grounded object is the occurrence's
-`grounded` flag. The decode does not fill an assembly-joint list.
+`grounded` flag. The solver moves a component with all that it holds. The component is the first
+object on the path of a reference that is no group, no `App::LinkGroup`, and no
+`Assembly::AssemblyLink` whose `Rigid` is false. Where a reference names an object inside that
+component, the `flexible` flag of the component's occurrence is false. The decode does not fill an assembly-joint list.
 
 Each paired joint is a design `Joint` feature whose identity is minted from the joint object. The
 `Assembly` that lists the joint, directly or in its `JointGroup`, is the feature's component, and
@@ -1640,6 +1666,8 @@ connector paths start at its definition. A connector is a frame construction on 
 `Reference1` or `Reference2`: the reference object and each leading sub-name segment that names an
 object placed in the prototype reached give the occurrence path, and the rest of the sub-name is the
 element's native name. A reference with no element names the whole occurrence.
+A reference names one element of a link array by its `App::LinkElement`, or by the array and a
+sub-name segment that is the name or the index of the element.
 `Offset1` or `Offset2` is the construction's fixed step where it is not the identity, and
 `Placement1` or `Placement2` is its resolved frame. A connector whose `Detach1` or `Detach2` is true
 is detached: `FreeCAD` holds its placement fixed in the referenced part and applies no offset. It
@@ -1665,8 +1693,14 @@ cylindrical, and slider joints, and the solver's iteration from the stored place
 others, keep the nearer sense: these joints have the alignment `nearest`. Rack-pinion, screw, gears, and belt
 joints are couplings whose pitch radius,
 pitch, or radii are `Distance` and `Distance2`. The solver drops a screw or rack-pinion joint where
-no slider joint shares a moving part with it along a colinear z axis; the joint states its stored
-coupling. Another family is a native kind with its source
+no slider joint shares a moving part with it along a parallel z axis; the joint states its stored
+coupling. A coupling turns or moves each part about or along the z axis of its own connector,
+whatever the sense of the joint that holds the part, and it has no effect where one of its parts
+holds the other. For a turn of the first part, gears turn the second part by
+`-Distance / Distance2` of it and a belt by `Distance / Distance2`, a rack moves by `Distance` per
+radian of the pinion, and a nut moves by `-Distance` per turn of the screw. A negative value
+reverses the motion. `corpus/freecad_fcstd/fixtures/couplings.FCStd` stores the four couplings.
+Another family is a native kind with its source
 label. The joint's suppression is the feature's suppression. Each other stored joint value is a
 source setting under its property name, `fcstd:<name>` (Rule N case (b)): a value the kind does not use, a limit
 whose enable flag is false and that flag, an angle outside zero to a half turn whose reflection is
@@ -1843,7 +1877,12 @@ An unread class, including
 `PartDesign::FeaturePython`, has a native operation whose kind is the FreeCAD runtime type.
 The decoder charges `feature.native-kind-retained` with the object identity and runtime type.
 The Python Proxy `class` and `module` attributes, when present, are native options
-`fcstd:Proxy.class` and `fcstd:Proxy.module`. The decoder does not execute the Proxy.
+`fcstd:Proxy.class` and `fcstd:Proxy.module`. When a `Proxy` also carries a non-empty `value`
+other than `bnVsbA==` (JSON `null`), the stored `value` and optional `encoded` attributes are
+retained verbatim as `fcstd:Proxy.value` and `fcstd:Proxy.encoded`. An empty `App::PropertyMap`
+(`count="0"` with no `Item` children) is retained as an empty list native option, and a valid
+side-entry `App::PropertyVectorList` on a native operation or native-parameter sketch is retained
+as a list of vector native options. The decoder does not execute the Proxy.
 A base wall or a fold of the sheet metal add-on (§8, "Sheet metal base walls and folds") whose
 properties are read has a sheet metal operation, or `feature.sheet-metal-not-transferred` in place of
 `feature.native-kind-retained`.
@@ -2113,10 +2152,16 @@ Part `Revolution` uses `Symmetric` and `Solid`; PartDesign `Revolution` and `Gro
 `Midplane`, `Reversed`, and `AllowMultiFace`. These are `App::PropertyBool` values with direct
 `Bool` values `false` and `true` and absent defaults `false`. `Symmetric` and `Midplane` select a
 symmetric angular extent, `Solid` selects solid construction, `Reversed` reverses the resolved
-axis, and `AllowMultiFace` permits multiple profile faces. A PartDesign `Revolution` with `Reversed`
-`false` turns `Angle` right-handed about the resolved axis and turns `Angle2` the opposite way. A present carrier with another runtime
-type, without exactly one direct `Bool`, or with any other value does not select a neutral
-revolution or groove; the operation remains native.
+axis, and `AllowMultiFace` permits multiple profile faces. A positive `Angle` of a Part
+`Revolution`, PartDesign `Revolution`, or PartDesign `Groove` turns right-handed about the
+resolved axis. PartDesign `Reversed=true` turns right-handed about the reversed axis. In
+`Type=4`, `Angle2` turns the opposite way about that same axis.
+`corpus/freecad_fcstd/fixtures/PartRev.FCStd`,
+`corpus/freecad_fcstd/fixtures/GrooveFwdtwo.FCStd`,
+`corpus/freecad_fcstd/fixtures/GrooveRevtwo.FCStd`, and
+`corpus/freecad_fcstd/fixtures/RevolutionRevtwo.FCStd` store these angular travels.
+A present carrier with another runtime type, without exactly one direct `Bool`, or with any
+other value does not select a neutral revolution or groove; the operation remains native.
 Part and PartDesign thickness and Part offset `Mode` carriers use indices `0`, `1`, and `2` for
 Skin, Pipe, and BothSides. `Part::Thickness` and `Part::Offset` `Join` carriers use indices `0`,
 `1`, and `2` for Arc, Tangent, and Intersection. `PartDesign::Thickness` uses the same `Mode`
@@ -2980,9 +3025,15 @@ FreeCAD before 1.0 names the property `Support`. An object with `MapMode` can us
 place of `AttachmentSupport`, with the same carrier grammar or as an `App::PropertyLinkSub`
 with one `LinkSub` value, which is a list of one link. A sketch of an early version has such a
 link and no `MapMode`: the link names the flat face of the sketch, and the mode is `FlatFace`. An
-object that has both names keeps
-`AttachmentSupport`; both names on a primitive retain it natively in the feature arena and
-emit `feature.primitive-placement-unresolved`; the design operation is typed.
+object that has both names restores them in file order (`src/App/PropertyContainer.cpp`,
+`Restore`; `src/Mod/Part/App/AttachExtension.cpp`, `extensionHandleChangedPropertyName`): a
+non-dynamic legacy `Support` of type `PropertyLinkSub` or `PropertyLinkSubList` overwrites
+`AttachmentSupport` only when it is non-empty (and a `PropertyLinkSub` form also sets `MapMode`
+to `FlatFace`, which a later `MapMode` overwrites). A dynamic `Support` is a user property and
+is ignored. When both non-dynamic properties are present and name different links, the decoder
+takes the later non-empty one in file order and emits `metadata.persistence-property-repeated`
+naming which property was taken and which was dropped. Primitive placement resolution applies
+the same rule.
 `MapMode` is an
 `App::PropertyEnumeration` with one `Integer` value; its zero-based index selects, in order,
 `Deactivated`, `Translate`, `ObjectXY`, `ObjectXZ`, `ObjectYZ`, `FlatFace`, `TangentPlane`,
@@ -3530,22 +3581,29 @@ presence alone does not establish that target or precedence association.
 
 ### Neutral drawing sheets, curves, and dimensions
 
-A template's `PageResult` property identifies its embedded SVG through a
-`FileIncluded` file attribute. If `PageResult` is absent, the `Template` property
-can identify the embedded SVG. External file paths do not select archive members.
-The SVG root `width` and `height` attributes give sheet size. Each attribute has
+A template's `PageResult` property, whose type is `App::PropertyFileIncluded`,
+identifies its embedded SVG through a `FileIncluded` file attribute. If
+`PageResult` is absent, the `Template` property of that type can identify the
+embedded SVG. A property of another type does not. External file paths do not
+select archive members.
+The SVG root is an `svg` element in the namespace `http://www.w3.org/2000/svg`.
+Its `width` and `height` attributes give sheet size. Each attribute has
 a positive finite decimal number and an explicit, case-sensitive unit suffix.
 Leading and trailing whitespace and whitespace before the suffix are permitted.
 The admitted suffixes and millimetre factors are `mm` = 1, `cm` = 10,
 `in` = 25.4, `pt` = 25.4/72, `pc` = 25.4/6, and `px` = 25.4/96.
-A unitless number, percentage, unknown suffix, nonpositive number, or nonfinite
-number has no neutral sheet size. `viewBox` does not supply physical dimensions.
+A root in another namespace, a unitless number, a percentage, an unknown suffix,
+a nonpositive number, or a nonfinite number has no neutral sheet size.
+`viewBox` does not supply physical dimensions.
 A `drawing.sheet-not-transferred` loss identifies an SVG carrier without an
 admitted size. `EditableTexts`, an `App::PropertyMap`, contains a counted `Map`
 of `Item` elements. Each `key` names a title-block field and each `value` gives
-its text. Neutral sheet fields retain this order and empty values; names must be
-nonblank and unique. A blank or repeated field name has a `drawing.title-block-not-transferred`
-loss, and the first field of a name stays. A sheet obtains its size through its template. A template with no admitted SVG size has
+its text. Neutral sheet fields retain this order and `value=""` as empty text; names must be
+nonblank and unique. An `Item` with no `value` attribute is omitted with a
+`drawing.title-block-not-transferred` loss that names the property and the text's name.
+A later `Item` of that name with a `value` attribute can supply the field.
+A blank or repeated field name has the same loss, and the first admitted field of a name stays.
+A sheet obtains its size through its template. A template with no admitted SVG size has
 the size its `Width` and `Height` state; where both state one and they differ, the properties are
 source settings.
 
@@ -3583,12 +3641,12 @@ neutral curve, has these changes in the view frame:
 - It is turned about its middle by `Rotate` degrees, counterclockwise.
 - It is moved by `HShift` along X and by `VShift` along Y, before the view's scale.
 - Each end moves outward by `Extend`, a length on the sheet: the view frame has
-  `Extend` over the view's scale.
+  `Extend` over the scale in force.
 - `Flip` swaps the ends of a line through two vertices (`Type` 2), and `Extend` then
   moves each end inward. A line of faces or edges does not depend on `Flip`. FreeCAD
   changes the stored `Flip` of every line when it opens and saves a document.
 
-A line with an `Extend` other than zero in a view that states no scale, and a line that its
+A line with an `Extend` other than zero where no scale is in force, and a line that its
 `Extend` leaves no length, are not transferred. Other forms emit `drawing.center-line-not-transferred`. Cosmetic vertices remain
 native and emit `drawing.cosmetic-vertex-not-transferred` per record. Geometry
 format overrides remain native and emit `drawing.geometry-format-not-transferred`
@@ -3645,8 +3703,10 @@ Template curves reuse the line, circle, and three-point arc geometry types. They
 have no hidden-line or view-source classification. Each template states
 its size; pages link to that template.
 
-The normalized SVG viewport has explicit `width` and `height` in `mm` and a
-matching `viewBox="0 0 width height"`. Coordinates are `(svg_x, height-svg_y)`.
+The normalized SVG viewport has explicit `width` and `height` with the same unit
+suffixes as the sheet size, converted to millimetres, and a
+`viewBox="0 0 width height"` in those millimetres. A view box within 1e-9 mm of
+the converted width and height is that viewport. Coordinates are `(svg_x, height-svg_y)`.
 Ordered line segments represent `rect` without corner radii, `line`, `polyline`,
 and `polygon`. A closed chain includes its last-to-first segment. `circle`
 represents a complete circle. A path contains M/m, L/l, H/h, V/v, Z/z, and
@@ -3763,6 +3823,10 @@ The `SourceFidelity.codec_digests` of a `Full` FCStd decode (CADIR §3.1, Rule B
 | --- | --- |
 | `fcstd_uncarried_local_sha256` | Every neutral record, the source metadata, and every native record outside the `entries`, `extensions`, `objects`, and `properties` arenas, without `scope`. |
 
+The digest shows no edit of a record in those four arenas, so a document that agrees with it can still have been edited. Only an unedited document (CADIR §3.1, Rule B) is written as its source file.
+
+A design decode that keeps the native records also retains the framing of the archive as `fcstd:file:archive-framing#0`: the ZIP records, the bytes between them, and each member that no other record holds as the archive stores it, in file order. The stream of that record is `archive-framing`. An `entries` record holds a member that the decoder reads, and the retained record of a given-up part holds the stored bytes of a given-up member. The writer puts the source file together from the framing and these records along the `physical_ledger` spans. It writes that file only where the spans divide it without a gap or an overlap, each member is used once, the framing is used up, and the SHA-256 of the file is `decode_digest`. It patches otherwise.
+
 ## 14. Given-up parts and strict floors
 
 The decoder gives up a part (CADIR §3.3) in these cases:
@@ -3808,7 +3872,7 @@ document has an edit after its decode that the retained-document path does not w
 and construction holds the complete input: its design history or, without one, each of its
 bodies. Construction uses the
 parametric path when the input carries design history that the path admits, and topology
-synthesis otherwise.
+synthesis otherwise. The format of the source has no part in this choice.
 
 Parametric construction compiles a resolved design history into `PartDesign::Body`
 objects (each with an `App::Origin`, `Group`, `Tip`, and `<ObjectDeps>`),
@@ -3884,10 +3948,30 @@ Topology synthesis applies when the input has no design history, or a history th
 parametric path does not admit. Each supported body
 becomes a `Part::Feature`. Its `Shape` property requests a text B-rep member. Body
 placement is stored in the root shape location and the `Placement` property. Product
-definitions become `App::Part` containers; occurrences become `App::Link` objects with
-`LinkedObject` and `LinkPlacement`. `GuiDocument.xml` stores body RGB color,
-transparency, and visibility. RGB channels have eight-bit precision; transparency is a
-percentage.
+definitions become `App::Part` containers. The `App::Part` of a definition stands in the `Group`
+of the assembly that holds the first written occurrence of the definition, with the placement of
+that occurrence in `Placement`. Each further occurrence becomes an `App::Link` with
+`LinkedObject`, and with the transform of the occurrence in both `Placement` and `LinkPlacement`.
+FreeCAD draws the link at `Placement` (`Gui/ViewProviderDragger.cpp`, `updateData`) and computes
+its shape at `LinkPlacement` (`App/Link.cpp`). It copies one to the other when a user changes one,
+but not when it opens a file, so a link that stores only `LinkPlacement` is drawn at the origin of
+its assembly. `LinkTransform` is false by default, so that the link does not follow the `Placement`
+of the part. The STEP import of FreeCAD also keeps the first use as the object and makes each
+further use an `App::Link`, but only with the setting `UseLinkGroup`, which is off by default, and
+with `App::LinkGroup` in place of `App::Part` (`Mod/Import/App/ImportOCAF2.cpp`, 26.3). Its default
+form is `App::Part` groups that hold a separate feature for each use (`ImportOCAF.cpp`). An
+`App::Part` that a link names is an object of the document in its own right, so a part that is
+stored apart from the occurrences is one more component at the origin. The part keeps the name of
+the definition, and takes the name of the occurrence only where the definition has none. A
+definition that no written occurrence places stands at the top of the document, and
+`export:definition.placed` names it, unless its document was not read, because its part is then
+empty.
+Each `App::Part` has its `App::Origin` with the three axes, the three planes and the origin
+point, because `FreeCAD` refuses to recompute a part without an origin.
+`GuiDocument.xml` stores body RGB color, transparency, and visibility, and the visibility of
+each `App::Part` and `App::Link`: FreeCAD 1.0 and 1.1 hide an object that has no view provider in
+that member (`Gui/ViewProviderDocumentObject.cpp`, `startRestoring`). RGB channels have eight-bit
+precision; transparency is a percentage.
 
 Topology synthesis supports analytic surfaces, circular cones, and NURBS surfaces. A periodic
 NURBS surface is written open over one period that starts at the low corner of its face. The
@@ -3897,9 +3981,13 @@ surface whose normal is reversed turns the orientation of the face. Edge carrier
 conics, and NURBS curves; every other solved curve is written as its NURBS form over the edge
 interval. An edge without a curve takes it from the parameter curves or the surfaces of its faces,
 and `fcstd/geometry.edge-pcurve-agreement-sampled` and
-`fcstd/geometry.edge-pcurve-sampled-to-bspline` name each edge whose curve rests on samples. Lines
-and open curves need a stated edge parameter interval. Closed circles and ellipses use a full turn
-when the interval is absent; `fcstd/writer.interval-assumed` names that assumption. An unsupported
+`fcstd/geometry.edge-pcurve-sampled-to-bspline` name each edge whose curve rests on samples. Where
+the interval of an edge is absent, the writer derives it from the positions of the end vertices. The
+edge runs from its start vertex to its end vertex in the parameter direction of the curve. Each
+vertex must lie on the curve within the larger of the edge and vertex tolerances. A closed circle or
+ellipse without a vertex on it uses a full turn. `fcstd/writer.interval-assumed` names each such
+interval. The text writes each real number in the shortest form that reads back to the same value,
+with an exponent below magnitude `1e-5`, because the OCCT reader refuses long decimal tokens. An unsupported
 carrier omits the affected face with `fcstd/writer.record-omitted`. The same code names unwritten
 topology and geometry, product fields, face display fields, and reduced color precision.
 
@@ -3916,10 +4004,18 @@ A FreeCAD placement is a rotation and a translation, and FreeCAD reads a scaled,
 shape location as an invalid shape. The writer applies such a body placement to the geometry of the
 body. A body whose geometry has no form under its placement is left out.
 
+The export places each body once for each instance in the current state of the product. An occurrence
+that states no placement stands at the origin of its owner, and `fcstd/writer.placement-assumed` names
+it. `fcstd/writer.record-omitted` names a part of the current state that does not resolve.
+
 FreeCAD computes no parameter curves when it reads a text B-rep. A curved face whose edges have none
 has no area and no closed boundary there. The writer states a parameter curve for each use of an
 edge by a curved face: the stated parameter curve of the use or, on a plane, cylinder, cone, sphere,
-or torus, the line in the parameters that maps onto the edge. The `v` parameter of a cone is the
+or torus, the line in the parameters that maps onto the edge. Where no such line stays within the
+edge tolerance, the writer traces a cubic parameter curve. Its distance from the edge is at most the
+linear tolerance of the document, apart from the distance of the edge from its surface. An edge that
+goes through a pole between its ends, or that is more than `0.01` mm from its surface, gets no such
+curve. The `v` parameter of a cone is the
 distance along its generator in the text form and the distance along its axis in CADIR. A boundary
 that goes through a pole gets an edge without length there: a degenerated edge record with one
 parameter curve and two equal vertices. A face whose boundary goes around the surface gets a seam
@@ -3927,9 +4023,117 @@ edge between vertices on one meridian, with the two parameter curves of its two 
 `fcstd/writer.record-omitted` names each face whose boundary does not close in the parameters of its
 surface; the face is written with its edges and without parameter curves.
 
+OCCT takes a wire for open where a vertex or an edge is farther from its curves and surfaces than its
+tolerance. The writer measures the gap between each vertex and the ends of its edges, between each
+vertex or edge and the surfaces of its faces, and between an edge that ends beside a pole and that
+pole. A gap above half the linear tolerance and up to `0.01` mm widens a smaller tolerance to 1.5
+times the gap plus the linear tolerance. The tolerance of a vertex is no less than that of its edges.
+`fcstd/writer.tolerance-widened` names each tolerance of the source that the writer replaces, and
+counts the vertices and edges without one. A wider gap keeps its tolerance.
+
 The export arena vocabulary reports omitted features, PMI, materials, drawings, and other
 unrepresented arenas. Native records from other formats are reported through native
 dispositions.
+
+### 15.1 Design history
+
+A history that the parametric path does not admit, and that has a feature for which that
+path has no form (a revolution, hole, pattern, fillet or chamfer), is written by the
+synthesis path as an editable `PartDesign` history, whatever the format of the source. It embeds no
+kernel: `FreeCAD` builds the solids on recompute. Each written object is
+`Touched`. The stored bodies stay as hidden `Part::Feature` objects with the
+label suffix ` (stored geometry)`, for comparison. `GuiDocument.xml` shows each written
+`PartDesign::Body` and its `Tip`.
+
+The writer walks the first timeline container in member order. A new-body
+boolean starts a `PartDesign::Body` when the current body has a solid feature;
+join and cut apply to the current body. Each body has its `App::Origin`, and its
+`Group` lists its sketches, datum lines and features in history order. Each
+solid feature links the previous solid feature as `BaseFeature`; the last one
+is the `Tip`.
+
+`AllowMultiFace` of a pad, pocket, revolution or groove is `true` where the loops
+of its profile nest alternately or no rule is stated, and `false` where they nest
+one level or every level. `Refine` and `FuzzyTolerance` are written where the
+source states them. The writer leaves out a feature that is suppressed, whose
+suppression reads a parameter, that has a placement of its own, or whose profile
+loops are independent regions. `fcstd/writer.feature-not-transferred` names each
+of these, and each setting of a written feature that its object does not hold.
+
+A sketch is written when a feature first reads it, in the body of that feature;
+the writer writes the remaining sketches in the last body. The sketch attaches
+to the body origin's `XY_Plane` with map mode `ObjectXY` and an attachment
+offset at its solved frame, so that `FreeCAD` places it on recompute. Without
+a solved frame, a sketch on a principal plane takes the frame of that plane:
+`xy_plane` has sketch axes +X and +Y, `xz_plane` +X and -Z, and `yz_plane` -Z
+and +Y. `fcstd/writer.design-reading-assumed` names this reading. Lines,
+circles, arcs, ellipses and bounded parabolas become `Sketcher` geometry, with
+construction and centerline entities as construction geometry. Arcs run
+counterclockwise from their start angle. A point entity at a start, end or
+center locus of the curve its role names becomes that locus; the writer writes
+a coincidence for each further role. A point entity with no locus is a
+geometry point when a constraint reads it. A point at which a hole stands is always a
+geometry point, because `FreeCAD` does not drill at the end of a curve.
+
+Typed relations become `Sketcher` constraints: coincident, concentric,
+collinear, parallel, perpendicular, tangent, horizontal, vertical, midpoint,
+symmetric, equal, distance (aligned, horizontal and vertical), length, radius,
+diameter, and angle between two lines. A driven parameter gives a reference
+constraint. The writer admits a driving constraint only when the stored
+geometry satisfies it and its equations are independent of the admitted
+constraints at the stored geometry, because `FreeCAD` refuses to solve a sketch
+with a redundant or conflicting constraint. A line collinear with a sketch axis
+takes one point constraint for each end. A distance between two lines takes the
+distance of one end and a parallel constraint. The writer leaves out a part that
+the admitted constraints imply, and the whole relation where the stored geometry
+does not satisfy a part. A constraint value whose sign is opposite to that of
+its parameter binds to the negated parameter. A native relation has no specified
+constraint and is not written. `fcstd/writer.sketch-constraint-not-transferred`
+names each relation that the sketch does not hold.
+
+Each parameter that a written property or constraint reads becomes an aliased
+cell of the `Spreadsheet::Sheet` `Parameters`. Column A holds the parameter
+name and owner, column B the value, column C the source expression text. A
+source literal `<number>[<unit>]` keeps its unit; another value is written in
+millimetres or degrees, and a parameter whose expression the cell does not
+hold charges `fcstd/writer.parameter-expression-not-transferred`. The alias is
+the parameter name and the owner feature name as an identifier; it is never a
+`FreeCAD` unit symbol or a cell address. The `ExpressionEngine` of each object
+binds the property or `Constraints[<index>]` to `Parameters.<alias>`.
+
+| Operation | `PartDesign` feature |
+|---|---|
+| extrusion, join or new body | `Pad`: `SideType`, `Type`/`Length`, second side `Type2`/`Length2`, through-all as `UpToLast`, next as `UpToFirst`, `Reversed`, start offset as `StartType` `Offset` |
+| extrusion, cut | `Pocket`, with through-all as `ThroughAll` |
+| revolution, join or cut | `Revolution` or `Groove`; the axis is a construction line of the profile (`Axis<k>`) or an attached `PartDesign::Line` at the solved axis; two angles as `Type` `TwoAngles` with `Angle` and `Angle2`, a symmetric span as `Midplane` with the total `Angle` |
+| hole | `Hole` at the points, circles and arcs of its sketch that the source selects (`BaseProfileType` is the sum of `1`, `2` and `4`): diameter, depth or through-all, depth to the shoulder or to the tip (`DrillForDepth`), `Reversed` where it drills along the profile normal, counterbore, countersink, flat or angled bottom |
+| linear or circular pattern | `LinearPattern` or `PolarPattern` on attached `PartDesign::Line` directions, with count and pitch bound to cells |
+| mirror | `Mirrored` on an origin plane or an attached `PartDesign::Plane` |
+| constant-radius fillet, equal-distance chamfer | `Fillet` or `Chamfer`, suppressed, with no edges |
+
+An extrusion that states no start and owns one more non-driven length than
+its extent reads takes that parameter as a start offset; the stored model gives
+the side of the offset. A pattern whose seed features are not read patterns the
+previous solid feature. A feature whose target bodies are not read acts on the
+body that the history builds. Each reading charges
+`fcstd/writer.design-reading-assumed`. An extrusion with a draft, a thin wall, a
+surface result, a fitted profile, an outside cut or a sheet cut, a revolution
+with a thin wall, a surface result or a fitted profile, and a feature that acts
+on another body are not written. A hole whose direction is not normal to its
+sketch is not written, nor is one whose centers are not all the selected points,
+circles or arcs of one written sketch. A hole without a read direction drills
+against the profile normal and charges `fcstd/writer.design-reading-assumed`. A
+hole is written without its start face, series stages, standard size, thread, wall
+taper and chamfers, and each charges `fcstd/writer.feature-not-transferred`. A
+plane is a plane of the body origin only where its construction picks that plane
+and changes nothing; each other plane takes its solved frame. A dress-up feature needs edge
+references that only the target engine can resolve: the writer writes it
+suppressed, keeps the source edge picks in its `Label2` description,
+and charges `fcstd/writer.edge-references-unresolved`. Each other feature
+charges `fcstd/writer.feature-not-transferred`, and the history continues
+without it. The design arenas `features`, `sketches`, `sketch_entities`,
+`sketch_constraints` and `parameters` are reported; each record outside the
+written history charges `fcstd/writer.record-omitted`.
 
 An input with a retained FCStd archive graph uses the retained-document path. That
 path preserves its target resolution, archive members, property patching, and

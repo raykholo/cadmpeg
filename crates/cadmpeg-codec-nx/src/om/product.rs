@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Length-framed NX product text and its source header forms.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_core::printable::PrintableString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +37,9 @@ impl<S: cadmpeg_core::printable::ImmutableText> serde::Serialize for ProductText
 
 impl<'de> serde::Deserialize<'de> for ProductText<String> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
+        cadmpeg_core::absent_key::deserialize_admitted(deserializer, |value: String| {
+            Self::new(value)
+        })
     }
 }
 
@@ -49,8 +52,8 @@ pub(crate) enum ProductRecordForm {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ProductRecord<'a> {
-    form: ProductRecordForm,
     text: ProductText<&'a str>,
+    byte_len: usize,
 }
 
 impl<'a> ProductRecord<'a> {
@@ -67,11 +70,12 @@ impl<'a> ProductRecord<'a> {
             ProductRecordForm::LegacyFeature if bytes.first() == Some(&0x01) => (1, 2),
             _ => return None,
         };
-        let text_length = usize::from(*bytes.get(length_offset)?).checked_sub(2)?;
+        let text_length = usize::from(*bytes.get(length_offset)?).checked_sub(2_usize)?;
         let text_end = text_start.checked_add(text_length)?;
+        let byte_len = text_end.checked_add(1_usize)?;
         let text =
             ProductText::new(std::str::from_utf8(bytes.get(text_start..text_end)?).ok()?).ok()?;
-        (bytes.get(text_end) == Some(&0)).then_some(Self { form, text })
+        (bytes.get(text_end) == Some(&0)).then_some(Self { text, byte_len })
     }
 
     pub(super) fn text(self) -> ProductText<&'a str> {
@@ -79,11 +83,7 @@ impl<'a> ProductRecord<'a> {
     }
 
     pub(super) fn byte_len(self) -> usize {
-        let header_len = match self.form {
-            ProductRecordForm::Modern | ProductRecordForm::IndexedRoot => 3,
-            ProductRecordForm::LegacyFeature => 2,
-        };
-        header_len + self.text.as_str().len() + 1
+        self.byte_len
     }
 }
 

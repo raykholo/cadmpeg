@@ -9,6 +9,7 @@
 //! reports [`XtProjectIssue`] facts; the host maps each fact to its own loss
 //! code and message.
 
+use crate::precision::MM_PER_METRE;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::parallelism::Schedule;
 use cadmpeg_core::CodecError;
@@ -35,8 +36,9 @@ use cadmpeg_ir::ids::{
 };
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::native::unknown::UnknownRecord;
-use cadmpeg_ir::scalar::FinitePoint3;
-use cadmpeg_ir::scalar::IncreasingParameterInterval;
+use cadmpeg_ir::scalar::{FinitePoint3, IncreasingParameterInterval};
+use cadmpeg_ir::topology::edge_balance::Boundaries;
+use cadmpeg_ir::topology::owners::curves_of_edges;
 use cadmpeg_ir::topology::shell_components::{Join, ShellArenas};
 use cadmpeg_ir::topology::{
     Body, BodyKind, Coedge, Edge, Face, Loop, Point, Region, Shell, Vertex,
@@ -50,8 +52,8 @@ type Membership<K> = std::collections::HashSet<K, cadmpeg_ir::identity_hash::Fas
 
 use super::carrier::geometry_work::GeometryWorkBudget;
 use super::carrier::pcurves::{
-    attach_tolerant_edge_intersections_with_budget, check_fin_endpoints_with_workers,
-    complete_exact_boundary_intersection_pcurves_with_budget_and_workers,
+    attach_tolerant_edge_intersections_with_budget, check_fin_endpoints,
+    complete_exact_boundary_intersection_pcurves_with_budget,
     complete_tolerant_intersection_pcurves_from_serialized_branches_for_stream_with_budget,
     ordered_parameter_range, pcurve_closes_on_ring,
     pcurve_matches_edge_range_with_index_and_budget, pcurve_parameter_range, DeferredFinPcurve,
@@ -142,7 +144,6 @@ pub(crate) struct TopologyBudgets<'inputs> {
     pub(crate) adaptive_geometry: &'inputs GeometryWorkBudget<'inputs>,
     pub(crate) completion_geometry: &'inputs GeometryWorkBudget<'inputs>,
     pub(crate) fin_pcurve_check: &'inputs GeometryWorkBudget<'inputs>,
-    pub(crate) workers: usize,
 }
 
 pub(crate) struct TopologyLosses<'losses> {
@@ -220,7 +221,6 @@ pub(crate) fn emit_topology(
         adaptive_geometry: adaptive_geometry_budget,
         completion_geometry: completion_geometry_budget,
         fin_pcurve_check: fin_pcurve_check_budget,
-        workers: topology_workers,
     } = topology_budgets;
 
     let &TopologyStream {
@@ -762,15 +762,6 @@ pub(crate) fn emit_topology(
             node,
             host.profiles.annotation.label(XtAnnotationSite::Vertex),
         );
-        if tolerance.is_some() {
-            write_fields(
-                annotations,
-                host.projection,
-                XtProjectionSite::Vertex,
-                &vertex,
-            )?;
-        }
-
         ir.geometry.vertices.push(Vertex {
             tolerance,
             ..Vertex::new(vertex.clone(), point_ref.clone())
@@ -1357,9 +1348,6 @@ pub(crate) fn emit_topology(
             node,
             label_for(host.projection, XtProjectionSite::Edge, "EDGE"),
         );
-        if decoded_tolerance(fields.tolerance()).is_some() {
-            write_fields(annotations, host.projection, XtProjectionSite::Edge, &id)?;
-        }
         let domain_range = curve.as_ref().and_then(|carrier| {
             let index = curve_indices.get(carrier).copied()?;
             let curve = ir.geometry.curves.get(index)?;
@@ -1421,7 +1409,12 @@ pub(crate) fn emit_topology(
                 Some(((oriented, reverse_edge), reading)) => {
                     param_range =
                         (reverse_edge || reading != EdgeRangeReading::Domain).then_some(oriented);
-                    if reading == EdgeRangeReading::Vertices {
+                    if param_range.is_some()
+                        && matches!(
+                            reading,
+                            EdgeRangeReading::Domain | EdgeRangeReading::Vertices
+                        )
+                    {
                         annotations.derived(&id, "carrier.param_range")?;
                     }
                     match reading {
@@ -1509,7 +1502,7 @@ pub(crate) fn emit_topology(
         });
     }
     let nurbs_ranges = ctx.try_map_ordered_with(
-        Schedule::at_once(topology_workers).when(range_jobs.len() >= 4),
+        Schedule::at_once(completion_geometry_budget.workers()).when(range_jobs.len() >= 4),
         &range_jobs,
         |ctx, job| match ir.geometry.curves[job.curve_index].geometry.solved() {
             Some(SolvedCurveGeometry::Nurbs(nurbs)) => vertex_range_nurbs(
@@ -1624,12 +1617,10 @@ pub(crate) fn emit_topology(
             edges_against_source.insert(xmt);
         }
     }
-    let mut edge_curves_by_id: Lookup<EdgeId, CurveId> = Lookup::default();
-    for edge in &ir.geometry.edges {
-        if let Some(curve) = edge.curve() {
-            edge_curves_by_id.insert(edge.id.clone(), curve.clone());
-        }
-    }
+    let edge_curves_by_id: Lookup<EdgeId, CurveId> = curves_of_edges(&ir.geometry.edges)
+        .into_iter()
+        .map(|(edge, curve)| (edge.clone(), curve.clone()))
+        .collect();
     let mut faces: BTreeMap<u32, FaceId> = BTreeMap::new();
     let mut face_surfaces_by_xmt: Lookup<u32, &SurfaceId> = Lookup::default();
     let mut pending_faces: Vec<PendingFace> = Vec::new();
@@ -1695,10 +1686,6 @@ pub(crate) fn emit_topology(
             node,
             label_for(host.projection, XtProjectionSite::Face, "FACE"),
         );
-        if decoded_tolerance(fields.tolerance()).is_some() {
-            write_fields(annotations, host.projection, XtProjectionSite::Face, &id)?;
-        }
-
         if !fields.sense_stated {
             projection_issues.push(XtProjectIssue::FaceSenseUnstated {
                 stream: stream_index,
@@ -1906,12 +1893,7 @@ pub(crate) fn emit_topology(
                 Some((*fin_xmt, edge, support, carrier, parameter_range))
             })
             .collect();
-        let checks = check_fin_endpoints_with_workers(
-            &index,
-            &tasks,
-            fin_pcurve_check_budget,
-            topology_workers,
-        )?;
+        let checks = { check_fin_endpoints(&index, &tasks, fin_pcurve_check_budget) }?;
         let mut valid_pcurve_fins: Membership<u32> = Membership::default();
         for ((fin_xmt, edge, support, carrier, parameter_range), check) in
             tasks.into_iter().zip(checks)
@@ -2127,13 +2109,8 @@ pub(crate) fn emit_topology(
                 ));
             }
         }
-        let attached_pcurve_use_range = pcurve.as_ref().and_then(|pcurve_id| {
-            let Some(range) = pcurve_use_range else {
-                return stated_range
-                    .is_none()
-                    .then(|| extended_pcurve_domains.get(pcurve_id).copied())
-                    .flatten();
-            };
+        let mut attached_pcurve_use_range = pcurve.as_ref().and_then(|pcurve_id| {
+            let range = pcurve_use_range?;
             let geometry = pcurve_indices
                 .get(pcurve_id)
                 .and_then(|index| ir.geometry.pcurves.get(*index))
@@ -2145,6 +2122,14 @@ pub(crate) fn emit_topology(
         });
         if pcurve.is_some() && stated_range.is_some() && attached_pcurve_use_range.is_none() {
             dropped_pcurve_intervals += 1;
+        }
+        if stated_range.is_none() {
+            attached_pcurve_use_range = pcurve
+                .as_ref()
+                .and_then(|pcurve| extended_pcurve_domains.get(pcurve).copied());
+            if attached_pcurve_use_range.is_some() {
+                annotations.derived(&id, "pcurves.0.parameter_range")?;
+            }
         }
         if pcurve.is_none() {
             if let Some((_support, geometry, parameter_range, fit_tolerance)) =
@@ -2425,14 +2410,15 @@ pub(crate) fn emit_topology(
         completion_geometry_budget,
     )?;
     if host.derive_intersection_lanes {
-        complete_exact_boundary_intersection_pcurves_with_budget_and_workers(
-            ir,
-            annotations,
-            (procedural_start, completion_ledger),
-            exact_transfer_budget,
-            completion_geometry_budget,
-            topology_workers,
-        )?;
+        {
+            complete_exact_boundary_intersection_pcurves_with_budget(
+                ir,
+                annotations,
+                (procedural_start, completion_ledger),
+                exact_transfer_budget,
+                completion_geometry_budget,
+            )
+        }?;
     }
     intersection_index.complete_new_pcurves_from_stream(ir, intersection_starts.pcurves);
 
@@ -2966,7 +2952,7 @@ pub(crate) fn curve_tag(
     annotation: &dyn super::identity::XtAnnotationProfile,
     geometry: &SolvedCurveGeometry,
 ) -> &'static str {
-    match geometry {
+    match geometry.unplaced() {
         SolvedCurveGeometry::Line(_) => annotation.label(XtAnnotationSite::Line),
         SolvedCurveGeometry::Circle(_) => annotation.label(XtAnnotationSite::Circle),
         SolvedCurveGeometry::Ellipse(_) => annotation.label(XtAnnotationSite::Ellipse),
@@ -2976,8 +2962,9 @@ pub(crate) fn curve_tag(
         SolvedCurveGeometry::Nurbs(_) => annotation.label(XtAnnotationSite::NurbsCurve),
         SolvedCurveGeometry::Composite { .. } => annotation.label(XtAnnotationSite::CompositeCurve),
         SolvedCurveGeometry::Polyline(_) => annotation.label(XtAnnotationSite::Polyline),
-        SolvedCurveGeometry::Transformed(placed) => curve_tag(annotation, placed.basis()),
-        SolvedCurveGeometry::Unknown { .. } => annotation.label(XtAnnotationSite::UnknownCurve),
+        SolvedCurveGeometry::Transformed(_) | SolvedCurveGeometry::Unknown { .. } => {
+            annotation.label(XtAnnotationSite::UnknownCurve)
+        }
     }
 }
 
@@ -2985,7 +2972,7 @@ pub(crate) fn curve_tag(
 /// positive exactly when the metre value is and scaling does not overflow,
 /// and the negative missing-tolerance sentinel is refused by its sign.
 pub(crate) fn decoded_tolerance(value: f64) -> Option<cadmpeg_ir::scalar::PositiveLength> {
-    cadmpeg_ir::scalar::PositiveLength::new(value * 1000.0)
+    cadmpeg_ir::scalar::PositiveLength::new(value * MM_PER_METRE)
 }
 
 pub(crate) struct ClosedEdge<'inputs> {
@@ -3339,7 +3326,7 @@ impl RingTrimPoints {
         if first > last {
             points.reverse();
         }
-        let null = super::driver::MISSING_TOLERANCE * 1000.0;
+        let null = crate::records::fields::NULL_REAL * MM_PER_METRE;
         if points.as_flattened().contains(&null) {
             return None;
         }
@@ -3408,7 +3395,7 @@ pub(crate) fn canonical_trim_range(geometry: &CurveGeometry, raw: [f64; 2]) -> O
 fn canonical_trim_range_solved(solved: &SolvedCurveGeometry, raw: [f64; 2]) -> Option<[f64; 2]> {
     match solved {
         SolvedCurveGeometry::Line(_) => {
-            let range = [raw[0] * 1000.0, raw[1] * 1000.0];
+            let range = [raw[0] * MM_PER_METRE, raw[1] * MM_PER_METRE];
             range.into_iter().all(f64::is_finite).then_some(range)
         }
         SolvedCurveGeometry::Nurbs(nurbs) => clamped_to_domain(
@@ -3745,11 +3732,267 @@ fn range_moved_into_domain(geometry: &PcurveGeometry, range: [f64; 2]) -> Option
     snap_pcurve_use_range(geometry, range.map(|value| value - widths * width))
 }
 
+// resource-cap: MAX_CLOSED_PCURVE_SEAM_COPIES = 2
+const MAX_CLOSED_PCURVE_SEAM_COPIES: usize = 2;
+const CLOSED_PCURVE_SEAM_PERIOD_TOL: f64 = 1.0e-9;
+const CLOSED_PCURVE_SEAM_NONPERIODIC_TOL: f64 = 1.0e-9;
+const CLOSED_PCURVE_SEAM_WEIGHT_REL_TOL: f64 = 1.0e-12;
+
+fn closed_pcurve_seam_shift(
+    first: Point2,
+    last: Point2,
+    periods: [Option<f64>; 2],
+) -> Option<[f64; 2]> {
+    let deltas = [last.u - first.u, last.v - first.v];
+    for (delta, period) in deltas.into_iter().zip(periods) {
+        if !delta.is_finite() {
+            return None;
+        }
+        match period {
+            Some(period) if period.is_finite() && period > 0.0 => {
+                let turns = (delta / period).round();
+                if (delta - turns * period).abs() > period * CLOSED_PCURVE_SEAM_PERIOD_TOL {
+                    return None;
+                }
+            }
+            _ => {
+                if delta.abs() > CLOSED_PCURVE_SEAM_NONPERIODIC_TOL {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(deltas)
+}
+
+fn clamped_pcurve_domain(
+    nurbs: &cadmpeg_ir::geometry::pcurve::PcurveNurbs,
+) -> Option<(usize, [f64; 2])> {
+    if nurbs.periodic() || nurbs.degree() == 0 {
+        return None;
+    }
+    let degree = usize::try_from(nurbs.degree()).ok()?;
+    let count = nurbs.pole_rows().count();
+    let knots = nurbs.knots().as_slice();
+    if count <= degree || knots.len() != count + degree + 1 {
+        return None;
+    }
+    let lower = knots[0];
+    let upper = knots[knots.len() - 1];
+    if !lower.is_finite() || !upper.is_finite() || upper <= lower {
+        return None;
+    }
+    let clamped = knots[..=degree].iter().all(|&knot| knot == lower)
+        && knots[count..].iter().all(|&knot| knot == upper);
+    clamped.then_some((degree, [lower, upper]))
+}
+
+/// The pcurves an extension changed, and the stored domain of each that a use
+/// without a trim interval reads.
+type ExtendedPcurves = (Vec<PcurveId>, BTreeMap<PcurveId, [f64; 2]>);
+
+/// Extend a clamped, non-periodic `SP_CURVE` pcurve whose ends close on its
+/// support surface (modulo the support's parameter periods) by concatenating
+/// exact C0 shifted copies across the seam when a `TRIMMED_CURVE` interval
+/// crosses the knot domain boundary.
+pub(crate) fn extend_closed_pcurve_domains(
+    ir: &mut CadIr,
+    pcurves: &BTreeMap<u32, PcurveId>,
+    supports: &BTreeMap<u32, SurfaceId>,
+    trim_ranges: &BTreeMap<u32, [f64; 2]>,
+) -> ExtendedPcurves {
+    let mut positions: Option<HashMap<&str, usize>> = None;
+    let mut hulls: BTreeMap<&PcurveId, (usize, SurfaceId, [f64; 2])> = BTreeMap::new();
+    let mut untrimmed: BTreeSet<&PcurveId> = BTreeSet::new();
+    for (xmt, pcurve_id) in pcurves {
+        let Some(range) = trim_ranges.get(xmt) else {
+            untrimmed.insert(pcurve_id);
+            continue;
+        };
+        let Some(support) = supports.get(xmt) else {
+            continue;
+        };
+        let positions = positions.get_or_insert_with(|| {
+            let mut positions = HashMap::new();
+            for (position, pcurve) in ir.geometry.pcurves.iter().enumerate() {
+                positions.entry(pcurve.id.as_str()).or_insert(position);
+            }
+            positions
+        });
+        let Some(&position) = positions.get(pcurve_id.as_str()) else {
+            continue;
+        };
+        let pcurve = &ir.geometry.pcurves[position];
+        if snap_pcurve_use_range(&pcurve.geometry, *range).is_some() {
+            continue;
+        }
+        let Some([lower, upper]) = ordered_parameter_range(*range) else {
+            continue;
+        };
+        let (_, _, hull) = hulls
+            .entry(pcurve_id)
+            .or_insert_with(|| (position, support.clone(), [lower, upper]));
+        hull[0] = hull[0].min(lower);
+        hull[1] = hull[1].max(upper);
+    }
+    if hulls.is_empty() {
+        return (Vec::new(), BTreeMap::new());
+    }
+    let periods_by_id: BTreeMap<PcurveId, [Option<f64>; 2]> = {
+        let model_index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
+        hulls
+            .iter()
+            .map(|(&pcurve_id, (_, support, _))| {
+                (
+                    pcurve_id.clone(),
+                    cadmpeg_ir::eval::swept::model_surface_periods(&model_index, support),
+                )
+            })
+            .collect()
+    };
+    let hulls: Vec<(PcurveId, usize, [f64; 2])> = hulls
+        .into_iter()
+        .map(|(id, (position, _, hull))| (id.clone(), position, hull))
+        .collect();
+    let mut extended = Vec::new();
+    let mut original_domains = BTreeMap::new();
+    for (pcurve_id, position, [trim_low, trim_high]) in hulls {
+        let Some(pcurve) = ir.geometry.pcurves.get_mut(position) else {
+            continue;
+        };
+        let PcurveGeometry::Nurbs { nurbs } = &pcurve.geometry else {
+            continue;
+        };
+        let Some((degree, [lower, upper])) = clamped_pcurve_domain(nurbs) else {
+            continue;
+        };
+        let width = upper - lower;
+        let tolerance = pcurve_domain_allowance(lower, upper);
+        let mut prepend = 0_usize;
+        while prepend < MAX_CLOSED_PCURVE_SEAM_COPIES {
+            let covered = cadmpeg_core::convert::f64_from_index(prepend).unwrap_or(0.0) * width;
+            if trim_low < lower - tolerance - covered {
+                prepend += 1;
+            } else {
+                break;
+            }
+        }
+        let mut append = 0_usize;
+        while append < MAX_CLOSED_PCURVE_SEAM_COPIES {
+            let covered = cadmpeg_core::convert::f64_from_index(append).unwrap_or(0.0) * width;
+            if trim_high > upper + tolerance + covered {
+                append += 1;
+            } else {
+                break;
+            }
+        }
+        let still_short = {
+            let low_bound = lower
+                - tolerance
+                - cadmpeg_core::convert::f64_from_index(prepend).unwrap_or(0.0) * width;
+            let high_bound = upper
+                + tolerance
+                + cadmpeg_core::convert::f64_from_index(append).unwrap_or(0.0) * width;
+            trim_low < low_bound || trim_high > high_bound
+        };
+        if (prepend == 0 && append == 0) || still_short {
+            continue;
+        }
+        let base_points: Vec<Point2> = nurbs
+            .control_points()
+            .into_iter()
+            .map(cadmpeg_ir::scalar::FinitePoint2::get)
+            .collect();
+        let (Some(&first), Some(&last)) = (base_points.first(), base_points.last()) else {
+            continue;
+        };
+        let periods = periods_by_id
+            .get(&pcurve_id)
+            .copied()
+            .unwrap_or([None, None]);
+        let Some([shift_u, shift_v]) = closed_pcurve_seam_shift(first, last, periods) else {
+            continue;
+        };
+        let base_weights: Option<Vec<f64>> = nurbs
+            .weights()
+            .map(|weights| weights.iter().map(|weight| weight.get()).collect());
+        if let Some(weights) = &base_weights {
+            let (Some(&w_first), Some(&w_last)) = (weights.first(), weights.last()) else {
+                continue;
+            };
+            let w_scale = w_first.abs().max(w_last.abs()).max(1.0);
+            if (w_first - w_last).abs() > CLOSED_PCURVE_SEAM_WEIGHT_REL_TOL * w_scale {
+                continue;
+            }
+        }
+        let base_knots = nurbs.knots().as_slice();
+        let start_copy = -isize::try_from(prepend).unwrap_or(0);
+        let end_copy = isize::try_from(append).unwrap_or(0);
+        let start_k = cadmpeg_core::convert::f64_from_index(prepend).unwrap_or(0.0);
+        let mut new_knots: Vec<f64> = base_knots
+            .iter()
+            .map(|&knot| knot - start_k * width)
+            .collect();
+        let mut new_points: Vec<Point2> = base_points
+            .iter()
+            .map(|point| Point2 {
+                u: point.u - start_k * shift_u,
+                v: point.v - start_k * shift_v,
+            })
+            .collect();
+        let mut new_weights = base_weights.clone();
+        for copy in (start_copy + 1)..=end_copy {
+            let k = if copy >= 0 {
+                cadmpeg_core::convert::f64_from_index(copy.unsigned_abs()).unwrap_or(0.0)
+            } else {
+                -cadmpeg_core::convert::f64_from_index(copy.unsigned_abs()).unwrap_or(0.0)
+            };
+            new_knots.pop();
+            new_knots.extend(
+                base_knots[degree + 1..]
+                    .iter()
+                    .map(|&knot| knot + k * width),
+            );
+            new_points.extend(base_points[1..].iter().map(|point| Point2 {
+                u: point.u + k * shift_u,
+                v: point.v + k * shift_v,
+            }));
+            if let (Some(target), Some(source)) = (&mut new_weights, &base_weights) {
+                target.extend_from_slice(&source[1..]);
+            }
+        }
+        if new_points
+            .iter()
+            .any(|point| !point.u.is_finite() || !point.v.is_finite())
+            || new_knots.iter().any(|knot| !knot.is_finite())
+        {
+            continue;
+        }
+        let Ok(extended_nurbs) = cadmpeg_ir::geometry::pcurve::PcurveNurbs::from_lanes(
+            nurbs.degree(),
+            new_knots,
+            new_points,
+            new_weights,
+            false,
+        ) else {
+            continue;
+        };
+        if untrimmed.contains(&pcurve_id) {
+            original_domains.insert(pcurve_id.clone(), [lower, upper]);
+        }
+        pcurve.geometry = PcurveGeometry::Nurbs {
+            nurbs: extended_nurbs,
+        };
+        extended.push(pcurve_id);
+    }
+    (extended, original_domains)
+}
+
 pub(crate) fn extend_linear_pcurve_domains(
     ir: &mut CadIr,
     pcurves: &BTreeMap<u32, PcurveId>,
     trim_ranges: &BTreeMap<u32, [f64; 2]>,
-) -> Result<(usize, BTreeMap<PcurveId, [f64; 2]>), CodecError> {
+) -> Result<ExtendedPcurves, CodecError> {
     let mut positions: Option<HashMap<&str, usize>> = None;
     let mut hulls: BTreeMap<&PcurveId, (usize, [f64; 2])> = BTreeMap::new();
     let mut untrimmed: BTreeSet<&PcurveId> = BTreeSet::new();
@@ -3785,7 +4028,7 @@ pub(crate) fn extend_linear_pcurve_domains(
         .into_iter()
         .map(|(id, (position, hull))| (id.clone(), position, hull))
         .collect();
-    let mut extended = 0;
+    let mut extended = Vec::new();
     let mut original_domains = BTreeMap::new();
     for (pcurve_id, position, [lower, upper]) in hulls {
         let Some(pcurve) = ir.geometry.pcurves.get_mut(position) else {
@@ -3798,7 +4041,7 @@ pub(crate) fn extend_linear_pcurve_domains(
             continue;
         };
         if untrimmed.contains(&pcurve_id) {
-            original_domains.insert(pcurve_id, [first, last]);
+            original_domains.insert(pcurve_id.clone(), [first, last]);
         }
         if lower < first {
             let point = linear_pcurve_point(&knots[1..3], &points[0..2], lower);
@@ -3819,7 +4062,7 @@ pub(crate) fn extend_linear_pcurve_domains(
             cadmpeg_ir::geometry::pcurve::PcurveNurbs::from_lanes(1, knots, points, None, false)
                 .map_err(|error| CodecError::malformed(error.to_string()))?;
         pcurve.geometry = PcurveGeometry::Nurbs { nurbs };
-        extended += 1;
+        extended.push(pcurve_id);
     }
     Ok((extended, original_domains))
 }
@@ -4270,6 +4513,111 @@ pub(crate) fn surface_refusals(si: usize, graph: &Graph) -> Vec<(&Node, Cause, S
         .collect()
 }
 
+pub(crate) struct ProceduralSurfaceSite {
+    pub(crate) surface_kind: XtIdentityKind,
+    pub(crate) construction_kind: XtIdentityKind,
+    pub(crate) annotation: XtAnnotationSite,
+    pub(crate) surface_projection: XtProjectionSite,
+    pub(crate) construction_projection: XtProjectionSite,
+    pub(crate) record_name: &'static str,
+}
+
+pub(crate) fn note_carrier(
+    annotations: &mut AnnotationBuilder,
+    projection: &dyn EmittedProjectionHost,
+    source_stream: &StreamHandle,
+    id: impl Into<cadmpeg_ir::annotations::AnnotationKey> + Copy,
+    pos: usize,
+    label: Option<&'static str>,
+    site: XtProjectionSite,
+) -> Result<(), CodecError> {
+    annotations.note(
+        id,
+        source_stream,
+        cadmpeg_core::decode::u64_from_index(pos),
+        label,
+    );
+    write_fields(annotations, projection, site, id)
+}
+
+pub(crate) struct CarrierEmitter<'a> {
+    pub(crate) ir: &'a mut CadIr,
+    pub(crate) annotations: &'a mut AnnotationBuilder,
+    pub(crate) scope: &'a XtIdScope,
+    pub(crate) source_stream: &'a StreamHandle,
+    pub(crate) codec_format: cadmpeg_ir::design::names::CodecId,
+    pub(crate) profiles: XtProfiles<'a>,
+    pub(crate) projection: &'a dyn EmittedProjectionHost,
+}
+
+impl CarrierEmitter<'_> {
+    pub(crate) fn procedural_surface(
+        &mut self,
+        site: &ProceduralSurfaceSite,
+        ordinal: usize,
+        xmt: u32,
+        pos: usize,
+    ) -> Result<(SurfaceId, ProceduralSurfaceId), CodecError> {
+        let procedural_id: ProceduralSurfaceId = self.scope.id_from_display_kind(
+            self.profiles.identity.kind(site.construction_kind),
+            self.profiles.identity.carrier_key(ordinal, Some(xmt)),
+        )?;
+        let surface_id: SurfaceId = self.scope.id_from_display_kind(
+            self.profiles.identity.kind(site.surface_kind),
+            self.profiles.identity.carrier_key(ordinal, Some(xmt)),
+        )?;
+        let label = Some(self.profiles.annotation.label(site.annotation));
+        note_carrier(
+            self.annotations,
+            self.projection,
+            self.source_stream,
+            &surface_id,
+            pos,
+            label,
+            site.surface_projection,
+        )?;
+        self.ir.geometry.surfaces.push(Surface {
+            source_object: Some(SourceObjectAssociation::new(
+                self.codec_format.clone(),
+                cadmpeg_core::text::NonBlankString::new(format!(
+                    "{}:{}-record#{xmt}",
+                    self.scope.prefix(),
+                    site.record_name,
+                ))
+                .ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("source object_id must not be empty")
+                })?,
+            )),
+            ..Surface::new(
+                surface_id.clone(),
+                SurfaceGeometry::Procedural {
+                    construction: procedural_id.clone(),
+                    cache: None,
+                },
+            )
+        });
+        note_carrier(
+            self.annotations,
+            self.projection,
+            self.source_stream,
+            &procedural_id,
+            pos,
+            label,
+            site.construction_projection,
+        )?;
+        Ok((surface_id, procedural_id))
+    }
+}
+
+const OFFSET_SURFACE_SITE: ProceduralSurfaceSite = ProceduralSurfaceSite {
+    surface_kind: XtIdentityKind::OffsetSurface,
+    construction_kind: XtIdentityKind::OffsetConstruction,
+    annotation: XtAnnotationSite::OffsetSurface,
+    surface_projection: XtProjectionSite::OffsetSurface,
+    construction_projection: XtProjectionSite::OffsetConstruction,
+    record_name: "offset-surface",
+};
+
 pub(crate) struct OffsetEmitter<'a> {
     pub(crate) ir: &'a mut CadIr,
     pub(crate) annotations: &'a mut AnnotationBuilder,
@@ -4295,66 +4643,36 @@ impl OffsetEmitter<'_> {
             return Ok(false);
         };
         let support = support_ref.clone();
-        let procedural_id: ProceduralSurfaceId = self.scope.id_from_display_kind(
-            profiles.identity.kind(XtIdentityKind::OffsetConstruction),
-            profiles.identity.carrier_key(oi, Some(offset.xmt)),
-        )?;
-        let (surface_id, cache_fit_tolerance) = if let Some((surface, fit_tolerance)) =
-            self.saved.get(&offset.xmt)
-        {
-            (surface.clone(), Some(*fit_tolerance))
-        } else {
-            let surface_id: SurfaceId = self.scope.id_from_display_kind(
-                profiles.identity.kind(XtIdentityKind::OffsetSurface),
-                profiles.identity.carrier_key(oi, Some(offset.xmt)),
-            )?;
-            self.annotations.note(
-                &surface_id,
-                self.source_stream,
-                cadmpeg_core::decode::u64_from_index(offset.pos),
-                Some(profiles.annotation.label(XtAnnotationSite::OffsetSurface)),
-            );
-            write_fields(
-                self.annotations,
-                self.projection,
-                XtProjectionSite::OffsetSurface,
-                &surface_id,
-            )?;
-
-            self.ir.geometry.surfaces.push(Surface {
-                source_object: Some(SourceObjectAssociation::new(
-                    self.codec_format.clone(),
-                    cadmpeg_core::text::NonBlankString::new(format!(
-                        "{}:offset-surface-record#{}",
-                        self.scope.prefix(),
-                        offset.xmt
-                    ))
-                    .ok_or_else(|| {
-                        cadmpeg_core::CodecError::malformed("source object_id must not be empty")
-                    })?,
-                )),
-                ..Surface::new(
-                    surface_id.clone(),
-                    SurfaceGeometry::Procedural {
-                        construction: procedural_id.clone(),
-                        cache: None,
-                    },
-                )
-            });
-            (surface_id, None)
+        let mut emitter = CarrierEmitter {
+            ir: self.ir,
+            annotations: self.annotations,
+            scope: self.scope,
+            source_stream: self.source_stream,
+            codec_format: self.codec_format.clone(),
+            profiles,
+            projection: self.projection,
         };
-        self.annotations.note(
-            &procedural_id,
-            self.source_stream,
-            cadmpeg_core::decode::u64_from_index(offset.pos),
-            Some(profiles.annotation.label(XtAnnotationSite::OffsetSurface)),
-        );
-        write_fields(
-            self.annotations,
-            self.projection,
-            XtProjectionSite::OffsetConstruction,
-            &procedural_id,
-        )?;
+        let (surface_id, procedural_id, cache_fit_tolerance) =
+            if let Some((surface, fit_tolerance)) = self.saved.get(&offset.xmt) {
+                let procedural_id: ProceduralSurfaceId = self.scope.id_from_display_kind(
+                    profiles.identity.kind(XtIdentityKind::OffsetConstruction),
+                    profiles.identity.carrier_key(oi, Some(offset.xmt)),
+                )?;
+                note_carrier(
+                    self.annotations,
+                    self.projection,
+                    self.source_stream,
+                    &procedural_id,
+                    offset.pos,
+                    Some(profiles.annotation.label(OFFSET_SURFACE_SITE.annotation)),
+                    OFFSET_SURFACE_SITE.construction_projection,
+                )?;
+                (surface.clone(), procedural_id, Some(*fit_tolerance))
+            } else {
+                let (surface_id, procedural_id) =
+                    emitter.procedural_surface(&OFFSET_SURFACE_SITE, oi, offset.xmt, offset.pos)?;
+                (surface_id, procedural_id, None)
+            };
         let distance = cadmpeg_ir::scalar::FiniteReal::new(
             offset.state.distance().get()
                 * crate::xt::carrier::offset::offset_distance_factor(
@@ -4816,106 +5134,28 @@ fn split_partial_hierarchy(
 /// Takes the kind of each body from its edge uses and faces, as for a body
 /// whose BODY record states none (`parasolid.md` §5.3).
 pub fn classify_body_kinds(ir: &mut CadIr) {
-    let body_count = ir.geometry.bodies.len();
-    let mut body_indices: Lookup<&str, usize> = Lookup::with_capacity_and_hasher(
-        body_count,
-        cadmpeg_ir::identity_hash::FastBuildHasher::default(),
-    );
-    for (idx, body) in ir.geometry.bodies.iter().enumerate() {
-        body_indices.insert(body.id.as_str(), idx);
-    }
-    let owners = ir.geometry.body_owners();
-    let mut wire_bodies = vec![false; ir.geometry.bodies.len()];
-    let mut faced_bodies = vec![false; ir.geometry.bodies.len()];
-    let mut faced_shells: Membership<&str> = Membership::with_capacity_and_hasher(
-        ir.geometry.faces.len(),
-        cadmpeg_ir::identity_hash::FastBuildHasher::default(),
-    );
-    for face in &ir.geometry.faces {
-        faced_shells.insert(face.shell.as_str());
-    }
-    for shell in &ir.geometry.shells {
-        if let Some(&body) = owners
-            .of_shell(&shell.id)
-            .and_then(|id| body_indices.get(id.as_str()))
-        {
-            if shell.wire_edges().next().is_some() || shell.free_vertices().next().is_some() {
-                wire_bodies[body] = true;
-            }
-            if faced_shells.contains(shell.id.as_str()) {
-                faced_bodies[body] = true;
-            }
-        }
-    }
-    let mut face_bodies: Lookup<&FaceId, usize> = Lookup::with_capacity_and_hasher(
-        ir.geometry.faces.len(),
-        cadmpeg_ir::identity_hash::FastBuildHasher::default(),
-    );
-    let mut open_bodies = vec![false; ir.geometry.bodies.len()];
-    let mut surfaces: Lookup<&str, &SurfaceGeometry> = Lookup::with_capacity_and_hasher(
-        ir.geometry.surfaces.len(),
-        cadmpeg_ir::identity_hash::FastBuildHasher::default(),
-    );
-    for surface in &ir.geometry.surfaces {
-        surfaces.insert(surface.id.as_str(), &surface.geometry);
-    }
-    let mut vertex_loops: Membership<&str> = Membership::with_capacity_and_hasher(
-        ir.geometry.loops.len(),
-        cadmpeg_ir::identity_hash::FastBuildHasher::default(),
-    );
-    for loop_ in &ir.geometry.loops {
-        if matches!(
-            loop_.boundary,
-            cadmpeg_ir::topology::LoopBoundary::Vertex { .. }
-        ) {
-            vertex_loops.insert(loop_.id.as_str());
-        }
-    }
-    for face in &ir.geometry.faces {
-        if let Some(&body) = owners
-            .of_face(face)
-            .and_then(|id| body_indices.get(id.as_str()))
-        {
-            face_bodies.insert(&face.id, body);
-            let closed = !face.loops.is_partial()
-                && face
-                    .loops
-                    .stated()
-                    .all(|loop_| vertex_loops.contains(loop_.as_str()))
-                && surfaces
-                    .get(face.surface.as_str())
-                    .is_some_and(|geometry| closed_surface(geometry));
-            if !closed {
-                open_bodies[body] = true;
-            }
-        }
-    }
-    let loop_bodies =
-        cadmpeg_ir::topology::owners::loops_from_faces(&face_bodies, &ir.geometry.loops);
-    let mut edge_uses: Vec<Lookup<&str, usize>> = (0..body_count)
-        .map(|_| Lookup::with_hasher(cadmpeg_ir::identity_hash::FastBuildHasher::default()))
+    let geometry = &mut ir.geometry;
+    let surfaces: Lookup<&str, &SurfaceGeometry> = (geometry.surfaces.iter())
+        .map(|surface| (surface.id.as_str(), &surface.geometry))
         .collect();
-    for coedge in &ir.geometry.coedges {
-        let Some(&body) = loop_bodies.get(&coedge.owner_loop) else {
-            continue;
-        };
-        *edge_uses[body].entry(coedge.edge.as_str()).or_insert(0) += 1;
+    let open_carriers: Membership<&FaceId> = (geometry.faces.iter())
+        .filter(|face| {
+            (surfaces.get(face.surface.as_str())).is_none_or(|geometry| !closed_surface(geometry))
+        })
+        .map(|face| &face.id)
+        .collect();
+    let kinds = Boundaries {
+        bodies: &geometry.bodies,
+        regions: &geometry.regions,
+        shells: &geometry.shells,
+        faces: &geometry.faces,
+        surfaces: &geometry.surfaces,
+        loops: &geometry.loops,
+        coedges: &geometry.coedges,
     }
-    for (idx, body) in ir.geometry.bodies.iter_mut().enumerate() {
-        body.kind = if wire_bodies[idx] {
-            if faced_bodies[idx] {
-                BodyKind::General
-            } else {
-                BodyKind::Wire
-            }
-        } else if !edge_uses[idx].is_empty()
-            && edge_uses[idx].values().all(|use_count| *use_count == 2)
-            || (faced_bodies[idx] && !open_bodies[idx] && edge_uses[idx].is_empty())
-        {
-            BodyKind::Solid
-        } else {
-            BodyKind::Sheet
-        };
+    .kinds(|face| open_carriers.contains(face), |_| false);
+    for (body, kind) in geometry.bodies.iter_mut().zip(kinds) {
+        body.kind = kind;
     }
 }
 

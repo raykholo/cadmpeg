@@ -14,11 +14,13 @@
 //!   reaches the domain's natural edges and 0 otherwise; a point just left
 //!   of a loop is a member and fixes `c`.
 
-use cadmpeg_ir::math::Point2;
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_ir::topology::{Face, FaceLoops};
 
 use super::{
-    degenerate, invalid, planar, ring_loops, winding_number, LoopRegion, LoopShape, Region,
+    degenerate, invalid, planar, polyline_size, ring_loops, winding_number, LoopRegion, LoopShape,
+    Region,
 };
 use crate::boundary::ResolvedFace;
 use crate::canonical::surface::Chart;
@@ -104,7 +106,10 @@ pub(super) fn classify(
     if context.implicit_outer {
         let mut loops = vertex_loops;
         for (position, (index, shape)) in members.iter().enumerate() {
-            for (_, other_shape) in members.iter().skip(position + 1) {
+            let next = position
+                .checked_add(1_usize)
+                .ok_or_else(|| invalid("member index overflow"))?;
+            for (_, other_shape) in members.iter().skip(next) {
                 if super::contains_sample(shape, other_shape)
                     || super::contains_sample(other_shape, shape)
                 {
@@ -170,30 +175,23 @@ pub(crate) struct FiniteContext {
 }
 
 fn exterior_constant(members: &[(usize, &LoopShape)], sign: f64) -> Measure<f64> {
-    let mut best: Option<([f64; 2], [f64; 2], f64)> = None;
-    for (_, shape) in members {
-        let points = &shape.points;
-        for (index, a) in points.iter().enumerate() {
-            let b = points[(index + 1) % points.len()];
-            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-            if best.is_none_or(|(_, _, longest)| length > longest) {
-                best = Some((*a, b, length));
-            }
-        }
-    }
-    let Some((a, b, length)) = best else {
-        return Err(invalid("the loops have no segment"));
-    };
     let size = members
         .iter()
         .map(|(_, shape)| polyline_size(&shape.points))
         .fold(0.0, f64::max);
-    let offset = MEMBER_OFFSET_RELATIVE * size / length;
-    let left = [-(b[1] - a[1]) * sign, (b[0] - a[0]) * sign];
-    let point = [
-        a[0].midpoint(b[0]) + left[0] * offset,
-        a[1].midpoint(b[1]) + left[1] * offset,
-    ];
+    let mut segments = Vec::new();
+    for (_, shape) in members {
+        for (&a, &b) in shape.points.iter().zip(shape.points.iter().cycle().skip(1)) {
+            // Each loop has its region on the left once it runs this way.
+            segments.push(if sign < 0.0 { (b, a) } else { (a, b) });
+        }
+    }
+    // The caller refuses a periodic chart before it comes here.
+    let point =
+        super::longest_clear_left_points(&segments, [None; 2], |_| MEMBER_OFFSET_RELATIVE * size)
+            .next()
+            .transpose()?
+            .ok_or_else(|| invalid("no side of a loop is clear of the other loops"))?;
     let mut winding = 0.0;
     for (_, shape) in members {
         let count = winding_number(&shape.points, point);
@@ -208,14 +206,4 @@ fn exterior_constant(members: &[(usize, &LoopShape)], sign: f64) -> Measure<f64>
     } else {
         Err(invalid("the loops' declared sides contradict each other"))
     }
-}
-
-fn polyline_size(points: &[[f64; 2]]) -> f64 {
-    let mut low = Point2::new(f64::INFINITY, f64::INFINITY);
-    let mut high = Point2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for point in points {
-        low = Point2::new(low.u.min(point[0]), low.v.min(point[1]));
-        high = Point2::new(high.u.max(point[0]), high.v.max(point[1]));
-    }
-    (high.u - low.u).hypot(high.v - low.v)
 }

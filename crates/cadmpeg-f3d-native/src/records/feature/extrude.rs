@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Extrude operations, extents, starts and the extrude prologue.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -445,8 +447,11 @@ pub enum DesignExtrudePrologue {
         direction_reversed_offset: u64,
         /// Whether the operation creates solid rather than sheet geometry.
         solid_operation: bool,
-        /// Byte offset of the geometry-kind integer.
+        /// Byte offset of `solid_operation`.
         solid_operation_offset: u64,
+        /// Byte offset of the reference to the owner of `AgainstDistance`,
+        /// which a two-sided distance stores.
+        against_reference_offset: Option<u64>,
     },
     /// Reference-aware layout with an optional indexed-reference prefix.
     ReferenceAware {
@@ -496,7 +501,7 @@ enum DesignExtrudePrologueWire {
         operation: DesignExtrudeOperation,
         /// Byte offset of `operation`.
         operation_offset: u64,
-        /// Raw extent-kind value (`2 = one-sided distance`).
+        /// Raw extent-kind value, `2` for a distance.
         #[serde(alias = "extent_discriminator")]
         extent_kind: u32,
         /// Byte offset of `extent_kind`.
@@ -510,6 +515,10 @@ enum DesignExtrudePrologueWire {
         geometry_kind: u32,
         /// Byte offset of `geometry_kind`.
         geometry_kind_offset: u64,
+        /// Byte offset of the reference to the owner of `AgainstDistance`,
+        /// which a two-sided distance stores.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        against_reference_offset: Option<u64>,
     },
     /// Reference-aware layout with an optional indexed-reference prefix.
     ReferenceAware {
@@ -596,6 +605,7 @@ impl TryFrom<DesignExtrudePrologueWire> for DesignExtrudePrologue {
                 direction_reversed_offset,
                 geometry_kind,
                 geometry_kind_offset,
+                against_reference_offset,
             } => {
                 let prefix_zero_offset = match (prefix_value, prefix_value_offset) {
                     (None, None) => None,
@@ -623,6 +633,7 @@ impl TryFrom<DesignExtrudePrologueWire> for DesignExtrudePrologue {
                     direction_reversed_offset,
                     solid_operation,
                     solid_operation_offset: geometry_kind_offset,
+                    against_reference_offset,
                 }
             }
             DesignExtrudePrologueWire::ReferenceAware {
@@ -695,6 +706,7 @@ impl From<DesignExtrudePrologue> for DesignExtrudePrologueWire {
                 direction_reversed_offset,
                 solid_operation,
                 solid_operation_offset,
+                against_reference_offset,
             } => Self::LegacyDistance {
                 prefix_value: prefix_zero_offset.map(|_| 0),
                 prefix_value_offset: prefix_zero_offset,
@@ -706,6 +718,7 @@ impl From<DesignExtrudePrologue> for DesignExtrudePrologueWire {
                 direction_reversed_offset,
                 geometry_kind: u32::from(solid_operation),
                 geometry_kind_offset: solid_operation_offset,
+                against_reference_offset,
             },
             DesignExtrudePrologue::ReferenceAware {
                 reference,
@@ -773,11 +786,30 @@ impl DesignExtrudePrologue {
 
     pub fn extent(self) -> Option<DesignExtrudeExtent> {
         match self {
-            Self::LegacyDistance { .. } => Some(DesignExtrudeExtent::OneSidedDistance),
+            Self::LegacyDistance {
+                against_reference_offset,
+                ..
+            } => Some(if against_reference_offset.is_some() {
+                DesignExtrudeExtent::TwoSidedDistance
+            } else {
+                DesignExtrudeExtent::OneSidedDistance
+            }),
             Self::ReferenceAware { extent, .. } | Self::ShiftedReferenceAware { extent, .. } => {
                 Some(extent)
             }
             Self::LegacyShifted { extent, .. } => extent,
+        }
+    }
+
+    pub fn against_reference_offset(self) -> Option<u64> {
+        match self {
+            Self::LegacyDistance {
+                against_reference_offset,
+                ..
+            } => against_reference_offset,
+            Self::ReferenceAware { .. }
+            | Self::ShiftedReferenceAware { .. }
+            | Self::LegacyShifted { .. } => None,
         }
     }
 
@@ -789,7 +821,7 @@ impl DesignExtrudePrologue {
         use crate::layout::offset_23_extrude_prologue as prefix;
 
         let absolute = |offset| start.checked_add(u64_from_index(offset));
-        let operation_field = |offset| absolute(prefix::OPERATION + offset);
+        let operation_field = |offset| prefix::OPERATION.checked_add(offset).and_then(absolute);
         Some(Self::ReferenceAware {
             reference: None,
             common: ExtrudeShiftedCommon {

@@ -2,6 +2,7 @@
 //! How the result of a feature combines with the bodies, by the bodies of
 //! the stored states before and after it, where its record does not state it.
 
+use cadmpeg_core::collections::insert_consistent_option;
 use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::ResourceLimits;
@@ -14,16 +15,19 @@ use cadmpeg_ir::design::refs::{Evaluated, Position};
 use cadmpeg_ir::design::selection::Anchor;
 use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::{BodyId, FaceId, ProductDefinitionId};
-use cadmpeg_ir::queries::state_view::StateBodies;
+use cadmpeg_ir::queries::state_view::{
+    evaluation_holds, is_usable_chain, StateBodies, StateChains,
+};
 use cadmpeg_ir::topology::{Body, BodyKind, Face, Unstated};
 
-use super::super::ops::{BOOLEAN_FIELD, OWN_BOOLEAN_FIELD, UNREAD_BOOLEAN};
+use super::super::ops::UNREAD_BOOLEAN;
 
 pub(in crate::design_v11) struct Settled<'a> {
     pub(in crate::design_v11) scope: &'a ProductDefinitionId,
     pub(in crate::design_v11) evaluations: Vec<&'a Evaluation>,
     pub(in crate::design_v11) configuration: Option<&'a ConfigurationId>,
     pub(in crate::design_v11) current: (&'a Position, &'a [BodyId]),
+    pub(in crate::design_v11) current_status: EvaluationStatus,
     pub(in crate::design_v11) faces: &'a [Face],
     pub(in crate::design_v11) alone: HashSet<FeatureId>,
 }
@@ -95,26 +99,11 @@ pub(in crate::design_v11) fn separate_joins(
     let mut separate = Vec::new();
     for index in 0..features.len() {
         let before = state_before(&features[..index], &after);
-        if !before.is_some_and(|before| before.bodies.iter().all(|body| !solids.contains(body))) {
+        if before.is_none_or(|before| before.bodies.iter().any(|body| solids.contains(body))) {
             continue;
         }
         let feature = &mut features[index];
-        let (boolean, field) =
-            if let FeatureOperation::Thicken(thicken) = &mut feature.definition.operation {
-                (thicken.boolean.as_mut(), OWN_BOOLEAN_FIELD)
-            } else {
-                let output = feature.definition.operation.solid_output_mut();
-                (
-                    output.and_then(|output| output.boolean.as_mut()),
-                    BOOLEAN_FIELD,
-                )
-            };
-        let joins = |boolean: &&mut Boolean| {
-            let join = BooleanOp::Join;
-            matches!(boolean, Boolean::Apply { op, .. } if *op == join)
-        };
-        if let Some(boolean) = boolean.filter(joins) {
-            *boolean = Boolean::NewBody;
+        if let Some(field) = feature.definition.operation.promote_leading_new_body() {
             separate.push((feature.id.clone(), field));
         }
     }
@@ -188,20 +177,21 @@ fn states_after<'a>(
         states.evaluations.iter().copied(),
         [(states.scope, at, current)],
     );
+    let mut chains = StateChains::new(states.evaluations.iter().copied(), [(states.scope, at, ())]);
     let mut after = HashMap::new();
-    if let Some(feature) = at.feature() {
-        after.insert(
-            feature,
-            After {
-                bodies: current.iter().map(BodyId::as_str).collect(),
-                evaluation: None,
-            },
-        );
+    if states.current_status == EvaluationStatus::Current {
+        if let Some(feature) = at.feature() {
+            after.insert(
+                feature,
+                After {
+                    bodies: current.iter().map(BodyId::as_str).collect(),
+                    evaluation: None,
+                },
+            );
+        }
     }
     for (index, &evaluation) in states.evaluations.iter().enumerate() {
-        if evaluation.configuration.as_ref() != states.configuration
-            || evaluation.status != EvaluationStatus::Current
-        {
+        if !evaluation_holds(states.scope, states.configuration, evaluation) {
             continue;
         }
         let Evaluated::State(position) = &evaluation.of else {
@@ -210,6 +200,13 @@ fn states_after<'a>(
         let Some(feature) = position.feature() else {
             continue;
         };
+        if !chains.chain(index, limits).is_ok_and(|chain| {
+            is_usable_chain(states.scope, states.configuration, &chain, |()| {
+                states.current_status == EvaluationStatus::Current
+            })
+        }) {
+            continue;
+        }
         if let Ok(held) = bodies.at(index, limits) {
             after.entry(feature).or_insert_with(|| After {
                 bodies: held.clone(),
@@ -233,10 +230,7 @@ pub(in crate::design_v11) fn sole_makers(
             continue;
         };
         let maker = makers.get(&face.id).copied();
-        let held = sole.entry(body).or_insert(maker);
-        if *held != maker {
-            *held = None;
-        }
+        insert_consistent_option(&mut sole, body, maker);
     }
     sole.into_values().flatten().cloned().collect()
 }

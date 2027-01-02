@@ -10,6 +10,8 @@
 //! on that source's parameter, and a subset that runs against that source also
 //! reverses the edges on it. A chain of lowered subsets composes into one map.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -192,7 +194,7 @@ pub fn lower_subset_curves(ir: &CadIr, lower: impl Fn(&Curve) -> bool) -> Subset
 }
 
 struct SubsetIndex<'a> {
-    owners: cadmpeg_ir::brep::ProceduralOwners<'a, CurveId>,
+    owners: cadmpeg_ir::brep::ProceduralOwners<'a, &'a CurveId>,
     curves: BTreeMap<&'a CurveId, usize>,
     constructions: BTreeMap<&'a ProceduralCurveId, Vec<usize>>,
     edges: BTreeMap<&'a CurveId, Vec<usize>>,

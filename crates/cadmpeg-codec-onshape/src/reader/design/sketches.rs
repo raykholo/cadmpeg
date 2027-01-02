@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -7,8 +9,8 @@ use cadmpeg_ir::design::construction::Construction;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, Derivation, DerivationMode, EntityDefinition, EntityForm, EntityRole, Planar,
-    PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
+    Derivation, DerivationMode, EntityDefinition, EntityForm, Planar, Sketch, SketchEntity,
+    SketchPlane, SketchSolve,
 };
 use cadmpeg_ir::scalar::FinitePoint2;
 use cadmpeg_ir::CadIr;
@@ -58,17 +60,19 @@ pub(super) fn project(
             outcome.text.insert(owner.clone(), clauses);
         }
         let constraints = constraints::project(ctx, source, &entities)?;
-        ctx.charge_entities(
-            cadmpeg_core::decode::u64_from_index(
-                entities.len() + constraints.points.len() + constraints.relations.len(),
-            ) + 1,
-            "Onshape design sketch",
-        )?;
+        let entities_and_points = entities
+            .len()
+            .checked_add(constraints.points.len())
+            .ok_or_else(|| CodecError::malformed("sketch entity count overflows"))?;
+        let charge = cadmpeg_core::decode::u64_from_index(entities_and_points)
+            .checked_add(cadmpeg_core::decode::u64_from_index(
+                constraints.relations.len(),
+            ))
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(|| CodecError::malformed("sketch entity charge overflows"))?;
+        ctx.charge_entities(charge, "Onshape design sketch")?;
         reserve(&mut ir.design.sketches, 1)?;
-        reserve(
-            &mut ir.design.sketch_entities,
-            entities.len() + constraints.points.len(),
-        )?;
+        reserve(&mut ir.design.sketch_entities, entities_and_points)?;
         reserve(
             &mut ir.design.sketch_constraints,
             constraints.relations.len(),
@@ -201,18 +205,12 @@ fn sketch_records(
             name.push('_');
         };
         let at = FinitePoint2::new(*anchor).ok_or("the sketch text anchor is invalid")?;
-        anchors.push(SketchEntity {
-            roles: vec![EntityRole {
-                of: entity.id.clone(),
-                role: DefiningRole::Anchor,
-            }],
-            construction: Some(true),
-            ..SketchEntity::new(
-                id,
-                source.id.clone(),
-                EntityDefinition::Free(PlanarCurve::Point(at)),
-            )
-        });
+        anchors.push(SketchEntity::text_anchor(
+            id,
+            entity.id.clone(),
+            source.id.clone(),
+            at,
+        ));
     }
     entities.extend(anchors);
     Ok((sketch, entities))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The value in the suffix of an entity record (`catia.md` §7.3).
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use super::entity_record::CatiaEntityRecord;
 use super::feature_tree::{compact_entries, field_at};
@@ -16,6 +17,17 @@ pub(crate) enum StoredValue<'c> {
     Boolean(bool),
     Text(&'c str),
     Unread,
+}
+
+impl StoredValue<'_> {
+    /// A Boolean is stored as the number one for false and two for true.
+    pub(crate) fn boolean(number: i32) -> Self {
+        match number {
+            1 => Self::Boolean(false),
+            2 => Self::Boolean(true),
+            _ => Self::Unread,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,7 +48,7 @@ impl<'c> ValueSuffix<'c> {
         let (kind, at) = entity_identity(suffix, at)?;
         let (_, at) = entity_identity(suffix, at)?;
         let (class, at) = if suffix.get(at) == Some(&0xfe) {
-            (None, at + 1)
+            (None, at.checked_add(1)?)
         } else {
             let (entry, at) = field_at(suffix, at, catalog)?;
             (Some(entry), at)
@@ -91,8 +103,7 @@ pub(crate) fn named_value<'c>(
         (None, None) => return None,
     };
     let value = match (value_type, suffix.value) {
-        ("Boolean", StoredValue::Integer(1)) => StoredValue::Boolean(false),
-        ("Boolean", StoredValue::Integer(2)) => StoredValue::Boolean(true),
+        ("Boolean", StoredValue::Integer(number)) => StoredValue::boolean(number),
         ("Boolean", _) => StoredValue::Unread,
         (_, value) => value,
     };

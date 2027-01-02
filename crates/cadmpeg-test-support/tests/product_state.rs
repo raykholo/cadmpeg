@@ -1,0 +1,621 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The resolvers of `cadmpeg-ir`, on documents whose product is written out by
+//! hand.
+
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+
+use cadmpeg_check::validate::validate_neutral;
+use cadmpeg_core::decode::ResourceLimits;
+use cadmpeg_core::text::NonBlankString;
+use cadmpeg_ir::appearance::AppearanceTarget;
+use cadmpeg_ir::design::evaluation::Evaluation;
+use cadmpeg_ir::design::ids::ConfigurationId;
+use cadmpeg_ir::design::nested_override::RepresentationRef;
+use cadmpeg_ir::design::refs::ConfigurationRef;
+use cadmpeg_ir::design::selection::{OccurrencePath, PathStep, StepRef};
+use cadmpeg_ir::ids::{BodyId, OccurrenceId, ProductDefinitionId};
+use cadmpeg_ir::queries::placed::{placed_instances, Visited};
+use cadmpeg_ir::queries::presence::{Absence, Presence};
+use cadmpeg_ir::queries::{CurrentDefinition, CurrentOccurrence, Placement, Shows};
+use cadmpeg_ir::references::InstanceTarget;
+use cadmpeg_ir::report::Severity;
+use cadmpeg_ir::transform::Transform;
+use cadmpeg_ir::CadIr;
+use cadmpeg_test_support::product_state::{
+    body, configuration, definition, documents, occurrence, occurrence_path, ordered, pairs, shown,
+    Instance, State, StatedProduct,
+};
+
+/// An instance as the resolvers state it.
+#[derive(Debug, PartialEq)]
+struct Resolved {
+    path: OccurrencePath,
+    prototype: ProductDefinitionId,
+    placement: Option<Transform>,
+    visible: bool,
+    absence: Option<Absence>,
+}
+
+impl From<&Instance> for Resolved {
+    fn from(instance: &Instance) -> Self {
+        Self {
+            path: instance.occurrence_path(),
+            prototype: definition(instance.prototype),
+            placement: instance.placement,
+            visible: instance.visible,
+            absence: instance.absence,
+        }
+    }
+}
+
+struct Asked<'ir> {
+    ir: &'ir CadIr,
+    configuration: Option<&'ir ConfigurationId>,
+    poses: BTreeMap<OccurrencePath, Transform>,
+    owners: BTreeMap<BodyId, ProductDefinitionId>,
+}
+
+impl<'ir> Asked<'ir> {
+    fn new(ir: &'ir CadIr, state: Option<&'ir State>) -> Self {
+        let current = || {
+            ir.model
+                .product_definitions
+                .iter()
+                .flat_map(|held| {
+                    held.bodies
+                        .iter()
+                        .map(|body| (body.clone(), held.id.clone()))
+                })
+                .collect()
+        };
+        let (configuration, poses, owners) = match state {
+            None => (None, BTreeMap::new(), current()),
+            Some(State::Configuration(id)) => (Some(id), BTreeMap::new(), current()),
+            Some(State::Evaluation(id)) => {
+                let evaluation: &Evaluation = ir
+                    .design
+                    .evaluations
+                    .iter()
+                    .find(|evaluation| &evaluation.id == id)
+                    .expect("the evaluation");
+                let state = ir
+                    .resolved_evaluation_state(id, &ResourceLimits::desktop())
+                    .expect("a stored state");
+                (
+                    evaluation.configuration.as_ref(),
+                    state.poses().clone(),
+                    state.owners().clone(),
+                )
+            }
+        };
+        Self {
+            ir,
+            configuration,
+            poses,
+            owners,
+        }
+    }
+
+    fn resolve(&self, path: &OccurrencePath) -> Resolved {
+        let levels = self
+            .ir
+            .resolved_occurrences(path, self.configuration)
+            .expect("resolves")
+            .expect("a path of the document");
+        let presence = Presence::new(self.ir);
+        let ids = path.occurrence_ids().expect("occurrence steps");
+        let placements = levels.iter().enumerate().map(|(at, level)| {
+            let posed = OccurrencePath(path.0[..=at].to_vec());
+            self.poses.get(&posed).copied().or(level.transform)
+        });
+        Resolved {
+            path: path.clone(),
+            prototype: levels.last().expect("a level").prototype.clone(),
+            placement: placements
+                .collect::<Option<Vec<_>>>()
+                .map(|steps| composed(&steps)),
+            visible: levels.iter().all(|level| level.visible != Some(false)),
+            absence: ids.iter().zip(&levels).find_map(|(id, level)| {
+                presence.absence_of(id, &level.prototype, level.suppressed)
+            }),
+        }
+    }
+
+    /// Every instance below the root definition, an outer one before those
+    /// inside it.
+    fn instances(&self) -> Vec<Resolved> {
+        let held = |id: &ProductDefinitionId| {
+            self.ir
+                .model
+                .product_definitions
+                .iter()
+                .find(|definition| &definition.id == id)
+                .map(|definition| definition.occurrences.clone())
+                .expect("a definition")
+        };
+        let mut pending = below(&[], held(&definition("root")));
+        let mut instances = Vec::new();
+        while let Some(path) = pending.pop() {
+            let resolved = self.resolve(&path);
+            pending.extend(below(&path.0, held(&resolved.prototype)));
+            instances.push(resolved);
+        }
+        instances
+    }
+
+    fn shown(&self) -> Vec<(BodyId, Transform)> {
+        let placed = self
+            .instances()
+            .into_iter()
+            .filter(|instance| instance.absence.is_none())
+            .filter_map(|instance| Some((instance.prototype, instance.placement?)))
+            .flat_map(|(prototype, placement)| {
+                self.owners
+                    .iter()
+                    .filter(move |(_, owner)| **owner == prototype)
+                    .map(move |(body, _)| (body.clone(), placement))
+            })
+            .collect();
+        ordered(placed)
+    }
+}
+
+/// The paths of `occurrences` inside the instance at `path`, the last first.
+fn below(path: &[PathStep], occurrences: Vec<OccurrenceId>) -> Vec<OccurrencePath> {
+    occurrences
+        .into_iter()
+        .rev()
+        .map(|id| {
+            let step = PathStep::new(StepRef::Occurrence(id));
+            OccurrencePath([path, &[step]].concat())
+        })
+        .collect()
+}
+
+fn composed(steps: &[Transform]) -> Transform {
+    steps
+        .iter()
+        .try_fold(Transform::identity(), |place, step| place.compose(*step))
+        .expect("a finite placement")
+}
+
+fn errors(ir: &CadIr) -> Vec<String> {
+    validate_neutral(ir)
+        .expect("validation")
+        .findings
+        .into_iter()
+        .filter(|finding| finding.severity == Severity::Error)
+        .map(|finding| finding.message)
+        .collect()
+}
+
+#[test]
+fn the_documents_are_valid() {
+    let named = documents()
+        .into_iter()
+        .map(|stated| (stated.name, stated.ir));
+    let paired = pairs()
+        .into_iter()
+        .flat_map(|pair| pair.sides.map(|(ir, _)| (pair.name, ir)));
+    for (name, ir) in named.chain(paired) {
+        assert_eq!(errors(&ir), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_path_resolves_to_the_product_the_document_states() {
+    for stated in documents() {
+        let states = std::iter::once((None, &stated.current)).chain(
+            stated
+                .named
+                .iter()
+                .map(|(state, instances)| (Some(state), instances)),
+        );
+        for (state, expected) in states {
+            let expected: Vec<Resolved> = expected.iter().map(Resolved::from).collect();
+            assert_eq!(
+                Asked::new(&stated.ir, state).instances(),
+                expected,
+                "{} {state:?}",
+                stated.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_effective_resolvers_state_the_current_product() {
+    for stated in documents() {
+        for instance in &stated.current {
+            let at = format!("{} {:?}", stated.name, instance.path);
+            let path = instance.occurrence_path();
+            assert_eq!(
+                stated.ir.effective_transform(&path).expect("resolves"),
+                instance.placement,
+                "{at}"
+            );
+            let target = InstanceTarget {
+                path: Some(path),
+                ..InstanceTarget::new(AppearanceTarget::Definition(definition(instance.prototype)))
+            };
+            assert_eq!(
+                stated.ir.effective_visibility(&target).expect("resolves"),
+                instance.visible,
+                "{at}"
+            );
+            assert_eq!(
+                stated.ir.effective_suppression(&target).expect("resolves"),
+                instance.absence.is_some(),
+                "{at}"
+            );
+        }
+    }
+}
+
+/// An instance as a walk of the product visits it.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    path: Vec<OccurrenceId>,
+    prototype: ProductDefinitionId,
+    placement: Option<Transform>,
+    visible: bool,
+    absence: Option<Absence>,
+    /// Empty for an absent instance, which a walk does not go into.
+    bodies: Vec<BodyId>,
+}
+
+fn ids(instance: &Instance) -> Vec<OccurrenceId> {
+    instance.path.iter().map(|key| occurrence(key)).collect()
+}
+
+/// The instances that a walk visits: all but those inside an absent one.
+fn visited(instances: &[Instance]) -> Vec<Seen> {
+    let absent: Vec<_> = instances
+        .iter()
+        .filter(|instance| instance.absence.is_some())
+        .map(|instance| instance.path)
+        .collect();
+    let inside_absent = |path: &[&str]| {
+        absent
+            .iter()
+            .any(|above| above.len() < path.len() && path.starts_with(above))
+    };
+    instances
+        .iter()
+        .filter(|instance| !inside_absent(instance.path))
+        .map(|instance| Seen {
+            path: ids(instance),
+            prototype: definition(instance.prototype),
+            placement: instance.placement,
+            visible: instance.visible,
+            absence: instance.absence,
+            bodies: match instance.absence {
+                Some(_) => Vec::new(),
+                None => instance.bodies.iter().map(|key| body(key)).collect(),
+            },
+        })
+        .collect()
+}
+
+/// The occurrences of a definition, the last first.
+fn inside<'ir>(held: &CurrentDefinition<'ir>) -> Vec<CurrentOccurrence<'ir>> {
+    held.occurrences.iter().rev().copied().collect()
+}
+
+fn walked(ir: &CadIr) -> Vec<Seen> {
+    let products = ir.current_products();
+    assert_eq!(products.unresolved, []);
+    let root = products
+        .tops
+        .iter()
+        .map(|&top| &products.definitions[top])
+        .find(|top| top.stored.is_root())
+        .expect("the root definition");
+    let identity = Some(Transform::identity());
+    let mut pending: Vec<_> = inside(root)
+        .into_iter()
+        .map(|child| (Vec::new(), identity, true, child))
+        .collect();
+    let mut seen = Vec::new();
+    while let Some((mut path, above, shown, held)) = pending.pop() {
+        path.push(held.stored.id.clone());
+        let placement = match (above, held.placement) {
+            (Some(above), Placement::At(at)) => Some(composed(&[above, at])),
+            _ => None,
+        };
+        let visible = shown && held.visible != Some(false);
+        let (absence, bodies) = match held.shows {
+            Shows::Nothing(absence) => (Some(absence), Vec::new()),
+            Shows::Definition(entry) => {
+                let entry = &products.definitions[entry];
+                assert_eq!(&entry.stored.id, held.prototype);
+                pending.extend(
+                    inside(entry)
+                        .into_iter()
+                        .map(|child| (path.clone(), placement, visible, child)),
+                );
+                (None, entry.bodies.to_vec())
+            }
+            Shows::Unheld | Shows::Cyclic => panic!("{path:?} shows a definition"),
+        };
+        seen.push(Seen {
+            path,
+            prototype: held.prototype.clone(),
+            placement,
+            visible,
+            absence,
+            bodies,
+        });
+    }
+    seen
+}
+
+#[test]
+fn a_walk_of_the_current_products_meets_the_product_the_document_states() {
+    for stated in documents() {
+        let expected = visited(&stated.current);
+        assert_eq!(walked(&stated.ir), expected, "{}", stated.name);
+    }
+}
+
+#[test]
+fn the_placed_instances_are_the_product_the_document_states() {
+    for stated in documents() {
+        let mut seen = Vec::new();
+        let instances = placed_instances(&stated.ir, &mut |visited| match visited {
+            Visited::Placed(placed) if placed.chain.is_empty() => {}
+            Visited::Placed(placed) => seen.push(Seen {
+                path: placed.chain.iter().map(|id| (*id).clone()).collect(),
+                prototype: placed.definition.clone(),
+                placement: match placed.placement.unstated() {
+                    None => Some(placed.placement.or_from_origins()),
+                    Some(_) => None,
+                },
+                visible: placed.visible,
+                absence: None,
+                bodies: Vec::new(),
+            }),
+            Visited::Absent { chain, absence } => {
+                let path: Vec<_> = chain.iter().map(|id| (*id).clone()).collect();
+                let mut of_document = stated.current.iter();
+                let stated = of_document.find(|instance| ids(instance) == path);
+                assert_eq!(stated.expect("an instance").absence, Some(absence));
+            }
+            Visited::Unresolved { error, .. } => panic!("{error}"),
+        })
+        .expect("the instances resolve");
+        for held in &mut seen {
+            let own = instances
+                .iter()
+                .filter(|instance| instance.chain.iter().copied().eq(held.path.iter()));
+            held.bodies = own.map(|instance| instance.body.clone()).collect();
+        }
+        let mut expected = visited(&stated.current);
+        expected.retain(|instance| instance.absence.is_none());
+        assert_eq!(seen, expected, "{}", stated.name);
+        let shown: usize = expected.iter().map(|instance| instance.bodies.len()).sum();
+        assert_eq!(instances.len(), shown, "{}", stated.name);
+    }
+}
+
+fn stated_product(name: &str) -> StatedProduct {
+    let mut documents = documents().into_iter();
+    documents
+        .find(|stated| stated.name == name)
+        .expect("the document")
+}
+
+#[test]
+fn an_instance_without_a_placement_names_the_occurrence_that_states_none() {
+    let stated = stated_product("an unstated placement");
+    let instances = placed_instances(&stated.ir, &mut |_| {}).expect("the instances resolve");
+    let found: Vec<_> = instances
+        .iter()
+        .map(|instance| {
+            let last = (*instance.chain.last().expect("a placed body")).clone();
+            let unstated = instance.placement.unstated().cloned();
+            let [x, ..] = instance.placement.or_from_origins().affine_rows();
+            (last, unstated, x[3])
+        })
+        .collect();
+    let arm = Some(occurrence("arm-1"));
+    assert_eq!(
+        found,
+        [
+            (occurrence("arm.short"), arm.clone(), 0.0),
+            (occurrence("arm.tall"), arm, 40.0),
+            (occurrence("short-1"), None, 0.0),
+        ]
+    );
+}
+
+/// A caller can name an instance that is out of the product.
+#[test]
+fn an_instance_that_a_path_names_shows_what_the_document_states() {
+    for stated in documents() {
+        for instance in &stated.current {
+            let at = format!("{} {:?}", stated.name, instance.path);
+            let ids = ids(instance);
+            let (last, above) = ids.split_last().expect("a path");
+            let path = stated
+                .ir
+                .path_from_root(above, last)
+                .unwrap_or_else(|| panic!("one path: {at}"));
+            assert!(path.iter().copied().eq(&ids), "{at}");
+            let held = stated.ir.current_instance(&path).expect("an instance");
+            assert_eq!(held.prototype, &definition(instance.prototype), "{at}");
+            let steps: Option<Vec<_>> = held
+                .placements
+                .iter()
+                .map(|placement| match placement {
+                    Placement::At(at) => Some(*at),
+                    Placement::Unstated => None,
+                })
+                .collect();
+            assert_eq!(
+                steps.map(|steps| composed(&steps)),
+                instance.placement,
+                "{at}"
+            );
+            let entry = &held.products.definitions[held.entry.expect("an entry")];
+            let bodies: Vec<_> = instance.bodies.iter().map(|key| body(key)).collect();
+            assert_eq!(entry.bodies, bodies, "{at}");
+        }
+    }
+}
+
+#[test]
+fn an_occurrence_with_two_paths_from_the_root_has_no_path() {
+    let stated = stated_product("a nested override");
+    let tall = occurrence("arm.tall");
+    assert_eq!(stated.ir.path_from_root(&[], &tall), None);
+    let path = stated.ir.path_from_root(&[occurrence("arm-2")], &tall);
+    assert_eq!(path, Some(vec![&occurrence("arm-2"), &tall]));
+}
+
+/// The configuration `open` puts `alt` in place of the sub-assembly `arm`,
+/// whose parts are then no parts of the product (§5.11).
+#[test]
+fn a_part_of_a_replaced_sub_assembly_is_gone_with_the_statements_for_it() {
+    let stated = stated_product("a swapped sub-assembly");
+    let ir = &stated.ir;
+    let gone = occurrence_path(&["rig-1", "arm-1", "arm.tall"]);
+    let [open, closed] = ["open", "closed"].map(configuration);
+    let levels = |asked| ir.resolved_occurrences(&gone, asked).expect("resolves");
+    assert!(levels(None).is_none());
+    assert!(levels(Some(&open)).is_none());
+    assert_eq!(levels(Some(&closed)).expect("the part").len(), 3);
+    assert_eq!(ir.effective_transform(&gone), Ok(None));
+    let target = InstanceTarget {
+        path: Some(gone.clone()),
+        ..InstanceTarget::new(AppearanceTarget::Definition(definition("tall")))
+    };
+    assert_eq!(ir.effective_suppression(&target), Ok(true));
+    let walked = gone.occurrence_ids().expect("occurrence steps");
+    assert!(ir.current_products().at(&walked).is_none());
+    assert!(ir.current_instance(&walked).is_none());
+    for (asked, entries) in [(&open, 0), (&closed, 1)] {
+        let states = ir
+            .configured_occurrence_states(&definition("root"), asked)
+            .expect("resolves");
+        for holder in ["rig-1", "arm-1"] {
+            let nested = &states[&occurrence(holder)].nested;
+            assert_eq!(nested.len(), entries, "{holder} in {asked:?}");
+        }
+    }
+}
+
+/// The states of a scope hold what no path needs: which configuration and
+/// which representation of its part an occurrence shows (§5.11, §8.1).
+#[test]
+fn the_states_of_a_scope_agree_with_the_instances_it_places() {
+    for stated in documents() {
+        let root = definition("root");
+        let scopes = &stated.ir.design.scopes;
+        let Some(scope) = scopes.iter().find(|scope| scope.definition == root) else {
+            continue;
+        };
+        let current = (scope.active_configuration.as_ref(), &stated.current);
+        let named = stated.named.iter().filter_map(|(state, instances)| {
+            let State::Configuration(id) = state else {
+                return None;
+            };
+            Some((Some(id), instances))
+        });
+        for (asked, instances) in std::iter::once(current).chain(named) {
+            let states = stated
+                .ir
+                .configured_occurrence_states(&root, asked)
+                .expect("resolves");
+            for instance in instances.iter().filter(|instance| instance.path.len() == 1) {
+                let at = format!("{} {asked:?} {:?}", stated.name, instance.path);
+                let ids = instance.occurrence_path();
+                let state = &states[ids.occurrence_ids().expect("steps")[0]];
+                assert_eq!(state.prototype, definition(instance.prototype), "{at}");
+                assert_eq!(
+                    state.configuration,
+                    instance
+                        .configuration
+                        .map(|key| ConfigurationRef::Local(configuration(key))),
+                    "{at}"
+                );
+                assert_eq!(
+                    state.representation,
+                    instance.representation.map(|name| {
+                        RepresentationRef::Named(
+                            NonBlankString::new(name.to_owned()).expect("a name"),
+                        )
+                    }),
+                    "{at}"
+                );
+            }
+        }
+    }
+}
+
+/// A body shows at an instance where the state that is asked for gives it to
+/// the prototype in force. A document whose instances show some bodies of
+/// their prototype is out of reach of that rule.
+#[test]
+fn the_bodies_of_the_definitions_in_force_are_the_product() {
+    for stated in documents()
+        .into_iter()
+        .filter(|stated| stated.pending.is_none())
+    {
+        assert_eq!(
+            Asked::new(&stated.ir, None).shown(),
+            shown(&stated.current),
+            "{}",
+            stated.name
+        );
+        for (state, instances) in &stated.named {
+            assert_eq!(
+                Asked::new(&stated.ir, Some(state)).shown(),
+                shown(instances),
+                "{} {state:?}",
+                stated.name
+            );
+        }
+    }
+}
+
+#[test]
+fn a_representation_that_lists_bodies_lists_those_its_instance_shows() {
+    use cadmpeg_ir::products::RepresentationContent;
+    let stated = documents()
+        .into_iter()
+        .find(|stated| stated.pending == Some(6228))
+        .expect("the document");
+    let definitions = &stated.ir.model.product_definitions;
+    let studio = definitions
+        .iter()
+        .find(|held| held.id == definition("studio"))
+        .expect("the definition");
+    for instance in &stated.current {
+        let listed = studio
+            .representations
+            .iter()
+            .flatten()
+            .find(|held| Some(held.name.as_str()) == instance.representation)
+            .expect("the representation");
+        let Some(RepresentationContent::Listed(content)) = &listed.content else {
+            panic!("a representation that lists no body")
+        };
+        let bodies: Vec<_> = instance.bodies.iter().map(|key| body(key)).collect();
+        assert_eq!(content.bodies, bodies);
+    }
+}
+
+#[test]
+fn two_ways_to_state_a_product_show_the_same_product() {
+    for pair in pairs() {
+        let [left, right] = pair
+            .sides
+            .each_ref()
+            .map(|(ir, state)| Asked::new(ir, state.as_ref()).shown());
+        assert!(!left.is_empty(), "{}", pair.name);
+        assert_eq!(left, right, "{}", pair.name);
+    }
+}

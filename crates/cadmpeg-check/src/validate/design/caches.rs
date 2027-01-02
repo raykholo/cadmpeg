@@ -34,10 +34,11 @@ const RELATIVE: f64 = 1e-9;
 pub(super) fn check_caches(
     ctx: &DecodeContext<'_>,
     index: &DesignRecords<'_>,
+    ids: &cadmpeg_ir::index::ModelIndex<'_>,
     held: &[Held<'_>],
     findings: &mut Vec<Finding>,
 ) -> Result<(), ResourceLimit> {
-    placements::check_placements(index, findings);
+    placements::check_placements(index, ids, findings);
     sketches::check_sketches(ctx, index, findings)?;
     let rotations = rotations(held);
     for parameter in &index.ir.design.parameters {
@@ -205,7 +206,11 @@ fn program_reads<'a>(statements: &'a [Statement], parameter: &str) -> Vec<&'a No
 fn check_coupling(feature: &str, coupling: &Coupling, findings: &mut Vec<Finding>) {
     let (ratio, radii) = match coupling {
         Coupling::Gear { ratio, radii } | Coupling::Belt { ratio, radii } => (ratio, radii),
-        Coupling::RackPinion { .. } | Coupling::Screw { .. } | Coupling::Native(_) => return,
+        Coupling::RackPinion { .. }
+        | Coupling::Screw { .. }
+        | Coupling::Linear { .. }
+        | Coupling::Cam(_)
+        | Coupling::Native(_) => return,
     };
     let (
         Some(Dimension::Literal(ratio)),

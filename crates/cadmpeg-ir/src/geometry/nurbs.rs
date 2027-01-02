@@ -12,6 +12,8 @@ pub mod bounds;
 pub mod crossings;
 /// Exact cuts, degree elevation and joins on homogeneous poles.
 pub mod homogeneous;
+/// The surface between two curves.
+pub mod ruled;
 #[doc(hidden)]
 pub mod sides;
 /// The splines of the other solved curves.
@@ -159,10 +161,7 @@ impl KnotVector {
     }
 
     pub(super) fn reverse_negated(&mut self) {
-        self.0.reverse();
-        for knot in &mut self.0 {
-            *knot = -*knot;
-        }
+        crate::scalar::arithmetic::reverse_negated_knots(&mut self.0);
     }
 
     pub(super) fn reverse_reflected(&mut self, start: FiniteReal, end: FiniteReal) -> Option<()> {
@@ -870,13 +869,18 @@ impl<P> NurbsPoles<P> {
 
     /// Rational weights in pole order, absent on a polynomial curve.
     #[must_use]
-    pub fn weights(&self) -> Option<Vec<f64>> {
+    pub(super) fn checked_weights(&self) -> Option<Vec<NonZeroReal>> {
         match self {
             Self::Polynomial { .. } => None,
-            Self::Rational { points } => {
-                Some(points.iter().map(|pole| pole.weight.get()).collect())
-            }
+            Self::Rational { points } => Some(points.iter().map(|pole| pole.weight).collect()),
         }
+    }
+
+    /// Rational weights in pole order, absent on a polynomial curve.
+    #[must_use]
+    pub fn weights(&self) -> Option<Vec<f64>> {
+        self.checked_weights()
+            .map(|weights| weights.into_iter().map(NonZeroReal::get).collect())
     }
 
     /// Reverse the pole order.
@@ -1844,14 +1848,9 @@ impl NurbsSurface {
             }
         }
         let [u, v] = nearest?.1;
-        let abscissa = |knots: &[f64], degree: u32, pole: usize| {
-            let inner = knots.get(pole + 1..=pole + usize::try_from(degree).ok()?)?;
-            let mean = inner.iter().sum::<f64>() / f64::from(degree);
-            mean.is_finite().then_some(mean)
-        };
         Some(Point2::new(
-            abscissa(self.u_knots(), self.u_degree(), u)?,
-            abscissa(self.v_knots(), self.v_degree(), v)?,
+            pole_abscissa(self.u_knots(), self.u_degree(), u)?,
+            pole_abscissa(self.v_knots(), self.v_degree(), v)?,
         ))
     }
 
@@ -1913,6 +1912,24 @@ impl NurbsSurface {
         self.inner.v_periodic
     }
 
+    /// Reverse the v parameter axis within its knot range. Each point keeps
+    /// its u, and the oriented normal stays: `normal_reversed` changes with the
+    /// natural normal. The surface stays unchanged when a reflected knot is not
+    /// finite.
+    pub fn reverse_v_parameterization(&mut self) -> Option<()> {
+        let knots = &self.inner.v_knots;
+        let start = knots.finite_knot(0)?;
+        let end = knots.finite_knot(knots.as_slice().len().checked_sub(1)?)?;
+        let inner = Arc::make_mut(&mut self.inner);
+        inner.v_knots.reverse_reflected(start, end)?;
+        match &mut inner.poles {
+            NurbsPoleGrid::Polynomial { rows } => rows.iter_mut().for_each(|row| row.reverse()),
+            NurbsPoleGrid::Rational { rows } => rows.iter_mut().for_each(|row| row.reverse()),
+        }
+        inner.normal_reversed = !inner.normal_reversed;
+        Some(())
+    }
+
     /// Exchange the u and v parameter axes and transpose pole storage.
     /// The natural normal changes sign; `normal_reversed` remains unchanged.
     pub fn transpose_parameter_axes(&mut self) {
@@ -1954,16 +1971,18 @@ impl<'de> Deserialize<'de> for NurbsSurface {
     where
         D: serde::Deserializer<'de>,
     {
-        let wire = NurbsSurfaceWire::deserialize(deserializer)?;
-        let mut surface = NurbsSurface::new(
-            NurbsSurfaceAxis::new(wire.u_degree, wire.u_knots, wire.u_periodic),
-            NurbsSurfaceAxis::new(wire.v_degree, wire.v_knots, wire.v_periodic),
-            wire.poles,
-            wire.normal_reversed,
-        )
-        .map_err(serde::de::Error::custom)?;
-        surface.set_cache_fit_tolerance(wire.cache_fit_tolerance);
-        Ok(surface)
+        cadmpeg_core::absent_key::deserialize_admitted(deserializer, |wire: NurbsSurfaceWire| {
+            NurbsSurface::new(
+                NurbsSurfaceAxis::new(wire.u_degree, wire.u_knots, wire.u_periodic),
+                NurbsSurfaceAxis::new(wire.v_degree, wire.v_knots, wire.v_periodic),
+                wire.poles,
+                wire.normal_reversed,
+            )
+            .map(|mut surface| {
+                surface.set_cache_fit_tolerance(wire.cache_fit_tolerance);
+                surface
+            })
+        })
     }
 }
 
@@ -2158,10 +2177,9 @@ impl JsonSchema for NurbsCurve {
 
 impl<'de> Deserialize<'de> for NurbsCurve {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = SplineWire::<Point3>::deserialize(deserializer)?;
-        SplineCurve::new(wire.degree, wire.knots, wire.poles, wire.periodic)
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+        cadmpeg_core::absent_key::deserialize_admitted(deserializer, |wire: SplineWire<Point3>| {
+            SplineCurve::new(wire.degree, wire.knots, wire.poles, wire.periodic).map(Self)
+        })
     }
 }
 
@@ -2234,6 +2252,16 @@ impl<P: CurvePole> crate::schema::rewrite::typed::RewriteIdentities for SplineCu
         &self,
         _ctx: &cadmpeg_core::decode::DecodeContext<'_>,
         _visitor: &mut dyn FnMut(&str) -> Result<(), cadmpeg_core::CodecError>,
+    ) -> Result<(), cadmpeg_core::CodecError> {
+        Ok(())
+    }
+    fn visit_typed_references(
+        &self,
+        _ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+        _visitor: &mut dyn FnMut(
+            &str,
+            crate::schema::rewrite::typed::ReferenceKind,
+        ) -> Result<(), cadmpeg_core::CodecError>,
     ) -> Result<(), cadmpeg_core::CodecError> {
         Ok(())
     }
@@ -2437,12 +2465,7 @@ where
 
     /// Rational weights in pole order.
     pub fn weights(&self) -> Option<Vec<NonZeroReal>> {
-        match &self.inner.poles {
-            NurbsPoles::Polynomial { .. } => None,
-            NurbsPoles::Rational { points } => {
-                Some(points.iter().map(|pole| pole.weight).collect())
-            }
-        }
+        self.inner.poles.checked_weights()
     }
 
     /// Whether the curve is periodic.
@@ -2599,6 +2622,16 @@ impl NurbsCurve {
             Some((poles.point_at(index)?.get(), weight))
         })
     }
+}
+
+/// The Greville abscissa of a pole: the mean of the `degree` knots inside the
+/// support of the pole, absent when it is not finite.
+#[must_use]
+pub fn pole_abscissa(knots: &[f64], degree: u32, pole: usize) -> Option<f64> {
+    let first = pole.checked_add(1)?;
+    let end = first.checked_add(usize::try_from(degree).ok()?)?;
+    let mean = knots.get(first..end)?.iter().sum::<f64>() / f64::from(degree);
+    mean.is_finite().then_some(mean)
 }
 
 /// Tests adjacent knot pairs.

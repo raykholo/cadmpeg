@@ -57,13 +57,7 @@ impl<'a> OwnOperand<'a> {
                 _ => None,
             })
             .collect::<Option<_>>()?;
-        let references = operand
-            .recipe_references
-            .iter()
-            .zip(ordinals)
-            .filter(|(_, ordinal)| *ordinal == 0)
-            .map(|(reference, _)| reference)
-            .collect();
+        let references = first_operand_with_ordinals(&operand.recipe_references, ordinals);
         Some(Self { references, across })
     }
 
@@ -75,17 +69,26 @@ impl<'a> OwnOperand<'a> {
     }
 }
 
+/// The faces of `topology` that the first prefix operand names, or `None` when
+/// that operand cannot be read.
+pub(in crate::history) fn read_named_faces(
+    operand: &DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+) -> Option<BTreeSet<i64>> {
+    let own = OwnOperand::read(operand)?;
+    Some(
+        crate::history::selection::faces_in_topology(own.faces(), topology)
+            .iter()
+            .filter_map(|face| stable_ref(face.as_str()))
+            .collect(),
+    )
+}
+
 pub(in crate::history) fn named_faces(
     operand: &DesignFaceOperand,
     topology: &AsmHistoricalTopology,
 ) -> BTreeSet<i64> {
-    let Some(own) = OwnOperand::read(operand) else {
-        return BTreeSet::new();
-    };
-    crate::history::selection::faces_in_topology(own.faces(), topology)
-        .iter()
-        .filter_map(|face| stable_ref(face.as_str()))
-        .collect()
+    read_named_faces(operand, topology).unwrap_or_default()
 }
 
 /// Whether the first prefix operand of `operand` names a face of `topology`,
@@ -150,20 +153,33 @@ pub(in crate::history) fn contradicts_resolved_faces(
     !named.is_empty() && !resolved.is_empty() && !resolved.iter().any(|slot| named.contains(slot))
 }
 
+/// The references of the first prefix operand.
+fn first_operand_references(
+    references: &[DesignRecipeReference],
+) -> Option<Vec<&DesignRecipeReference>> {
+    let ordinals = prefix_operand_ordinals(references)?;
+    Some(first_operand_with_ordinals(references, ordinals))
+}
+
 /// The references of the first prefix operand of a recipe with a standard
 /// prefix.
 fn own_references(operand: &DesignFaceOperand) -> Option<Vec<&DesignRecipeReference>> {
     if !is_standard_recipe_reference_frame(&operand.recipe_prefix_bytes) {
         return None;
     }
-    let ordinals = prefix_operand_ordinals(&operand.recipe_references)?;
-    let references = operand.recipe_references.iter().zip(ordinals);
-    Some(
-        references
-            .filter(|(_, ordinal)| *ordinal == 0)
-            .map(|(reference, _)| reference)
-            .collect(),
-    )
+    first_operand_references(&operand.recipe_references)
+}
+
+fn first_operand_with_ordinals(
+    references: &[DesignRecipeReference],
+    ordinals: impl IntoIterator<Item = usize>,
+) -> Vec<&DesignRecipeReference> {
+    references
+        .iter()
+        .zip(ordinals)
+        .filter(|(_, ordinal)| *ordinal == 0)
+        .map(|(reference, _)| reference)
+        .collect()
 }
 
 fn own_names<'a>(references: &[&'a DesignRecipeReference]) -> Vec<OwnName<'a>> {
@@ -252,6 +268,40 @@ pub(in crate::history) fn earlier_feature_name_face(
     Ok(faces.next().filter(|_| faces.next().is_none()))
 }
 
+/// The one face of `topology` that repeats in full every name of the own face
+/// of the recipe of `operand` without its negative Design references, where
+/// such a reference stands beside positive ones. A negative reference marks a
+/// feature that changes the face, so a state before that feature holds the face
+/// under the positive references alone.
+pub(in crate::history) fn face_before_change(
+    operand: &DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+    work: &WorkBudget,
+) -> Result<Option<i64>, BudgetExhausted> {
+    let Some(references) = own_references(operand) else {
+        return Ok(None);
+    };
+    let positive = references
+        .iter()
+        .copied()
+        .filter(|reference| reference.design_reference >= 0)
+        .collect::<Vec<_>>();
+    let names = own_names(&positive);
+    if names.is_empty()
+        || positive.len() == references.len()
+        || names.len() != own_names(&references).len()
+    {
+        return Ok(None);
+    }
+    let faces = topology.faces.iter().copied().collect();
+    let carried = carried_names(&faces, &names, topology, work)?;
+    let mut faces = carried
+        .into_iter()
+        .filter(|(_, repeated)| repeated.len() == names.len())
+        .map(|(face, _)| face);
+    Ok(faces.next().filter(|_| faces.next().is_none()))
+}
+
 /// The face of `faces` that outranks every other, and these others.
 fn rank_named_faces(mut faces: Vec<NamedFace>) -> Option<(NamedFace, Vec<NamedFace>)> {
     let best = (0..faces.len()).reduce(|best, face| {
@@ -280,16 +330,10 @@ fn first_prefix_repeated_faces(
         };
         references
     } else {
-        let Some(ordinals) = prefix_operand_ordinals(&operand.recipe_references) else {
+        let Some(references) = first_operand_references(&operand.recipe_references) else {
             return Ok(BTreeSet::new());
         };
-        operand
-            .recipe_references
-            .iter()
-            .zip(ordinals)
-            .filter(|(_, ordinal)| *ordinal == 0)
-            .map(|(reference, _)| reference)
-            .collect()
+        references
     };
     let names = own_names(&references);
     let faces = faces.into_iter().collect();
@@ -357,6 +401,19 @@ pub(in crate::history) fn faces_with_every_name(
         true,
         true,
     )
+}
+
+/// The face of [`faces_with_every_name`], where it is the only one and is one
+/// of `deleted`.
+pub(in crate::history) fn deleted_face_with_every_name<S: std::hash::BuildHasher>(
+    operand: &DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+    deleted: &HashSet<i64, S>,
+    work: &WorkBudget,
+) -> Result<Option<i64>, BudgetExhausted> {
+    let mut faces = faces_with_every_name(operand, topology, work)?.into_iter();
+    let face = faces.next().filter(|_| faces.next().is_none());
+    Ok(face.filter(|face| deleted.contains(face)))
 }
 
 impl FaceRecipeIndex {

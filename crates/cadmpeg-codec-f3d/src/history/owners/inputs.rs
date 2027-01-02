@@ -10,6 +10,7 @@ use cadmpeg_ir::design::ids::SketchId;
 
 use super::Owned;
 use crate::design::datum::{entity_scopes::EntityScopes, work_point_input_history_state_id};
+use crate::design::scope_histories::ScopeHistories;
 use crate::design::sketches::Sketches;
 use crate::history::scope_graph::{ScopeHistoryGraph, ScopeHistoryPredecessor};
 use crate::record_ids::{neutral_sketch_id, neutral_spatial_sketch_id};
@@ -27,6 +28,7 @@ struct Index<'a> {
     placements: FastMap<(&'a str, u64), usize>,
     sketches: FastMap<&'a SketchId, usize>,
     points: FastMap<&'a str, usize>,
+    point_records: FastMap<(&'a str, u32), usize>,
     entity_scopes: EntityScopes,
 }
 
@@ -57,6 +59,14 @@ impl<'a> Index<'a> {
                 Some((entity.native_ref.as_deref()?, position))
             })
             .chain(planar)
+            .collect::<FastMap<_, _>>();
+        let point_records = native
+            .sketch_points
+            .iter()
+            .filter_map(|point| {
+                let position = *points.get(point.id.as_str())?;
+                Some(((native_stream(&point.id)?, point.record_index), position))
+            })
             .collect();
         let placements = native
             .design_sketch_placements
@@ -81,6 +91,7 @@ impl<'a> Index<'a> {
             placements,
             sketches,
             points,
+            point_records,
             entity_scopes: EntityScopes::new(&native.design_parameter_scopes),
         }
     }
@@ -181,22 +192,11 @@ pub(super) fn read(
     sketches: &Sketches,
     features: &[Owned],
     parameters: &[crate::design::parameters::Parameter],
+    scope_histories: &ScopeHistories,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Vec<BTreeSet<usize>>, CodecError> {
     let index = Index::new(native, sketches, features);
-    let history = ScopeHistoryGraph::new(
-        &native.design_parameter_scopes,
-        &native.design_body_bindings,
-        &native.design_body_recipe_operands,
-        crate::history::edge_recipe_scope::Sources {
-            operands: &native.design_edge_operands,
-            recipes: &native.construction_recipes,
-            tags: &native.persistent_subentity_tags,
-            primary_brep: None,
-        },
-        &native.design_component_naming_spaces,
-        &native.asm_histories,
-        &native.design_feature_timelines,
-    );
+    let history = ScopeHistoryGraph::settled(native, scope_histories);
     let producers = crate::history::body_producers::BodyProducerIndex::new(native, &history);
     let entities = sketches
         .entities
@@ -209,8 +209,17 @@ pub(super) fn read(
     let held = |scope: &DesignParameterScope| feature(scope).is_some();
     for (&(stream, _), &(position, scope)) in &index.scopes {
         let consumed = &mut consumed[position];
-        if let ScopeHistoryPredecessor::Scope(before) = history.predecessor(scope, held)? {
-            consumed.extend(feature(before));
+        match history.predecessor(scope, held)? {
+            ScopeHistoryPredecessor::Scope(before) => {
+                consumed.extend(feature(before));
+            }
+            ScopeHistoryPredecessor::Cyclic => {
+                losses.push(crate::loss::F3dLossCode::HistoryStateUnread.note(format!(
+                    "Scope {} has a cyclic history-state dependency; its preceding feature is left unresolved.",
+                    scope.id
+                )));
+            }
+            ScopeHistoryPredecessor::None | ScopeHistoryPredecessor::Ambiguous => {}
         }
         if let Some(point) = scope.work_point_construction() {
             for input in point.rule.inputs() {
@@ -228,11 +237,14 @@ pub(super) fn read(
             .hole_construction()
             .filter(|hole| hole.placed_by_sketch_points())
         {
-            consumed.extend(
-                hole.locations
-                    .iter()
-                    .filter_map(|location| index.carried(stream, location.vertex_input.as_ref()?)),
-            );
+            consumed.extend(hole.locations.iter().filter_map(|location| {
+                index
+                    .carried(stream, location.vertex_input.as_ref()?)
+                    .or_else(|| {
+                        let record = location.vertex_record?;
+                        index.point_records.get(&(stream, record)).copied()
+                    })
+            }));
         }
         if let Some([unfold]) = scope
             .refold_operation()
@@ -324,4 +336,61 @@ pub(super) fn read(
         consumed.remove(&position);
     }
     Ok(consumed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cyclic_scope_history_dependency_emits_loss_without_failing_decode() {
+        let scope = |record_index: u32, current: i64, previous: i64| {
+            let mut scope = DesignParameterScope::try_empty(
+                &format!("f3d:stream:design-parameter-scope#{record_index}"),
+                DesignFeatureKind::Extrude,
+                record_index,
+            )
+            .unwrap();
+            scope
+                .try_edit(|draft| {
+                    draft.history_state_id = Some(current);
+                    draft.previous_history_state_id = Some(previous);
+                    draft.layout_fixture_tail();
+                })
+                .unwrap();
+            scope
+        };
+        let native = F3dNative {
+            design_parameter_scopes: vec![scope(1, 5, 7), scope(2, 7, 5), scope(3, 9, 7)],
+            ..F3dNative::default()
+        };
+        let feature = Owned {
+            scope: 2,
+            id: cadmpeg_ir::design::ids::FeatureId::mint("f3d:stream:feature#3").unwrap(),
+            owner: None,
+            outputs: Vec::new(),
+            placed: None,
+            sketch: None,
+            partial: false,
+            consumed: None,
+            recorded: Vec::new(),
+            stated: false,
+            changes_history: true,
+        };
+        let mut losses = Vec::new();
+        let consumed = read(
+            &native,
+            &Sketches::default(),
+            &[feature],
+            &[],
+            &ScopeHistories::default(),
+            &mut losses,
+        )
+        .expect("cycle must not fail decode");
+        assert_eq!(consumed.len(), 1);
+        assert!(losses.iter().any(|loss| {
+            loss.code == crate::loss::F3dLossCode::HistoryStateUnread.kind()
+                && loss.message.contains("cyclic history-state dependency")
+        }));
+    }
 }

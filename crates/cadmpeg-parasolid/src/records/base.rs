@@ -1,54 +1,125 @@
 // SPDX-License-Identifier: Apache-2.0
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::{AssumedFieldLists, BaseVersion, BorrowedField, DataType, SchemaPlan};
 
 mod pre11004;
+mod v12006;
 mod v16100;
+mod v19008;
 mod v26105;
 mod v30000;
 mod v30100;
+pub(super) mod v35001;
+
+/// Field list of an earlier schema: `index[i]` names the field of `source` at
+/// that position. Schema 30100 holds the field definitions; 30000 is a prefix
+/// and 26105 a selection.
+pub(super) const fn select_fields<const N: usize, const M: usize>(
+    source: &[BorrowedField<'static>; M],
+    index: &[usize; N],
+) -> [BorrowedField<'static>; N] {
+    let mut out = [source[0]; N];
+    let mut i = 0_usize;
+    while i < N {
+        out[i] = source[index[i]];
+        match i.checked_add(1) {
+            Some(next) => i = next,
+            None => break,
+        }
+    }
+    out
+}
+
+/// `source` with `field` at position `at`, for a later schema that adds one.
+const fn with_field<const N: usize, const M: usize>(
+    source: &[BorrowedField<'static>; M],
+    at: usize,
+    field: BorrowedField<'static>,
+) -> [BorrowedField<'static>; N] {
+    let mut out = [field; N];
+    let mut i = 0_usize;
+    let mut next_source = 0_usize;
+    while i < N {
+        if i != at {
+            out[i] = source[next_source];
+            match next_source.checked_add(1) {
+                Some(next) => next_source = next,
+                None => break,
+            }
+        }
+        match i.checked_add(1) {
+            Some(next) => i = next,
+            None => break,
+        }
+    }
+    out
+}
 
 pub(super) fn assumed_fields(
     lists: AssumedFieldLists,
     kind: u16,
 ) -> Option<&'static [BorrowedField<'static>]> {
     match lists {
+        AssumedFieldLists::V1012 => pre11004::fields_1012(kind),
+        AssumedFieldLists::V3000 => pre11004::fields_3000(kind),
+        AssumedFieldLists::V4039 => pre11004::fields_4039(kind),
+        AssumedFieldLists::V5059 => pre11004::fields_5059(kind),
         AssumedFieldLists::V7007 => pre11004::fields_7007(kind),
         AssumedFieldLists::V9003 => pre11004::fields_9003(kind),
         AssumedFieldLists::V9008 => pre11004::fields_9008(kind),
         AssumedFieldLists::V10004 => pre11004::fields_10004(kind),
         AssumedFieldLists::V11004 => fields(BaseVersion::V11004, kind),
+        AssumedFieldLists::V12006 => v12006::fields(kind),
         AssumedFieldLists::V16100 => v16100::fields(kind),
+        AssumedFieldLists::V19008 => v19008::fields(kind),
         AssumedFieldLists::V26105 => v26105::fields(kind),
         AssumedFieldLists::V30000 => v30000::fields(kind),
         AssumedFieldLists::V30100 => v30100::fields(kind),
+        AssumedFieldLists::V35001 => v35001::fields(kind),
     }
 }
 
 pub(super) fn assumes_any(lists: AssumedFieldLists, mut kinds: impl Iterator<Item = u16>) -> bool {
     match lists {
+        AssumedFieldLists::V1012 => kinds.any(pre11004::assumes_1012),
+        AssumedFieldLists::V3000 => kinds.any(pre11004::assumes_3000),
+        AssumedFieldLists::V4039 => kinds.any(pre11004::assumes_4039),
+        AssumedFieldLists::V5059 => kinds.any(pre11004::assumes_5059),
         AssumedFieldLists::V7007 | AssumedFieldLists::V9003 => {
             kinds.any(pre11004::assumes_9003_or_7007)
         }
         AssumedFieldLists::V9008 => kinds.any(pre11004::assumes_9008),
         AssumedFieldLists::V10004 => kinds.any(pre11004::assumes_10004),
-        AssumedFieldLists::V11004 | AssumedFieldLists::V16100 | AssumedFieldLists::V30100 => true,
+        AssumedFieldLists::V11004
+        | AssumedFieldLists::V12006
+        | AssumedFieldLists::V16100
+        | AssumedFieldLists::V19008
+        | AssumedFieldLists::V30100 => true,
         AssumedFieldLists::V26105 => kinds.any(v26105::assumes),
         AssumedFieldLists::V30000 => kinds.any(v30000::assumes),
+        AssumedFieldLists::V35001 => kinds.any(v35001::assumes),
     }
 }
 
 pub(super) fn assumed_maximum(lists: AssumedFieldLists) -> u16 {
     match lists {
-        AssumedFieldLists::V7007
+        AssumedFieldLists::V1012
+        | AssumedFieldLists::V3000
+        | AssumedFieldLists::V4039
+        | AssumedFieldLists::V5059
+        | AssumedFieldLists::V7007
         | AssumedFieldLists::V9003
         | AssumedFieldLists::V9008
         | AssumedFieldLists::V10004
-        | AssumedFieldLists::V11004 => maximum(BaseVersion::V11004),
-        AssumedFieldLists::V16100 => maximum(BaseVersion::V13006),
+        | AssumedFieldLists::V11004
+        | AssumedFieldLists::V12006 => maximum(BaseVersion::V11004),
+        AssumedFieldLists::V16100 | AssumedFieldLists::V19008 => maximum(BaseVersion::V13006),
         AssumedFieldLists::V26105 => v26105::MAXIMUM,
         AssumedFieldLists::V30000 => v30000::MAXIMUM,
         AssumedFieldLists::V30100 => v30100::MAXIMUM,
+        AssumedFieldLists::V35001 => v35001::MAXIMUM,
     }
 }
 
@@ -1120,7 +1191,7 @@ const FIELDS_11004_72: [BorrowedField<'static>; 3] = [
 const FIELDS_11004_73: [BorrowedField<'static>; 3] = [
     BorrowedField::new("n_entries", DataType::Integer, 0, 0, true),
     BorrowedField::new("next_block", DataType::Pointer, 73, 0, true),
-    BorrowedField::new("entries", DataType::Unestablished(b't'), 0, 1, true),
+    BorrowedField::new("entries", DataType::Tag, 0, 1, true),
 ];
 
 const FIELDS_11004_74: [BorrowedField<'static>; 3] = [
@@ -1179,13 +1250,8 @@ const FIELDS_11004_84: [BorrowedField<'static>; 1] =
 const FIELDS_11004_85: [BorrowedField<'static>; 1] =
     [BorrowedField::new("values", DataType::Vector, 0, 1, true)];
 
-const FIELDS_11004_88: [BorrowedField<'static>; 1] = [BorrowedField::new(
-    "values",
-    DataType::Unestablished(b't'),
-    0,
-    1,
-    true,
-)];
+const FIELDS_11004_88: [BorrowedField<'static>; 1] =
+    [BorrowedField::new("values", DataType::Tag, 0, 1, true)];
 
 const FIELDS_11004_90: [BorrowedField<'static>; 7] = [
     BorrowedField::new("node_id", DataType::Integer, 0, 0, true),

@@ -2,18 +2,22 @@
 //! Design records of a legacy identity run: the run's string table, the class
 //! and tag of each record, and the values its fields store.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::BTreeSet;
 
 use cadmpeg_core::decode::View;
 
-use super::stream_form::{short_text, ByteOrder, StreamForm, OPENING_CLASS, UNNAMED};
+use super::stream_form::{short_text, StreamForm, OPENING_CLASS, UNNAMED};
 use super::LegacyEntityRun;
+use crate::wire::tokens::ByteOrder;
 
 pub(crate) mod object_records;
 
 use object_records::{framed, DisplayProperty, ObjectRecord, StoredTypes};
 
 const BYTE_ENTRIES: u32 = 0xfd - 0x34 + 1;
+const FIRST_WIDE_ENTRY: u32 = BYTE_ENTRIES + 1;
 
 const REAL: u8 = 0x07;
 const OCTETS: u8 = 0x0a;
@@ -232,6 +236,8 @@ impl<'a> DesignRecord<'a> {
 pub(crate) struct DesignRecords<'a> {
     pub(crate) records: Vec<DesignRecord<'a>>,
     pub(crate) resolved: bool,
+    /// Records whose object record has no reading.
+    pub(crate) unread_objects: usize,
 }
 
 impl DesignRecords<'_> {
@@ -314,8 +320,9 @@ pub(crate) fn read<'a>(data: &'a [u8], run: &LegacyEntityRun) -> DesignRecords<'
     let mut types = StoredTypes::default();
     let mut head: Option<Head<'a>> = None;
     for (index, identity) in identities.iter().enumerate() {
-        let end = identities
-            .get(index + 1)
+        let end = index
+            .checked_add(1)
+            .and_then(|next| identities.get(next))
             .map_or(run.catalog_offset, |next| next.offset);
         let (base, interval) = identity
             .offset
@@ -354,8 +361,8 @@ pub(crate) fn read<'a>(data: &'a [u8], run: &LegacyEntityRun) -> DesignRecords<'
     let resolved = table.resolved;
     if resolved {
         let stored =
-            object_records::read(data, run.catalog_offset, &form, &mut table, types, &records)
-                .unwrap_or_default();
+            object_records::read(data, run.catalog_offset, &form, &mut table, types, &records);
+        let stored = stored.unwrap_or_default();
         for (record, object) in records.iter_mut().skip(1).zip(stored.objects) {
             record.object = Some(object);
         }
@@ -363,7 +370,19 @@ pub(crate) fn read<'a>(data: &'a [u8], run: &LegacyEntityRun) -> DesignRecords<'
             record.display = display;
         }
     }
-    let mut design = DesignRecords { records, resolved };
+    // Every identity after the first has an object record. One is unread when the
+    // table is unresolved, when the schema program is not read, or when the reading
+    // stops before it.
+    let unread_objects = records
+        .iter()
+        .skip(1)
+        .filter(|record| record.object.is_none())
+        .count();
+    let mut design = DesignRecords {
+        records,
+        resolved,
+        unread_objects,
+    };
     if !design.resolved {
         design.forget_entries();
     }
@@ -423,14 +442,17 @@ impl<'a> Table<'a> {
             let ordinal = self
                 .order
                 .u32_at(bytes, at.checked_add(1)?)
-                .filter(|ordinal| (BYTE_ENTRIES + 1..=0xffff).contains(ordinal));
+                .filter(|ordinal| (FIRST_WIDE_ENTRY..=0xffff).contains(ordinal));
             if let Some(ordinal) = ordinal {
-                return Some((self.entry(ordinal - 1), at.checked_add(5)?));
+                return Some((self.entry(ordinal.checked_sub(1)?), at.checked_add(5)?));
             }
         }
         match lead {
             0x02..=0x33 => short_text(bytes, at).map(|(text, end)| (Name::Text(text), end)),
-            0x34..=0xfd => Some((self.entry(u32::from(lead - 0x34)), at + 1)),
+            0x34..=0xfd => Some((
+                self.entry(u32::from(lead.checked_sub(0x34)?)),
+                at.checked_add(1)?,
+            )),
             _ => None,
         }
     }
@@ -454,7 +476,7 @@ impl<'a> Table<'a> {
                 at.checked_add(5)?,
                 usize::try_from(self.order.u32_at(bytes, at.checked_add(1)?)?).ok()?,
             ),
-            0x02..=0x33 => (at.checked_add(1)?, usize::from(lead) - 1),
+            0x02..=0x33 => (at.checked_add(1)?, usize::from(lead.checked_sub(1)?)),
             _ => return None,
         };
         let end = start.checked_add(length)?;
@@ -517,16 +539,16 @@ impl<'a> Interval<'a, '_> {
                 (at, unread_from) = (end, end);
                 continue;
             }
-            if lead == UNNAMED
-                && at > unread_from
-                && self.bytes.get(at - 1) == Some(&0)
-                && self.head_ends(at + 1)
-            {
-                self.close(at - 1);
-                return Some(Head {
-                    class: None,
-                    value_name: None,
-                });
+            if lead == UNNAMED && at > unread_from {
+                let prev = at.checked_sub(1)?;
+                let after = at.checked_add(1)?;
+                if self.bytes.get(prev) == Some(&0) && self.head_ends(after) {
+                    self.close(prev);
+                    return Some(Head {
+                        class: None,
+                        value_name: None,
+                    });
+                }
             }
             let name = self.table.name(self.bytes, at);
             if let Some((name, next)) = name {
@@ -534,19 +556,20 @@ impl<'a> Interval<'a, '_> {
                     (at, unread_from) = (end, end);
                     continue;
                 }
-                let marker = (at > unread_from)
-                    .then(|| self.bytes.get(at - 1).copied())
-                    .flatten();
-                if matches!(marker, Some(0 | 2 | 3 | 7)) && self.head_ends(next) {
+                let prev = (at > unread_from).then(|| at.checked_sub(1)).flatten();
+                let marker = prev.and_then(|prev| self.bytes.get(prev).copied());
+                if let Some(prev) =
+                    prev.filter(|_| matches!(marker, Some(0 | 2 | 3 | 7)) && self.head_ends(next))
+                {
                     self.table.intern(name);
-                    self.close(at - 1);
+                    self.close(prev);
                     return Some(Head {
                         class: record_class(name, marker),
                         value_name: value_name(name, marker),
                     });
                 }
                 if self.marks_head(at) {
-                    at += 1;
+                    at = at.checked_add(1)?;
                     continue;
                 }
                 if let Name::Text(text) = name {
@@ -567,9 +590,15 @@ impl<'a> Interval<'a, '_> {
                 continue;
             }
             match lead {
-                0xe6 => (at, unread_from) = (at + 9, at + 9),
-                0x80 => (at, unread_from) = (at + 5, at + 5),
-                _ => at += 1,
+                0xe6 => {
+                    let next = at.checked_add(9)?;
+                    (at, unread_from) = (next, next);
+                }
+                0x80 => {
+                    let next = at.checked_add(5)?;
+                    (at, unread_from) = (next, next);
+                }
+                _ => at = at.checked_add(1)?,
             }
         }
         self.close(self.bytes.len());
@@ -582,9 +611,9 @@ impl<'a> Interval<'a, '_> {
 
     fn marks_head(&self, at: usize) -> bool {
         matches!(self.bytes.get(at), Some(2 | 3 | 7))
-            && self
-                .table
-                .name(self.bytes, at + 1)
+            && at
+                .checked_add(1)
+                .and_then(|next| self.table.name(self.bytes, next))
                 .is_some_and(|(_, end)| self.head_ends(end))
     }
 
@@ -600,7 +629,7 @@ impl<'a> Interval<'a, '_> {
             return None;
         }
         let end = at.checked_add(usize::from(lead))?;
-        let text = self.bytes.get(at + 1..end)?;
+        let text = self.bytes.get(at.checked_add(1)?..end)?;
         (!text.contains(&0xfe) && self.field_follows(end)).then_some((text, end))
     }
 
@@ -636,7 +665,7 @@ impl<'a> Interval<'a, '_> {
         self.close(start);
         self.open = Some(opener_end);
         self.table.intern(role);
-        let value = opener_end + usize::from(lead == 0xe9);
+        let value = opener_end.checked_add(usize::from(lead == 0xe9))?;
         let (stored, first, end) = self.value(value, kind, flags & LIST_FLAG != 0);
         self.record.fields.push(Field {
             offset: self.base.checked_add(start)?,
@@ -654,7 +683,9 @@ impl<'a> Interval<'a, '_> {
 
     fn value(&mut self, at: usize, kind: u8, list: bool) -> (FieldValue<'a>, usize, usize) {
         let stored = self.bytes.get(at) == Some(&1);
-        let mut at = at + usize::from(stored);
+        let Some(mut at) = at.checked_add(usize::from(stored)) else {
+            return (FieldValue::Other, at, at);
+        };
         if !matches!(kind, REAL | OCTETS | TEXT | PACKED_TEXT) {
             if !stored {
                 if let Some((name, end)) = self.table.name(self.bytes, at) {
@@ -757,11 +788,11 @@ impl<'a> Interval<'a, '_> {
 
     fn identity_item(&self, at: usize) -> Option<(Option<&'a [u8]>, usize)> {
         if self.bytes.get(at) == Some(&0xfe) {
-            return Some((None, at + 1));
+            return Some((None, at.checked_add(1)?));
         }
         let (_, cur) = self.form.order.selector(self.bytes, at)?;
         if self.bytes.get(cur..cur.checked_add(3)?) == Some(&[0xe8, 0x01, 0x6f]) {
-            return Some((None, cur + 3));
+            return Some((None, cur.checked_add(3)?));
         }
         let (bytes, end) = framed(self.form.order, self.bytes, cur)?;
         Some((Some(bytes), end))
@@ -784,31 +815,34 @@ impl<'a> Interval<'a, '_> {
 
     fn list_count(&self, at: usize) -> Option<(u32, usize)> {
         let (count, end) = self.form.order.selector(self.bytes, at)?;
-        (self.bytes.get(end) == Some(&0x81)).then_some((count, end + 1))
+        (self.bytes.get(end) == Some(&0x81))
+            .then(|| end.checked_add(1).map(|next| (count, next)))
+            .flatten()
     }
 
     fn descriptor(&mut self, start: usize) -> Option<usize> {
+        let after_start = start.checked_add(1)?;
         if self.bytes.get(start) != Some(&0xfe)
-            || self.bytes.get(start + 1) == Some(&0x80)
-            || self.field_follows(start + 1)
+            || self.bytes.get(after_start) == Some(&0x80)
+            || self.field_follows(after_start)
         {
             return None;
         }
-        let (_, end) = self.form.order.selector(self.bytes, start + 1)?;
+        let (_, end) = self.form.order.selector(self.bytes, after_start)?;
         let kind = *self.bytes.get(end)?;
-        let mut at = end + 1;
+        let mut at = end.checked_add(1)?;
         if self.form.has_descriptor_byte() {
             if !(0x81..=0xd0).contains(&kind) || !matches!(self.bytes.get(at), Some(0x81 | 0x82)) {
                 return None;
             }
-            at += 1;
+            at = at.checked_add(1)?;
         } else if !BARE_DESCRIPTORS.contains(&kind) {
             return None;
         }
         self.close(start);
         let mut type_name = None;
         if self.bytes.get(at) == Some(&0xfe) {
-            at += 1;
+            at = at.checked_add(1)?;
         } else if kind == UNNAMED_TYPE {
             return Some(at);
         } else if let Some((name, next)) = self.table.name(self.bytes, at) {
@@ -836,7 +870,7 @@ impl<'a> Interval<'a, '_> {
             }),
             _ => {
                 if self.bytes.get(at) == Some(&0xe6) {
-                    end = at + 9;
+                    end = at.checked_add(9)?;
                 }
                 return Some(end);
             }

@@ -2,6 +2,9 @@
 //! Captured variable tables (`variables.json`) and `variableStudioReference`
 //! feature projection.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use crate::reader::MM_PER_METRE;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::text::NamedCount;
@@ -69,26 +72,35 @@ pub(super) fn timeline_defined_names(
     prefix: &str,
     features: &[Value],
 ) -> BTreeMap<String, usize> {
-    let mut names = BTreeMap::new();
+    let mut names: BTreeMap<String, usize> = BTreeMap::new();
     for feature in features {
         let kind = feature.get("featureType").and_then(Value::as_str);
         let active = usize::from(super::suppression(feature) == Ok(false));
         if kind == Some("assignVariable") {
             if let Some(name) = features::value(feature, "name").filter(|n| !n.trim().is_empty()) {
-                *names.entry(name.to_owned()).or_default() += active;
+                let entry = names.entry(name.to_owned()).or_default();
+                if let Some(next) = entry.checked_add(active) {
+                    *entry = next;
+                }
             }
         } else if is_reference(feature) {
             let spec = reference_spec(feature);
             if let Some(vars) = &spec.variable_names {
                 for name in vars {
-                    *names.entry(spec.bound(name)).or_default() += active;
+                    let entry = names.entry(spec.bound(name)).or_default();
+                    if let Some(next) = entry.checked_add(active) {
+                        *entry = next;
+                    }
                 }
             } else if let Ok(resolved) = find_table(bundle, manifest, folder, prefix, &spec) {
                 if let Ok(table) = parse_table(resolved.table) {
                     let read = table.entries.into_iter().map(|entry| entry.name);
                     let unread = table.unread.into_iter().filter_map(|row| row.name);
                     for name in read.chain(unread) {
-                        *names.entry(spec.bound(&name)).or_default() += active;
+                        let entry = names.entry(spec.bound(&name)).or_default();
+                        if let Some(next) = entry.checked_add(active) {
+                            *entry = next;
+                        }
                     }
                 }
             }
@@ -757,7 +769,7 @@ fn parse_entry(name: String, index: usize, row: &Value) -> Result<TableEntry, St
         if let Some(num) = val.as_f64().filter(|n| n.is_finite()) {
             let dim = expected_dim.unwrap_or(Dimension::Scalar);
             let factor = if dim == Dimension::Length {
-                1000.0
+                MM_PER_METRE
             } else {
                 1.0
             };
@@ -832,7 +844,7 @@ fn parse_entry(name: String, index: usize, row: &Value) -> Result<TableEntry, St
     {
         value / factor
     } else if dimension == Dimension::Length {
-        value / 1000.0
+        value / MM_PER_METRE
     } else {
         value
     };

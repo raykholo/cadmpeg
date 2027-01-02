@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Validation of parameter owners, companions, and values.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use super::{design_stream, push_constant_finding, Ctx};
 use cadmpeg_ir::report::check::{Check, Finding};
@@ -60,9 +61,12 @@ pub(super) fn validate_parameter_owners(ctx: &Ctx<'_, '_>, findings: &mut Vec<Fi
                 .get(&(native_stream, owner.companion_record_index()))
                 .is_some_and(|companion| companion.owner_record_index() == owner.record_index())
             && parameter.is_some_and(|parameter| {
-                parameter.owner_record_index() == Some(owner.record_index())
-                    && parameter.evaluated_value().get().to_bits()
-                        == owner.evaluated_value().get().to_bits()
+                parameter.owner_record_index() == Some(owner.record_index()) && {
+                    let value = parameter.evaluated_value().get();
+                    let stored = owner.evaluated_value().get().to_bits();
+                    value.to_bits() == stored
+                        || owner.stores_count() && value.trunc().to_bits() == stored
+                }
             });
         let valid =
             frame_layout && (standalone_thread || linked) && unique_index && unique_local_ordinal;

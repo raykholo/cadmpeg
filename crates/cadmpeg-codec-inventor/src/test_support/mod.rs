@@ -26,6 +26,24 @@ pub(crate) mod thicken;
 
 pub(crate) mod thread;
 
+/// The readings of each name between double quotes in `message`: the name, and
+/// for each number after it the name without that many first characters.
+pub(crate) fn name_readings(message: &str) -> Vec<Vec<String>> {
+    let parts: Vec<&str> = message.split('"').skip(1).collect();
+    let (pairs, _) = parts.as_chunks::<2>();
+    pairs
+        .iter()
+        .map(|[name, after]| {
+            let numbers = after.split(|ch: char| !ch.is_ascii_digit());
+            let shorter = numbers.filter_map(|number| number.parse::<usize>().ok());
+            std::iter::once(0)
+                .chain(shorter)
+                .map(|number| name[number..].to_owned())
+                .collect()
+        })
+        .collect()
+}
+
 pub(crate) fn features(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     document: &crate::rse::RseInventory<'_>,
@@ -56,9 +74,9 @@ pub(crate) fn origin_plane_sketch(
     normal: cadmpeg_ir::math::Vector3,
     u_axis: cadmpeg_ir::math::Vector3,
 ) -> crate::sketch::read::ReadSketch {
-    use crate::sketch::read::{ReadSketch, SketchAxes};
+    use crate::sketch::read::{PlaneFrame, ReadSketch};
 
-    let axes = SketchAxes::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0), normal, u_axis)
+    let axes = PlaneFrame::new(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0), normal, u_axis)
         .expect("sketch plane");
     ReadSketch {
         id,
@@ -66,8 +84,8 @@ pub(crate) fn origin_plane_sketch(
         name: None,
         frame: cadmpeg_ir::design::construction::FrameValue::from_normal_and_u_axis(
             axes.origin,
-            axes.normal,
-            axes.u_axis,
+            axes.normal.into(),
+            axes.u_axis.into(),
         ),
         axes,
         profiles: Vec::new(),

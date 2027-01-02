@@ -6,8 +6,8 @@ use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
 
 use super::node::{Node, NodeKind};
-use super::operation::PlaneFrame;
 use super::PmDcWorkPlane;
+use crate::sketch::read::PlaneFrame;
 
 use crate::units::EPS_FRAME_TIGHT;
 pub(crate) const NATIVE_KIND: &str = "WorkPlane";
@@ -15,10 +15,7 @@ pub(crate) const NATIVE_KIND: &str = "WorkPlane";
 pub(crate) fn frame(record: &PmDcWorkPlane) -> Option<PlaneFrame> {
     let u = Vector3::from(record.u_axis.map(cadmpeg_ir::scalar::FiniteReal::get));
     let v = Vector3::from(record.v_axis.map(cadmpeg_ir::scalar::FiniteReal::get));
-    if (u.norm() - 1.0).abs() > EPS_FRAME_TIGHT
-        || (v.norm() - 1.0).abs() > EPS_FRAME_TIGHT
-        || u.dot(v).abs() > EPS_FRAME_TIGHT
-    {
+    if !u.is_orthonormal_with(v, EPS_FRAME_TIGHT, EPS_FRAME_TIGHT) {
         return None;
     }
     let origin = super::work_geometry::position(&record.origin)?;

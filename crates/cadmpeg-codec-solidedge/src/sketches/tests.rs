@@ -9,6 +9,7 @@ use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve, SketchPlane
 use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::scalar::FinitePoint2;
 
+use crate::test_support::arcs::ArcRecord;
 use crate::test_support::decode;
 use crate::test_support::messages;
 use crate::test_support::standalone_profiles::protrusion_of_profiles;
@@ -17,6 +18,7 @@ use crate::test_support::{
     sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
 };
 
+mod arc_records;
 mod elliptical_arc;
 
 const EPS_MM: f64 = 1e-9;
@@ -486,14 +488,13 @@ fn curve_role_word_sets_construction_and_centerline_without_loss() {
         TRIANGLE[1],
         TRIANGLE[2],
         Member2d::Circle([0.0, 0.0, 0.005]),
-        Member2d::Arc([0.0, 0.0, 0.005, 0.0, FRAC_PI_2]),
+        Member2d::ArcRecord(ArcRecord {
+            flags: 0x8000_0016,
+            ..ArcRecord::short([0.0, 0.0, 0.005, 0.0, FRAC_PI_2], 1)
+        }),
     ];
     let mut group = profile_group(SET, &XY, 1, 200, &members);
-    for (id, flag) in [
-        (201_u32, 0x8000_0016_u32),
-        (202_u32, 0x8000_0018_u32),
-        (204_u32, 0x8000_0016_u32),
-    ] {
+    for (id, flag) in [(201_u32, 0x8000_0016_u32), (202_u32, 0x8000_0018_u32)] {
         let obj = group.iter_mut().find(|object| object.id == id).unwrap();
         obj.body.extend_from_slice(&flag.to_le_bytes());
     }
@@ -902,4 +903,47 @@ fn two_features_sharing_one_profile_both_resolve_stated_sketch() {
         extrudes, 2,
         "both features referencing one shared profile should decode as extrudes"
     );
+}
+
+#[test]
+fn a_curve_whose_role_word_marks_nothing_is_stated_as_not_construction() {
+    let mut group = profile_group(SET, &XY, 1, 200, &TRIANGLE);
+    let line = group.iter_mut().find(|object| object.id == 200).unwrap();
+    line.body.extend_from_slice(&0x8000_0010_u32.to_le_bytes());
+    let result = decode(sketch_document(EXTRUDE, 72, SET + 1, vec![group]));
+    let construction = |suffix: &str| {
+        result
+            .ir()
+            .design
+            .sketch_entities
+            .iter()
+            .find(|entity| entity.id.as_str().ends_with(suffix))
+            .unwrap()
+            .construction
+    };
+    assert_eq!(construction("#200"), Some(false));
+    assert_eq!(construction("#201"), None);
+}
+
+#[test]
+fn a_curve_that_each_profile_states_reads_from_the_named_profile_first() {
+    let line = Member2d::Line([0.0, 0.0, 0.01, 0.0]);
+    let mut ir = with_members(&XY, &[line]).ir().clone();
+    let sketch = ir.design.sketches[0].id.clone();
+    let single = super::entity_id(SET + 1, 200, false);
+    for profile in [None, Some(SET + 1), Some(150)] {
+        let (id, _) = super::member_curve(&ir, &sketch, profile, 200).unwrap();
+        assert_eq!(id, &single);
+    }
+
+    let [own, other] = [SET + 1, 150].map(|profile| super::entity_id(profile, 200, true));
+    let mut second = ir.design.sketch_entities[0].clone();
+    second.id = other.clone();
+    ir.design.sketch_entities[0].id = own.clone();
+    ir.design.sketch_entities.push(second);
+    for (profile, expected) in [(None, &own), (Some(SET + 1), &own), (Some(150), &other)] {
+        let (id, _) = super::member_curve(&ir, &sketch, profile, 200).unwrap();
+        assert_eq!(id, expected);
+    }
+    assert!(super::member_curve(&ir, &sketch, Some(150), 201).is_none());
 }

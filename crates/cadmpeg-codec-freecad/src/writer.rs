@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Retained-document serialization: the ZIP repack and the `Document.xml`
-//! patch.
+//! patch. [`target`] writes an unedited document as its source file.
 //!
 //! What to write is decided in [`target`], which is the one resolution gate this
 //! codec has. This module carries out what that gate settled. An edit the patch
@@ -8,8 +8,10 @@
 //! cannot hold is left out; the report names each (§3.4, Paths item 4).
 
 mod brep;
+mod design;
 mod parametric;
 mod raw_member;
+mod reached;
 mod synthesis;
 pub(crate) mod target;
 mod topology;
@@ -84,6 +86,30 @@ fn recover(error: CodecError) -> Result<(), CodecError> {
     }
 }
 
+fn read_arena_each<'a, T: DeserializeOwned>(
+    ctx: &DecodeContext<'_>,
+    namespace: &'a NativeNamespace,
+    arena: &str,
+) -> Result<Vec<(&'a str, Option<T>)>, CodecError> {
+    let ids = namespace
+        .arenas()
+        .get(arena)
+        .into_iter()
+        .flatten()
+        .map(cadmpeg_ir::native::NativeRecord::id);
+    let mut read = Vec::new();
+    for (id, record) in ids.zip(namespace.arena_iter_as_for_decode::<T>(ctx, arena)) {
+        match record {
+            Ok(record) => read.push((id, Some(record))),
+            Err(error) => {
+                recover(error.into())?;
+                read.push((id, None));
+            }
+        }
+    }
+    Ok(read)
+}
+
 fn read_arena<T: DeserializeOwned + Send>(
     ctx: &DecodeContext<'_>,
     namespace: &NativeNamespace,
@@ -95,21 +121,12 @@ fn read_arena<T: DeserializeOwned + Send>(
     }) {
         return Ok((read, Vec::new()));
     }
-    let ids = namespace
-        .arenas()
-        .get(arena)
-        .into_iter()
-        .flatten()
-        .map(cadmpeg_ir::native::NativeRecord::id);
     let mut read = Vec::new();
     let mut unreadable = Vec::new();
-    for (id, record) in ids.zip(namespace.arena_iter_as_for_decode::<T>(ctx, arena)) {
+    for (id, record) in read_arena_each::<T>(ctx, namespace, arena)? {
         match record {
-            Ok(record) => read.push(record),
-            Err(error) => {
-                recover(error.into())?;
-                unreadable.push(id.to_owned());
-            }
+            Some(record) => read.push(record),
+            None => unreadable.push(id.to_owned()),
         }
     }
     Ok((read, unreadable))
@@ -199,17 +216,21 @@ fn write_seekable(
         "unsupported retained entries and unedited XML records were preserved".into(),
     ];
     Ok(WriteOutcome {
-        census: cadmpeg_ir::report::export::EntityCensus {
-            counts: resolution.ir().census(),
-            ..cadmpeg_ir::report::export::EntityCensus::new(
-                cadmpeg_ir::report::export::CensusBasis::IrArenas,
-            )
-        },
+        census: census(resolution.ir()),
         losses,
         kept: dropped,
         omitted,
         notes,
     })
+}
+
+fn census(ir: &cadmpeg_ir::CadIr) -> cadmpeg_ir::report::export::EntityCensus {
+    cadmpeg_ir::report::export::EntityCensus {
+        counts: ir.census(),
+        ..cadmpeg_ir::report::export::EntityCensus::new(
+            cadmpeg_ir::report::export::CensusBasis::IrArenas,
+        )
+    }
 }
 
 /// Writes `xml` as `Document.xml` before the other archive entries.
@@ -427,7 +448,10 @@ fn written_document(
     };
     let mut writable = properties.to_vec();
     let mut kept = BTreeSet::new();
-    for _ in 0..4 {
+    // Each property transitions at most twice (edited -> stored -> kept), plus one final check.
+    let max_rounds = 2 * properties.len() + 1;
+    for _ in 0..max_rounds {
+        let before = (stored.len(), kept.len());
         let patch = patch_document(ctx, source, &writable, &kept)?;
         if fall_back(&mut writable, &mut stored, &mut kept, patch.unwritten) {
             continue;
@@ -474,6 +498,9 @@ fn written_document(
             ));
         }
         fall_back(&mut writable, &mut stored, &mut kept, differing);
+        if (stored.len(), kept.len()) == before {
+            break;
+        }
     }
     stored_document(
         ctx,
@@ -627,11 +654,9 @@ fn without_properties(
     if removed.is_empty() {
         return Ok(None);
     }
-    edits.sort_by_key(|(range, _)| range.start);
-    let mut output = xml.to_owned();
-    for (range, replacement) in edits.into_iter().rev() {
-        output.replace_range(range, &replacement);
-    }
+    let output = splice_text(xml, edits).map_err(|_| {
+        CodecError::malformed("overlapping or invalid property removal range in FCStd XML")
+    })?;
     Ok(Some((output, removed)))
 }
 
@@ -1025,18 +1050,16 @@ fn patch_object_touches(
                 continue;
             }
             if let Some(attribute) = node.attribute_node("Touched") {
-                let range = attribute.range_value();
-                edits.push((range.start, range.end, "1"));
+                edits.push((attribute.range_value(), "1".to_owned()));
             } else {
                 let insert = node.range().start + 1 + node.tag_name().name().len();
-                edits.push((insert, insert, " Touched=\"1\""));
+                edits.push((insert..insert, " Touched=\"1\"".to_owned()));
             }
         }
     }
-    let mut output = source.to_owned();
-    for (start, end, replacement) in edits.into_iter().rev() {
-        output.replace_range(start..end, replacement);
-    }
+    let output = splice_text(source, edits).map_err(|_| {
+        CodecError::malformed("overlapping or invalid Touched attribute edit in FCStd XML")
+    })?;
     Ok(Some(output))
 }
 
@@ -1054,21 +1077,19 @@ fn patch_document(
     properties: &[PropertyRecord],
     kept: &BTreeSet<String>,
 ) -> Result<PatchedProperties, CodecError> {
-    let mut ordered = properties
-        .iter()
-        .filter(|property| !kept.contains(&property.id))
-        .collect::<Vec<_>>();
-    ordered.sort_by_key(|property| property.xml.start());
     let mut patched = PatchedProperties {
-        xml: String::with_capacity(source.len()),
+        xml: String::new(),
         changed_inputs: HashSet::new(),
         edited: BTreeSet::new(),
         unwritten: BTreeSet::new(),
         omitted_text: Vec::new(),
     };
-    let mut cursor = 0usize;
-    for property in ordered {
-        let Some((start, end)) = retained_span(source, property, cursor) else {
+    let mut edits = Vec::new();
+    for property in properties
+        .iter()
+        .filter(|property| !kept.contains(&property.id))
+    {
+        let Some((start, end)) = retained_span(source, property) else {
             patched.unwritten.insert(property.id.clone());
             continue;
         };
@@ -1089,18 +1110,31 @@ fn patch_document(
                 patched.changed_inputs.insert(property.owner.clone());
             }
         }
-        patched.xml.push_str(&source[cursor..start]);
-        patched.xml.push_str(&serialized);
-        cursor = end;
+        edits.push((start..end, serialized));
     }
-    patched.xml.push_str(&source[cursor..]);
+    patched.xml = splice_text(source, edits)
+        .map_err(|_| CodecError::malformed("overlapping or invalid property edit in FCStd XML"))?;
     Ok(patched)
 }
 
-fn retained_span(source: &str, property: &PropertyRecord, cursor: usize) -> Option<(usize, usize)> {
+fn splice_text(
+    source: &str,
+    edits: impl IntoIterator<Item = (std::ops::Range<usize>, String)>,
+) -> Result<String, cadmpeg_core::bytes::SpliceError> {
+    let mut splices = edits
+        .into_iter()
+        .map(|(range, replacement)| cadmpeg_core::bytes::Splice {
+            range,
+            with: std::borrow::Cow::Owned(replacement.into_bytes()),
+        })
+        .collect::<Vec<_>>();
+    cadmpeg_core::bytes::splice_str(source, &mut splices)
+}
+
+fn retained_span(source: &str, property: &PropertyRecord) -> Option<(usize, usize)> {
     let start = usize::try_from(property.xml.start()).ok()?;
     let end = usize::try_from(property.xml.end()).ok()?;
-    (start >= cursor && source.get(start..end) == Some(property.xml.text())).then_some((start, end))
+    (source.get(start..end) == Some(property.xml.text())).then_some((start, end))
 }
 
 const DOCUMENT_XML: &str = "FreeCAD document XML tree";
@@ -1131,7 +1165,6 @@ fn serialize_property(
     if matches!(property.body, PropertyBody::Unreadable(_)) {
         return Ok((property.xml.text().to_owned(), false));
     }
-    let mut replacement = property.xml.text().to_owned();
 
     let source_ranges = parsed
         .root_element()
@@ -1164,18 +1197,18 @@ fn serialize_property(
                 property.id, value.order
             )));
         }
-        edits.push((start, end, serialized));
+        edits.push((start..end, serialized));
     }
-    edits.sort_by_key(|(start, _, _)| *start);
-    if edits.windows(2).any(|pair| pair[0].1 > pair[1].0) {
-        return Err(CodecError::NotImplemented(format!(
+    let replacement = splice_text(property.xml.text(), edits).map_err(|error| match error {
+        cadmpeg_core::bytes::SpliceError::Overlap => CodecError::NotImplemented(format!(
             "overlapping edits in nested FCStd property {}",
             property.id
-        )));
-    }
-    for (start, end, serialized) in edits.into_iter().rev() {
-        replacement.replace_range(start..end, &serialized);
-    }
+        )),
+        _ => CodecError::malformed(format_args!(
+            "invalid value edit range in FCStd property {}",
+            property.id
+        )),
+    })?;
     Ok((replacement, dropped))
 }
 

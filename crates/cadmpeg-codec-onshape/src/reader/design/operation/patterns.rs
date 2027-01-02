@@ -4,7 +4,7 @@
 use super::{
     axis_construction, bound, features, kinds, picks, selection, Angle, Construction, Context,
     Dimension, FeatureOperation, FiniteVector3, Length, PickTarget, Reading, Source, UnitVector3,
-    Value, FULL_TURN_TOLERANCE_RAD,
+    Value,
 };
 use crate::reader::selection::Entities;
 use crate::reader::topology::InputState;
@@ -35,8 +35,7 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
     } else {
         let angle = source.quantity("angle", Angle::new)?;
         let equal = source.required_flag("equalSpace")?;
-        let full_turn =
-            equal && (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD;
+        let full_turn = equal && features::is_full_turn(angle.get());
         let state = features::load(context.topology, source.ordinal, source.record)?;
         let axis = if full_turn {
             state.full_turn_axis(source.record, "axis")?
@@ -47,12 +46,13 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
         source.usage.ignore_false(&["skipInstances"]);
         let count = count(source, "instanceCount")?;
         if source.flag("isCentered")? {
-            return Err(super::Refusal::form(
+            return Err(super::Refusal::new(
+                super::Cause::CenteredPattern,
                 "centered pattern count and extent are unresolved",
             ));
         }
-        let count = Some(bound(context.owned(source, "Count"), count));
-        let angle = Some(bound(context.owned(source, "Angle"), angle));
+        let count = Some(bound(source.owned_parameter("Count"), count));
+        let angle = Some(bound(source.owned_parameter("Angle"), angle));
         let spacing = if equal {
             Spacing::Span { count, span: angle }
         } else {
@@ -222,8 +222,8 @@ pub(super) fn curve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<F
             path,
             run: PatternRun::new(
                 Spacing::Pitch {
-                    count: Some(bound(context.owned(source, "Count"), count)),
-                    pitch: Some(bound(context.owned(source, "Distance"), distance)),
+                    count: Some(bound(source.owned_parameter("Count"), count)),
+                    pitch: Some(bound(source.owned_parameter("Distance"), distance)),
                 },
                 Some(RunSides::One),
             ),
@@ -367,7 +367,8 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
         direction = direction.flipped(Dimension::Literal(true));
     }
     if source.flag(centered)? {
-        return Err(super::Refusal::form(
+        return Err(super::Refusal::new(
+            super::Cause::CenteredPattern,
             "centered pattern count and extent are unresolved",
         ));
     }
@@ -378,11 +379,11 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
         run: PatternRun::new(
             Spacing::Pitch {
                 count: Some(bound(
-                    context.owned(source, if second { "SecondCount" } else { "Count" }),
+                    source.owned_parameter(if second { "SecondCount" } else { "Count" }),
                     count,
                 )),
                 pitch: Some(bound(
-                    context.owned(source, if second { "SecondDistance" } else { "Distance" }),
+                    source.owned_parameter(if second { "SecondDistance" } else { "Distance" }),
                     pitch,
                 )),
             },

@@ -15,10 +15,8 @@
 //! dictionary, so a deltas body yields no bindings.
 
 use cadmpeg_core::collections::insert_consistent;
-use cadmpeg_ir::attributes::{AttributeTarget, AttributeValue, SourceAttribute};
-use cadmpeg_ir::ids::FaceId;
 use cadmpeg_parasolid::xt::attribute::{AttributeFacts, AttributeField, AttributeFieldValue};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use super::feature_source::FeatureSourceId;
 
@@ -161,50 +159,27 @@ pub(super) fn face_payloads(facts: &AttributeFacts) -> Vec<(u32, Vec<u32>)> {
         .collect()
 }
 
+/// Whether a `FACE_ID_2001` list of `values` words is longer than a native list: its first hop
+/// wraps the list of another face (§5).
+fn wraps_a_list(values: usize) -> bool {
+    values > *NATIVE_FACE_ID_WIDTHS.end()
+}
+
+/// The `FACE_ID_2001` lists by owner that wrap the list of another face.
+pub(super) fn wrapped_face_payloads(facts: &AttributeFacts) -> Vec<(u32, Vec<u32>)> {
+    family_values(facts, FACE_ID, FACE_FIELDS)
+        .filter_map(|(owner, values)| Some((owner, values?)))
+        .filter(|(_, values)| wraps_a_list(values.len()))
+        .map(|(owner, values)| (owner, values.to_vec()))
+        .collect()
+}
+
 pub(super) fn body_payloads(facts: &AttributeFacts) -> Vec<(u32, Vec<u32>)> {
     identity_payloads(facts, BODY_ID, BODY_FIELDS)
 }
 
 pub(super) fn face_keys(facts: &AttributeFacts) -> Vec<(u32, Vec<u32>)> {
     identity_payloads(facts, FACE_KEY, FACE_KEY_FIELDS)
-}
-
-/// The `FACE_ID_2001` lists of `faces` that are longer than a native list:
-/// the lists whose first hop wraps the list of another face (§5), in the
-/// order of `attributes`.
-pub(crate) fn wrapped_face_lists(
-    attributes: &[SourceAttribute],
-    faces: &std::collections::HashSet<&FaceId>,
-) -> Vec<NativeIdentity<FaceId>> {
-    attributes
-        .iter()
-        .filter(|attribute| {
-            attribute
-                .name
-                .strip_prefix(FACE_ID)
-                .is_some_and(|field| field.starts_with('.'))
-        })
-        .filter_map(|attribute| {
-            let AttributeTarget::Face(face) = &attribute.target.entity else {
-                return None;
-            };
-            if !faces.contains(face) {
-                return None;
-            }
-            let values = attribute
-                .values
-                .iter()
-                .map(|value| match value {
-                    Some(AttributeValue::Integer(value)) => u32::try_from(*value).ok(),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>()?;
-            (values.len() > *NATIVE_FACE_ID_WIDTHS.end()).then(|| NativeIdentity {
-                target: face.clone(),
-                values,
-            })
-        })
-        .collect()
 }
 
 pub(super) fn distinct_payloads(payloads: Vec<(u32, Vec<u32>)>) -> Vec<(u32, Vec<u32>)> {
@@ -230,26 +205,14 @@ pub(super) fn unique_payloads(payloads: Vec<(u32, Vec<u32>)>) -> Vec<(u32, Vec<u
     out
 }
 
-pub(super) fn body_modifiers(facts: &AttributeFacts) -> Vec<BodyModifier> {
-    let mut found = BTreeMap::<u32, Option<FeatureSourceId>>::new();
-    for (body_attr, values) in family_values(facts, LAST_BODY_MODIFIER, BODY_FIELDS) {
-        let stated = match values {
-            Some([value]) => FeatureSourceId::try_from(*value).ok(),
-            _ => None,
-        };
-        found
-            .entry(body_attr)
-            .and_modify(|held| *held = held.filter(|held| Some(*held) == stated))
-            .or_insert(stated);
-    }
-    found
-        .into_iter()
-        .filter_map(|(body_attr, feature_source_id)| {
-            Some(BodyModifier {
-                body_attr,
-                feature_source_id: feature_source_id?,
-                target: None,
-            })
+pub(super) fn body_modifiers(facts: &AttributeFacts) -> Vec<(u32, Option<FeatureSourceId>)> {
+    family_values(facts, LAST_BODY_MODIFIER, BODY_FIELDS)
+        .map(|(body_attr, values)| {
+            let stated = match values {
+                Some([value]) => FeatureSourceId::try_from(*value).ok(),
+                _ => None,
+            };
+            (body_attr, stated)
         })
         .collect()
 }

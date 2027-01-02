@@ -7,6 +7,8 @@
 //! body of the feature. Every other shape keeps its place, its name, and its
 //! family, and its kernel record stays retained.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cadmpeg_asm::brep::identity_rewrite::Qualifier;
@@ -183,18 +185,18 @@ pub(crate) fn project(
                 };
                 verified.push(entry);
             }
-            let swept: HashMap<u32, (usize, usize)> = part
+            let linkable: HashMap<u32, (usize, usize)> = part
                 .shapes
                 .iter()
                 .zip(&verified)
                 .enumerate()
-                .filter(|(_, (shape, _))| self::swept(shape).is_some())
+                .filter(|(_, (shape, _))| can_link(shape))
                 .filter_map(|(at, (shape, verified))| {
                     Some((shape.id, (at, *verified.as_ref()?.records.first()?)))
                 })
                 .collect();
             for (at, shape) in part.shapes.iter().enumerate() {
-                let source = shape.source.and_then(|source| swept.get(&source));
+                let source = shape.source.and_then(|source| linkable.get(&source));
                 if let Some(&(source, record)) = source {
                     verified[at] = verify(ctx, part, [at, source], (record, records), &result)?;
                 }
@@ -266,6 +268,10 @@ fn confirm_whole_part(
         *first = None;
     }
     Ok(())
+}
+
+fn can_link(shape: &FeatureObject) -> bool {
+    swept(shape).is_some() || matches!(shape.shape, Shape::Loft { removes: Some(_) })
 }
 
 fn swept(shape: &FeatureObject) -> Option<&Swept> {
@@ -505,10 +511,11 @@ fn state(
     if part.shapes.is_empty() {
         return Ok(());
     }
-    ctx.charge_entities(
-        u64_from_index(2 * part.shapes.len() + 1),
-        "IronCAD part features",
-    )?;
+    let feature_entities = u64_from_index(part.shapes.len())
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(1))
+        .ok_or_else(|| CodecError::Malformed("IronCAD feature entity count overflows".into()))?;
+    ctx.charge_entities(feature_entities, "IronCAD part features")?;
     let whole = part.shapes.len() == 1;
     let mut members = Vec::new();
     for (at, (shape, verified)) in part.shapes.iter().zip(verified).enumerate() {
@@ -524,7 +531,8 @@ fn state(
                 );
                 let operation = match swept(&part.shapes[verified.source]) {
                     Some(swept) => {
-                        let sketch = sketch(ctx, ir, part, shape, swept, verified.placement)?;
+                        let sketch =
+                            sketch(ctx, ir, part, shape, swept, verified.placement, losses)?;
                         members.push(Member::Feature(sketch_owner(part, shape)));
                         let boolean = match (swept.removes, at) {
                             (true, _) => Boolean::Apply {
@@ -551,7 +559,7 @@ fn state(
                         native_options: NativeOptions::new(),
                         source_settings: NativeOptions::new(),
                     },
-                    None => native_operation(&shape.shape)?,
+                    None => native_operation(&part.shapes[verified.source].shape)?,
                 };
                 let first_record = &records[verified.records[0]];
                 let repeats = verified.source != at;
@@ -735,6 +743,7 @@ fn native_operation(shape: &Shape) -> Result<FeatureOperation, CodecError> {
                 None => FeatureOperation::Native {
                     kind: name("edge_treatment")?,
                     marker: None,
+                    geometry: None,
                     native_options,
                     source_settings: NativeOptions::new(),
                 },
@@ -781,6 +790,7 @@ fn sketch(
     shape: &FeatureObject,
     swept: &Swept,
     placement: Transform,
+    losses: &mut Vec<LossNote>,
 ) -> Result<SketchId, CodecError> {
     let owner = sketch_owner(part, shape);
     let id = SketchId::compose(
@@ -814,6 +824,12 @@ fn sketch(
     let mut entities = Vec::new();
     for curve in &swept.profile.curves {
         match curve {
+            Curve::Circle { radius, .. } if PositiveLength::new(*radius).is_none() => {
+                losses.push(IronCadLossCode::SketchCurveDegenerate.note(format!(
+                    "a circle of the profile of shape {} has no positive radius and is not stated",
+                    shape.id
+                )));
+            }
             Curve::Circle {
                 center,
                 radius,

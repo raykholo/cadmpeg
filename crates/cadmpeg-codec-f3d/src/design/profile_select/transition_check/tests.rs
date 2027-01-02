@@ -1,28 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{compare, shows_part_of, Checked, Stored};
+use super::{compare, lies_on, shows_part_of, Checked, Stored, StoredRegion};
 use crate::design::geometry::ProfileGeometryWork;
 use crate::design::profile_select::{ExtrudeProfileResolution, ScopedExtrudeProfileResolution};
 use crate::design::profiles::{PlanarProfileRef, SketchProfileBoundaryUse, SketchProfileRegion};
+use crate::design::scope_histories::ScopeHistories;
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::scalar::DirectedParameterRange;
 use cadmpeg_ir::scalar::Length;
-use std::collections::HashMap;
 
 const LINEAR_TOLERANCE: f64 = 1.0e-7;
 const ANGULAR_TOLERANCE: f64 = 1.0e-9;
 
-const CIRCLES: [((f64, f64), f64); 6] = [
+const CIRCLES: [((f64, f64), f64); 9] = [
     ((0.0, 3.5), 1.0),
     ((20.0, 0.0), 2.0),
     ((30.0, 0.0), 2.0),
     ((0.0, 0.0), 5.0),
     ((0.0, 3.5), 1.2),
     ((0.0, 3.5), 0.5),
+    ((0.0, -2.0), 1.0),
+    ((1.0, -2.0), 1.0),
+    ((0.25, -2.0), 2.0),
 ];
 const LOOPS: usize = 4;
 
@@ -62,9 +67,13 @@ fn stored(outline: &[usize], named: &[usize], closed: &[usize], complete: bool) 
             .iter()
             .map(|index| [circle(*index)].into_iter().collect())
             .collect(),
+        first_exteriors: Vec::new(),
         picked_holes: Vec::new(),
         hole_lost: Vec::new(),
         sides: FastMap::default(),
+        hole_sides: FastMap::default(),
+        exterior_sides: FastMap::default(),
+        bare_holes: FastMap::default(),
         closed: closed.iter().copied().map(disc).collect(),
         assumed: Vec::new(),
         complete,
@@ -109,7 +118,7 @@ fn with_circles<T>(
         native_ref: None,
     };
     let work = ProfileGeometryWork::new();
-    let scope_histories = HashMap::new();
+    let scope_histories = ScopeHistories::default();
     crate::test_support::with_decode_context(|ctx| {
         let resolution = ExtrudeProfileResolution {
             entities: &entities,
@@ -263,6 +272,42 @@ fn an_unlisted_region_with_its_own_boundary_is_no_lost_hole() {
     assert_eq!(profile, regions(vec![region(3, &[4]), disc(4)]));
 }
 
+/// The part of circle 7 outside circle 6 lies in circle 8.
+#[test]
+fn a_region_that_touches_a_stored_hole_from_outside_can_lie_in_another_part_of_it() {
+    let arc = |index, end: f64, reversed| SketchProfileBoundaryUse {
+        entity: circle(index),
+        parameter_range: DirectedParameterRange::new([-end, end]).unwrap(),
+        reversed,
+    };
+    let third = std::f64::consts::FRAC_PI_3;
+    let crescent = SketchProfileRegion::trimmed(
+        vec![arc(7, 2.0 * third, false), arc(6, third, true)],
+        Vec::new(),
+    )
+    .unwrap();
+    let regions = |regions| PlanarProfileRef::sketch_regions(sketch_id(), regions).unwrap();
+    let both = || regions(vec![region(3, &[8]), crescent.clone()]);
+    for (holes, expected) in [
+        (&[6][..], both()),
+        (&[6, 8], regions(vec![region(3, &[8])])),
+    ] {
+        let rings = Stored {
+            absent: true,
+            holes: holes.iter().copied().map(circle).collect(),
+            hole_sides: holes
+                .iter()
+                .map(|index| (circle(*index), [false, true]))
+                .collect(),
+            ..stored(&[3], &[3], &[], false)
+        };
+        let Checked::Assumed(profile) = check(&both(), rings) else {
+            panic!("an assumption: {holes:?}");
+        };
+        assert_eq!(profile, expected);
+    }
+}
+
 #[test]
 fn a_ring_with_a_reversed_curve_is_measured_along_the_ring() {
     let half = |reversed: bool| {
@@ -409,6 +454,46 @@ fn a_hole_that_is_picked_too_is_a_region_of_the_profile() {
 }
 
 #[test]
+fn a_region_that_fills_a_stored_hole_needs_a_ring_that_picks_it() {
+    const WITH_AREA_OUTSIDE: Option<bool> = Some(true);
+    const WITH_AREA_INSIDE: Option<bool> = Some(false);
+    let entry = |index: usize, reversed| (index, vec![circle(index)], reversed);
+    let shown = PlanarProfileRef::sketch_regions(sketch_id(), vec![disc(0)]).unwrap();
+    for (further, picked) in [
+        (Vec::new(), false),
+        (
+            vec![entry(3, Some(false)), entry(0, WITH_AREA_OUTSIDE)],
+            false,
+        ),
+        (
+            vec![entry(3, Some(false)), entry(0, WITH_AREA_INSIDE)],
+            true,
+        ),
+        (vec![entry(0, WITH_AREA_INSIDE)], true),
+    ] {
+        let case = format!("{further:?}");
+        let mut rings = Stored {
+            closed: vec![region(3, &[4])],
+            absent: true,
+            ..Stored::default()
+        };
+        let mut own = StoredRegion {
+            exteriors: Vec::new(),
+            holes: Vec::new(),
+        };
+        rings.take_loop(Some(&mut own), true, [entry(3, Some(false))]);
+        rings.take_loop(Some(&mut own), false, [entry(0, WITH_AREA_OUTSIDE)]);
+        if !further.is_empty() {
+            rings.take_loop(None, true, further);
+        }
+        rings.take_holes(&[own]);
+        let checked = check(&shown, rings);
+        assert_eq!(matches!(checked, Checked::Assumed(_)), picked, "{case}");
+        assert_eq!(matches!(checked, Checked::Refused), !picked, "{case}");
+    }
+}
+
+#[test]
 fn a_shown_part_lies_in_the_area_and_beside_its_outline() {
     let ring = || region(3, &[0]);
     for (shown, area, is_part) in [
@@ -459,4 +544,140 @@ fn inner_point_keeps_clearance_from_slanted_notch() {
         min_dist > 0.5,
         "expected interior clearance > 0.5, got {min_dist} at {point:?}"
     );
+}
+
+#[test]
+fn containment_is_exact_for_a_thin_ring_beside_a_full_arc() {
+    let mut sketch = crate::design::test_support::empty_sketch(sketch_id());
+    let mk_circle = |name: &str, radius: f64| {
+        SketchEntity::new(
+            SketchEntityId::mint(format!("synthetic:test:circle#{name}")).unwrap(),
+            sketch.id.clone(),
+            SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(radius).unwrap()).unwrap(),
+        )
+    };
+    let entities = vec![mk_circle("inner", 1.0), mk_circle("outer", 1.002)];
+    sketch.profiles = entities
+        .iter()
+        .map(|entity| {
+            vec![SketchEntityUse {
+                entity: entity.id().clone(),
+                reversed: false,
+            }]
+        })
+        .collect();
+    let ring = SketchProfileRegion::loops(1, vec![0]).unwrap();
+    let point = Point2::new(1.001, 0.0);
+    let inside = crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        super::contains(&ring, point, &sketch, resolution).unwrap()
+    });
+    assert_eq!(inside, Some(true), "midpoint of 0.2% ring must be inside");
+    let shifted = Point2::new(0.997, 0.0);
+    let inside_shifted = crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        super::contains(&ring, shifted, &sketch, resolution).unwrap()
+    });
+    assert_eq!(
+        inside_shifted,
+        Some(false),
+        "point inside the inner circle must be outside the ring"
+    );
+    let angle = std::f64::consts::TAU / 64.0;
+    let chord_mid = Point2::new(0.996 * angle.cos(), 0.996 * angle.sin());
+    let inside_chord = crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        super::contains(&ring, chord_mid, &sketch, resolution).unwrap()
+    });
+    assert_eq!(
+        inside_chord,
+        Some(false),
+        "point inside the outer circle chord gap must not be judged outside the inner disc incorrectly"
+    );
+    let outer_ring_mid = Point2::new(1.0005 * angle.cos(), 1.0005 * angle.sin());
+    let inside_outer_mid = crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        super::contains(&ring, outer_ring_mid, &sketch, resolution).unwrap()
+    });
+    assert_eq!(
+        inside_outer_mid,
+        Some(true),
+        "point between outer circle and its 32-chord approximation must still be inside the ring"
+    );
+}
+
+/// The second spline runs against the first one and the third one beside it.
+#[test]
+fn a_spline_lies_on_another_one_that_runs_along_it() {
+    let spline = |index: usize, poles: [(f64, f64); 3]| {
+        let curve = PcurveNurbs::from_lanes(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            poles.map(|(u, v)| Point2::new(u, v)).to_vec(),
+            None::<Vec<f64>>,
+            false,
+        )
+        .unwrap();
+        let geometry = SketchGeometry::Curve(PlanarCurve::Nurbs(curve));
+        SketchEntity::new(circle(index), sketch_id(), geometry)
+    };
+    let entities = [
+        spline(0, [(0.0, 0.0), (1.0, 2.0), (2.0, 0.0)]),
+        spline(1, [(2.0, 0.0), (1.0, 2.0), (0.0, 0.0)]),
+        spline(2, [(0.0, 0.0), (1.0, 2.1), (2.0, 0.0)]),
+    ];
+    let work = ProfileGeometryWork::new();
+    crate::test_support::with_decode_context(|ctx| {
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: LINEAR_TOLERANCE,
+            angular_tolerance: ANGULAR_TOLERANCE,
+            profile_work: &work,
+            ctx,
+        };
+        let lies = |curve: usize, other: usize| {
+            lies_on(&circle(curve), [circle(other)].iter(), resolution)
+        };
+        assert!(lies(0, 1));
+        assert!(lies(1, 0));
+        assert!(!lies(0, 2));
+    });
 }

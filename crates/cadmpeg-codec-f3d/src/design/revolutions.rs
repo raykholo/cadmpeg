@@ -16,6 +16,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::UnitVector3;
 use cadmpeg_ir::topology::Face;
 
+use crate::design::face_resolve::{group_faces, FaceGroupMembers};
 use crate::design::feature_project::revolve::{
     face_axis, leans_against, record_axis, runs_against, AxisSources,
 };
@@ -24,6 +25,7 @@ use crate::design::profile_select::SketchProfileResolution;
 use crate::design::scope_members::{Operands, ScopeGroups};
 use cadmpeg_f3d_native::history_records::same_axis_line;
 use cadmpeg_f3d_native::ids::native_stream;
+use cadmpeg_f3d_native::records::feature::extrude::profile_places::DesignProfilePlaces;
 use cadmpeg_f3d_native::records::feature::path_features::DesignRevolveConstruction;
 use cadmpeg_f3d_native::records::feature::scope::{DesignParameterScope, DesignScopePayload};
 use cadmpeg_f3d_native::records::feature::swept_selection::DesignAxisSense;
@@ -44,6 +46,12 @@ pub(crate) struct Revolution<'a> {
     pub(crate) axis: Option<AxisValue>,
     pub(crate) axis_sense: Option<DesignAxisSense>,
     pub(crate) face_against: Option<bool>,
+    /// The history state and the faces that the readable members of a face
+    /// profile select. They show a side of the axis also where the profile is
+    /// not stated.
+    pub(crate) side_faces: Option<(i64, Vec<i64>)>,
+    /// Whether an operand group selects in another component.
+    pub(crate) elsewhere: bool,
 }
 
 pub(crate) struct Sources<'a> {
@@ -51,6 +59,8 @@ pub(crate) struct Sources<'a> {
     pub(crate) faces: &'a [DesignFaceOperand],
     pub(crate) axes: AxisSources<'a>,
     pub(crate) body: (&'a [Face], &'a [Surface]),
+    /// The groups that select in another component.
+    pub(crate) places: &'a [(String, DesignProfilePlaces)],
 }
 
 pub(crate) fn read<'a>(
@@ -68,6 +78,10 @@ pub(crate) fn read<'a>(
                 held.filter(|group| group.role() == role),
             )
         };
+        let elsewhere = groups
+            .of_scope(scope)
+            .iter()
+            .any(|group| sources.places.iter().any(|(id, _)| *id == group.id));
         Some(Revolution {
             scope,
             stored,
@@ -78,6 +92,8 @@ pub(crate) fn read<'a>(
             axis: sole(DesignOperandRole::ROLE_0X21).and_then(|group| axis(scope, group, sources)),
             axis_sense: None,
             face_against: None,
+            side_faces: None,
+            elsewhere,
         })
     };
     scopes.iter().filter_map(read).collect()
@@ -118,16 +134,16 @@ pub(crate) fn state_stored_lines(
         return;
     }
     let datums = EntityScopes::new(scopes);
+    let groups = ScopeGroups::of(groups);
     for revolution in revolutions {
         if revolution.axis.is_some() {
             continue;
         }
         let scope = revolution.scope;
-        let mut held = groups.iter().filter(|group| {
-            native_stream(&group.id) == native_stream(&scope.id)
-                && group.scope_record_index == scope.record_index
-                && group.role() == DesignOperandRole::ROLE_0X21
-        });
+        let mut held = groups
+            .of_scope(scope)
+            .iter()
+            .filter(|group| group.role() == DesignOperandRole::ROLE_0X21);
         let (Some(group), None) = (held.next(), held.next()) else {
             continue;
         };
@@ -188,12 +204,13 @@ pub(crate) fn bind_face_profiles(
         let Some(group) = groups.iter().find(|group| group.id == revolution.group) else {
             continue;
         };
-        revolution.profile =
-            crate::design::face_resolve::group_faces(revolution.scope, group, &faces)
-                .and_then(|(state, slots)| {
-                    PlanarProfileRef::historical_faces(state, slots, vec![group.id.clone()]).ok()
-                })
-                .map(ProfileRef::Planar);
+        let slots = |members| group_faces(revolution.scope, group, &faces, members);
+        revolution.side_faces = slots(FaceGroupMembers::Readable);
+        revolution.profile = slots(FaceGroupMembers::Resolved)
+            .and_then(|(state, slots)| {
+                PlanarProfileRef::historical_faces(state, slots, vec![group.id.clone()]).ok()
+            })
+            .map(ProfileRef::Planar);
     }
 }
 

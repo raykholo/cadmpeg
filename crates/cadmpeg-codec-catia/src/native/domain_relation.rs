@@ -2,6 +2,7 @@
 //! Source-local scalar parameter relations retained before operand resolution.
 
 use cadmpeg_core::decode::u64_from_index;
+use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +28,7 @@ pub(crate) struct CatiaConsolidatedDomainRelation {
     #[serde(skip_serializing_if = "Option::is_none")]
     adjacent_uses: Option<[Class25UseFrame; 2]>,
     #[serde(flatten)]
-    definition: CatiaConsolidatedEdgeDefinition,
+    pub(super) definition: CatiaConsolidatedEdgeDefinition,
 }
 
 #[derive(Deserialize)]
@@ -106,11 +107,8 @@ fn class25_use_values(frame: &ConsolidatedRawFrame<u64>, terminal: u8) -> Option
 }
 
 fn class25_frame_end(start: u64, frame: &ConsolidatedRawFrame<u64>) -> Option<u64> {
-    let payload_len = u8::try_from(frame.payload.len()).ok()?;
-    start
-        .checked_add(4)?
-        .checked_add(u64_from_index(frame.token_len()))?
-        .checked_add(u64::from(payload_len))
+    u8::try_from(frame.payload.len()).ok()?;
+    start.checked_add(frame.byte_len()?)
 }
 
 fn valid_class25_use_pair(
@@ -180,6 +178,7 @@ fn class25_adjacent_uses(
 }
 
 pub(super) fn derive(
+    ctx: &DecodeContext<'_>,
     bytes: &[u8],
     records: &[ConsolidatedRecord],
 ) -> Result<Vec<CatiaConsolidatedDomainRelation>, CodecError> {
@@ -214,12 +213,13 @@ pub(super) fn derive(
             None => None,
         };
         let relation = CatiaConsolidatedDomainRelation {
-            id: format!("catia:consolidated:domain-relation#{:00}", relations.len()),
+            id: super::consolidated_id("domain-relation", u64_from_index(record.byte_offset())),
             source_index: u64_from_index(record.source_index()),
             source_offset: u64_from_index(record.source_range().start),
             adjacent_uses,
             definition,
         };
+        ctx.charge_entities(1, "admit CATIA consolidated record")?;
         relations.push(relation);
     }
     Ok(relations)

@@ -7,13 +7,13 @@ use crate::design::decode::operands::body_recipes::body_recipe_prologue_end;
 use crate::design::decode::operands::body_recipes::parse_body_recipe_operand;
 use crate::design::decode::operands::body_recipes::unique_body_recipe;
 use crate::test_support::indexed_header;
-use crate::test_support::lp_ascii;
 use crate::test_support::lp_utf16;
 use cadmpeg_f3d_native::records::decal::DesignRecordHeader;
 use cadmpeg_f3d_native::records::recipes::ConstructionRecipe;
 use cadmpeg_f3d_native::records::recipes::ConstructionRecipeKind;
 use cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandGroup;
 use cadmpeg_f3d_native::records::topology::extrude_selection::DesignOperandRole;
+use cadmpeg_test_support::bytes::push_lp;
 
 #[test]
 fn class_367_body_recipe_operand_decodes_scale_member_frame() {
@@ -216,7 +216,7 @@ fn a_recipe_with_a_further_item_closes_at_its_end_without_a_successor_record() {
     for word in [1_u32, 3, 1, 1] {
         bytes.extend_from_slice(&word.to_le_bytes());
     }
-    lp_ascii(&mut bytes, "1592");
+    push_lp(&mut bytes, "1592");
     let item = [1_u32, 0, 0, 1, 9000, 0];
     for word in [11, 0, 0, 1].into_iter().chain(item).chain([16]) {
         bytes.extend_from_slice(&word.to_le_bytes());
@@ -315,4 +315,83 @@ fn legacy_cut_body_recipe_closes_at_its_profile_group() {
     assert!(read(&bytes, 104).is_none());
     bytes[serialization_at] = 1;
     assert!(read(&bytes, 103).is_none());
+}
+
+#[test]
+fn an_operand_keeps_the_links_before_the_last_entry_of_its_recipe() {
+    use crate::design::decode::operands::body_recipes::{
+        parse_body_recipe_operand_frame_with_index, BodyRecipeFrame,
+    };
+    use cadmpeg_f3d_native::records::topology::body_recipe::{
+        DesignBodyLink, DesignBodyRecipeOperand, DesignOperandOwner,
+    };
+
+    let mut bytes = Vec::new();
+    indexed_header(&mut bytes, *b"367", 100);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    crate::test_support::push_marked_reference(&mut bytes, 103);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    lp_utf16(&mut bytes, "11111111-1111-1111-1111-111111111111");
+    lp_utf16(&mut bytes, "22222222-2222-2222-2222-222222222222");
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    indexed_header(&mut bytes, *b"264", 100);
+    indexed_header(&mut bytes, *b"404", 101);
+    indexed_header(&mut bytes, *b"416", 102);
+    indexed_header(&mut bytes, *b"424", 103);
+    bytes.extend_from_slice(&[0; 10]);
+    for word in [1u32, 3, 1, 2] {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    for (identity, key) in [("1001", 7u32), ("1002", 8)] {
+        push_lp(&mut bytes, identity);
+        for word in [key, 0, 0] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    let recipe_at = bytes.len();
+    bytes.extend_from_slice(b"body_recipe_data");
+    bytes.extend_from_slice(&[0; 8]);
+    indexed_header(&mut bytes, *b"280", 104);
+
+    let record = DesignRecordHeader {
+        id: "f3d:Design/BulkStream.dat:record#100".into(),
+        byte_offset: 0,
+        class_tag: "367".to_owned().try_into().unwrap(),
+        record_index: 100,
+    };
+    let recipe = ConstructionRecipe {
+        id: format!("f3d:Design/BulkStream.dat:construction-recipe#{recipe_at}"),
+        byte_offset: u64_from_index(recipe_at),
+        kind: ConstructionRecipeKind::Body,
+        design: None,
+        recipe_index: 0,
+        record_index: None,
+    };
+    let operand = parse_body_recipe_operand_frame_with_index(
+        &bytes,
+        &crate::design::test_support::indexed_record_offsets_for_test(&bytes),
+        90,
+        DesignOperandOwner::Group {
+            group_record_index: 98,
+            group_member_ordinal: 0,
+        },
+        &record,
+        &recipe,
+        BodyRecipeFrame::Standard,
+    )
+    .unwrap();
+    assert_eq!(
+        operand.earlier_links,
+        [DesignBodyLink {
+            design_id: "1001".into(),
+            design_reference: 7,
+        }]
+    );
+    let wire = json::to_value(&operand).unwrap();
+    let reloaded: DesignBodyRecipeOperand = json::from_value(wire).unwrap();
+    assert_eq!(reloaded, operand);
 }

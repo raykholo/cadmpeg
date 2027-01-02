@@ -57,6 +57,16 @@ impl Color {
         }
     }
 
+    /// The color with alpha `a`. When only `a` is outside the unit interval, the
+    /// opaque color and `true`: a wrong alpha does not cost the red, green and
+    /// blue.
+    pub fn with_alpha_or_opaque(r: f64, g: f64, b: f64, a: f64) -> Option<(Self, bool)> {
+        match Self::new(r, g, b, a) {
+            Some(color) => Some((color, false)),
+            None => Self::new(r, g, b, 1.0).map(|color| (color, true)),
+        }
+    }
+
     /// Construct RGBA from admitted binary32 unit fractions.
     #[must_use]
     pub fn from_unit_binary32(components: [UnitBinary32; 4]) -> Self {
@@ -1175,15 +1185,6 @@ impl LoopRing {
         }
     }
 
-    /// Append a distinct coedge in traversal order.
-    pub fn try_push(&mut self, coedge: CoedgeId) -> Result<(), LoopRingError> {
-        if self.coedges.contains(&coedge) {
-            return Err(LoopRingError("loop ring coedges must be distinct"));
-        }
-        self.coedges.push(coedge);
-        Ok(())
-    }
-
     /// Build a ring, validating distinct coedges and vertex-use anchors.
     pub fn new(
         coedges: Vec<CoedgeId>,
@@ -1266,13 +1267,7 @@ impl Loop {
 
     /// Iterates over every vertex referenced directly by this boundary.
     pub fn vertices(&self) -> impl Iterator<Item = &VertexId> {
-        let (singular, anchored) = match &self.boundary {
-            LoopBoundary::Vertex { vertex, .. } => (Some(vertex), &[][..]),
-            LoopBoundary::Ring(ring) => (None, ring.vertex_uses()),
-        };
-        singular
-            .into_iter()
-            .chain(anchored.iter().map(|use_| &use_.vertex))
+        self.vertex_occurrences().map(|(vertex, _, _)| vertex)
     }
 
     /// Next coedge in this ring after `id`.
@@ -1297,22 +1292,17 @@ impl Loop {
         if self.id != coedge.owner_loop {
             return None;
         }
-        Some((
-            self.next_coedge(&coedge.id)?.clone(),
-            self.previous_coedge(&coedge.id)?.clone(),
-        ))
+        let ring = self.coedges();
+        let index = ring.iter().position(|item| item == &coedge.id)?;
+        let next = ring.get((index + 1) % ring.len())?.clone();
+        let previous = ring.get((index + ring.len() - 1) % ring.len())?.clone();
+        Some((next, previous))
     }
 
     /// Iterates over every parameter-space image attached to a boundary vertex.
     pub fn vertex_pcurves(&self) -> impl Iterator<Item = &PcurveUse> {
-        let (singular, anchored) = match &self.boundary {
-            LoopBoundary::Vertex { pcurves, .. } => (Some(pcurves.as_slice()), &[][..]),
-            LoopBoundary::Ring(ring) => (None, ring.vertex_uses()),
-        };
-        singular
-            .into_iter()
-            .flatten()
-            .chain(anchored.iter().flat_map(|use_| use_.pcurves.iter()))
+        self.vertex_occurrences()
+            .flat_map(|(_, _, pcurves)| pcurves.iter())
     }
 
     /// Removes each parameter-space image of a boundary vertex that `keep`
@@ -1411,14 +1401,6 @@ pub struct Coedge {
 
 entity_schema!(Coedge, Coedge);
 
-/// Next and previous coedge ids from the owning loop ring.
-#[must_use]
-pub fn coedge_ring_neighbors(loops: &[Loop], coedge: &Coedge) -> Option<(CoedgeId, CoedgeId)> {
-    loops
-        .iter()
-        .find_map(|loop_| loop_.ring_neighbors_of(coedge))
-}
-
 /// A coedge-local curve and its loop-traversal interval.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, cadmpeg_derive::StructuralOrd)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -1498,21 +1480,23 @@ impl EdgeCarrier {
         curve: Option<CurveId>,
         param_range: Option<[f64; 2]>,
     ) -> Result<Self, &'static str> {
-        match (curve, param_range) {
-            (None, None) => Ok(Self::Free),
-            (Some(curve), None) => Ok(Self::Curve(curve)),
-            (Some(curve), Some(range)) => ParameterInterval::new(range)
-                .map(|interval| Self::Bounded(curve, interval))
-                .map_err(|_| "edge param_range must be finite and ordered"),
-            (None, Some([start, end])) => {
-                let start = crate::scalar::FiniteReal::new(start);
-                let end = crate::scalar::FiniteReal::new(end);
-                match (start, end) {
-                    (Some(start), Some(end)) => Ok(Self::Endpoints([start, end])),
-                    _ => Err("edge param_range endpoints must be finite"),
-                }
+        let range = match param_range {
+            Some([start, end]) => {
+                let (Some(start), Some(end)) = (
+                    crate::scalar::FiniteReal::new(start),
+                    crate::scalar::FiniteReal::new(end),
+                ) else {
+                    return Err(if curve.is_some() {
+                        "edge param_range must be finite and ordered"
+                    } else {
+                        "edge param_range endpoints must be finite"
+                    });
+                };
+                Some([start, end])
             }
-        }
+            None => None,
+        };
+        Self::from_finite_parts(curve, range)
     }
 
     /// Return the carrier curve, when the carrier states one.
@@ -1621,11 +1605,8 @@ impl EdgeEnds {
 
     /// The first and the last vertex of a use of the edge in `sense`.
     #[must_use]
-    pub const fn along(&self, sense: Sense) -> (&VertexId, &VertexId) {
-        match sense {
-            Sense::Forward => (&self.start, &self.end),
-            Sense::Reversed => (&self.end, &self.start),
-        }
+    pub fn along(&self, sense: Sense) -> (&VertexId, &VertexId) {
+        sense.along([&self.start, &self.end]).into()
     }
 }
 
@@ -1812,6 +1793,18 @@ impl Pcurve {
             .or_else(|| self.parameter_range().map(FiniteVector::get))
     }
 
+    /// [`Self::stated_range_of`] in the direction of a coedge in `sense`.
+    pub fn directed_range_of(
+        &self,
+        use_: &PcurveUse,
+        sense: Sense,
+    ) -> Option<crate::scalar::DirectedParameterRange> {
+        use_.parameter_range.or_else(|| {
+            let range = self.parameter_range()?.get();
+            crate::scalar::DirectedParameterRange::new(sense.along(range)).ok()
+        })
+    }
+
     /// [`Self::stated_range_of`], else the domain of a spline.
     pub fn range_of(&self, use_: &crate::topology::PcurveUse) -> Option<[f64; 2]> {
         self.stated_range_of(use_).or_else(|| match &self.geometry {
@@ -1955,6 +1948,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_wrong_alpha_keeps_the_color_as_opaque() {
+        use super::Color;
+
+        assert_eq!(
+            Color::with_alpha_or_opaque(0.1, 0.2, 0.3, 0.5),
+            Color::new(0.1, 0.2, 0.3, 0.5).map(|color| (color, false))
+        );
+        for alpha in [1.2, -0.1, f64::NAN] {
+            assert_eq!(
+                Color::with_alpha_or_opaque(0.1, 0.2, 0.3, alpha),
+                Color::new(0.1, 0.2, 0.3, 1.0).map(|color| (color, true))
+            );
+        }
+        assert_eq!(Color::with_alpha_or_opaque(1.2, 0.2, 0.3, 0.5), None);
+    }
+
+    #[test]
     fn color_rejects_invalid_components_on_construction_and_wire() {
         for invalid in [-1.0, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for index in 0..4 {
@@ -1978,23 +1988,10 @@ mod tests {
     }
 
     use super::{
-        coedge_ring_neighbors, AnchoredVertexUse, BodyId, Coedge, CoedgeUseCurve, FaceLoops, Loop,
-        LoopBoundary, LoopBoundaryRole, LoopId, LoopRing, Region, RegionId, RegionUnstated,
-        ShellId, Unstated,
+        AnchoredVertexUse, BodyId, Coedge, CoedgeUseCurve, FaceLoops, Loop, LoopBoundary,
+        LoopBoundaryRole, LoopId, LoopRing, Region, RegionId, RegionUnstated, ShellId, Unstated,
     };
     use crate::scalar::DirectedParameterRange;
-
-    #[test]
-    fn incremental_loop_ring_keeps_order_and_rejects_duplicates() {
-        let first = super::CoedgeId::mint("test:model:coedge#0").unwrap();
-        let second = super::CoedgeId::mint("test:model:coedge#1").unwrap();
-        let mut ring = LoopRing::single(first.clone());
-        ring.try_push(second.clone()).unwrap();
-        assert_eq!(ring.coedges(), &[first.clone(), second]);
-        let before = ring.clone();
-        assert!(ring.try_push(first).is_err());
-        assert_eq!(ring, before);
-    }
 
     #[test]
     fn loop_ring_membership_checks_complete_text_and_keeps_source_order() {
@@ -2108,7 +2105,7 @@ mod tests {
             ),
         };
         assert_eq!(
-            coedge_ring_neighbors(std::slice::from_ref(&loop_), &coedge),
+            loop_.ring_neighbors_of(&coedge),
             Some((coedge.id.clone(), coedge.id.clone()))
         );
         let encoded = json::to_value(&coedge).unwrap();
@@ -2143,10 +2140,15 @@ mod tests {
         assert!(error.contains("next"), "{error}");
         assert_eq!(&json::from_value::<Coedge>(wire).unwrap(), coedge);
 
-        let before = coedge_ring_neighbors(&geometry.loops, coedge).expect("a ring neighbor pair");
+        let neighbors = |loops: &[Loop], coedge: &Coedge| {
+            loops
+                .iter()
+                .find_map(|loop_| loop_.ring_neighbors_of(coedge))
+        };
+        let before = neighbors(&geometry.loops, coedge).expect("a ring neighbor pair");
         let round_tripped: crate::brep::Topology =
             json::from_value(json::to_value(&geometry).unwrap()).unwrap();
-        let after = coedge_ring_neighbors(&round_tripped.loops, &round_tripped.coedges[0])
+        let after = neighbors(&round_tripped.loops, &round_tripped.coedges[0])
             .expect("a ring neighbor pair");
         assert_eq!(before, after);
     }

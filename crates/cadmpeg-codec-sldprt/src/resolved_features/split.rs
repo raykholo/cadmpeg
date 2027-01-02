@@ -1,19 +1,21 @@
 //! Native Split surface-reference prefixes.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::report::loss::LossNote;
 
 use super::scalars::FeatureObjects;
 use crate::carchive::rules::feature::opens_with_tail_marker;
 use crate::declaration::declaration_at;
-use crate::framed_string::text_range;
 use crate::layout::feature_object_block_tail as block_tail;
 use crate::layout::split_first_surface_identity_short as identity;
 use crate::layout::split_surface_prefix as prefix;
 use crate::layout::split_surface_wide_prefix as wide;
 use crate::loss::SldprtLossCode;
 use crate::records::{FeatureHistory, FeatureInputLane};
-use crate::word::{class_tag_at, CLASS_TAG_BIT, LONG_CLASS_TAG_BIT, LONG_TAG_WORD};
+use crate::word::{class_tag_at, tag_at, TagWord};
+use cadmpeg_core::mfc_string::text_range;
 
 #[derive(Debug, PartialEq, Eq)]
 struct SurfacePrefix<'a> {
@@ -42,22 +44,11 @@ impl<'a> From<SurfacePrefix<'a>> for PrefixValues<'a> {
     }
 }
 
-fn reference_tag(bytes: &[u8], at: usize, token: u16) -> Option<(u32, usize, bool)> {
-    let short_end = at.checked_add(std::mem::size_of::<u16>())?;
-    if token == LONG_TAG_WORD {
-        let value = View::u32_le_at(bytes, short_end)?;
-        let end = short_end.checked_add(std::mem::size_of::<u32>())?;
-        Some((value, end, value & LONG_CLASS_TAG_BIT != 0))
-    } else {
-        Some((u32::from(token), short_end, token & CLASS_TAG_BIT != 0))
-    }
-}
-
 fn class_body(bytes: &[u8], reference: usize, token: u16, class: &str) -> Option<usize> {
     if token == u16::MAX {
         declaration_at(bytes, reference)
             .filter(|declaration| declaration.name == class)
-            .map(|declaration| declaration.body())
+            .and_then(|declaration| declaration.body())
     } else {
         class_tag_at(bytes, reference).map(|(_, end)| end)
     }
@@ -70,10 +61,10 @@ fn identity_words(
     class: Option<&str>,
 ) -> Option<Vec<u32>> {
     let class = class?;
-    let own_count = match class {
-        "moEndFace3IntSurfIdRep_c" => 3,
-        "moSimpleSurfIdRep_c" => 1,
-        _ => return None,
+    let own_count = if matches!(class, "moEndFace3IntSurfIdRep_c" | "moSimpleSurfIdRep_c") {
+        crate::word::identity_own_words(class)?
+    } else {
+        return None;
     };
     let body = class_body(bytes, reference, token, class)?;
     let word = View::u16_le_at(bytes, body.checked_add(identity::WORD)?)?;
@@ -83,26 +74,21 @@ fn identity_words(
     let Some(fr) = View::u16_le_at(bytes, fr_at) else {
         return Some(words);
     };
-    let Some((fr_value, _, _)) = reference_tag(bytes, fr_at, fr) else {
+    let Some(fr_tag) = tag_at(bytes, fr_at) else {
         return Some(words);
     };
-    words.push(fr_value);
+    words.push(fr_tag.raw);
     let Some(producer_at) = class_body(bytes, fr_at, fr, "moFR_c") else {
         return Some(words);
     };
-    let Some(producer) = View::u16_le_at(bytes, producer_at) else {
+    let Some(producer_tag) = tag_at(bytes, producer_at) else {
         return Some(words);
     };
-    let Some((producer_value, after_producer, is_object)) =
-        reference_tag(bytes, producer_at, producer)
-    else {
-        return Some(words);
-    };
-    words.push(producer_value);
-    if is_object {
+    words.push(producer_tag.raw);
+    if producer_tag.class {
         return Some(words);
     }
-    let producer_body = bytes.get(after_producer..)?;
+    let producer_body = bytes.get(producer_tag.end..)?;
     for offset in [
         identity::FEATURE_ID,
         identity::STAMP,
@@ -111,7 +97,7 @@ fn identity_words(
         identity::OWN_WORD_2,
     ]
     .into_iter()
-    .take(2 + own_count)
+    .take(2_usize.checked_add(own_count)?)
     {
         let relative = offset.checked_sub(identity::FEATURE_ID)?;
         let Some(value) = View::u32_le_at(producer_body, relative) else {
@@ -176,7 +162,7 @@ fn read_prefix<'a>(
         let Some(raw_token) = View::u16_le_at(bytes, reference) else {
             continue;
         };
-        let Some((token, _, _)) = reference_tag(bytes, reference, raw_token) else {
+        let Some(TagWord { raw: token, .. }) = tag_at(bytes, reference) else {
             continue;
         };
         let class = class_at(reference);
@@ -316,16 +302,6 @@ pub(crate) fn enrich(
             }
             losses.push(SldprtLossCode::FeatureSplitSurfacePrefixAssumed.note("Split prefix is read as a counted surface-reference list; reference roles remain native"));
         }
-    }
-    for _feature in histories
-        .iter()
-        .flat_map(|history| &history.features)
-        .filter(|feature| feature.input_class.as_deref() == Some("moSplit_c"))
-    {
-        losses.push(
-            SldprtLossCode::FeatureSplitOperandsUnread
-                .note("The surface identities before the tools of a Split and the faces that state its pieces remain native"),
-        );
     }
 }
 

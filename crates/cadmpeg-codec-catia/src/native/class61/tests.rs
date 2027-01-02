@@ -16,7 +16,7 @@ fn framed(payload: &[u8]) -> Vec<u8> {
 
 fn decode(bytes: &[u8]) -> Vec<CatiaConsolidatedClass61Record> {
     let frames = crate::wire::records::consolidated_records(bytes);
-    crate::test_support::with_service_context(|_ctx| records(bytes, &frames))
+    crate::test_support::with_service_context(|ctx| records(ctx, bytes, &frames))
         .expect("service roster admission")
 }
 
@@ -93,7 +93,10 @@ fn rosters_preserve_logical_order_across_reordered_extents() {
             &crate::legacy_entity::restatement::DesignSource::new(ctx, &bytes, &[], None)?,
             &sources,
             &[],
-            &crate::families::consolidated::records::EdgeBlockCache::default(),
+            (
+                &crate::families::consolidated::records::EdgeBlockCache::default(),
+                None,
+            ),
             &mut crate::nurbs::LaneRefusals::new(),
         )
     })

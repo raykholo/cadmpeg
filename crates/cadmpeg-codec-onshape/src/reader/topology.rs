@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use crate::reader::MM_PER_METRE;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -93,7 +95,7 @@ fn conic_forward(
         Ok(alignment > 0.0)
     } else {
         let (from, mid_angle, to) = open_angles()?;
-        let turn = |target: f64| (target - from).rem_euclid(std::f64::consts::TAU);
+        let turn = |target: f64| f64::rem_euclid(target - from, std::f64::consts::TAU);
         Ok(turn(mid_angle) < turn(to))
     }
 }
@@ -397,7 +399,7 @@ impl<'a> Inputs<'a> {
             .as_f64()
             .or_else(|| value.get("value").and_then(Value::as_f64))?;
         let factor = if dimension == super::expression::Dimension::Length {
-            1000.0
+            MM_PER_METRE
         } else {
             1.0
         };
@@ -1006,7 +1008,10 @@ impl<'a> Inputs<'a> {
             return Ok(false);
         };
         let normal = unit(sketch.normal)?;
-        let path = format!("{}/bodydetails/{}.json", self.prefix, ordinal + 1);
+        let body_index = ordinal
+            .checked_add(1)
+            .ok_or("body detail ordinal overflow")?;
+        let path = format!("{}/bodydetails/{body_index}.json", self.prefix);
         let Ok(response) = self.bundle.json(&path) else {
             return Ok(false);
         };
@@ -1063,10 +1068,13 @@ impl<'a> Inputs<'a> {
             }
             Ok(others)
         };
-        if others(ordinal)? != others(ordinal + 1)? {
+        let after_ordinal = ordinal
+            .checked_add(1)
+            .ok_or("the derived rollback index overflows")?;
+        if others(ordinal)? != others(after_ordinal)? {
             return Err("the derived feature changes a body that is not a free solid".into());
         }
-        Ok((self.parts(ordinal)?, self.parts(ordinal + 1)?))
+        Ok((self.parts(ordinal)?, self.parts(after_ordinal)?))
     }
 
     pub(in crate::reader) fn frozen(&self, ordinal: usize) -> Mapping<Value> {
@@ -1337,7 +1345,10 @@ fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
 }
 
 fn absent_edge_case(ordinal: usize, states: &[usize], sketch: bool) -> &'static str {
-    if states.contains(&(ordinal + 1)) {
+    if ordinal
+        .checked_add(1)
+        .is_some_and(|next| states.contains(&next))
+    {
         "feature own result"
     } else if states.iter().any(|&at| at > ordinal) {
         "later state"
@@ -1403,7 +1414,9 @@ fn load_response(
         for vertex in optional_rows(body, "vertices")? {
             let vertex_id = text(vertex, "id")?;
             owners.insert(vertex_id.to_owned(), text(body, "id")?.to_owned());
-            let at = vertex.get("point").and_then(|at| vector(at, 1000.0).ok());
+            let at = vertex
+                .get("point")
+                .and_then(|at| vector(at, MM_PER_METRE).ok());
             if vertices.insert(vertex_id.to_owned(), at).is_some()
                 || !body_vertices.insert(vertex_id.to_owned())
             {
@@ -1522,7 +1535,7 @@ pub(super) fn cylinder_axis_frame(surface: &Value) -> Mapping<([f64; 3], [f64; 3
             surface
                 .get("origin")
                 .ok_or("the cylinder origin is missing")?,
-            1000.0,
+            MM_PER_METRE,
         )?,
         unit(vector(
             surface.get("axis").ok_or("the cylinder axis is missing")?,
@@ -1537,7 +1550,7 @@ fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
         "PLANE" => (
             true,
             (
-                vector(surface.get("origin")?, 1000.0).ok()?,
+                vector(surface.get("origin")?, MM_PER_METRE).ok()?,
                 unit(vector(surface.get("normal")?, 1.0).ok()?).ok()?,
             ),
         ),
@@ -1795,8 +1808,8 @@ fn intersection_sample_with_adjacent(edge: &Value, adjacent: &[&Value]) -> Optio
     };
     let normal = |face: &Value, point: [f64; 3]| carrier_normal(face, point).ok();
     let geometry = edge.get("geometry")?;
-    let start = vector(geometry.get("startPoint")?, 1000.0).ok()?;
-    let mid = vector(geometry.get("midPoint")?, 1000.0).ok()?;
+    let start = vector(geometry.get("startPoint")?, MM_PER_METRE).ok()?;
+    let mid = vector(geometry.get("midPoint")?, MM_PER_METRE).ok()?;
     let start_tangent = unit(cross(normal(first, start)?, normal(second, start)?)).ok()?;
     let stated = unit(vector(geometry.get("startVector")?, 1.0).ok()?).ok()?;
     let alignment = (0..3).map(|i| stated[i] * start_tangent[i]).sum::<f64>();
@@ -1820,15 +1833,15 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
         .ok_or("the input edge has no geometric data")?;
     let mid = vector(
         geometry.get("midPoint").ok_or("edge midpoint is missing")?,
-        1000.0,
+        MM_PER_METRE,
     )?;
     let start = vector(
         geometry.get("startPoint").ok_or("edge start is missing")?,
-        1000.0,
+        MM_PER_METRE,
     )?;
     let end = vector(
         geometry.get("endPoint").ok_or("edge end is missing")?,
-        1000.0,
+        MM_PER_METRE,
     )?;
     let tangent = match text(curve, "type")? {
         "LINE" => unit(vector(
@@ -1838,7 +1851,7 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
         "CIRCLE" => {
             let center = vector(
                 curve.get("origin").ok_or("circle center is missing")?,
-                1000.0,
+                MM_PER_METRE,
             )?;
             let axis = unit(vector(
                 curve
@@ -1873,7 +1886,7 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
         "ELLIPSE" => {
             let center = vector(
                 curve.get("origin").ok_or("ellipse center is missing")?,
-                1000.0,
+                MM_PER_METRE,
             )?;
             let normal = unit(vector(
                 curve.get("normal").ok_or("ellipse normal is missing")?,
@@ -1889,7 +1902,7 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
                 super::number(curve, key)
                     .ok()
                     .filter(|r| *r > 0.0)
-                    .map(|r| r * 1000.0)
+                    .map(|r| r * MM_PER_METRE)
                     .ok_or_else(|| format!("ellipse {key} is missing or not positive"))
             };
             let (a, b) = (radius("majorRadius")?, radius("minorRadius")?);
@@ -2415,7 +2428,7 @@ impl State {
             return Err("the sketch attachment surface is not planar".into());
         }
         Ok(
-            json!({"origin":point(vector(surface.get("origin").ok_or("the sketch attachment support origin is missing")?,1000.0)?),
+            json!({"origin":point(vector(surface.get("origin").ok_or("the sketch attachment support origin is missing")?,MM_PER_METRE)?),
             "normal":point(unit(vector(surface.get("normal").ok_or("the sketch attachment support normal is missing")?,1.0)?)?)}),
         )
     }
@@ -2430,7 +2443,7 @@ impl State {
                 ..
             },
         ) = self.cylinder_axis(&selection)?;
-        let radius = super::number(&face["surface"], "radius")? * 1000.0;
+        let radius = super::number(&face["surface"], "radius")? * MM_PER_METRE;
         if !(radius > 0.0 && radius.is_finite()) {
             return Err("the cylinder radius is not positive".into());
         }
@@ -2455,7 +2468,7 @@ impl State {
                     let center = edge
                         .pointer("/curve/origin")
                         .ok_or("a cylinder boundary circle has no origin")?;
-                    note(vector(center, 1000.0)?);
+                    note(vector(center, MM_PER_METRE)?);
                     continue;
                 }
                 let geometry = edge
@@ -2466,7 +2479,7 @@ impl State {
                         geometry
                             .get(key)
                             .ok_or("a cylinder boundary edge end is missing")?,
-                        1000.0,
+                        MM_PER_METRE,
                     )?);
                 }
             }
@@ -2574,7 +2587,10 @@ impl State {
             }
         }
         Ok(Axis {
-            origin: vector(curve.get("origin").ok_or("axis origin is missing")?, 1000.0)?,
+            origin: vector(
+                curve.get("origin").ok_or("axis origin is missing")?,
+                MM_PER_METRE,
+            )?,
             direction: unit(vector(
                 curve.get("direction").ok_or("axis direction is missing")?,
                 1.0,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Chamfer set lists named by the prefix of a parameter-owned `Chamfer` scope.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use super::chamfer_specification::chamfer_specification;
 use super::fixed_parameters::exact_fixed_chamfer_parameters;
@@ -22,7 +23,7 @@ use cadmpeg_f3d_native::records::feature::scope::{DesignFeatureKind, DesignParam
 use cadmpeg_f3d_native::records::feature::scope_layout::sole;
 use cadmpeg_f3d_native::records::parameters::DesignParameterOwner;
 use cadmpeg_ir::report::loss::LossNote;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const ENTRY_LEN: usize = 10;
 const ENTITY_GUID_CODE_UNITS: u32 = 36;
@@ -217,24 +218,25 @@ fn set_list(
         3 => DesignChamferCornerType::Blend,
         _ => return None,
     };
-    cursor += 4;
+    cursor = cursor.checked_add(4)?;
     cursor = zero_run_end(frame, cursor, zero_bytes)?;
     let flag = match *frame.get(cursor)? {
         0 => false,
         1 => true,
         _ => return None,
     };
-    cursor += 1;
+    cursor = cursor.checked_add(1)?;
     let entry_count = View::u32_le_at(frame, cursor)?;
-    cursor += 4;
-    if usize::try_from(entry_count).ok()? > frame.len() / ENTRY_LEN {
+    cursor = cursor.checked_add(4)?;
+    if usize::try_from(entry_count).ok()? > frame.len().checked_div(ENTRY_LEN)? {
         return None;
     }
     let mut entry_sets = Vec::new();
     let mut entry_keys = Vec::new();
     let mut previous_key = 0;
     for _ in 0..entry_count {
-        let [set_number, 0] = *frame.get(cursor + 8..cursor + ENTRY_LEN)? else {
+        let [set_number, 0] = *frame.get(cursor.checked_add(8)?..cursor.checked_add(ENTRY_LEN)?)?
+        else {
             return None;
         };
         let key = View::u64_le_at(frame, cursor)?;
@@ -243,8 +245,8 @@ fn set_list(
         }
         previous_key = key;
         entry_keys.push(key);
-        entry_sets.push(u32::from(set_number));
-        cursor += ENTRY_LEN;
+        entry_sets.push(set_number);
+        cursor = cursor.checked_add(ENTRY_LEN)?;
     }
     let mut view = View::over_retained(frame);
     view.seek(cursor)?;
@@ -253,18 +255,17 @@ fn set_list(
     if view.u32_le()? != ENTITY_GUID_CODE_UNITS {
         return None;
     }
-    let set_entry_counts = if entry_sets.is_empty() {
+    let numbered_sets = if entry_sets.is_empty() {
         None
     } else {
-        Some(set_entry_counts(&entry_sets, set_references.len())?)
+        Some(numbered_sets(&entry_sets, set_references.len())?)
     };
     let mut sets = Vec::new();
     let mut groups = group_references.into_iter();
     for (ordinal, set_record_index) in set_references.into_iter().enumerate() {
-        let set_number = u32::try_from(ordinal).ok()?.checked_add(1)?;
-        let entries = match &set_entry_counts {
-            Some(counts) => *counts.get(ordinal)?,
-            None => 0,
+        let (set_number, entries) = match &numbered_sets {
+            Some(sets) => *sets.get(ordinal)?,
+            None => (u32::try_from(ordinal).ok()?.checked_add(1)?, 0),
         };
         let set = sole(layouts.iter().filter_map(|layout| {
             chamfer_set(
@@ -297,18 +298,16 @@ fn set_list(
     })
 }
 
-pub(super) fn set_entry_counts(entry_sets: &[u32], count: usize) -> Option<Vec<u32>> {
-    if count > entry_sets.len() {
-        return None;
-    }
-    let mut counts = Vec::new();
-    counts.try_reserve_exact(count).ok()?;
-    counts.resize(count, 0u32);
+/// The number of each of `count` sets and its number of entries, in list order.
+///
+/// The set numbers increase along the list. They can have gaps.
+fn numbered_sets(entry_sets: &[u8], count: usize) -> Option<Vec<(u32, u32)>> {
+    let mut entries = BTreeMap::new();
     for &number in entry_sets {
-        let slot = counts.get_mut(usize::try_from(number.checked_sub(1)?).ok()?)?;
-        *slot = slot.checked_add(1)?;
+        let held = entries.entry(u32::from(number)).or_insert(0_u32);
+        *held = held.checked_add(1)?;
     }
-    counts.iter().all(|count| *count > 0).then_some(counts)
+    (entries.len() == count).then(|| entries.into_iter().collect())
 }
 
 fn chamfer_set(
@@ -322,7 +321,7 @@ fn chamfer_set(
     let mut view = View::over_retained(bytes).child(start, end)?;
     view.seek(start.checked_add(head::ZERO_RUN_10)?)?;
     let mut members = Members(view);
-    members.zeros(head::TANGENT_CHAIN - head::ZERO_RUN_10)?;
+    members.zeros(head::TANGENT_CHAIN.checked_sub(head::ZERO_RUN_10)?)?;
     let tangent_chain = members.flag()?;
     let distance_reversed = if layout.reversal_byte {
         Some(members.flag()?)
@@ -453,11 +452,8 @@ pub(crate) fn chamfer_set_conflicts(
 pub(crate) fn chamfer_set_conflict_loss(
     conflicts: &[String],
 ) -> Option<cadmpeg_ir::report::loss::LossNote> {
-    (!conflicts.is_empty()).then(|| {
-        crate::loss::F3dLossCode::FeatureChamferSetConflict.note(format!(
-            "{} Chamfer scope(s) pair edge groups and specifications in another order than owner-local order; their explicit set references are retained: {}.",
-            conflicts.len(),
-            conflicts.join(", ")
-        ))
-    })
+    crate::loss::F3dLossCode::FeatureChamferSetConflict.note_named_list(
+        &conflicts.iter().collect(),
+        "Chamfer scope(s) pair edge groups and specifications in another order than owner-local order; their explicit set references are retained",
+    )
 }

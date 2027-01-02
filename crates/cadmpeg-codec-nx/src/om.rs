@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Frame NX object-model entities using external boundary and identity arrays.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 pub(crate) mod journal_group;
 pub(crate) mod scan;
 pub(crate) mod state_journal;
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_core::text::is_decimal_digits;
 use journal_group::JournalGroup;
 pub(crate) mod state_counter;
@@ -31,17 +33,25 @@ use operation_record::{OperationBodyInput, OperationPayload, OperationRecord};
 use sketch_references::SketchReferenceField;
 pub(crate) mod block_construction;
 pub(crate) mod body_write;
+pub(crate) mod boolean_bodies;
 pub(crate) mod common_frame;
 mod core_reader;
 pub(crate) mod direct_reference;
 pub(crate) mod edge_picks;
+mod extrude_labels;
 pub(crate) mod feature_constructions;
+mod field_forms;
+use field_forms::{read_string, LISTED_STRING, NO_OBJECT};
 pub(crate) mod linked_face;
 pub(crate) mod model_objects;
+pub(crate) mod model_views;
 pub(crate) mod move_face;
 pub(crate) mod operation_chain;
 pub(crate) mod operation_core;
 pub(crate) mod operation_state;
+pub(crate) mod pattern_members;
+pub(crate) mod sketch_constraints;
+pub(crate) mod sketch_frames;
 use body_write::{BodyWriteFrame, BodyWriteIndex};
 use common_frame::{CommonFrame, CommonFramePrefix, CommonFrameSuffix, TerminalFrame};
 pub(crate) mod instances;
@@ -106,7 +116,7 @@ use roll_forward::{
     operation_state_group_at, operation_state_group_end_at, OperationStateGroupTable,
 };
 pub(crate) mod state_group;
-use state_index::OperationStateIndex;
+use state_index::{NumberToken, ShortToken};
 mod state_message_text;
 use cadmpeg_core::nonempty::NonEmpty;
 pub(crate) mod state_message;
@@ -120,9 +130,10 @@ pub(crate) mod pattern;
 pub(crate) mod pattern_references;
 pub(crate) mod projected_references;
 use pattern::{
-    PatternAtom, PatternRow, PatternRows, PatternTerminal, PatternValue, PatternWide,
-    PatternWideValues,
+    LocatedPatternInstance, PatternAtom, PatternInstance, PatternRow, PatternRows, PatternTerminal,
+    PatternValue, PatternWide, PatternWideValues,
 };
+pub(crate) mod number_token;
 pub(crate) mod scalar;
 pub(crate) mod swp104_state;
 use scalar::{
@@ -237,7 +248,9 @@ pub(crate) struct ColorTable<'a> {
 impl ColorTable<'_> {
     /// The opaque neutral color of one index.
     pub(crate) fn color(&self, index: PaletteIndex) -> Option<Color> {
-        let definition = self.definitions.get(usize::from(index.value()) - 1)?;
+        let definition = self
+            .definitions
+            .get(usize::from(index.value()).checked_sub(1)?)?;
         let [red, green, blue] = definition
             .components
             .map(|(component, _)| f64::from(component.value()));
@@ -245,17 +258,40 @@ impl ColorTable<'_> {
     }
 }
 
+pub(crate) fn checked_relocate(base: u64, offset: usize) -> Option<u64> {
+    base.checked_add(cadmpeg_core::decode::u64_from_index(offset))
+}
+
+pub(super) fn read_fixed_array<T, const N: usize>(
+    bytes: &[u8],
+    at: &mut usize,
+    mut read_one: impl FnMut(&[u8], usize) -> Option<(T, usize)>,
+) -> Option<[T; N]> {
+    let mut out = Vec::with_capacity(N);
+    for _ in 0..N {
+        let (value, width) = read_one(bytes, *at)?;
+        *at = at.checked_add(width)?;
+        out.push(value);
+    }
+    out.try_into().ok()
+}
+
+pub(crate) fn check_wire<T>(
+    token: Option<T>,
+    matches: impl FnOnce(&T) -> bool,
+    parse_err: &'static str,
+    mismatch_err: &'static str,
+) -> Result<T, &'static str> {
+    let token = token.ok_or(parse_err)?;
+    matches(&token).then_some(token).ok_or(mismatch_err)
+}
+
 fn color_components(bytes: &[u8], at: &mut usize) -> Option<[(ColorComponent, usize); 3]> {
-    (0..3)
-        .map(|_| {
-            let offset = *at;
-            let component = ColorComponent::read(bytes.get(offset..)?)?;
-            *at += component.raw().len();
-            Some((component, offset))
-        })
-        .collect::<Option<Vec<_>>>()?
-        .try_into()
-        .ok()
+    read_fixed_array(bytes, at, |bytes, offset| {
+        let component = ColorComponent::read(bytes.get(offset..)?)?;
+        let width = component.raw().len();
+        Some(((component, offset), width))
+    })
 }
 
 fn color_name_frame(bytes: &[u8], offset: usize) -> Option<(&str, usize)> {
@@ -264,7 +300,7 @@ fn color_name_frame(bytes: &[u8], offset: usize) -> Option<(&str, usize)> {
         return None;
     }
     let end = offset.checked_add(byte_len)?;
-    let text = bytes.get(offset + 1..end)?.strip_suffix(&[0])?;
+    let text = bytes.get(offset.checked_add(1)?..end)?.strip_suffix(&[0])?;
     if text.is_empty()
         || !text
             .iter()
@@ -291,14 +327,16 @@ impl<'a> ColorNameRosters<'a> {
         Self(
             memchr::memmem::find_iter(bytes, COLOR_NAME_ROSTER)
                 .map(|start| {
-                    let mut at = start + COLOR_NAME_ROSTER.len();
-                    let names = (0..COLOR_TABLE_ENTRY_COUNT)
-                        .map(|_| {
-                            let (name, width) = color_name_frame(bytes, at)?;
-                            at += width;
-                            Some(name)
-                        })
-                        .collect();
+                    let names = (|| {
+                        let mut at = start.checked_add(COLOR_NAME_ROSTER.len())?;
+                        (0..COLOR_TABLE_ENTRY_COUNT)
+                            .map(|_| {
+                                let (name, width) = color_name_frame(bytes, at)?;
+                                at = at.checked_add(width)?;
+                                Some(name)
+                            })
+                            .collect()
+                    })();
                     (start, names)
                 })
                 .collect(),
@@ -320,38 +358,47 @@ fn color_table_at<'a>(
     bytes: &'a [u8],
     rosters: &ColorNameRosters<'a>,
     first: usize,
+    reversed: bool,
 ) -> Option<ColorTable<'a>> {
     let mut at = first;
-    let class = bytes.get(at..at + registry_token_at(bytes, at)?.width())?;
+    let class_width = registry_token_at(bytes, at)?.width();
+    let class = bytes.get(at..at.checked_add(class_width)?)?;
     let mut entry = |ordinal: usize| {
         let offset = at;
-        if !bytes.get(at..)?.starts_with(class) {
+        if take_at(bytes, &mut at, class.len())? != class {
             return None;
         }
-        at += class.len();
         let components = color_components(bytes, &mut at)?;
         let name = match bytes.get(at)? {
             // The name is in the entry.
-            0x03 => {
-                let (name, width) = color_name_frame(bytes, at + 1)?;
-                at += 1 + width;
+            0x03 if !reversed => {
+                let name_at = at.checked_add(1)?;
+                let (name, width) = color_name_frame(bytes, name_at)?;
+                at = name_at.checked_add(width)?;
                 name
             }
             // The entry names its roster entry.
             0x05 => {
-                let token = registry_token_at(bytes, at + 1)?;
-                if usize::try_from(token.value()).ok()?.checked_sub(1)? != ordinal {
+                let token_at = at.checked_add(1)?;
+                let token = registry_token_at(bytes, token_at)?;
+                let index = usize::try_from(token.value()).ok()?.checked_sub(1)?;
+                let expected = if reversed {
+                    PALETTE_SIZE.checked_sub(ordinal)?
+                } else {
+                    ordinal
+                };
+                if index != expected {
                     return None;
                 }
-                at += 1 + token.width();
-                rosters.name(first, ordinal)?
+                at = token_at.checked_add(token.width())?;
+                rosters.name(first, index)?
             }
             _ => return None,
         };
         if bytes.get(at) != Some(&0x01) {
             return None;
         }
-        at += 1;
+        at = at.checked_add(1)?;
         Some(ColorTableDefinition {
             name,
             components,
@@ -369,11 +416,38 @@ fn color_table_at<'a>(
     })
 }
 
-pub(crate) fn color_tables(bytes: &[u8]) -> Vec<ColorTable<'_>> {
+pub(crate) fn color_tables_with_reverse(
+    bytes: &[u8],
+    include_reversed: bool,
+) -> Vec<ColorTable<'_>> {
+    let mut anchors = memchr::memmem::find_iter(bytes, COLOR_TABLE_ENTRIES).peekable();
+    if anchors.peek().is_none() {
+        return Vec::new();
+    }
     let rosters = ColorNameRosters::read(bytes);
-    memchr::memmem::find_iter(bytes, COLOR_TABLE_ENTRIES)
-        .filter_map(|start| color_table_at(bytes, &rosters, start + COLOR_TABLE_ENTRIES.len()))
-        .collect()
+    let mut tables = Vec::new();
+    for start in anchors {
+        let Some(first) = start.checked_add(COLOR_TABLE_ENTRIES.len()) else {
+            continue;
+        };
+        if let Some(table) = color_table_at(bytes, &rosters, first, false) {
+            tables.push(table);
+        }
+        if include_reversed {
+            if let Some(table) = color_table_at(bytes, &rosters, first, true) {
+                tables.push(table);
+            }
+        }
+    }
+    if include_reversed {
+        tables.sort_by_key(|table| table.offset);
+    }
+    tables
+}
+
+#[cfg(test)]
+pub(crate) fn color_tables(bytes: &[u8]) -> Vec<ColorTable<'_>> {
+    color_tables_with_reverse(bytes, false)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -388,25 +462,48 @@ const SHIFTED_BINARY64_SCALAR_FRAME_LEN: usize = 13;
 pub(crate) fn construction_payload_scalar_fields(
     bytes: &[u8],
 ) -> Vec<ConstructionPayloadScalarField> {
+    construction_payload_scalar_fields_from(bytes, 0)
+}
+
+fn construction_payload_scalar_fields_from(
+    bytes: &[u8],
+    from: usize,
+) -> Vec<ConstructionPayloadScalarField> {
     let mut fields = Vec::new();
-    for start in bytes
-        .len()
-        .checked_sub(12)
-        .into_iter()
-        .flat_map(|last| 0..last)
-    {
-        if bytes.get(start..start + 3) != Some(b"PYf") || bytes.get(start + 4) != Some(&0x00) {
+    let Some(last) = bytes.len().checked_sub(12) else {
+        return fields;
+    };
+    for start in from..last {
+        let Some(prefix_end) = start.checked_add(3) else {
+            break;
+        };
+        let Some(code_at) = start.checked_add(3) else {
+            break;
+        };
+        let Some(zero_at) = start.checked_add(4) else {
+            break;
+        };
+        let Some(scalar_start) = start.checked_add(5) else {
+            break;
+        };
+        let Some(scalar_end) = start.checked_add(SHIFTED_BINARY64_SCALAR_FRAME_LEN) else {
+            break;
+        };
+        if bytes.get(start..prefix_end) != Some(b"PYf") || bytes.get(zero_at) != Some(&0x00) {
             continue;
         }
         let Some(scalar) = bytes
-            .get(start + 5..start + SHIFTED_BINARY64_SCALAR_FRAME_LEN)
+            .get(scalar_start..scalar_end)
             .and_then(ShiftedBinary64::read)
         else {
             continue;
         };
+        let Some(&field_code) = bytes.get(code_at) else {
+            continue;
+        };
         fields.push(ConstructionPayloadScalarField {
             offset: start,
-            field_code: bytes[start + 3],
+            field_code,
             scalar,
         });
     }
@@ -420,10 +517,18 @@ pub(crate) struct OffsetStoreNamedPoint {
     pub(crate) block_count: usize,
 }
 
+/// A typed name is `0x66`, a 1- or 2-byte index, `0x03`, a length, at most 253
+/// graphic bytes, and a NUL. A frame that long can start this many bytes before
+/// the next block and still finish inside it. A scalar frame is 13 bytes.
+const NAMED_POINT_JOIN_OVERLAP: usize = 1 + 2 + 1 + 1 + 253 + 1 - 1;
+
 pub(crate) fn offset_store_named_point<'a>(
     blocks: impl IntoIterator<Item = &'a [u8]>,
 ) -> Option<OffsetStoreNamedPoint> {
     let mut bytes = Vec::new();
+    // Names own their text. `bytes` grows, and a reallocation would invalidate a borrow of it.
+    let mut names: Vec<name_field::NameField<String, usize, ()>> = Vec::new();
+    let mut scalars = Vec::new();
     let mut candidate = None;
     for (block_ordinal, block) in blocks.into_iter().enumerate() {
         if !bytes.is_empty()
@@ -433,8 +538,23 @@ pub(crate) fn offset_store_named_point<'a>(
         {
             return candidate;
         }
+        let old_len = bytes.len();
+        let from = if let Some(start) = old_len.checked_sub(NAMED_POINT_JOIN_OVERLAP) {
+            names.retain(|name| name.offset() < start);
+            scalars.retain(|scalar: &ConstructionPayloadScalarField| scalar.offset < start);
+            start
+        } else {
+            names.clear();
+            scalars.clear();
+            0
+        };
         bytes.extend_from_slice(block);
-        let names = name_field::scan(&bytes);
+        names.extend(
+            name_field::scan_from(&bytes, from)
+                .into_iter()
+                .map(name_field::NameField::into_owned),
+        );
+        scalars.extend(construction_payload_scalar_fields_from(&bytes, from));
         let name = names.first()?;
         if name.code().is_some() || parse_positive_decimal_suffix(name.value(), "Point").is_none() {
             return None;
@@ -443,25 +563,23 @@ pub(crate) fn offset_store_named_point<'a>(
             .iter()
             .find(|next| next.code().is_some() && next.offset() > name.offset());
         let interval_end = next_name.map_or(bytes.len(), name_field::NameField::offset);
-        let mut scalars = construction_payload_scalar_fields(&bytes)
-            .into_iter()
-            .filter(|scalar| {
-                scalar.offset > name.offset()
-                    && scalar
-                        .offset
-                        .checked_add(SHIFTED_BINARY64_SCALAR_FRAME_LEN)
-                        .is_some_and(|end| end <= interval_end)
-            });
-        match (scalars.next(), scalars.next(), scalars.next()) {
+        let mut matched = scalars.iter().filter(|scalar| {
+            scalar.offset > name.offset()
+                && scalar
+                    .offset
+                    .checked_add(SHIFTED_BINARY64_SCALAR_FRAME_LEN)
+                    .is_some_and(|end| end <= interval_end)
+        });
+        match (matched.next(), matched.next(), matched.next()) {
             (Some(first_scalar), Some(second_scalar), None) => {
                 if candidate.is_none() {
                     candidate = Some(OffsetStoreNamedPoint {
                         name: name.value().to_owned(),
-                        values: [first_scalar, second_scalar].map(|field| LocatedBinary64 {
+                        values: [*first_scalar, *second_scalar].map(|field| LocatedBinary64 {
                             scalar: field.scalar,
                             offset: field.offset,
                         }),
-                        block_count: block_ordinal + 1,
+                        block_count: block_ordinal.checked_add(1)?,
                     });
                 }
             }
@@ -527,6 +645,7 @@ pub(crate) struct IndexedSection<'a> {
     pub(crate) object_id_table_offset: usize,
     pub(crate) types: Arc<[TypeDefinition<'a>]>,
     pub(crate) fields: Arc<[FieldDefinition<'a>]>,
+    pub(crate) type_registry_complete: bool,
     pub(crate) store: IndexedStore<'a>,
 }
 
@@ -543,6 +662,7 @@ pub(crate) struct Section<'a> {
     byte_len: usize,
     pub(crate) types: Arc<[TypeDefinition<'a>]>,
     pub(crate) fields: Arc<[FieldDefinition<'a>]>,
+    pub(crate) type_registry_complete: bool,
     pub(crate) record_area: Option<RecordArea<'a>>,
     operation_headers: Arc<[OperationHeader]>,
     cached_operation_labels: Arc<[OperationLabel<'a>]>,
@@ -613,7 +733,7 @@ pub(crate) struct PayloadObjectReference<T = ReferenceIndexToken, O = usize> {
 pub(crate) struct PatternPayloadTransformLane {
     pub(crate) offset: usize,
     pub(crate) row_schema_index: NonZeroU8,
-    pub(crate) rows: PatternRows<LocatedCompactIndex, usize>,
+    pub(crate) rows: PatternRows<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -623,19 +743,27 @@ pub(crate) struct MultiInstanceOutputPayloadLane {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct IdenticalInstanceSchemaIndex(u8);
+pub(crate) struct IdenticalInstanceSchemaIndex {
+    value: u8,
+    row_indices: [u8; 3],
+}
 
 impl IdenticalInstanceSchemaIndex {
     pub(crate) fn new(value: u8) -> Option<Self> {
-        value.checked_add(3).map(|_| Self(value))
+        let row_indices = [
+            value.checked_add(1)?,
+            value.checked_add(2)?,
+            value.checked_add(3)?,
+        ];
+        Some(Self { value, row_indices })
     }
 
     pub(crate) fn value(self) -> u8 {
-        self.0
+        self.value
     }
 
     pub(crate) fn row_indices(self) -> [u8; 3] {
-        [self.0 + 1, self.0 + 2, self.0 + 3]
+        self.row_indices
     }
 }
 
@@ -656,12 +784,12 @@ pub(crate) struct PointFeaturePayloadHeader {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PointFeatureScalarLane {
     pub(crate) values: [ShiftedBinary64; 6],
-    offset: usize,
+    value_offsets: [usize; 6],
 }
 
 impl PointFeatureScalarLane {
     pub(crate) fn value_offsets(&self) -> [usize; 6] {
-        std::array::from_fn(|i| self.offset + i * 8)
+        self.value_offsets
     }
 }
 
@@ -674,9 +802,28 @@ pub(crate) struct Swp104PayloadLeadingBranch {
     pub(crate) state_lane: Swp104StateLane,
     pub(crate) members: BranchItems<reference_index::PayloadIndexToken>,
     pub(crate) successor: reference_index::PayloadIndexToken,
+    byte_len: usize,
 }
 
 impl Swp104PayloadLeadingBranch {
+    pub(crate) fn frame_layout(
+        leading_zero: bool,
+        state_len: usize,
+        member_widths: impl IntoIterator<Item = usize>,
+        successor_width: usize,
+    ) -> Option<(u64, u64, u64)> {
+        let members_pos = 40_u64.checked_add(u64::from(leading_zero))?;
+        let members_len = member_widths
+            .into_iter()
+            .try_fold(0_u64, crate::om::checked_relocate)?;
+        let successor_pos =
+            crate::om::checked_relocate(members_pos.checked_add(members_len)?, state_len)?
+                .checked_add(3)?;
+        let byte_len =
+            crate::om::checked_relocate(successor_pos, successor_width)?.checked_add(1)?;
+        Some((members_pos, successor_pos, byte_len))
+    }
+
     pub(crate) fn consecutive_column_indices(
         indices: impl IntoIterator<Item = reference_index::PayloadIndexToken>,
     ) -> bool {
@@ -698,17 +845,7 @@ impl Swp104PayloadLeadingBranch {
     }
 
     pub(crate) fn byte_len(&self) -> usize {
-        40 + usize::from(self.leading_zero)
-            + self
-                .members
-                .as_slice()
-                .iter()
-                .map(|token| token.raw().len())
-                .sum::<usize>()
-            + self.state_lane.byte_len()
-            + 3
-            + self.successor.raw().len()
-            + 1
+        self.byte_len
     }
 }
 
@@ -717,15 +854,12 @@ pub(crate) struct SketchPayloadFixedPair {
     pub(crate) offset: usize,
     pub(crate) values: [SketchScaledAtom; 2],
     pub(crate) form: SketchPairForm,
+    value_offsets: [usize; 2],
 }
 
 impl SketchPayloadFixedPair {
-    fn discriminator(&self) -> &'static [u8] {
-        self.form.discriminator()
-    }
     pub(crate) fn value_offsets(&self) -> [usize; 2] {
-        let first = self.offset + self.discriminator().len();
-        [first, first + 8 + self.form.separator_width()]
+        self.value_offsets
     }
 }
 
@@ -733,12 +867,12 @@ impl SketchPayloadFixedPair {
 pub(crate) struct SketchPayloadMixedPair {
     pub(crate) offset: usize,
     pub(crate) scalars: SketchMixedScalars,
+    value_offsets: [usize; 2],
 }
 
 impl SketchPayloadMixedPair {
     pub(crate) fn value_offsets(&self) -> [usize; 2] {
-        let first = self.offset + SketchPairForm::Legacy.discriminator().len();
-        [first, first + 8 + 1]
+        self.value_offsets
     }
 }
 
@@ -747,15 +881,12 @@ pub(crate) struct DatumCsysPayloadFixedPair {
     pub(crate) offset: usize,
     pub(crate) values: [Q155; 2],
     pub(crate) form: DatumPairForm,
+    value_offsets: [usize; 2],
 }
 
 impl DatumCsysPayloadFixedPair {
-    fn discriminator(&self) -> &'static [u8] {
-        self.form.discriminator()
-    }
     pub(crate) fn value_offsets(&self) -> [usize; 2] {
-        let first = self.offset + self.discriminator().len();
-        [first, first + 8 + 1]
+        self.value_offsets
     }
 }
 
@@ -958,7 +1089,7 @@ impl<'a> Section<'a> {
             offset,
             control_words,
             product: StoreVersion {
-                offset: offset + 12,
+                offset: offset.checked_add(12)?,
                 value: layout.text(),
             },
         })
@@ -969,51 +1100,57 @@ impl<'a> Section<'a> {
         self.cached_operation_labels.to_vec()
     }
 
-    pub(crate) fn boolean_operations(&self) -> Vec<BooleanOperation> {
+    fn with_record_area<T>(&self, f: impl FnOnce(&'a [u8], usize) -> Vec<T>) -> Vec<T> {
         let Some((base_offset, bytes)) = self.record_area_parts() else {
             return Vec::new();
         };
-        boolean_operations_with_labels(bytes, base_offset, &self.cached_operation_labels)
+        f(bytes, base_offset)
+    }
+
+    pub(crate) fn boolean_operations(&self) -> Vec<BooleanOperation> {
+        self.with_record_area(|bytes, base_offset| {
+            boolean_operations_with_labels(bytes, base_offset, &self.cached_operation_labels)
+        })
     }
 
     pub(crate) fn operation_records_with_label_ordinals(
         &self,
     ) -> Vec<(usize, OperationRecord<'a>)> {
-        let Some((base_offset, bytes)) = self.record_area_parts() else {
-            return Vec::new();
-        };
-        operation_records_with_labels_and_ordinals(
-            bytes,
-            base_offset,
-            &self.operation_headers,
-            &self.cached_operation_labels,
-        )
+        self.with_record_area(|bytes, base_offset| {
+            operation_records_with_labels_and_ordinals(
+                bytes,
+                base_offset,
+                &self.operation_headers,
+                &self.cached_operation_labels,
+            )
+        })
     }
 
     pub(crate) fn unlabeled_operation_records_with_ordinals(
         &self,
     ) -> Vec<(usize, UnlabeledOperationRecord<'a>)> {
-        let Some((base_offset, bytes)) = self.record_area_parts() else {
-            return Vec::new();
-        };
-        unlabeled_operation_records_with_ordinals(
-            bytes,
-            base_offset,
-            &self.operation_headers,
-            &self.cached_operation_labels,
-        )
+        self.with_record_area(|bytes, base_offset| {
+            unlabeled_operation_records_with_ordinals(
+                bytes,
+                base_offset,
+                &self.operation_headers,
+                &self.cached_operation_labels,
+            )
+        })
     }
 
-    pub(crate) fn operation_state_counter_map(&self) -> Option<StateCounterMap> {
-        let is_feature_history = self
-            .types
+    fn declares_operation_state(&self) -> bool {
+        self.types
             .iter()
             .any(|definition| definition.name == "UGS::FEATURE_RECORD")
             || self
                 .fields
                 .iter()
-                .any(|definition| definition.name == "m_rollForwardStates");
-        if !is_feature_history {
+                .any(|definition| definition.name == "m_rollForwardStates")
+    }
+
+    pub(crate) fn operation_state_counter_map(&self) -> Option<StateCounterMap> {
+        if !self.declares_operation_state() {
             return None;
         }
         let (base_offset, bytes) = self.record_area_parts()?;
@@ -1044,11 +1181,7 @@ impl<'a> Section<'a> {
     }
 
     pub(crate) fn operation_state_journal_groups(&self) -> Option<Vec<JournalGroup<usize>>> {
-        let is_feature_history = self
-            .types
-            .iter()
-            .any(|definition| definition.name == "UGS::FEATURE_RECORD");
-        if !is_feature_history {
+        if !self.declares_operation_state() {
             return None;
         }
         let (base_offset, bytes, start, end) = (|| {
@@ -1158,7 +1291,7 @@ impl<'a> Section<'a> {
                 .get(product_end..)?
                 .windows(2)
                 .position(|window| window == [0x41, 0x00])?
-                .checked_add(product_end + 2)?;
+                .checked_add(product_end.checked_add(2)?)?;
             Some((base_offset, bytes, start))
         })()?;
         audit_trail_rows(bytes, start, bytes.len(), base_offset)
@@ -1194,31 +1327,31 @@ fn validated_operation_headers(bytes: &[u8], base_offset: usize) -> Vec<Operatio
     const SCALAR_LEN: usize = 8;
 
     let mut headers = Vec::new();
-    let mut at = 0;
+    let mut at: usize = 0;
     while let Some(marker) = cadmpeg_core::bytes::find_from(bytes, PREFIX, at) {
-        let scalar_at = marker + PREFIX.len();
+        let Some(next_marker) = marker.checked_add(1) else {
+            break;
+        };
         let header = (|| {
-            let raw_scalar = bytes.get(scalar_at..scalar_at + SCALAR_LEN)?;
+            let scalar_at = marker.checked_add(PREFIX.len())?;
+            let scalar_end = scalar_at.checked_add(SCALAR_LEN)?;
+            let marker_end = scalar_end.checked_add(2)?;
+            let raw_scalar = bytes.get(scalar_at..scalar_end)?;
             if ShiftedBinary64::read(raw_scalar).is_none()
-                || bytes.get(scalar_at + SCALAR_LEN..scalar_at + SCALAR_LEN + 2)
-                    != Some(&[0xff, 0xff])
+                || bytes.get(scalar_end..marker_end) != Some(&[0xff, 0xff])
             {
                 return None;
             }
-            let objects = HeaderReferences::read(&bytes[scalar_at + SCALAR_LEN + 2..])?;
-            base_offset
-                .checked_add(marker)
-                .and_then(|offset| OperationHeader::<usize>::new(offset, objects))
+            let objects = HeaderReferences::read(bytes.get(marker_end..)?)?;
+            let header = OperationHeader::<usize>::new(base_offset.checked_add(marker)?, objects)?;
+            let end = header.end_offset().checked_sub(base_offset)?;
+            Some((header, end))
         })();
-        if let Some(header) = header {
-            at = header
-                .end_offset()
-                .checked_sub(base_offset)
-                .unwrap_or(bytes.len())
-                .max(marker + 1);
+        if let Some((header, end)) = header {
+            at = end.max(next_marker);
             headers.push(header);
         } else {
-            at = marker + 1;
+            at = next_marker;
         }
     }
     headers
@@ -1233,7 +1366,7 @@ fn operation_label_at(
     if bytes.get(at) != Some(&0x03) {
         return None;
     }
-    let length = bytes.get(at + 1).copied().map(usize::from)?;
+    let length = bytes.get(at.checked_add(1)?).copied().map(usize::from)?;
     if length < 3 {
         return None;
     }
@@ -1241,7 +1374,7 @@ fn operation_label_at(
     if bytes.get(end) != Some(&0) {
         return None;
     }
-    let name = bytes.get(at + 2..end)?;
+    let name = bytes.get(at.checked_add(2)?..end)?;
     if !name
         .iter()
         .all(|byte| byte.is_ascii_graphic() || *byte == b' ')
@@ -1254,29 +1387,60 @@ fn operation_label_at(
     Some(OperationLabel { header, value })
 }
 
+fn label_for_header<'a>(
+    labels: &[OperationLabel<'a>],
+    index: &mut usize,
+    header_offset: usize,
+) -> Option<OperationLabel<'a>> {
+    while labels
+        .get(*index)
+        .is_some_and(|label| label.header.offset() < header_offset)
+    {
+        *index = index.checked_add(1)?;
+    }
+    let label = *labels.get(*index)?;
+    if label.header.offset() != header_offset {
+        return None;
+    }
+    *index = index.checked_add(1)?;
+    Some(label)
+}
+
+fn collect_operation_records<'a, R>(
+    bytes: &'a [u8],
+    base_offset: usize,
+    headers: &[OperationHeader],
+    labels: &[OperationLabel<'a>],
+    mut build: impl FnMut(OperationHeader, Option<OperationLabel<'a>>, &'a [u8]) -> Option<R>,
+) -> Vec<(usize, R)> {
+    let mut records = Vec::new();
+    let mut label_index: usize = 0;
+    for (ordinal, header) in headers.iter().enumerate() {
+        let label = label_for_header(labels, &mut label_index, header.offset());
+        let Some(record) = (|| {
+            let start = header.offset().checked_sub(base_offset)?;
+            let end = match ordinal.checked_add(1).and_then(|next| headers.get(next)) {
+                Some(next) => next.offset().checked_sub(base_offset)?,
+                None => bytes.len(),
+            };
+            build(*header, label, bytes.get(start..end)?)
+        })() else {
+            continue;
+        };
+        records.push((ordinal, record));
+    }
+    records
+}
+
 fn operation_records_with_labels_and_ordinals<'a>(
     bytes: &'a [u8],
     base_offset: usize,
     headers: &[OperationHeader],
     labels: &[OperationLabel<'a>],
 ) -> Vec<(usize, OperationRecord<'a>)> {
-    let mut records = Vec::new();
-    for (ordinal, header) in headers.iter().enumerate() {
-        let record = (|| {
-            let label = labels
-                .iter()
-                .find(|label| label.header.offset() == header.offset())?;
-            let start = label.header.offset().checked_sub(base_offset)?;
-            let end = headers
-                .get(ordinal + 1)
-                .map_or(bytes.len(), |next| next.offset() - base_offset);
-            OperationRecord::new(bytes.get(start..end)?, *label)
-        })();
-        if let Some(record) = record {
-            records.push((ordinal, record));
-        }
-    }
-    records
+    collect_operation_records(bytes, base_offset, headers, labels, |_, label, slice| {
+        OperationRecord::new(slice, label?)
+    })
 }
 
 fn unlabeled_operation_records_with_ordinals<'a>(
@@ -1285,68 +1449,74 @@ fn unlabeled_operation_records_with_ordinals<'a>(
     headers: &[OperationHeader],
     labels: &[OperationLabel<'a>],
 ) -> Vec<(usize, UnlabeledOperationRecord<'a>)> {
-    let mut records = Vec::new();
-    for (ordinal, header) in headers.iter().enumerate() {
-        let record = (|| {
-            if labels
-                .iter()
-                .any(|label| label.header.offset() == header.offset())
-            {
-                return None;
-            }
-            let start = header.offset().checked_sub(base_offset)?;
-            let end = headers
-                .get(ordinal + 1)
-                .map_or(bytes.len(), |next| next.offset() - base_offset);
-            UnlabeledOperationRecord::new(*header, bytes.get(start..end)?)
-        })();
-        if let Some(record) = record {
-            records.push((ordinal, record));
-        }
-    }
-    records
+    collect_operation_records(
+        bytes,
+        base_offset,
+        headers,
+        labels,
+        |header, label, slice| {
+            label
+                .is_none()
+                .then(|| UnlabeledOperationRecord::new(header, slice))?
+        },
+    )
 }
 
 pub(crate) fn operation_payload_text_frames(
     record: OperationPayload<'_>,
 ) -> Vec<OperationPayloadTextFrame<'_>> {
     let mut frames = Vec::new();
-    let mut at = 0usize;
-    while at + 4 <= record.payload().len() {
+    let mut at: usize = 0;
+    while at
+        .checked_add(4)
+        .is_some_and(|end| end <= record.payload().len())
+    {
+        let Some(next_at) = at.checked_add(1) else {
+            break;
+        };
         let marker = match record.payload()[at] {
             0x03 => OperationTextMarker::Text,
             0x04 => OperationTextMarker::String,
             _ => {
-                at += 1;
+                at = next_at;
                 continue;
             }
         };
-        let declared = usize::from(record.payload()[at + 1]);
+        let declared = usize::from(record.payload()[next_at]);
         let Some(end) = at.checked_add(declared) else {
-            at += 1;
+            at = next_at;
             continue;
         };
-        let Some(raw) = record.payload().get(at + 2..end) else {
-            at += 1;
+        let Some(raw) = at
+            .checked_add(2)
+            .and_then(|start| record.payload().get(start..end))
+        else {
+            at = next_at;
             continue;
         };
         let Some(value) = std::str::from_utf8(raw)
             .ok()
             .and_then(|value| crate::payload_text::PayloadText::new(value).ok())
         else {
-            at += 1;
+            at = next_at;
             continue;
         };
         if declared < 3 || record.payload().get(end) != Some(&0) {
-            at += 1;
+            at = next_at;
             continue;
         }
+        let Some(offset) = record.payload_offset().checked_add(at) else {
+            break;
+        };
         frames.push(OperationPayloadTextFrame {
             marker,
-            offset: record.payload_offset() + at,
+            offset,
             value,
         });
-        at = end + 1;
+        let Some(after) = end.checked_add(1) else {
+            break;
+        };
+        at = after;
     }
     frames
 }
@@ -1372,29 +1542,30 @@ pub(crate) fn simple_hole_repeated_scalar_lane(
     if record.name() != "SIMPLE HOLE" {
         return None;
     }
-    let mut templates = operation_payload_strings(record)
-        .into_iter()
-        .filter(|value| value.value.as_str().starts_with("Hole_"));
-    let template = templates.next()?;
-    if templates.next().is_some() {
-        return None;
-    }
+    let template = unique_candidate(
+        operation_payload_strings(record)
+            .into_iter()
+            .filter(|value| value.value.as_str().starts_with("Hole_")),
+    )?;
     let boundary = template.offset.checked_sub(record.payload_offset())?;
     let prefix = record.payload().get(..boundary)?;
     let mut scalars = Vec::new();
-    let mut at = 0usize;
-    while at + 8 <= prefix.len() {
+    let mut at: usize = 0;
+    while let Some(end) = at.checked_add(8) {
+        if end > prefix.len() {
+            break;
+        }
         if prefix[at] == 0x30 {
-            if let Some(scalar) = ShiftedBinary64::read(&prefix[at..at + 8]) {
-                scalars.push((scalar, record.payload_offset() + at));
-                at += 8;
+            if let Some(scalar) = prefix.get(at..end).and_then(ShiftedBinary64::read) {
+                scalars.push((scalar, record.payload_offset().checked_add(at)?));
+                at = end;
                 continue;
             }
         }
-        at += 1;
+        at = at.checked_add(1)?;
     }
     let half = scalars.len() / 2;
-    if scalars.len() != half * 2 {
+    if scalars.len() != half.checked_mul(2)? {
         return None;
     }
     let (first, second) = scalars.split_at(half);
@@ -1424,63 +1595,65 @@ pub(crate) fn hole_package_construction_group_lane(
     if record.name() != "HOLE PACKAGE" {
         return None;
     }
-    let mut candidate = None;
-    for start in record
-        .payload()
-        .len()
-        .checked_sub(PREFIX.len())
-        .into_iter()
-        .flat_map(|last| 0..last)
-    {
-        if record.payload().get(start..start + PREFIX.len()) != Some(&PREFIX) {
-            continue;
-        }
-        let Some(lane) = (|| {
-            let selector = NonZeroU8::new(*record.payload().get(start + 5)?)?;
-            let branch = NonZeroU8::new(*record.payload().get(start + 7)?)?;
-            if record.payload().get(start + 6) != Some(&0)
-                || record.payload().get(start + 8..start + 12) != Some(&ZEROES)
-            {
-                return None;
-            }
-            let mut at = start + 12;
-            let references = std::array::from_fn::<_, 4, _>(|ordinal| {
-                if ordinal == 2 {
-                    if record.payload().get(at) != Some(&branch.get())
-                        || record.payload().get(at + 1..at + 5) != Some(&ZEROES)
+    unique_candidate(
+        record
+            .payload()
+            .len()
+            .checked_sub(PREFIX.len())
+            .into_iter()
+            .flat_map(|last| 0..last)
+            .filter_map(|start| {
+                if record
+                    .payload()
+                    .get(start..start.checked_add(PREFIX.len())?)
+                    != Some(&PREFIX)
+                {
+                    return None;
+                }
+                (|| {
+                    let selector = NonZeroU8::new(*record.payload().get(start.checked_add(5)?)?)?;
+                    let branch = NonZeroU8::new(*record.payload().get(start.checked_add(7)?)?)?;
+                    if record.payload().get(start.checked_add(6)?) != Some(&0)
+                        || record
+                            .payload()
+                            .get(start.checked_add(8)?..start.checked_add(12)?)
+                            != Some(&ZEROES)
                     {
                         return None;
                     }
-                    at += 5;
-                }
-                let reference_offset = at;
-                let (object_index, width) = payload_object_index(record.payload().get(at..)?)?;
-                at += width;
-                Some(PayloadObjectReference {
-                    offset: record.payload_offset() + reference_offset,
-                    token: object_index,
-                })
-            });
-            let [a, b, c, d] = references;
-            let references = [a?, b?, c?, d?];
-            if record.payload().get(at..at + SUFFIX.len()) != Some(&SUFFIX) {
-                return None;
-            }
-            Some(HolePackageConstructionGroupLane {
-                offset: start,
-                selector,
-                branch,
-                references,
-            })
-        })() else {
-            continue;
-        };
-        if candidate.is_some() {
-            return None;
-        }
-        candidate = Some(lane);
-    }
-    candidate
+                    let mut at = start.checked_add(12)?;
+                    let read_ref = |bytes: &[u8], offset: usize| {
+                        let (object_index, width) = payload_object_index(bytes.get(offset..)?)?;
+                        Some((
+                            PayloadObjectReference {
+                                offset: record.payload_offset().checked_add(offset)?,
+                                token: object_index,
+                            },
+                            width,
+                        ))
+                    };
+                    let [a, b] = read_fixed_array(record.payload(), &mut at, read_ref)?;
+                    if record.payload().get(at) != Some(&branch.get())
+                        || record.payload().get(at.checked_add(1)?..at.checked_add(5)?)
+                            != Some(&ZEROES)
+                    {
+                        return None;
+                    }
+                    at = at.checked_add(5)?;
+                    let [c, d] = read_fixed_array(record.payload(), &mut at, read_ref)?;
+                    let references = [a, b, c, d];
+                    if record.payload().get(at..at.checked_add(SUFFIX.len())?) != Some(&SUFFIX) {
+                        return None;
+                    }
+                    Some(HolePackageConstructionGroupLane {
+                        offset: start,
+                        selector,
+                        branch,
+                        references,
+                    })
+                })()
+            }),
+    )
 }
 
 pub(crate) fn sketch_payload_references(
@@ -1497,7 +1670,7 @@ pub(crate) fn sketch_payload_references(
             .into_iter()
             .flat_map(|last| 0..last)
             .filter_map(|start| {
-                if record.payload().get(start..start + 2) != Some(&[0x01, 0x00]) {
+                if record.payload().get(start..start.checked_add(2)?) != Some(&[0x01, 0x00]) {
                     return None;
                 }
                 SketchReferenceField::read(record, start)
@@ -1514,12 +1687,11 @@ pub(crate) fn pattern_payload_transform_lane(
     record: OperationPayload<'_>,
 ) -> Option<PatternPayloadTransformLane> {
     const FEATURE_PREFIX_TAIL: [u8; 3] = [0x01, 0x00, 0x00];
-    const FEATURE_SCALAR_SUFFIX: [u8; 14] = [
-        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03,
+    const FEATURE_SCALAR_SUFFIX: [u8; 11] = [
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
     ];
     const GEOMETRY_PREFIX_TAIL: [u8; 7] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00];
-    const GEOMETRY_SCALAR_SUFFIX: [u8; 10] =
-        [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03];
+    const GEOMETRY_SCALAR_SUFFIX: [u8; 7] = [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00];
     let payload = record.payload();
     let (prefix_tail, scalar_suffix) = match record.name() {
         "Pattern Feature" => (
@@ -1534,20 +1706,18 @@ pub(crate) fn pattern_payload_transform_lane(
     };
     let decode = |start: usize| {
         let (row_schema_index, rows) = pattern_rows(record, start, [0x00, 0x00, 0x01], |at| {
-            (payload.get(*at..*at + prefix_tail.len()) == Some(prefix_tail)).then_some(())?;
-            *at += prefix_tail.len();
+            (take_at(payload, at, prefix_tail.len())? == prefix_tail).then_some(())?;
             let scalar = PatternAtom::read(payload.get(*at..)?)?;
             let value = PatternValue {
                 scalar,
-                offset: record.payload_offset() + *at,
+                offset: record.payload_offset().checked_add(*at)?,
             };
-            *at += scalar.raw().len();
-            (payload.get(*at..*at + scalar_suffix.len()) == Some(scalar_suffix)).then_some(())?;
-            *at += scalar_suffix.len();
+            *at = at.checked_add(scalar.raw().len())?;
+            (take_at(payload, at, scalar_suffix.len())? == scalar_suffix).then_some(())?;
             Some(value)
         })?;
         Some(PatternPayloadTransformLane {
-            offset: record.payload_offset() + start,
+            offset: record.payload_offset().checked_add(start)?,
             row_schema_index,
             rows: PatternRows::Scalar(rows),
         })
@@ -1556,15 +1726,11 @@ pub(crate) fn pattern_payload_transform_lane(
         (record.name() == "Pattern Feature").then_some(())?;
         let (row_schema_index, rows) = pattern_rows(record, start, [0x00, 0x00, 0x02], |at| {
             let mut decode_value = |value_ordinal| {
-                let scalar = PatternWide::read(payload.get(*at..*at + 8)?)?;
-                let value = PatternValue {
-                    scalar,
-                    offset: record.payload_offset() + *at,
-                };
-                *at += 8;
+                let offset = record.payload_offset().checked_add(*at)?;
+                let scalar = PatternWide::read(take_at(payload, at, 8)?)?;
+                let value = PatternValue { scalar, offset };
                 if value_ordinal == 1 {
-                    (payload.get(*at..*at + 2) == Some(&[0x00, 0x00])).then_some(())?;
-                    *at += 2;
+                    (take_at(payload, at, 2)? == [0x00, 0x00]).then_some(())?;
                 }
                 Some(value)
             };
@@ -1574,21 +1740,18 @@ pub(crate) fn pattern_payload_transform_lane(
                 decode_value(2)?,
                 decode_value(3)?,
             ];
-            (payload.get(*at..*at + 4) == Some(&[0x00; 4])).then_some(())?;
-            *at += 4;
+            (cadmpeg_core::bytes::take_at(payload, at, 4)? == [0x00; 4]).then_some(())?;
             let scalar = PatternTerminal::read(payload.get(*at..)?)?;
             let terminal = PatternValue {
                 scalar,
-                offset: record.payload_offset() + *at,
+                offset: record.payload_offset().checked_add(*at)?,
             };
-            *at += scalar.raw().len();
-            (payload.get(*at..*at + 7) == Some(&[0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03]))
-                .then_some(())?;
-            *at += 7;
+            *at = at.checked_add(scalar.raw().len())?;
+            (cadmpeg_core::bytes::take_at(payload, at, 4)? == [0x00; 4]).then_some(())?;
             Some(PatternWideValues { first, terminal })
         })?;
         Some(PatternPayloadTransformLane {
-            offset: record.payload_offset() + start,
+            offset: record.payload_offset().checked_add(start)?,
             row_schema_index,
             rows: PatternRows::Wide(rows),
         })
@@ -1607,38 +1770,33 @@ fn pattern_rows<V>(
     start: usize,
     terminal: [u8; 3],
     value: impl Fn(&mut usize) -> Option<V>,
-) -> Option<(NonZeroU8, BranchItems<PatternRow<V, LocatedCompactIndex>>)> {
-    const ROW_TAIL: [u8; 5] = [0x00, 0x00, 0xff, 0x00, 0x00];
+) -> Option<(NonZeroU8, BranchItems<PatternRow<V, usize>>)> {
     let payload = record.payload();
     (payload.get(start) == Some(&0x01)).then_some(())?;
-    let declared_count @ 2.. = *payload.get(start + 1)? else {
+    let declared_count @ 2.. = *payload.get(start.checked_add(1)?)? else {
         return None;
     };
-    let row_schema_index = NonZeroU8::new(*payload.get(start + 2)?)?;
-    let mut at = start + 2;
+    let mut at = start.checked_add(2)?;
+    let row_schema_index = NonZeroU8::new(*payload.get(at)?)?;
     let mut rows = Vec::new();
-    for ordinal in 1..declared_count {
+    let mut keys = BTreeSet::new();
+    for _ in 1..declared_count {
         (payload.get(at) == Some(&row_schema_index.get())).then_some(())?;
-        at += 1;
+        at = at.checked_add(1)?;
         let values = value(&mut at)?;
-        let selector_offset = at;
-        let atom = CompactIndexAtom::read(payload.get(at..)?)?;
-        at += atom.raw().len();
+        let (instance, offset) = PatternInstance::read_row_end(payload, &mut at)?;
+        keys.insert(instance.key()).then_some(())?;
         rows.push(PatternRow {
             values,
-            selector: LocatedCompactIndex {
-                atom,
-                offset: record.payload_offset() + selector_offset,
+            end: LocatedPatternInstance {
+                instance,
+                offset: record.payload_offset().checked_add(offset)?,
             },
         });
-        (payload.get(at) == Some(&0x01)).then_some(())?;
-        (payload.get(at + 1) == Some(&ordinal)).then_some(())?;
-        (payload.get(at + 2..at + 2 + ROW_TAIL.len()) == Some(&ROW_TAIL)).then_some(())?;
-        at += 2 + ROW_TAIL.len();
     }
-    let terminal_schema_index = row_schema_index.get() - 1;
+    let terminal_schema_index = row_schema_index.get().checked_sub(1)?;
     (payload.get(at) == Some(&terminal_schema_index)).then_some(())?;
-    (payload.get(at + 1..at + 4) == Some(&terminal)).then_some(())?;
+    (payload.get(at.checked_add(1)?..at.checked_add(4)?) == Some(&terminal)).then_some(())?;
     Some((row_schema_index, BranchItems::new(rows).ok()?))
 }
 
@@ -1654,50 +1812,50 @@ pub(crate) fn multi_instance_output_payload_lane(
         return None;
     }
     let decode = |start: usize| {
-        (record.payload().get(start..start + ENVELOPE.len()) == Some(&ENVELOPE)).then_some(())?;
-        let declared_count = *record.payload().get(start + ENVELOPE.len())?;
+        let count_at = start.checked_add(ENVELOPE.len())?;
+        (record.payload().get(start..count_at) == Some(&ENVELOPE)).then_some(())?;
+        let declared_count = *record.payload().get(count_at)?;
         (declared_count >= 2).then_some(())?;
         let mut instance_count = 0;
-        let mut at = start + ENVELOPE.len() + 1;
+        let mut at = count_at.checked_add(1)?;
         let mut rows = Vec::new();
         for expected_row_index in 2..=declared_count {
-            (record.payload().get(at..at + ROW_PREFIX.len()) == Some(&ROW_PREFIX)).then_some(())?;
-            at += ROW_PREFIX.len();
+            (take_at(record.payload(), &mut at, ROW_PREFIX.len())? == ROW_PREFIX).then_some(())?;
             let selector_offset = at;
             let atom = CompactIndexAtom::read(record.payload().get(at..)?)?;
             let width = atom.raw().len();
             let selector = LocatedCompactIndex {
                 atom,
-                offset: record.payload_offset() + selector_offset,
+                offset: record.payload_offset().checked_add(selector_offset)?,
             };
-            at += width;
+            at = at.checked_add(width)?;
             (record.payload().get(at) == Some(&ROW_ORDINAL_MARKER)).then_some(())?;
-            let ordinal = *record.payload().get(at + 1)?;
+            let ordinal = *record.payload().get(at.checked_add(1)?)?;
             instance_count = instance_count.max(ordinal);
-            (record.payload().get(at + 2) == Some(&expected_row_index)).then_some(())?;
+            (record.payload().get(at.checked_add(2)?) == Some(&expected_row_index)).then_some(())?;
             rows.push((selector, ordinal));
-            at += 3;
+            at = at.checked_add(3)?;
         }
-        (record.payload().get(at..at + REFERENCE_PREFIX.len()) == Some(&REFERENCE_PREFIX))
+        (take_at(record.payload(), &mut at, REFERENCE_PREFIX.len())? == REFERENCE_PREFIX)
             .then_some(())?;
-        at += REFERENCE_PREFIX.len();
         let trailing_instances = 1..instance_count;
         let mut trailing_references = Vec::new();
         for _ in trailing_instances {
             let reference_offset = at;
             let object_index =
                 reference_index::FeatureReferenceToken::read(record.payload().get(at..)?)?;
-            let end = at + object_index.raw().len();
+            let end = at.checked_add(object_index.raw().len())?;
             trailing_references.push(PayloadObjectReference {
-                offset: record.payload_offset() + reference_offset,
+                offset: record.payload_offset().checked_add(reference_offset)?,
                 token: object_index,
             });
             at = end;
         }
-        (record.payload().get(at..at + 2) == Some(&[0x01, instance_count])).then_some(())?;
+        (record.payload().get(at..at.checked_add(2)?) == Some(&[0x01, instance_count]))
+            .then_some(())?;
         let outputs = instances::MultiInstanceOutputs::new(rows, trailing_references).ok()?;
         Some(MultiInstanceOutputPayloadLane {
-            offset: record.payload_offset() + start + 8,
+            offset: record.payload_offset().checked_add(start)?.checked_add(8)?,
             outputs,
         })
     };
@@ -1722,41 +1880,59 @@ pub(crate) fn identical_instance_output_payload_lane(
     if record.name() != "IDENTICAL INSTANCE OUTPUT" {
         return None;
     }
+    let mut scratch = Vec::new();
     let decode = |start: usize| {
         let leading_schema_index = *record.payload().get(start)?;
         let count_schema_index =
-            IdenticalInstanceSchemaIndex::new(*record.payload().get(start + 1)?)?;
-        (record.payload().get(start + 2) == Some(&0x01)).then_some(())?;
-        let declared_count = *record.payload().get(start + 3)?;
+            IdenticalInstanceSchemaIndex::new(*record.payload().get(start.checked_add(1)?)?)?;
+        (record.payload().get(start.checked_add(2)?) == Some(&0x01)).then_some(())?;
+        let declared_count = *record.payload().get(start.checked_add(3)?)?;
         (declared_count >= 2).then_some(())?;
         let [first_schema_index, second_schema_index, third_schema_index] =
             count_schema_index.row_indices();
-        let mut at = start + 4;
+        let mut at = start.checked_add(4)?;
+        scratch.clear();
         for ordinal in 2..=declared_count {
-            (record.payload().get(at) == Some(&first_schema_index)).then_some(())?;
-            (record.payload().get(at + 1) == Some(&second_schema_index)).then_some(())?;
-            (record.payload().get(at + 2..at + 4) == Some(&ROW_MIDDLE)).then_some(())?;
-            (record.payload().get(at + 4) == Some(&third_schema_index)).then_some(())?;
-            at += 5;
+            let &[first, second, middle_first, middle_second, third] =
+                take_at(record.payload(), &mut at, 5)?
+            else {
+                return None;
+            };
+            (first == first_schema_index
+                && second == second_schema_index
+                && [middle_first, middle_second] == ROW_MIDDLE
+                && third == third_schema_index)
+                .then_some(())?;
             let atom = CompactIndexAtom::read(record.payload().get(at..)?)?;
             let width = atom.raw().len();
-            at += width;
+            scratch.push(LocatedCompactIndex {
+                atom,
+                offset: record.payload_offset().checked_add(at)?,
+            });
+            at = at.checked_add(width)?;
             (record.payload().get(at) == Some(&0x00)).then_some(())?;
-            (record.payload().get(at + 1) == Some(&ordinal)).then_some(())?;
-            at += 2;
+            (record.payload().get(at.checked_add(1)?) == Some(&ordinal)).then_some(())?;
+            at = at.checked_add(2)?;
         }
         let terminal_count = declared_count.checked_add(1)?;
         (record.payload().get(at) == Some(&0x00)).then_some(())?;
-        (record.payload().get(at + 1) == Some(&terminal_count)).then_some(())?;
-        (record.payload().get(at + 2..at + 2 + SENTINEL.len()) == Some(&SENTINEL)).then_some(())?;
-        Some((
-            start,
+        (record.payload().get(at.checked_add(1)?) == Some(&terminal_count)).then_some(())?;
+        let sentinel_start = at.checked_add(2)?;
+        (record
+            .payload()
+            .get(sentinel_start..sentinel_start.checked_add(SENTINEL.len())?)
+            == Some(&SENTINEL))
+        .then_some(())?;
+        let selectors = compact::CountedIndexMembers::new(scratch.clone()).ok()?;
+        let offset = record.payload_offset().checked_add(start)?;
+        Some(IdenticalInstanceOutputPayloadLane {
+            offset,
             leading_schema_index,
             count_schema_index,
-            declared_count,
-        ))
+            selectors,
+        })
     };
-    let (start, leading_schema_index, count_schema_index, declared_count) = unique_candidate(
+    unique_candidate(
         record
             .payload()
             .len()
@@ -1764,29 +1940,7 @@ pub(crate) fn identical_instance_output_payload_lane(
             .into_iter()
             .flat_map(|last| 0..last)
             .filter_map(decode),
-    )?;
-    let mut selectors = Vec::new();
-    let mut at = start + 4;
-    for _ in 2..=declared_count {
-        at += 5;
-        let atom = record
-            .payload()
-            .get(at..)
-            .and_then(CompactIndexAtom::read)?;
-        selectors.push(LocatedCompactIndex {
-            atom,
-            offset: record.payload_offset() + at,
-        });
-        at += atom.raw().len() + 2;
-    }
-    compact::CountedIndexMembers::new(selectors)
-        .ok()
-        .map(|selectors| IdenticalInstanceOutputPayloadLane {
-            offset: record.payload_offset() + start,
-            leading_schema_index,
-            count_schema_index,
-            selectors,
-        })
+    )
 }
 
 pub(crate) fn point_feature_payload_header(
@@ -1808,16 +1962,16 @@ pub(crate) fn point_feature_payload_header(
     let mut at = PREFIX.len();
     let reference_offset = at;
     let (object_index, width) = payload_object_index(record.payload().get(at..)?)?;
-    at += width;
-    (record.payload().get(at..at + REFERENCE_SUFFIX.len()) == Some(&REFERENCE_SUFFIX))
+    at = at.checked_add(width)?;
+    (take_at(record.payload(), &mut at, REFERENCE_SUFFIX.len())? == REFERENCE_SUFFIX)
         .then_some(())?;
-    at += REFERENCE_SUFFIX.len();
     let mode = discriminators::PointHeaderMode::try_from(*record.payload().get(at)?).ok()?;
-    at += 1;
-    (record.payload().get(at..at + MODE_SUFFIX.len()) == Some(&MODE_SUFFIX)).then_some(())?;
+    at = at.checked_add(1)?;
+    (record.payload().get(at..at.checked_add(MODE_SUFFIX.len())?) == Some(&MODE_SUFFIX))
+        .then_some(())?;
     Some(PointFeaturePayloadHeader {
         reference: PayloadObjectReference {
-            offset: record.payload_offset() + reference_offset,
+            offset: record.payload_offset().checked_add(reference_offset)?,
             token: object_index,
         },
         mode,
@@ -1846,9 +2000,17 @@ pub(crate) fn point_feature_scalar_lane(
         let scalar = ShiftedBinary64::read(bytes)?;
         *value = scalar;
     }
+    let value_offsets = [
+        preceding_start,
+        preceding_start.checked_add(8)?,
+        preceding_start.checked_add(16)?,
+        preceding_start.checked_add(24)?,
+        preceding_start.checked_add(32)?,
+        preceding_start.checked_add(40)?,
+    ];
     Some(PointFeatureScalarLane {
         values,
-        offset: preceding_start,
+        value_offsets,
     })
 }
 
@@ -1862,12 +2024,14 @@ pub(crate) fn swp104_payload_leading_branch(
     let payload = record.payload();
     let parameter_class_index = NonZeroU8::new(*payload.first()?)?;
     (payload.get(1..5) == Some(&HEADER)).then_some(())?;
-    let [a, b, c, d] = std::array::from_fn::<_, 4, _>(|i| {
-        ShiftedBinary64::read(payload.get(5 + i * 8..13 + i * 8)?)
-    });
-    let scalars = [a?, b?, c?, d?];
+    let scalars = [
+        ShiftedBinary64::read(payload.get(5..13)?)?,
+        ShiftedBinary64::read(payload.get(13..21)?)?,
+        ShiftedBinary64::read(payload.get(21..29)?)?,
+        ShiftedBinary64::read(payload.get(29..37)?)?,
+    ];
     let leading_zero = payload.get(37) == Some(&0x00);
-    let at = 37 + usize::from(leading_zero);
+    let at = if leading_zero { 38_usize } else { 37_usize };
     let frame = branch_items::read_branch_frame(payload, at, |bytes, cursor, _| {
         let (witnessed_count, lane, state_end) = branch_items::read_state_lane(bytes, cursor)?;
         let state_lane = Swp104StateLane::from_parts(witnessed_count, lane.to_vec()).ok()?;
@@ -1880,15 +2044,23 @@ pub(crate) fn swp104_payload_leading_branch(
         terminal: successor,
         ..
     } = frame;
-
-    Swp104PayloadLeadingBranch::consecutive_column_indices(
+    if !Swp104PayloadLeadingBranch::consecutive_column_indices(
         members
             .as_slice()
             .iter()
             .copied()
             .chain(std::iter::once(successor)),
-    )
-    .then_some(Swp104PayloadLeadingBranch {
+    ) {
+        return None;
+    }
+    let (_, _, byte_len) = Swp104PayloadLeadingBranch::frame_layout(
+        leading_zero,
+        state_lane.byte_len(),
+        members.as_slice().iter().map(|token| token.raw().len()),
+        successor.raw().len(),
+    )?;
+    let byte_len = usize::try_from(byte_len).ok()?;
+    Some(Swp104PayloadLeadingBranch {
         parameter_class_index,
         scalars,
         leading_zero,
@@ -1896,6 +2068,7 @@ pub(crate) fn swp104_payload_leading_branch(
         state_lane,
         members,
         successor,
+        byte_len,
     })
 }
 
@@ -1906,7 +2079,7 @@ pub(crate) fn extrude_payload_header(record: OperationPayload<'_>) -> Option<Ext
         return None;
     }
     Some(ExtrudePayloadHeader {
-        offset: record.payload_offset() + 5,
+        offset: record.payload_offset().checked_add(5)?,
         scalars: [
             ShiftedBinary64::read(record.payload().get(5..13)?)?,
             ShiftedBinary64::read(record.payload().get(13..21)?)?,
@@ -1914,59 +2087,98 @@ pub(crate) fn extrude_payload_header(record: OperationPayload<'_>) -> Option<Ext
     })
 }
 
+fn read_payload_scalar_triple(
+    bytes: &[u8],
+    mut at: usize,
+) -> Option<([PayloadScalarAtom; 3], usize)> {
+    let mut read = || {
+        let atom = PayloadScalarAtom::read(bytes.get(at..)?)?;
+        at = at.checked_add(atom.raw().len())?;
+        Some(atom)
+    };
+    let atoms = [read()?, read()?, read()?];
+    Some((atoms, at))
+}
+
+fn counted_member_header(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
+    if bytes.get(at) != Some(&0x01) {
+        return None;
+    }
+    let count = usize::from(*bytes.get(at.checked_add(1)?)?);
+    (count >= 2).then_some((count, at.checked_add(2)?))
+}
+
+fn collect_body_lanes<T>(
+    record: OperationBodyInput<'_>,
+    mut parse: impl FnMut(u32, u32, usize, usize, usize) -> Option<T>,
+) -> Vec<T> {
+    operation_body_reference_candidates(record)
+        .enumerate()
+        .filter_map(|(body_ordinal, reference)| {
+            let end = reference
+                .offset
+                .checked_sub(record.offset())?
+                .checked_add(reference.object_index.raw().len())?;
+            let (_, at) = read_payload_scalar_triple(record.bytes(), end.checked_add(2)?)?;
+            let (count, next) = counted_member_header(record.bytes(), at)?;
+            parse(
+                u32::try_from(body_ordinal).ok()?,
+                reference.object_index.value(),
+                end,
+                count.checked_sub(1)?,
+                next,
+            )
+        })
+        .collect()
+}
+
+fn walk_body_members(
+    bytes: &[u8],
+    at: &mut usize,
+    count: usize,
+    mut read_one: impl FnMut(&[u8], usize) -> Option<usize>,
+) -> Option<()> {
+    for _ in 0..count {
+        if bytes.get(*at) != Some(&0x2e) {
+            return None;
+        }
+        *at = at.checked_add(1)?;
+        let width = read_one(bytes, *at)?;
+        *at = at.checked_add(width)?;
+        if bytes.get(*at) != Some(&0x00) {
+            return None;
+        }
+        *at = at.checked_add(1)?;
+    }
+    Some(())
+}
+
 pub(crate) fn operation_body_members(
     record: OperationBodyInput<'_>,
 ) -> Vec<OperationBodyMemberGroup> {
-    let mut groups = Vec::new();
-    for (body_ordinal, reference) in operation_body_reference_candidates(record).enumerate() {
-        let group = (|| {
-            let token = reference.offset - record.offset();
-            let end = token + reference.object_index.raw().len();
-            if record.bytes().get(end..end + 2) != Some(&[0xff, 0x11]) {
+    collect_body_lanes(
+        record,
+        |body_reference_ordinal, body_object_index, end, count, mut at| {
+            if record.bytes().get(end..end.checked_add(2)?) != Some(&[0xff, 0x11]) {
                 return None;
             }
-            let mut at = end + 2;
-            for _ in 0..3 {
-                let atom = record.bytes().get(at..).and_then(PayloadScalarAtom::read)?;
-                at += atom.raw().len();
-            }
-            if record.bytes().get(at) != Some(&0x01) {
-                return None;
-            }
-            let count = record.bytes().get(at + 1).copied().map(usize::from)?;
-            if count < 2 {
-                return None;
-            }
-            at += 2;
-            let mut members = Vec::new();
-            for _ in 0..count - 1 {
-                if record.bytes().get(at) != Some(&0x2e) {
-                    return None;
-                }
-                at += 1;
-                let member_at = at;
-                let atom = record.bytes().get(at..).and_then(CompactIndexAtom::read)?;
-                at += atom.raw().len();
-                if record.bytes().get(at) != Some(&0x00) {
-                    return None;
-                }
-                at += 1;
+            let mut members = Vec::with_capacity(count);
+            walk_body_members(record.bytes(), &mut at, count, |bytes, member_at| {
+                let atom = bytes.get(member_at..).and_then(CompactIndexAtom::read)?;
+                let width = atom.raw().len();
                 members.push(LocatedCompactIndex {
                     atom,
-                    offset: record.offset() + member_at,
+                    offset: record.offset().checked_add(member_at)?,
                 });
-            }
+                Some(width)
+            })?;
             Some(OperationBodyMemberGroup {
-                body_reference_ordinal: u32::try_from(body_ordinal).ok()?,
-                body_object_index: reference.object_index.value(),
+                body_reference_ordinal,
+                body_object_index,
                 members,
             })
-        })();
-        if let Some(group) = group {
-            groups.push(group);
-        }
-    }
-    groups
+        },
+    )
 }
 
 pub(crate) fn operation_body_11_continuations(
@@ -1975,111 +2187,63 @@ pub(crate) fn operation_body_11_continuations(
     if record.name() != "TRIM BODY" {
         return Vec::new();
     }
-    let mut continuations = Vec::new();
-    for (body_ordinal, reference) in operation_body_reference_candidates(record).enumerate() {
-        let continuation = (|| {
-            let token = reference.offset - record.offset();
-            let end = token + reference.object_index.raw().len();
-            if record.bytes().get(end..end + 2) != Some(&[0xff, 0x11]) {
+    collect_body_lanes(
+        record,
+        |body_reference_ordinal, body_object_index, end, member_count, mut at| {
+            if record.bytes().get(end..end.checked_add(2)?) != Some(&[0xff, 0x11]) {
                 return None;
             }
-            let mut at = end + 2;
-            for _ in 0..3 {
-                let width = PayloadScalarAtom::read(record.bytes().get(at..)?)?
-                    .raw()
-                    .len();
-                at += width;
-            }
-            if record.bytes().get(at) != Some(&0x01) {
-                return None;
-            }
-            let member_count = usize::from(*record.bytes().get(at + 1)?);
-            if member_count < 2 {
-                return None;
-            }
-            at += 2;
-            for _ in 0..member_count - 1 {
-                if record.bytes().get(at) != Some(&0x2e) {
-                    return None;
-                }
-                at += 1;
-                let token = NullableCompactIndex::read(record.bytes(), at)?;
+            walk_body_members(record.bytes(), &mut at, member_count, |bytes, member_at| {
+                let token = NullableCompactIndex::read(bytes, member_at)?;
                 token.atom?;
-                at += token.raw().len();
-                if record.bytes().get(at) != Some(&0x00) {
-                    return None;
-                }
-                at += 1;
-            }
-            if record.bytes().get(at..at + 2) != Some(&[0x01, 0x02]) {
+                Some(token.raw().len())
+            })?;
+            if take_at(record.bytes(), &mut at, 2)? != [0x01, 0x02] {
                 return None;
             }
-            at += 2;
             let mut continuation = LocatedCompactIndex::read(record.bytes(), at)?;
-            at += continuation.atom.raw().len();
-            continuation.offset += record.offset();
-            if record.bytes().get(at..at + 3) != Some(&[0x00, 0x00, 0x01]) {
+            at = at.checked_add(continuation.atom.raw().len())?;
+            continuation.offset = continuation.offset.checked_add(record.offset())?;
+            if take_at(record.bytes(), &mut at, 3)? != [0x00, 0x00, 0x01] {
                 return None;
             }
-            at += 3;
             let terminal_at = at;
             let terminal_token = ReferenceIndexToken::read_feature(record.bytes().get(at..)?)?;
-            let next = at + terminal_token.raw().len();
-            if record.bytes().get(next..next + 2) != Some(&[0x00, 0x00]) {
+            let next = at.checked_add(terminal_token.raw().len())?;
+            if record.bytes().get(next..next.checked_add(2)?) != Some(&[0x00, 0x00]) {
                 return None;
             }
             Some(OperationBody11Continuation {
-                body_reference_ordinal: u32::try_from(body_ordinal).ok()?,
-                body_object_index: reference.object_index.value(),
+                body_reference_ordinal,
+                body_object_index,
                 continuation,
                 terminal: PayloadObjectReference {
                     token: terminal_token,
-                    offset: record.offset() + terminal_at,
+                    offset: record.offset().checked_add(terminal_at)?,
                 },
             })
-        })();
-        if let Some(continuation) = continuation {
-            continuations.push(continuation);
-        }
-    }
-    continuations
+        },
+    )
 }
 
 pub(crate) fn operation_body_reference_lanes(
     record: OperationBodyInput<'_>,
 ) -> Vec<OperationBodyReferenceLane> {
-    let mut lanes = Vec::new();
-    for (body_ordinal, reference) in operation_body_reference_candidates(record).enumerate() {
-        let lane = (|| {
-            let token = reference.offset - record.offset();
-            let end = token + reference.object_index.raw().len();
+    collect_body_lanes(
+        record,
+        |body_reference_ordinal, body_object_index, end, count, at| {
             let branch = discriminators::OperationBodyReferenceBranch::try_from(
-                *record.bytes().get(end + 1)?,
+                *record.bytes().get(end.checked_add(1)?)?,
             )
             .ok()?;
-            let mut at = end + 2;
-            for _ in 0..3 {
-                let width = PayloadScalarAtom::read(record.bytes().get(at..)?)?
-                    .raw()
-                    .len();
-                at += width;
-            }
-            if record.bytes().get(at) != Some(&0x01) {
-                return None;
-            }
-            let count = usize::from(*record.bytes().get(at + 1)?);
-            if count < 2 {
-                return None;
-            }
-            at += 2;
             let compact =
-                operation_body_reference_lane_values(record, at, count - 1, |bytes, offset| {
+                operation_body_reference_lane_values(record, at, count, |bytes, offset| {
                     let atom = CompactIndexAtom::read(bytes)?;
                     let width = atom.raw().len();
                     Some((LocatedCompactIndex { atom, offset }, width))
                 });
             let objects =
-                operation_body_reference_lane_values(record, at, count - 1, |bytes, offset| {
+                operation_body_reference_lane_values(record, at, count, |bytes, offset| {
                     let token = reference_index::PayloadIndexToken::read(bytes)?;
                     let width = token.raw().len();
                     Some((PayloadObjectReference { offset, token }, width))
@@ -2092,17 +2256,13 @@ pub(crate) fn operation_body_reference_lanes(
                 _ => return None,
             };
             Some(OperationBodyReferenceLane {
-                body_reference_ordinal: u32::try_from(body_ordinal).ok()?,
-                body_object_index: reference.object_index.value(),
+                body_reference_ordinal,
+                body_object_index,
                 branch,
                 values,
             })
-        })();
-        if let Some(lane) = lane {
-            lanes.push(lane);
-        }
-    }
-    lanes
+        },
+    )
 }
 
 fn operation_body_reference_lane_values<T>(
@@ -2113,11 +2273,12 @@ fn operation_body_reference_lane_values<T>(
 ) -> Option<Vec<T>> {
     let mut values = Vec::new();
     for _ in 0..count {
-        let (value, width) = read(record.bytes().get(at..)?, record.offset() + at)?;
-        at += width;
+        let (value, width) = read(record.bytes().get(at..)?, record.offset().checked_add(at)?)?;
+        at = at.checked_add(width)?;
         values.push(value);
     }
-    (record.bytes().get(at..at + 4) == Some(&[0x00, 0x00, 0x0b, 0x00])).then_some(values)
+    (record.bytes().get(at..at.checked_add(4)?) == Some(&[0x00, 0x00, 0x0b, 0x00]))
+        .then_some(values)
 }
 
 pub(crate) fn datum_plane_descriptor_block(
@@ -2128,7 +2289,7 @@ pub(crate) fn datum_plane_descriptor_block(
 
 fn terminated_scalar_lanes<F: ScalarFrame, D: AsRef<[u8]>>(
     bytes: &[u8],
-    forms: [F; 2],
+    forms: impl IntoIterator<Item = F>,
     discriminator: impl Fn(F) -> D,
     read: impl Fn(&[u8]) -> Option<(F::Atom, usize)>,
 ) -> Vec<FramedScalarRun<F, ()>> {
@@ -2137,7 +2298,9 @@ fn terminated_scalar_lanes<F: ScalarFrame, D: AsRef<[u8]>>(
         let discriminator = discriminator(form);
         let discriminator = discriminator.as_ref();
         for offset in scan::prefix_matches(bytes, discriminator) {
-            let mut at = offset + discriminator.len();
+            let Some(mut at) = offset.checked_add(discriminator.len()) else {
+                continue;
+            };
             let mut values = Vec::new();
             let complete = loop {
                 if bytes.get(at) == Some(&0x00) {
@@ -2146,7 +2309,10 @@ fn terminated_scalar_lanes<F: ScalarFrame, D: AsRef<[u8]>>(
                 let Some((scalar, width)) = bytes.get(at..).and_then(&read) else {
                     break false;
                 };
-                at += width;
+                let Some(next) = at.checked_add(width) else {
+                    break false;
+                };
+                at = next;
                 values.push((scalar, ()));
             };
             if !complete {
@@ -2188,10 +2354,17 @@ pub(crate) fn sketch_payload_fixed_pairs(bytes: &[u8]) -> Vec<SketchPayloadFixed
         let discriminator = form.discriminator();
         let separator_width = form.separator_width();
         for offset in scan::prefix_matches(bytes, discriminator) {
-            let first = offset + discriminator.len();
-            let second = first + 8 + separator_width;
+            let Some(first) = offset.checked_add(discriminator.len()) else {
+                continue;
+            };
+            let Some(first_end) = first.checked_add(8) else {
+                continue;
+            };
+            let Some(second) = first_end.checked_add(separator_width) else {
+                continue;
+            };
             if bytes.get(first) != Some(&0x30)
-                || (separator_width != 0 && bytes.get(first + 8) != Some(&0x00))
+                || (separator_width != 0 && bytes.get(first_end) != Some(&0x00))
                 || bytes.get(second) != Some(&0x30)
             {
                 continue;
@@ -2206,6 +2379,7 @@ pub(crate) fn sketch_payload_fixed_pairs(bytes: &[u8]) -> Vec<SketchPayloadFixed
                 offset,
                 values: [first_value, second_value],
                 form,
+                value_offsets: [first, second],
             });
         }
     }
@@ -2217,13 +2391,23 @@ pub(crate) fn sketch_payload_mixed_pairs(bytes: &[u8]) -> Vec<SketchPayloadMixed
     let discriminator = SketchPairForm::Legacy.discriminator();
     let mut pairs = Vec::new();
     for offset in scan::prefix_matches(bytes, discriminator) {
-        let fixed_offset = offset + discriminator.len();
-        let binary32_offset = fixed_offset + 9;
-        if bytes.get(fixed_offset) != Some(&0x30) || bytes.get(fixed_offset + 8) != Some(&0x00) {
+        let Some(fixed_offset) = offset.checked_add(discriminator.len()) else {
+            continue;
+        };
+        let Some(separator_offset) = fixed_offset.checked_add(8) else {
+            continue;
+        };
+        let Some(binary32_offset) = fixed_offset.checked_add(9) else {
+            continue;
+        };
+        let Some(binary32_end) = binary32_offset.checked_add(4) else {
+            continue;
+        };
+        if bytes.get(fixed_offset) != Some(&0x30) || bytes.get(separator_offset) != Some(&0x00) {
             continue;
         }
         let Some(binary32_raw_value): Option<[u8; 4]> = bytes
-            .get(binary32_offset..binary32_offset + 4)
+            .get(binary32_offset..binary32_end)
             .and_then(|raw| raw.try_into().ok())
         else {
             continue;
@@ -2240,6 +2424,7 @@ pub(crate) fn sketch_payload_mixed_pairs(bytes: &[u8]) -> Vec<SketchPayloadMixed
                 fixed,
                 binary32: binary32_atom,
             },
+            value_offsets: [fixed_offset, binary32_offset],
         });
     }
     pairs
@@ -2247,7 +2432,10 @@ pub(crate) fn sketch_payload_mixed_pairs(bytes: &[u8]) -> Vec<SketchPayloadMixed
 
 fn sketch_fixed_atom(bytes: &[u8], offset: usize) -> Option<SketchScaledAtom> {
     Some(SketchScaledAtom::from_raw(
-        bytes.get(offset + 1..offset + 8)?.try_into().ok()?,
+        bytes
+            .get(offset.checked_add(1)?..offset.checked_add(8)?)?
+            .try_into()
+            .ok()?,
     ))
 }
 
@@ -2256,22 +2444,31 @@ pub(crate) fn datum_csys_payload_fixed_pairs(bytes: &[u8]) -> Vec<DatumCsysPaylo
     for form in DatumPairForm::ALL {
         let discriminator = form.discriminator();
         for offset in scan::prefix_matches(bytes, discriminator) {
-            let first = offset + discriminator.len();
-            let second = first + 9;
+            let Some(first) = offset.checked_add(discriminator.len()) else {
+                continue;
+            };
+            let Some(separator) = first.checked_add(8) else {
+                continue;
+            };
+            let Some(second) = first.checked_add(9) else {
+                continue;
+            };
             if bytes.get(first) != Some(&0x30)
-                || bytes.get(first + 8) != Some(&0x00)
+                || bytes.get(separator) != Some(&0x00)
                 || bytes.get(second) != Some(&0x30)
             {
                 continue;
             }
-            let Some(first_raw) = bytes
-                .get(first + 1..first + 8)
+            let Some(first_raw) = first
+                .checked_add(1)
+                .and_then(|start| bytes.get(start..separator))
                 .and_then(|raw| raw.try_into().ok())
             else {
                 continue;
             };
-            let Some(second_raw) = bytes
-                .get(second + 1..second + 8)
+            let Some(second_raw) = second
+                .checked_add(1)
+                .and_then(|start| second.checked_add(8).and_then(|end| bytes.get(start..end)))
                 .and_then(|raw| raw.try_into().ok())
             else {
                 continue;
@@ -2285,6 +2482,7 @@ pub(crate) fn datum_csys_payload_fixed_pairs(bytes: &[u8]) -> Vec<DatumCsysPaylo
                 offset,
                 values: [first_value, second_value],
                 form,
+                value_offsets: [first, second],
             });
         }
     }
@@ -2295,36 +2493,18 @@ pub(crate) fn datum_csys_payload_fixed_pairs(bytes: &[u8]) -> Vec<DatumCsysPaylo
 pub(crate) fn construction_binary64_lanes(
     bytes: &[u8],
 ) -> Vec<FramedScalarRun<ConstructionBinary64Frame, ()>> {
-    let mut lanes = Vec::new();
-    for offset in scan::prefix_matches(bytes, &ConstructionBinary64Frame::DISCRIMINATOR) {
-        let mut at = offset + ConstructionBinary64Frame::DISCRIMINATOR.len();
-        let mut values = Vec::new();
-        let complete = loop {
-            let Some(0x30 | 0xb0) = bytes.get(at) else {
-                break bytes.get(at) == Some(&0x00);
-            };
-            let Some(scalar) = bytes.get(at..at + 8).and_then(ShiftedBinary64::read) else {
-                break false;
-            };
-            values.push((scalar, ()));
-            at += 8;
-        };
-        if !complete {
-            continue;
-        }
-        let Some(values) = NonEmpty::from_admitted_vec(values) else {
-            continue;
-        };
-        let Ok(lane) = FramedScalarRun::new(
-            ConstructionBinary64Frame,
-            cadmpeg_core::decode::u64_from_index(offset),
-            values,
-        ) else {
-            continue;
-        };
-        lanes.push(lane);
-    }
-    lanes
+    terminated_scalar_lanes(
+        bytes,
+        [ConstructionBinary64Frame],
+        |_| ConstructionBinary64Frame::DISCRIMINATOR,
+        |tail| {
+            if !matches!(tail.first(), Some(0x30 | 0xb0)) {
+                return None;
+            }
+            let scalar = ShiftedBinary64::read(tail.get(..8)?)?;
+            Some((scalar, 8))
+        },
+    )
 }
 
 pub(crate) fn draft_construction_binary32_lanes(
@@ -2362,63 +2542,65 @@ pub(crate) fn data_block_object_frames(bytes: &[u8]) -> Vec<LocatedCompactIndex>
         0x02, 0x80, 0xa4,
     ];
     let mut references = Vec::new();
-    let mut offset = 0;
+    let mut offset: usize = 0;
     while offset < bytes.len() {
-        let Some(atom) = CompactIndexAtom::read(&bytes[offset..]) else {
-            offset += 1;
+        let Some(next_offset) = offset.checked_add(1) else {
+            break;
+        };
+        let Some(atom) = bytes.get(offset..).and_then(CompactIndexAtom::read) else {
+            offset = next_offset;
             continue;
         };
         let width = atom.raw().len();
-        if bytes.get(offset + width..offset + width + DISCRIMINATOR.len()) != Some(&DISCRIMINATOR) {
-            offset += 1;
+        let Some(disc_start) = offset.checked_add(width) else {
+            break;
+        };
+        let Some(disc_end) = disc_start.checked_add(DISCRIMINATOR.len()) else {
+            break;
+        };
+        if bytes.get(disc_start..disc_end) != Some(&DISCRIMINATOR) {
+            offset = next_offset;
             continue;
         }
         references.push(LocatedCompactIndex { atom, offset });
-        offset += width + DISCRIMINATOR.len();
+        offset = disc_end;
     }
     references
 }
 
 pub(crate) fn expression_declaration_name(bytes: &[u8]) -> Option<ExpressionDeclarationName<'_>> {
-    let mut declaration = None;
     let mut literal = None;
     let mut multiple_literals = false;
-    for at in bytes
-        .len()
-        .checked_sub(4)
-        .into_iter()
-        .flat_map(|last| 0..last)
-    {
-        if bytes[at] != 0x04 {
-            continue;
-        }
-        let declared = usize::from(bytes[at + 1]);
-        if declared < 4 {
-            continue;
-        }
-        let Some(end) = at.checked_add(declared) else {
-            continue;
-        };
-        let Some(raw) = bytes.get(at + 2..end) else {
-            continue;
-        };
-        if bytes.get(end) != Some(&0) {
-            continue;
-        }
-        let Ok(value) = std::str::from_utf8(raw) else {
-            continue;
-        };
-        let Some(name) = ParameterName::<_, u32>::parse(value) else {
-            if crate::formula::constant(value).is_some() && literal.replace(value).is_some() {
-                multiple_literals = true;
-            }
-            continue;
-        };
-        if declaration.replace((at, name)).is_some() {
-            return None;
-        }
-    }
-    let (offset, name) = declaration?;
+    let (offset, name) = unique_candidate(
+        bytes
+            .len()
+            .checked_sub(4)
+            .into_iter()
+            .flat_map(|last| 0..last)
+            .filter_map(|at| {
+                if bytes[at] != 0x04 {
+                    return None;
+                }
+                let declared = usize::from(*bytes.get(at.checked_add(1)?)?);
+                if declared < 4 {
+                    return None;
+                }
+                let end = at.checked_add(declared)?;
+                let raw = bytes.get(at.checked_add(2)?..end)?;
+                if bytes.get(end) != Some(&0) {
+                    return None;
+                }
+                let value = std::str::from_utf8(raw).ok()?;
+                let Some(name) = ParameterName::<_, u32>::parse(value) else {
+                    if crate::formula::constant(value).is_some() && literal.replace(value).is_some()
+                    {
+                        multiple_literals = true;
+                    }
+                    return None;
+                };
+                Some((at, name))
+            }),
+    )?;
     let literal = (!multiple_literals).then_some(literal).flatten();
     Some(ExpressionDeclarationName {
         offset,
@@ -2429,14 +2611,10 @@ pub(crate) fn expression_declaration_name(bytes: &[u8]) -> Option<ExpressionDecl
 }
 
 fn expression_declaration_cache(bytes: &[u8]) -> Option<FiniteReal> {
-    let mut found = None;
-    for offset in 0..bytes.len() {
-        let candidate = expression_cache_lane(&bytes[offset..]);
-        if candidate.is_some() && found.replace(candidate?.0).is_some() {
-            return None;
-        }
-    }
-    found
+    unique_candidate(
+        (0..bytes.len())
+            .filter_map(|offset| expression_cache_lane(&bytes[offset..]).map(|(value, _)| value)),
+    )
 }
 
 fn expression_cache_lane(bytes: &[u8]) -> Option<(FiniteReal, usize)> {
@@ -2446,33 +2624,27 @@ fn expression_cache_lane(bytes: &[u8]) -> Option<(FiniteReal, usize)> {
         [0x22, 0x01, 0x82, 0xc8, 0x01, ..] => &[(5, 1)],
         _ => return None,
     };
-    let mut found = None;
-    for &(mut at, count) in forms {
-        let parsed = (|| {
-            let mut first = None;
-            for index in 0..count {
-                let tail = bytes.get(at..)?;
-                let (value, width) = match tail.first()? {
-                    0 => (Some(FiniteReal::ZERO), 1),
-                    1 => (Some(FiniteReal::ONE), 1),
-                    2 => (FiniteReal::new(2.0), 1),
-                    _ => {
-                        let atom = pattern::PatternAtom::read(tail)?;
-                        (Some(atom.value()), atom.raw().len())
-                    }
-                };
-                if index == 0 {
-                    first = value;
+    unique_candidate(forms.iter().filter_map(|&(mut at, count)| {
+        let mut first = None;
+        for index in 0..count {
+            let tail = bytes.get(at..)?;
+            let (value, width) = match tail.first()? {
+                0 => (Some(FiniteReal::ZERO), 1),
+                1 => (Some(FiniteReal::ONE), 1),
+                2 => (FiniteReal::new(2.0), 1),
+                _ => {
+                    let atom = pattern::PatternAtom::read(tail)?;
+                    (Some(atom.value()), atom.raw().len())
                 }
-                at += width;
+            };
+            if index == 0 {
+                first = value;
             }
-            matches!(bytes.get(at..at + 2), Some([0xf0, 0x00 | 0x01])).then_some((first?, at + 2))
-        })();
-        if parsed.is_some() && found.replace(parsed?).is_some() {
-            return None;
+            at = at.checked_add(width)?;
         }
-    }
-    found
+        let end = at.checked_add(2)?;
+        matches!(bytes.get(at..end), Some([0xf0, 0x00 | 0x01])).then_some((first?, end))
+    }))
 }
 
 pub(crate) struct UnindexedExpressionCache<'a> {
@@ -2486,55 +2658,63 @@ pub(crate) fn unindexed_expression_caches(bytes: &[u8]) -> Vec<UnindexedExpressi
     for start in 0..bytes.len() {
         let parsed = (|| {
             (bytes.get(start) == Some(&0x04)).then_some(())?;
-            let name_end = start.checked_add(usize::from(*bytes.get(start + 1)?))?;
-            let name = std::str::from_utf8(bytes.get(start + 2..name_end)?).ok()?;
+            let name_len = usize::from(*bytes.get(start.checked_add(1)?)?);
+            let name_end = start.checked_add(name_len)?;
+            let name = std::str::from_utf8(bytes.get(start.checked_add(2)?..name_end)?).ok()?;
             (!name.is_empty()
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
             .then_some(())?;
             (bytes.get(name_end) == Some(&0)).then_some(())?;
-            let field_start = name_end + 1;
+            let field_start = name_end.checked_add(1)?;
             let (formula, after_field) = match bytes.get(field_start)? {
                 0x04 => {
-                    let end = field_start.checked_add(usize::from(*bytes.get(field_start + 1)?))?;
-                    let text = std::str::from_utf8(bytes.get(field_start + 2..end)?).ok()?;
+                    let formula_len = usize::from(*bytes.get(field_start.checked_add(1)?)?);
+                    let end = field_start.checked_add(formula_len)?;
+                    let text =
+                        std::str::from_utf8(bytes.get(field_start.checked_add(2)?..end)?).ok()?;
                     (bytes.get(end) == Some(&0)).then_some(())?;
-                    (Some(text), end + 1)
+                    (Some(text), end.checked_add(1)?)
                 }
                 0x06 => {
-                    let index = CompactIndexAtom::read(bytes.get(field_start + 1..)?)?;
-                    (None, field_start + 1 + usize::from(index.byte_len()))
+                    let index_start = field_start.checked_add(1)?;
+                    let index = CompactIndexAtom::read(bytes.get(index_start..)?)?;
+                    (
+                        None,
+                        index_start.checked_add(usize::from(index.byte_len()))?,
+                    )
                 }
                 _ => return None,
             };
             let mut header = after_field;
             match bytes.get(header..)? {
-                [0xff, 0, ..] => header += 2,
+                [0xff, 0, ..] => header = header.checked_add(2)?,
                 [0xff, 1, 2, ..] => {
-                    header += 3;
+                    header = header.checked_add(3)?;
                     let index = state_index::StateIndexToken::read_at(bytes, header)?;
-                    header += usize::from(index.byte_len());
+                    header = header.checked_add(usize::from(index.byte_len()))?;
                 }
                 _ => return None,
             }
             matches!(bytes.get(header), Some(0x0a | 0x0b)).then_some(())?;
-            header += 1;
-            let zeroes = bytes.get(header..header + 10)?;
+            header = header.checked_add(1)?;
+            let zeroes = take_at(bytes, &mut header, 10)?;
             zeroes.iter().all(|byte| *byte == 0).then_some(())?;
-            let mut at = header + 10;
+            let mut at = header;
             match bytes.get(at..)? {
                 [0x11, ..] => {
-                    at += 1;
-                    at += usize::from(state_index::StateIndexToken::read_at(bytes, at)?.byte_len());
+                    at = at.checked_add(1)?;
+                    let index = state_index::StateIndexToken::read_at(bytes, at)?;
+                    at = at.checked_add(usize::from(index.byte_len()))?;
                 }
-                [0x80, 0x90, _, _, ..] => at += 4,
+                [0x80, 0x90, _, _, ..] => at = at.checked_add(4)?,
                 _ => return None,
             }
             let (value, width) = expression_cache_lane(bytes.get(at..)?)?;
-            at += width;
+            at = at.checked_add(width)?;
             let first = CompactIndexAtom::read(bytes.get(at..)?)?;
-            let next = at + usize::from(first.byte_len());
+            let next = at.checked_add(usize::from(first.byte_len()))?;
             let second = CompactIndexAtom::read(bytes.get(next..)?)?;
             (first.raw() == second.raw()).then_some(())?;
             Some(UnindexedExpressionCache {
@@ -2559,12 +2739,12 @@ pub(crate) fn operation_body_reference(
 fn operation_body_reference_candidates(
     record: OperationBodyInput<'_>,
 ) -> impl Iterator<Item = OperationBodyReference> + '_ {
-    let mut cursor = 0usize;
+    let mut cursor: usize = 0;
     std::iter::from_fn(move || loop {
         let window_end = cursor.checked_add(3)?;
         let window = record.bytes().get(cursor..window_end)?;
         let marker = cursor;
-        cursor += 1;
+        cursor = cursor.checked_add(1)?;
         let body_write = marker
             .checked_sub(record.payload_start())
             .and_then(|payload_marker| {
@@ -2575,22 +2755,24 @@ fn operation_body_reference_candidates(
                 )
             });
         if let Some(body_write) = body_write {
-            cursor = cursor.max(body_write.end_offset() - record.offset());
+            cursor = cursor.max(body_write.end_offset().checked_sub(record.offset())?);
             continue;
         }
         if window == [0x01, 0x02, 0x10] {
-            let token = marker + 3;
-            let Some(object_index) =
-                reference_index::FeatureReferenceToken::read(&record.bytes()[token..])
+            let token = window_end;
+            let Some(object_index) = record
+                .bytes()
+                .get(token..)
+                .and_then(reference_index::FeatureReferenceToken::read)
             else {
                 continue;
             };
-            let end = token + object_index.raw().len();
+            let end = token.checked_add(object_index.raw().len())?;
             if record.bytes().get(end) != Some(&0xff) {
                 continue;
             }
             return Some(OperationBodyReference {
-                offset: record.offset() + token,
+                offset: record.offset().checked_add(token)?,
                 object_index,
             });
         }
@@ -2638,14 +2820,16 @@ fn operation_body_write_frame_at(
     payload_offset: usize,
     marker: usize,
 ) -> Option<BodyWriteFrame<usize>> {
-    let body_identity = *payload.get(marker + 2)?;
-    let group_node = BodyWriteIndex::read(payload.get(marker + 3..)?)?;
-    let first_end = marker + 3 + group_node.raw().len();
-    (payload.get(first_end..first_end + 4) == Some(&[0x97, 0x75, 0x01, 0x02])).then_some(())?;
-    let endpoint_class_index = NonZeroU8::new(*payload.get(first_end + 4)?)?;
-    let image_at = first_end + 5;
+    let body_identity = *payload.get(marker.checked_add(2)?)?;
+    let node_start = marker.checked_add(3)?;
+    let group_node = BodyWriteIndex::read(payload.get(node_start..)?)?;
+    let first_end = node_start.checked_add(group_node.raw().len())?;
+    (payload.get(first_end..first_end.checked_add(4)?) == Some(&[0x97, 0x75, 0x01, 0x02]))
+        .then_some(())?;
+    let endpoint_class_index = NonZeroU8::new(*payload.get(first_end.checked_add(4)?)?)?;
+    let image_at = first_end.checked_add(5)?;
     let body_image = BodyWriteIndex::read(payload.get(image_at..)?)?;
-    (payload.get(image_at + body_image.raw().len()) == Some(&0xff)).then_some(())?;
+    (payload.get(image_at.checked_add(body_image.raw().len())?) == Some(&0xff)).then_some(())?;
     BodyWriteFrame::<usize>::new(
         body_identity,
         group_node,
@@ -2677,7 +2861,10 @@ fn operation_state_group_table_before_counter_map(
         .into_iter()
         .flat_map(|last| 0..last)
     {
-        if !matches!(bytes.get(at..at + 2), Some([0x01, 0x00 | 0x01])) {
+        let Some(end_at) = at.checked_add(2) else {
+            break;
+        };
+        if !matches!(bytes.get(at..end_at), Some([0x01, 0x00 | 0x01])) {
             continue;
         }
         let Some(end) = operation_state_group_end_at(bytes, at, map_start, base_offset) else {
@@ -2697,9 +2884,16 @@ fn operation_state_group_table_before_counter_map(
     let mut best_by_end = BTreeMap::<usize, GroupPath>::new();
     for (candidate_index, (start, end)) in candidates.iter().enumerate() {
         let previous = best_by_end.get(start).copied();
+        let length = match previous {
+            Some(path) => path
+                .length
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("nx operation-state group path overflow"))?,
+            None => 1,
+        };
         let path = GroupPath {
             last_candidate: candidate_index,
-            length: previous.map_or(1, |path| path.length + 1),
+            length,
             first_start: previous.map_or(*start, |path| path.first_start),
         };
         predecessors[candidate_index] = previous.map(|path| path.last_candidate);
@@ -2712,12 +2906,10 @@ fn operation_state_group_table_before_counter_map(
         }
     }
 
-    let trailing_start =
-        if map_start >= 2 && bytes.get(map_start - 2..map_start) == Some(&[0x01, 0x01]) {
-            map_start - 2
-        } else {
-            map_start
-        };
+    let trailing_start = match map_start.checked_sub(2) {
+        Some(start) if bytes.get(start..map_start) == Some(&[0x01, 0x01]) => start,
+        _ => map_start,
+    };
     let Some(terminal) = best_by_end.get(&trailing_start).copied() else {
         return Ok(None);
     };
@@ -2746,52 +2938,84 @@ fn operation_state_group_table_before_counter_map(
     Ok(OperationStateGroupTable::new(groups, trailing))
 }
 
+/// Reads one row: the user where the row is the first one of a chain, then
+/// `e0 timestamp:u32 BE, value, last object id, save, closing number`. The row
+/// keeps the user where it is a place of one byte in the shared list.
 fn audit_trail_row_at(
     bytes: &[u8],
-    at: usize,
+    mut at: usize,
     end: usize,
     base_offset: usize,
 ) -> Option<AuditTrailRow> {
     let bytes = bytes.get(..end)?;
-    if bytes.get(at) != Some(&0x04) {
-        return None;
+    let mut cursor = at;
+    let mut frame_selector = None;
+    if let Some(end) = held_text_end(bytes, at, ENTRY_CLASS) {
+        if bytes.get(end) != Some(&NO_OBJECT) {
+            return None;
+        }
+        cursor = end.checked_add(1)?;
+        match bytes.get(at..cursor)? {
+            [_, LISTED_STRING, selector, _] => frame_selector = Some(*selector),
+            _ => at = cursor,
+        }
     }
-    let ordinal = OperationStateIndex::read_at(bytes, at.checked_add(1)?, base_offset)?.token()?;
-    let mut cursor = at.checked_add(1 + ordinal.raw().len())?;
-    if bytes.get(cursor) != Some(&0x13) {
-        return None;
-    }
-    cursor += 1;
-
-    let frame_selector = if bytes
-        .get(cursor..cursor + 4)
-        .is_some_and(|frame| frame[0] == 0x04 && frame[1] == 0x05 && frame[3] == 0x00)
-    {
-        let selector = *bytes.get(cursor + 2)?;
-        cursor += 4;
-        Some(selector)
-    } else {
-        None
-    };
-
     if bytes.get(cursor) != Some(&0xe0) {
         return None;
     }
-    let timestamp = View::u32_be_at(bytes, cursor + 1)?;
+    let timestamp = View::u32_be_at(bytes, cursor.checked_add(1)?)?;
     cursor = cursor.checked_add(5)?;
     let value = StateTaggedValue::read_at(bytes, cursor)?;
+    cursor = cursor.checked_add(value.raw().len())?;
+    let last_object_id = NumberToken::read_at(bytes, cursor)?;
+    cursor = cursor.checked_add(last_object_id.raw().len())?;
+    let save = ShortToken::read_at(bytes, cursor)?;
+    cursor = cursor.checked_add(save.raw().len())?;
+    let closing_number = ShortToken::read_at(bytes, cursor)?;
     AuditTrailRow::new(
         base_offset,
         at,
         AuditRecord {
-            ordinal,
             frame_selector,
             timestamp,
             value,
+            last_object_id,
+            save,
+            closing_number,
         },
     )
 }
 
+/// The class ordinals of a save audit trail and of one of its entries, which
+/// hold the next object of their class (`siemens_nx.md` §3.4).
+const TRAIL_CLASS: u8 = 3;
+const ENTRY_CLASS: u8 = 4;
+
+/// The place after the class ordinal and the string of a held object: the
+/// message of a trail, or the user of an entry.
+fn held_text_end(bytes: &[u8], at: usize, class: u8) -> Option<usize> {
+    if bytes.get(at) != Some(&class) {
+        return None;
+    }
+    let mut end = at.checked_add(1)?;
+    read_string(bytes, &mut end)?;
+    Some(end)
+}
+
+/// The place of the last user of the chain of entries that starts at `at`,
+/// before which only the users of the other entries stand.
+fn last_user(bytes: &[u8], mut at: usize) -> usize {
+    while let Some(next) =
+        held_text_end(bytes, at, ENTRY_CLASS).filter(|next| bytes.get(*next) == Some(&ENTRY_CLASS))
+    {
+        at = next;
+    }
+    at
+}
+
+/// Reads the rows from the first one on. Only the users of the next chain
+/// stand between two rows. An entry with the time 0 has no `e0` and ends the
+/// rows.
 fn audit_trail_rows(
     bytes: &[u8],
     start: usize,
@@ -2801,21 +3025,29 @@ fn audit_trail_rows(
     if start >= end || end > bytes.len() {
         return None;
     }
-    let mut rows = Vec::new();
+    let mut rows: Vec<AuditTrailRow> = Vec::new();
     let mut at = start;
-    let mut previous_ordinal = None;
     while at < end {
-        let Some(row) = audit_trail_row_at(bytes, at, end, base_offset) else {
-            at += 1;
-            continue;
-        };
-        let ordinal = row.record().ordinal.value();
-        if previous_ordinal.is_some_and(|previous| ordinal <= previous) {
-            return None;
+        if let Some(row) = audit_trail_row_at(bytes, at, end, base_offset) {
+            if rows
+                .last()
+                .is_some_and(|last| row.record().save.number() <= last.record().save.number())
+            {
+                return None;
+            }
+            at = row.local_end();
+            rows.push(row);
+        } else if rows.is_empty() {
+            at = held_text_end(bytes, at, TRAIL_CLASS)
+                .or_else(|| held_text_end(bytes, at, ENTRY_CLASS))
+                .or_else(|| at.checked_add(1))?;
+        } else {
+            let next = last_user(bytes, at);
+            if next == at {
+                break;
+            }
+            at = next;
         }
-        previous_ordinal = Some(ordinal);
-        at = row.local_end();
-        rows.push(row);
     }
     Some(rows)
 }
@@ -2826,30 +3058,18 @@ fn operation_state_journal_start(bytes: &[u8], product_end: usize) -> Option<usi
         .windows(2)
         .position(|window| window == [0x41, 0x00])?
         .checked_add(product_end)?;
-    let mut at = marker.checked_add(2)?;
-    let mut count_tokens = 0usize;
-    let mut saw_repeated_token = false;
-    loop {
-        if bytes
-            .get(at..at + 3)
-            .is_some_and(|token| token[0] == 0x03 && token[1] == 0x05)
-        {
-            count_tokens += 1;
-            at += 3;
-        } else if bytes.get(at..at + 4) == Some(&[0x03, 0x03, 0x02, 0x00]) {
-            saw_repeated_token = true;
-            at += 4;
-        } else {
-            break;
-        }
+    let trails = marker.checked_add(2)?;
+    let mut at = trails;
+    while let Some(next) = held_text_end(bytes, at, TRAIL_CLASS) {
+        at = next;
     }
-    if bytes.get(at) == Some(&0x00) {
-        at += 1;
+    if at == trails {
+        return None;
     }
-    while bytes.get(at..at + 2) == Some(&[0x04, 0x00]) {
-        at += 2;
+    if bytes.get(at) == Some(&NO_OBJECT) {
+        at = at.checked_add(1)?;
     }
-    (count_tokens > 0 && (saw_repeated_token || count_tokens >= 2)).then_some(at)
+    Some(last_user(bytes, at))
 }
 
 fn operation_state_journal_groups_before_boundary(
@@ -2866,10 +3086,7 @@ fn operation_state_journal_groups_before_boundary(
     let mut previous_ordinal = None;
     loop {
         let Some(group) = JournalGroup::read(bytes, at, end, base_offset) else {
-            let mut next = at;
-            while bytes.get(next..next + 2) == Some(&[0x04, 0x00]) {
-                next += 2;
-            }
+            let next = last_user(bytes, at);
             if next == at || JournalGroup::read(bytes, next, end, base_offset).is_none() {
                 break;
             }
@@ -2877,7 +3094,7 @@ fn operation_state_journal_groups_before_boundary(
             continue;
         };
         for row in group.rows().iter() {
-            let ordinal = row.ordinal().value();
+            let ordinal = row.save();
             if previous_ordinal.is_some_and(|previous| ordinal <= previous) {
                 return None;
             }
@@ -2890,7 +3107,9 @@ fn operation_state_journal_groups_before_boundary(
     (!groups.is_empty()).then_some(groups)
 }
 
-fn unique_candidate<T>(candidates: impl IntoIterator<Item = T>) -> Option<T> {
+/// The one value `candidates` yields, or `None` when it yields nothing or a second value.
+/// Stops reading at that second value.
+pub(crate) fn unique_candidate<T>(candidates: impl IntoIterator<Item = T>) -> Option<T> {
     let mut candidate = None;
     for next in candidates {
         if candidate.is_some() {
@@ -2909,8 +3128,9 @@ pub(crate) fn operation_common_frames(record: OperationPayload<'_>) -> Vec<Commo
         let bytes = record.payload().get(start..)?;
         let prefix = CommonFramePrefix::read(bytes, marker)?;
         let state_at = prefix.byte_len();
-        let state = bytes.get(state_at..state_at + 8)?.try_into().ok()?;
-        let suffix = CommonFrameSuffix::read(bytes.get(state_at + 8..)?)?;
+        let state_end = state_at.checked_add(8)?;
+        let state = bytes.get(state_at..state_end)?.try_into().ok()?;
+        let suffix = CommonFrameSuffix::read(bytes.get(state_end..)?)?;
         CommonFrame::<usize>::new(
             prefix,
             state,
@@ -2941,7 +3161,7 @@ pub(crate) fn operation_terminal_frame(
     let common_frames = operation_common_frames(record);
     unique_candidate((0..terminator).rev().take(9).filter_map(|start| {
         let suffix = CommonFrameSuffix::read(record.payload().get(start..)?)?;
-        (start + suffix.byte_len() == record.payload().len()).then_some(())?;
+        (start.checked_add(suffix.byte_len())? == record.payload().len()).then_some(())?;
         let frame =
             TerminalFrame::<usize>::new(suffix, record.payload_offset().checked_add(start)?)?;
         let immediate_common_frame_offset = common_frames
@@ -2960,28 +3180,43 @@ pub(crate) fn operation_terminal_frame(
 
 pub(crate) fn data_block_object_references(bytes: &[u8]) -> Vec<DataBlockObjectReference> {
     let mut references = Vec::new();
-    let mut at = 0usize;
-    while at + 5 <= bytes.len() {
-        if bytes.get(at..at + 2) != Some(&[0x04, 0x00]) {
-            at += 1;
+    let mut at: usize = 0;
+    while let Some(window_end) = at.checked_add(5) {
+        if window_end > bytes.len() {
+            break;
+        }
+        let Some(next_at) = at.checked_add(1) else {
+            break;
+        };
+        let Some(token) = at.checked_add(2) else {
+            break;
+        };
+        if bytes.get(at..token) != Some(&[0x04, 0x00]) {
+            at = next_at;
             continue;
         }
-        let token = at + 2;
-        let Some(object_index) = reference_index::FeatureReferenceToken::read(&bytes[token..])
+        let Some(object_index) = bytes
+            .get(token..)
+            .and_then(reference_index::FeatureReferenceToken::read)
         else {
-            at += 1;
+            at = next_at;
             continue;
         };
-        let end = token + object_index.raw().len();
-        if bytes.get(end..end + 2) != Some(&[0x02, 0x0b]) {
-            at += 1;
+        let Some(end) = token.checked_add(object_index.raw().len()) else {
+            break;
+        };
+        let Some(after) = end.checked_add(2) else {
+            break;
+        };
+        if bytes.get(end..after) != Some(&[0x02, 0x0b]) {
+            at = next_at;
             continue;
         }
         references.push(DataBlockObjectReference {
             offset: token,
             object_index,
         });
-        at = end + 2;
+        at = after;
     }
     references
 }
@@ -3005,16 +3240,18 @@ fn boolean_operations_with_labels(
                 _ => return None,
             };
             let at = label.header.end_offset().checked_sub(base_offset)?;
-            let label_end = at.checked_add(usize::from(*bytes.get(at + 1)?))? + 1;
-            if bytes.get(label_end..label_end + BODY_HEADER.len()) != Some(BODY_HEADER) {
+            let label_len = usize::from(*bytes.get(at.checked_add(1)?)?);
+            let label_end = at.checked_add(label_len)?.checked_add(1)?;
+            let body_end = label_end.checked_add(BODY_HEADER.len())?;
+            if bytes.get(label_end..body_end) != Some(BODY_HEADER) {
                 return None;
             }
-            let (targets, next) =
-                counted_feature_object_indices(bytes, base_offset, label_end + BODY_HEADER.len())?;
+            let (targets, next) = counted_feature_object_indices(bytes, base_offset, body_end)?;
             if targets.len() != 1 || bytes.get(next) != Some(&0) {
                 return None;
             }
-            let (tools, end) = counted_feature_object_indices(bytes, base_offset, next + 1)?;
+            let (tools, end) =
+                counted_feature_object_indices(bytes, base_offset, next.checked_add(1)?)?;
             if tools.is_empty() || bytes.get(end) != Some(&0) {
                 return None;
             }
@@ -3042,17 +3279,17 @@ fn counted_feature_object_indices(
         return None;
     }
     let count = bytes
-        .get(at + 1)
+        .get(at.checked_add(1)?)
         .and_then(|value| usize::from(*value).checked_sub(1))?;
-    let mut cursor = at + 2;
+    let mut cursor = at.checked_add(2)?;
     let mut values = Vec::new();
     for _ in 0..count {
         let value = ReferenceIndexToken::read_feature(bytes.get(cursor..)?)?;
         values.push(PayloadObjectReference {
-            offset: base_offset + cursor,
+            offset: base_offset.checked_add(cursor)?,
             token: value,
         });
-        cursor += value.raw().len();
+        cursor = cursor.checked_add(value.raw().len())?;
     }
     Some((values, cursor))
 }
@@ -3063,37 +3300,66 @@ pub(crate) fn counted_record_references(
     record_count: usize,
 ) -> Vec<LocatedReference<u16>> {
     let mut references = Vec::new();
-    let mut at = 0usize;
-    while at + 5 <= bytes.len() {
-        if bytes[at] != 0x01 || bytes[at + 1] < 2 {
-            at += 1;
+    let mut at: usize = 0;
+    while let Some(window_end) = at.checked_add(5) {
+        if window_end > bytes.len() {
+            break;
+        }
+        let Some(next_at) = at.checked_add(1) else {
+            break;
+        };
+        if bytes[at] != 0x01 || bytes[next_at] < 2 {
+            at = next_at;
             continue;
         }
-        let count = usize::from(bytes[at + 1] - 1);
-        let Some(end) = at.checked_add(2 + count * 3) else {
-            at += 1;
+        let Some(count) = bytes[next_at].checked_sub(1).map(usize::from) else {
+            at = next_at;
             continue;
         };
-        if end > bytes.len() || (0..count).any(|index| bytes[at + 2 + index * 3] != 0x90) {
-            at += 1;
+        let Some(entries_start) = at.checked_add(2) else {
+            break;
+        };
+        let Some(end) = count
+            .checked_mul(3)
+            .and_then(|span| entries_start.checked_add(span))
+        else {
+            at = next_at;
+            continue;
+        };
+        if end > bytes.len() {
+            at = next_at;
             continue;
         }
-        if (0..count).any(|index| {
-            let token = at + 2 + index * 3;
-            View::u16_be_at(bytes, token + 1).is_none_or(|value| usize::from(value) >= record_count)
-        }) {
-            at += 1;
-            continue;
-        }
+        let start_len = references.len();
+        let mut complete = true;
         for index in 0..count {
-            let token = at + 2 + index * 3;
-            let Some(value) = View::u16_be_at(bytes, token + 1) else {
+            let Some(token) = index
+                .checked_mul(3)
+                .and_then(|off| entries_start.checked_add(off))
+            else {
+                complete = false;
                 break;
             };
-            references.push(LocatedReference {
-                offset: base_offset + token,
-                value,
-            });
+            let Some(value) = token
+                .checked_add(1)
+                .and_then(|val_at| View::u16_be_at(bytes, val_at))
+                .filter(|&value| {
+                    bytes.get(token) == Some(&0x90) && usize::from(value) < record_count
+                })
+            else {
+                complete = false;
+                break;
+            };
+            let Some(offset) = base_offset.checked_add(token) else {
+                complete = false;
+                break;
+            };
+            references.push(LocatedReference { offset, value });
+        }
+        if !complete {
+            references.truncate(start_len);
+            at = next_at;
+            continue;
         }
         at = end;
     }
@@ -3131,55 +3397,83 @@ pub(crate) fn references(
     base_offset: usize,
 ) -> Vec<LocatedReference<DirectReference>> {
     let mut out = Vec::new();
-    let mut at = 0usize;
+    let mut at: usize = 0;
     while at < bytes.len() {
+        let Some(next_at) = at.checked_add(1) else {
+            break;
+        };
         if bytes[at] == 0xe0 {
-            if let Some(value) = View::u32_be_at(bytes, at + 1) {
+            if let Some(value) = View::u32_be_at(bytes, next_at) {
+                let Some(offset) = base_offset.checked_add(at) else {
+                    break;
+                };
                 out.push(LocatedReference {
-                    offset: base_offset + at,
+                    offset,
                     value: DirectReference::PersistentHandle(value),
                 });
-                at += 5;
+                let Some(after) = at.checked_add(5) else {
+                    break;
+                };
+                at = after;
                 continue;
             }
         } else if bytes[at] & 0xf0 == 0xc0 {
             if let Some(value) = View::u32_be_at(bytes, at) {
+                let Some(offset) = base_offset.checked_add(at) else {
+                    break;
+                };
                 out.push(LocatedReference {
-                    offset: base_offset + at,
+                    offset,
                     value: DirectReference::Tagged28(Tagged28::from_word(value)),
                 });
-                at += 4;
+                let Some(after) = at.checked_add(4) else {
+                    break;
+                };
+                at = after;
                 continue;
             }
         }
-        at += 1;
+        at = next_at;
     }
     out
+}
+
+fn values_at_marker<'a, T>(
+    bytes: &'a [u8],
+    marker: &[u8],
+    mut bounds: impl FnMut(usize) -> Option<(usize, usize)>,
+    mut build: impl FnMut(usize, &'a str) -> Option<T>,
+) -> Vec<T> {
+    scan::prefix_matches(bytes, marker)
+        .filter_map(|offset| {
+            let (start, len) = bounds(offset)?;
+            let end = start.checked_add(len)?;
+            let raw = bytes.get(start..end)?;
+            (bytes.get(end) == Some(&0)).then_some(())?;
+            let text = std::str::from_utf8(raw).ok()?;
+            build(offset, text)
+        })
+        .collect()
 }
 
 pub(crate) fn string_values(bytes: &[u8], base_offset: usize) -> Vec<StringValue<'_>> {
     const MARKER: &[u8] = &[0x66, 0x32, 0x03];
 
-    let mut values = Vec::new();
-    for offset in scan::prefix_matches(bytes, MARKER) {
-        let value = (|| {
-            let declared = usize::from(*bytes.get(offset + 3)?);
+    values_at_marker(
+        bytes,
+        MARKER,
+        |offset| {
+            let declared = usize::from(*bytes.get(offset.checked_add(3)?)?);
             let text_len = declared.checked_sub(2)?;
-            let start = offset.checked_add(4)?;
-            let end = start.checked_add(text_len)?;
-            let raw = bytes.get(start..end)?;
-            (bytes.get(end) == Some(&0)).then_some(())?;
-            let value = PrintableString::new(std::str::from_utf8(raw).ok()?).ok()?;
+            Some((offset.checked_add(4)?, text_len))
+        },
+        |offset, text| {
             Some(StringValue {
-                offset: base_offset + offset,
-                value,
+                offset: base_offset.checked_add(offset)?,
+                value: PrintableString::new(text).ok()?,
             })
-        })();
-        if let Some(value) = value {
-            values.push(value);
-        }
-    }
-    values
+        },
+    )
 }
 
 /// Decode complete `03 26, canonical UUID text, 00` values in `bytes`.
@@ -3187,67 +3481,36 @@ pub(crate) fn uuid_string_values(bytes: &[u8], base_offset: usize) -> Vec<UuidSt
     const MARKER: &[u8] = &[0x03, 0x26];
     const TEXT_LEN: usize = 36;
 
-    let mut values = Vec::new();
-    for offset in scan::prefix_matches(bytes, MARKER) {
-        let Some(start) = offset.checked_add(MARKER.len()) else {
-            continue;
-        };
-        let Some(end) = start.checked_add(TEXT_LEN) else {
-            continue;
-        };
-        let Some(raw) = bytes.get(start..end) else {
-            continue;
-        };
-        let Ok(text) = std::str::from_utf8(raw) else {
-            continue;
-        };
-        let Ok(value) = crate::canonical_uuid::CanonicalUuid::new(text) else {
-            continue;
-        };
-        if bytes.get(end) != Some(&0) {
-            continue;
-        }
-        let Some(absolute_offset) = base_offset.checked_add(offset) else {
-            continue;
-        };
-        values.push(UuidStringValue {
-            offset: absolute_offset,
-            value,
-        });
-    }
-    values
+    values_at_marker(
+        bytes,
+        MARKER,
+        |offset| Some((offset.checked_add(MARKER.len())?, TEXT_LEN)),
+        |offset, text| {
+            Some(UuidStringValue {
+                offset: base_offset.checked_add(offset)?,
+                value: crate::canonical_uuid::CanonicalUuid::new(text).ok()?,
+            })
+        },
+    )
 }
 
 pub(crate) fn surface_payload_strings(bytes: &[u8]) -> Vec<SurfacePayloadString<'_>> {
     const MARKER: &[u8] = &[0x66, 0x1b, 0x03];
 
-    let mut strings = Vec::new();
-    for offset in scan::prefix_matches(bytes, MARKER) {
-        let Some(text_len) = bytes.get(offset + MARKER.len()).copied().map(usize::from) else {
-            continue;
-        };
-        let Some(start) = offset.checked_add(MARKER.len() + 1) else {
-            continue;
-        };
-        let Some(end) = start.checked_add(text_len) else {
-            continue;
-        };
-        let Some(raw) = bytes.get(start..end) else {
-            continue;
-        };
-        let Ok(text) = std::str::from_utf8(raw) else {
-            continue;
-        };
-        let Ok(value) = crate::payload_text::PayloadText::new(text) else {
-            continue;
-        };
-        if bytes.get(end) != Some(&0) {
-            continue;
-        }
-        let value = SurfacePayloadString { offset, value };
-        strings.push(value);
-    }
-    strings
+    values_at_marker(
+        bytes,
+        MARKER,
+        |offset| {
+            let text_len = usize::from(*bytes.get(offset.checked_add(MARKER.len())?)?);
+            Some((offset.checked_add(MARKER.len())?.checked_add(1)?, text_len))
+        },
+        |offset, text| {
+            Some(SurfacePayloadString {
+                offset,
+                value: crate::payload_text::PayloadText::new(text).ok()?,
+            })
+        },
+    )
 }
 
 pub(crate) fn numeric_expressions(bytes: &[u8]) -> Vec<NumericExpression<'_>> {
@@ -3269,18 +3532,25 @@ pub(crate) fn numeric_expressions(bytes: &[u8]) -> Vec<NumericExpression<'_>> {
 
 pub(super) fn section_envelopes(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut envelopes = Vec::new();
-    let mut at = 0usize;
-    while at + 16 <= bytes.len() {
-        let Some(relative) = bytes[at..]
-            .windows(4)
-            .position(|window| window == [0xff; 4])
+    let mut at: usize = 0;
+    while at.checked_add(16).is_some_and(|end| end <= bytes.len()) {
+        let Some(relative) = bytes
+            .get(at..)
+            .and_then(|tail| cadmpeg_core::bytes::find(tail, &[0xff; 4]))
         else {
             break;
         };
-        let offset = at + relative;
-        let Some(payload_len) =
-            View::u32_be_at(bytes, offset + 8).map(cadmpeg_core::decode::index_from_u32)
+        let Some(offset) = at.checked_add(relative) else {
+            break;
+        };
+        let Some(payload_len) = offset
+            .checked_add(8)
+            .and_then(|len_at| View::u32_be_at(bytes, len_at))
+            .map(cadmpeg_core::decode::index_from_u32)
         else {
+            break;
+        };
+        let Some(retry_at) = offset.checked_add(4) else {
             break;
         };
         let standard_end = offset
@@ -3294,11 +3564,15 @@ pub(super) fn section_envelopes(bytes: &[u8]) -> Vec<(usize, usize)> {
             .filter(|end| *end <= bytes.len())
             .or(compact_terminal_end)
         else {
-            at = offset + 4;
+            at = retry_at;
             continue;
         };
-        if bytes.get(offset + 12..offset + 14) != Some(b"OM") || end > bytes.len() {
-            at = offset + 4;
+        let magic_ok = offset
+            .checked_add(12)
+            .zip(offset.checked_add(14))
+            .is_some_and(|(start, stop)| bytes.get(start..stop) == Some(b"OM"));
+        if !magic_ok || end > bytes.len() {
+            at = retry_at;
             continue;
         }
         envelopes.push((offset, end));
@@ -3310,7 +3584,10 @@ pub(super) fn section_envelopes(bytes: &[u8]) -> Vec<(usize, usize)> {
 pub(crate) fn sections(bytes: &[u8]) -> Result<Vec<Section<'_>>, CodecError> {
     let mut out = Vec::new();
     for (offset, end) in section_envelopes(bytes) {
-        let type_registry = registry::type_registry(bytes, offset + 16, end);
+        let schema_start = offset
+            .checked_add(16)
+            .ok_or_else(|| CodecError::malformed("NX section offset overflow"))?;
+        let type_registry = registry::type_registry(bytes, schema_start, end);
         let field_owner_count = type_registry.field_owner_count;
         let types = type_registry.definitions;
         let field_start = type_registry.field_start;
@@ -3335,10 +3612,17 @@ pub(crate) fn sections(bytes: &[u8]) -> Result<Vec<Section<'_>>, CodecError> {
                     None,
                 )
             };
-        let record_area = record_area_offset.map(|start| RecordArea {
-            offset: start,
-            bytes: &bytes[start..end],
-        });
+        let record_area = record_area_offset
+            .map(|start| {
+                let slice = bytes
+                    .get(start..end)
+                    .ok_or_else(|| CodecError::malformed("NX record area range out of bounds"))?;
+                Ok::<_, CodecError>(RecordArea {
+                    offset: start,
+                    bytes: slice,
+                })
+            })
+            .transpose()?;
         let (operation_headers, cached_operation_labels) = match record_area {
             Some(area) => {
                 let headers = validated_operation_headers(area.bytes, area.offset);
@@ -3347,11 +3631,15 @@ pub(crate) fn sections(bytes: &[u8]) -> Result<Vec<Section<'_>>, CodecError> {
             }
             None => (Vec::new(), Vec::new()),
         };
+        let byte_len = end
+            .checked_sub(offset)
+            .ok_or_else(|| CodecError::malformed("NX section byte length underflow"))?;
         out.push(Section {
             offset,
-            byte_len: end - offset,
+            byte_len,
             types: types.into(),
             fields: fields.into(),
+            type_registry_complete: field_owner_count.is_some(),
             record_area,
             operation_headers: operation_headers.into(),
             cached_operation_labels: cached_operation_labels.into(),
@@ -3366,19 +3654,20 @@ fn section_record_area_pointer(
     schema_start: usize,
     section_end: usize,
 ) -> Option<(usize, usize)> {
-    let mut matches = (schema_start..section_end.checked_sub(3)?).filter_map(|at| {
-        let relative = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
-        let target = section_offset.checked_add(relative)?;
-        (target >= at.checked_add(4)? && target.checked_add(15)? <= section_end).then_some(())?;
-        ProductRecord::read(
-            bytes.get(target.checked_add(12)?..section_end)?,
-            ProductRecordForm::Modern,
-        )
-        .is_some()
-        .then_some((target, at))
-    });
-    let first = matches.next()?;
-    matches.next().is_none().then_some(first)
+    unique_candidate(
+        (schema_start..section_end.checked_sub(3)?).filter_map(|at| {
+            let relative = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
+            let target = section_offset.checked_add(relative)?;
+            (target >= at.checked_add(4)? && target.checked_add(15)? <= section_end)
+                .then_some(())?;
+            ProductRecord::read(
+                bytes.get(target.checked_add(12)?..section_end)?,
+                ProductRecordForm::Modern,
+            )
+            .is_some()
+            .then_some((target, at))
+        }),
+    )
 }
 
 fn legacy_feature_record_area_pointer(
@@ -3399,15 +3688,15 @@ fn legacy_feature_record_area_pointer(
             if bytes.get(at) != Some(&0x01) {
                 return None;
             }
-            let relative = usize::try_from(View::u32_le_at(bytes, at + 1)?).ok()?;
+            let relative = usize::try_from(View::u32_le_at(bytes, at.checked_add(1)?)?).ok()?;
             let target = section_offset.checked_add(relative)?.checked_add(1)?;
             (target >= at.checked_add(5)? && target.checked_add(12)? <= section_end)
                 .then_some(())?;
             View::u32_le_at(bytes, target)?;
-            View::u32_le_at(bytes, target + 4)?;
-            View::u32_le_at(bytes, target + 8)?;
+            View::u32_le_at(bytes, target.checked_add(4)?)?;
+            View::u32_le_at(bytes, target.checked_add(8)?)?;
             ProductRecord::read(
-                bytes.get(target + 12..section_end)?,
+                bytes.get(target.checked_add(12)?..section_end)?,
                 ProductRecordForm::LegacyFeature,
             )?;
             Some((target, at))
@@ -3559,6 +3848,7 @@ fn materialize_indexed_candidate(candidate: IndexedCandidate<'_>) -> IndexedSect
         object_id_table_offset,
         types: type_registry.definitions.into(),
         fields: fields.into(),
+        type_registry_complete: type_registry.field_owner_count.is_some(),
         store,
     }
 }
@@ -3601,7 +3891,8 @@ pub(crate) fn indexed_sections<'a>(
             };
             let Some(table_end) = count
                 .checked_mul(4)
-                .and_then(|length| table.checked_add(4 + length))
+                .and_then(|length| length.checked_add(4))
+                .and_then(|length| table.checked_add(length))
             else {
                 continue;
             };
@@ -3614,8 +3905,10 @@ pub(crate) fn indexed_sections<'a>(
             if View::u32_le_at(bytes, index_start) != Some(0) {
                 continue;
             }
-            let Some(first) =
-                View::u32_le_at(bytes, index_start + 4).map(cadmpeg_core::decode::index_from_u32)
+            let Some(first) = index_start
+                .checked_add(4)
+                .and_then(|slot| View::u32_le_at(bytes, slot))
+                .map(cadmpeg_core::decode::index_from_u32)
             else {
                 continue;
             };
@@ -3660,8 +3953,8 @@ pub(crate) fn indexed_sections<'a>(
             });
         }
     }
-    if bytes.len() >= 12 {
-        for count_offset in 8..bytes.len() - 4 {
+    if let Some(last_offset) = bytes.len().checked_sub(4).filter(|_| bytes.len() >= 12) {
+        for count_offset in 8..last_offset {
             let Some(record_count) =
                 View::u32_le_at(bytes, count_offset).map(cadmpeg_core::decode::index_from_u32)
             else {
@@ -3670,7 +3963,9 @@ pub(crate) fn indexed_sections<'a>(
             if !(2..=100_000).contains(&record_count) {
                 continue;
             }
-            let offset_count = record_count + 2;
+            let Some(offset_count) = record_count.checked_add(2) else {
+                continue;
+            };
             let Some(index_len) = offset_count.checked_mul(4) else {
                 continue;
             };
@@ -3682,22 +3977,28 @@ pub(crate) fn indexed_sections<'a>(
             else {
                 continue;
             };
-            let Some(second) =
-                View::u32_le_at(bytes, index_start + 4).map(cadmpeg_core::decode::index_from_u32)
+            let Some(second) = index_start
+                .checked_add(4)
+                .and_then(|slot| View::u32_le_at(bytes, slot))
+                .map(cadmpeg_core::decode::index_from_u32)
             else {
                 continue;
             };
-            let Some(third) =
-                View::u32_le_at(bytes, index_start + 8).map(cadmpeg_core::decode::index_from_u32)
+            let Some(third) = index_start
+                .checked_add(8)
+                .and_then(|slot| View::u32_le_at(bytes, slot))
+                .map(cadmpeg_core::decode::index_from_u32)
             else {
                 continue;
             };
-            let Some(last) =
-                View::u32_le_at(bytes, count_offset - 4).map(cadmpeg_core::decode::index_from_u32)
+            let Some(last) = count_offset
+                .checked_sub(4)
+                .and_then(|slot| View::u32_le_at(bytes, slot))
+                .map(cadmpeg_core::decode::index_from_u32)
             else {
                 continue;
             };
-            if first < count_offset + 4
+            if count_offset.checked_add(4).is_none_or(|end| first < end)
                 || first >= second
                 || second > third
                 || third > last
@@ -3790,17 +4091,23 @@ pub(crate) fn offset_store_control_class_ordinals(
     if (0..count).any(|index| value_at(index).is_none()) {
         return Ok(None);
     }
+    let Some(last_index) = count.checked_sub(1) else {
+        return Ok(None);
+    };
     let mut suffix_minima = ctx.alloc_filled(count, u32::MAX, "nx offset-store suffix minima")?;
-    for index in (0..count - 1).rev() {
-        let Some(next) = value_at(index + 1) else {
+    for index in (0..last_index).rev() {
+        let Some(next_index) = index.checked_add(1) else {
             return Ok(None);
         };
-        suffix_minima[index] = suffix_minima[index + 1].min(next);
+        let Some(next) = value_at(next_index) else {
+            return Ok(None);
+        };
+        suffix_minima[index] = suffix_minima[next_index].min(next);
     }
     let mut identities = BTreeSet::new();
     let mut maximum_identity = 0;
     let mut boundary = None;
-    for (index, minimum) in suffix_minima.iter().take(count - 1).enumerate() {
+    for (index, minimum) in suffix_minima.iter().take(last_index).enumerate() {
         let Some(identity) = value_at(index) else {
             return Ok(None);
         };
@@ -3809,7 +4116,10 @@ pub(crate) fn offset_store_control_class_ordinals(
         }
         identities.insert(identity);
         maximum_identity = maximum_identity.max(identity);
-        if maximum_identity < *minimum && boundary.replace(index + 1).is_some() {
+        let Some(next_index) = index.checked_add(1) else {
+            return Ok(None);
+        };
+        if maximum_identity < *minimum && boundary.replace(next_index).is_some() {
             return Ok(None);
         }
     }
@@ -3830,16 +4140,30 @@ fn joined_control_byte(control: &[u8], first_record: &[u8], offset: usize) -> Op
     if offset < control.len() {
         control.get(offset).copied()
     } else {
-        first_record.get(offset - control.len()).copied()
+        first_record
+            .get(offset.checked_sub(control.len())?)
+            .copied()
     }
 }
 
 fn joined_control_u32_le(control: &[u8], first_record: &[u8], offset: usize) -> Option<u32> {
     Some(
         u32::from(joined_control_byte(control, first_record, offset)?)
-            | (u32::from(joined_control_byte(control, first_record, offset + 1)?) << 8)
-            | (u32::from(joined_control_byte(control, first_record, offset + 2)?) << 16)
-            | (u32::from(joined_control_byte(control, first_record, offset + 3)?) << 24),
+            | (u32::from(joined_control_byte(
+                control,
+                first_record,
+                offset.checked_add(1)?,
+            )?) << 8)
+            | (u32::from(joined_control_byte(
+                control,
+                first_record,
+                offset.checked_add(2)?,
+            )?) << 16)
+            | (u32::from(joined_control_byte(
+                control,
+                first_record,
+                offset.checked_add(3)?,
+            )?) << 24),
     )
 }
 
@@ -3859,7 +4183,7 @@ fn offset_store_product_anchored_form(
                             ProductRecord::read(&first_record[*offset..], ProductRecordForm::Modern)
                                 .is_some()
                         })
-                        .map(|offset| control.len() + offset),
+                        .filter_map(|offset| control.len().checked_add(offset)),
                 ),
         )?;
         let leading_width = product_offset % 4;
@@ -3877,10 +4201,13 @@ fn offset_store_product_anchored_form(
         };
         Some((product_offset, leading_width, leading_value))
     })()?;
-    let values = NonEmpty::new(
-        (0..(product_offset - leading_width) / 4)
-            .map(|index| joined_control_u32_le(control, first_record, leading_width + index * 4)),
-    )?
+    let word_count = product_offset.checked_sub(leading_width)? / 4;
+    let values = NonEmpty::new((0..word_count).map(|index| {
+        let start = index
+            .checked_mul(4)
+            .and_then(|offset| leading_width.checked_add(offset))?;
+        joined_control_u32_le(control, first_record, start)
+    }))?
     .transpose()?;
     Some(OffsetStoreControlForm::ProductAnchored {
         leading_value,
@@ -3921,10 +4248,10 @@ fn numeric_expression_at(
 ) -> Option<NumericExpression<'_>> {
     const PREFIX: &[u8] = b"(Number [";
     let relative = cadmpeg_core::bytes::find(bytes, PREFIX)?;
-    if relative < 3 || bytes.get(relative - 2) != Some(&0x04) {
+    if relative < 3 || bytes.get(relative.checked_sub(2)?) != Some(&0x04) {
         return None;
     }
-    let declared = usize::from(*bytes.get(relative - 1)?);
+    let declared = usize::from(*bytes.get(relative.checked_sub(1)?)?);
     let text_len = declared.checked_sub(2)?;
     let text_end = relative.checked_add(text_len)?;
     (bytes.get(text_end) == Some(&0)).then_some(())?;
@@ -3946,7 +4273,7 @@ fn numeric_expression_at(
     }
     Some(NumericExpression {
         object_id,
-        offset: base_offset + relative,
+        offset: base_offset.checked_add(relative)?,
         name: ParameterName::new(name),
         unit,
         expression: value_text,

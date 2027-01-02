@@ -39,12 +39,12 @@ use cadmpeg_f3d_native::records::feature::scope::DesignScopeTailFlags;
 use super::consumed::{PlannedWants, RankedWant};
 use super::steps::{step, Current, Stepper, Versions};
 use super::{
-    attach_bound, bind, body_starts, bridged, contest, creates, held, history_owners, holding,
-    inferred_features, inherited_bodies, linked, mark_current, mark_removals, marked, omitted,
-    parts, placed, plan, project, resolve, role, stopped, tails_assumed, targets, unresolved,
-    unstated, unstated_starts, wants, BlobSource, CarryStop, Chain, Consumed, Entry, History,
-    HistoryBlob, Kind, Marks, Moves, Plan, Planned, PoseGap, Reach, Reader, Role, Rule, Scope,
-    ScopeCurrentView, StateOf, Tail, Tails, Walk,
+    attach_bound, bind, body_starts, bridged, contest, creates, held, hidden_body_owners,
+    history_owners, holding, inferred_features, inherited_bodies, linked, mark_current,
+    mark_removals, marked, omitted, parts, placed, plan, project, resolve, role, stopped,
+    tails_assumed, targets, unresolved, unstated, unstated_starts, wants, BlobSource, CarryStop,
+    Chain, Consumed, Entry, History, HistoryBlob, Kind, Marks, Moves, Plan, Planned, PoseGap,
+    Reach, Reader, Role, Rule, Scope, ScopeCurrentView, StateOf, Tail, Tails, Walk,
 };
 
 mod consumed_owners;
@@ -174,7 +174,7 @@ fn operation(name: &str) -> FeatureOperation {
         _ if name.starts_with("unplace") => native("D3DC9613-9714-4DBE-99C4-0A76DB3327F1"),
         _ if name.starts_with("derive") => native("428956BD-1956-4BAF-A4F8-D01D0C465FF1"),
         _ if name.starts_with("source") => FeatureOperation::Stored {
-            bodies: None,
+            bodies: name.ends_with("empty").then(Vec::new),
             tessellations: Vec::new(),
             origin: crate::design_v11::derived_context::derived_origin(
                 crate::design_v11::derived_context::LinkSource::Document(
@@ -187,8 +187,16 @@ fn operation(name: &str) -> FeatureOperation {
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
         },
+        _ if name.starts_with("nothing") => FeatureOperation::Stored {
+            bodies: Some(Vec::new()),
+            tessellations: Vec::new(),
+            origin: cadmpeg_ir::design::feature::StoredOrigin::Base {},
+            native_options: BTreeMap::new(),
+            source_settings: BTreeMap::new(),
+        },
         _ if name.starts_with("facets") => family(OperationFamily::Mesh),
         _ if name.starts_with("mesh") => native("Base Mesh Feature"),
+        _ if name.starts_with("form") => family(OperationFamily::Form),
         _ => family(OperationFamily::Extrude),
     }
 }
@@ -197,6 +205,7 @@ fn native(kind: &str) -> FeatureOperation {
     FeatureOperation::Native {
         kind: CodecName::new(&cadmpeg_ir::codec_id!("f3d"), kind).expect("a codec name"),
         marker: None,
+        geometry: None,
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     }
@@ -566,7 +575,7 @@ fn walks(
                 steps: stepper.finish(),
             }
         });
-        reach.walked(&walk, &items, head, wants, at);
+        reach.walked(&walk, &items);
         out.push(walk);
     }
     out
@@ -690,6 +699,7 @@ fn run_stopping(
     let current_view = ScopeCurrentView::from_resolved(&current);
     let held = vec![design.scope.bodies.clone(); histories.len()];
     let owners = history_owners(&held, current_view.owners());
+    let owners = hidden_body_owners(&held, owners, consumed);
     let stops = Stopping {
         ctx: &ctx,
         ir: &design.ir,
@@ -709,12 +719,14 @@ fn run_stopping(
         .iter()
         .map(|walk| walk.as_ref().map_or(0, |walk| walk.steps.changes.len()))
         .collect();
+    let links = vec![BTreeSet::new(); histories.len()];
     let chain = Chain {
         entries: &entries,
         planned: &planned,
         wants: &planned_wants.rows,
         histories: &histories,
         heads: &heads,
+        links: &links,
         held: &held,
         owners: &owners,
         consumed,
@@ -748,6 +760,7 @@ fn run_stopping(
         digests: crate::design_v11::states::DigestCache::default(),
         losses: &mut losses,
         head_consumed: &mut head_consumed,
+        head_working: &mut BTreeSet::new(),
         inferred: &mut BTreeSet::new(),
     };
     let mut backend = super::EagerEmit::new(&mut walks, &chain, &mut evaluations);

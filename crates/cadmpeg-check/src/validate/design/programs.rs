@@ -12,10 +12,7 @@ use cadmpeg_ir::report::check::Finding;
 
 pub(super) fn check_programs(index: &DesignRecords<'_>, findings: &mut Vec<Finding>) {
     let design = &index.ir.design;
-    let mut programs: BTreeMap<&str, &ParameterProgram> = BTreeMap::new();
-    for program in &design.programs {
-        programs.entry(program.id.as_str()).or_insert(program);
-    }
+    let programs = cadmpeg_ir::queries::design::by_id(&design.programs, |p| p.id.as_str());
     let mut assigned: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for parameter in &design.parameters {
         if let ParameterDefinition::Assigned(program) = &parameter.definition {
@@ -25,9 +22,10 @@ pub(super) fn check_programs(index: &DesignRecords<'_>, findings: &mut Vec<Findi
                     .or_default()
                     .push(parameter.id.as_str());
             } else {
-                super::error(
+                super::missing_record(
                     findings,
                     parameter.id.as_str(),
+                    program.as_str(),
                     cadmpeg_ir::rule!(
                         "design.parameter-assigned-no-program-design",
                         "parameter is assigned by {}, which is no program of the design",
@@ -89,18 +87,20 @@ fn check_owner(index: &DesignRecords<'_>, program: &ParameterProgram, findings: 
     let owner = owner.as_str();
     let scope = program.scope.as_str();
     if !index.features.contains_key(owner) {
-        super::error(
+        super::missing_record(
             findings,
             id,
+            owner,
             cadmpeg_ir::rule!(
                 "design.program-owner-no-feature-design",
                 "program's owner {owner} is no feature of the design"
             ),
         );
     } else if index.scope_of(MemberKey::Feature(owner)) != Some(scope) {
-        super::error(
+        super::missing_record(
             findings,
             id,
+            owner,
             cadmpeg_ir::rule!(
                 "design.program-owner-no-feature-scope",
                 "program's owner {owner} is no feature of its scope {scope}"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use cadmpeg_ir::report::loss::LossNote;
 use std::io::Cursor;
 
 use cadmpeg_core::decode::{
@@ -401,6 +402,13 @@ fn block() -> Shape {
 /// The history of the part of [`BOX`] with `shapes` in place of its own, and
 /// what it holds of the record of the block.
 fn history(shapes: Vec<FeatureObject>) -> (CadIr, Option<Held>) {
+    history_with_losses(shapes, &mut Vec::new())
+}
+
+fn history_with_losses(
+    shapes: Vec<FeatureObject>,
+    losses: &mut Vec<LossNote>,
+) -> (CadIr, Option<Held>) {
     let decoded = decode(corpus(BOX), DecodeDepth::Geometry);
     let record = decoded
         .source_fidelity()
@@ -426,7 +434,7 @@ fn history(shapes: Vec<FeatureObject>) -> (CadIr, Option<Held>) {
             FeatureKernel::Parasolid
         },
     };
-    let held = project(&ctx, &mut ir, &[part], &[record], &mut Vec::new()).unwrap();
+    let held = project(&ctx, &mut ir, &[part], &[record], losses).unwrap();
     (ir, held.get(&0).copied())
 }
 
@@ -1015,4 +1023,131 @@ fn verified_hollow_sweep_settles_both_records_and_emits_tool_at_zero() {
     };
     let settled = project(&ctx, &mut cut_solo_ir, &[cut_solo], &pair, &mut Vec::new()).unwrap();
     assert!(settled.is_empty());
+}
+
+#[test]
+fn linked_copy_of_verified_loft_reuses_source_record_and_emits_loft_tool() {
+    let decoded = decode(corpus(BOX), DecodeDepth::Geometry);
+    let record = decoded
+        .source_fidelity()
+        .retained_record("ironcad:source:kernel-record#0")
+        .unwrap();
+    let bytes = record.data().unwrap();
+    let kernel = if bytes.starts_with(b"ACIS") {
+        FeatureKernel::AcisBinary
+    } else {
+        FeatureKernel::Parasolid
+    };
+    let source = boxed(
+        8,
+        Shape::Loft {
+            removes: Some(false),
+        },
+        -25.0,
+    );
+    let mut linked = boxed(10, Shape::Other, -25.0);
+    linked.record = None;
+    linked.source = Some(8);
+    let trailing = boxed(
+        11,
+        Shape::EdgeTreatment {
+            kind: Some(3),
+            sizes: [None; 2],
+        },
+        0.0,
+    );
+    let mut ir = decoded.ir().clone();
+    let part = PartShapes {
+        definition: ir.model.product_definitions[0].id.clone(),
+        result: 0,
+        shapes: vec![source, linked, trailing],
+    };
+    let records = [FeatureRecord {
+        ordinal: 0,
+        carrier: "record 0".to_owned(),
+        bytes: View::over_retained(bytes),
+        key: Some(BLOCK_RECORD),
+        kernel,
+    }];
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::default()).unwrap();
+    let mut losses = Vec::new();
+    let settled = project(&ctx, &mut ir, &[part], &records, &mut losses).unwrap();
+    assert!(losses.is_empty(), "unexpected losses: {losses:?}");
+    assert_eq!(settled.get(&0), Some(&Held::Solid));
+    assert_eq!(ir.design.evaluations.len(), 2);
+    let FeatureOperation::Unresolved {
+        family: OperationFamily::Loft,
+        native_options,
+        ..
+    } = operation(&ir, 1)
+    else {
+        panic!("expected linked loft copy to emit unresolved loft");
+    };
+    assert!(native_options.iter().any(|(key, value)| {
+        key.as_str() == "ironcad:removes"
+            && matches!(value, NativeOption::Bool(Dimension::Literal(false)))
+    }));
+}
+
+#[test]
+fn linked_copy_of_loft_without_known_sense_stays_native() {
+    let decoded = decode(corpus(BOX), DecodeDepth::Geometry);
+    let record = decoded
+        .source_fidelity()
+        .retained_record("ironcad:source:kernel-record#0")
+        .unwrap();
+    let bytes = record.data().unwrap();
+    let kernel = if bytes.starts_with(b"ACIS") {
+        FeatureKernel::AcisBinary
+    } else {
+        FeatureKernel::Parasolid
+    };
+    let source = boxed(8, Shape::Loft { removes: None }, -25.0);
+    let mut linked = boxed(10, Shape::Other, -25.0);
+    linked.record = None;
+    linked.source = Some(8);
+    let mut ir = decoded.ir().clone();
+    let part = PartShapes {
+        definition: ir.model.product_definitions[0].id.clone(),
+        result: 0,
+        shapes: vec![source, linked],
+    };
+    let records = [FeatureRecord {
+        ordinal: 0,
+        carrier: "record 0".to_owned(),
+        bytes: View::over_retained(bytes),
+        key: Some(BLOCK_RECORD),
+        kernel,
+    }];
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::default()).unwrap();
+    let settled = project(&ctx, &mut ir, &[part], &records, &mut Vec::new()).unwrap();
+    assert!(settled.is_empty());
+    assert!(ir.design.evaluations.is_empty());
+    assert!(matches!(operation(&ir, 1), FeatureOperation::Native { .. }));
+}
+
+#[test]
+fn a_construction_circle_of_no_radius_costs_only_that_curve() {
+    let mut shape = block();
+    let Shape::Sweep {
+        swept: Some(swept), ..
+    } = &mut shape
+    else {
+        panic!("a sweep");
+    };
+    swept.profile.curves.push(Curve::Circle {
+        center: [1.0, 1.0],
+        radius: 0.0,
+        construction: true,
+    });
+    let mut losses = Vec::new();
+    let (ir, held) = history_with_losses(vec![boxed(1, shape, -25.0)], &mut losses);
+    assert!(held.is_some());
+    assert!(matches!(operation(&ir, 0), FeatureOperation::Extrude(_)));
+    assert_eq!(ir.design.sketch_entities.len(), 4);
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "sketch.curve-degenerate"));
 }

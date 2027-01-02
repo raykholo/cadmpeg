@@ -2,6 +2,7 @@
 //! Semantic PMI stored in the SWIFT GDT-analysis object graph.
 #![warn(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
+use cadmpeg_core::collections::insert_consistent_option;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use std::cell::Cell;
 use std::collections::btree_map::Entry;
@@ -17,6 +18,7 @@ use cadmpeg_ir::codec_name;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
 use cadmpeg_ir::design::parameter::{DeviationPair, Deviations, Tolerance};
+use cadmpeg_ir::design::units::UnitSymbol;
 use cadmpeg_ir::ids::{FaceId, PmiId};
 use cadmpeg_ir::pmi::modifiers::{DatumModifier, DefinedAreaUnit, ToleranceModifier};
 use cadmpeg_ir::pmi::zones::{ToleranceZone, ToleranceZoneForm};
@@ -32,23 +34,23 @@ use cadmpeg_ir::topology::{Body, Edge, Face, Vertex};
 
 use crate::brep::site::{Sequences, StreamSequences};
 use crate::container::ContainerScan;
-use crate::framed_string::{text_at, text_range};
+use crate::framed_string::text_at;
 use crate::records::FeatureHistory;
 use crate::sole::{sole, unanimous_by};
+use cadmpeg_core::mfc_string::text_range;
 
 const EPS_SWIFT_RENDERED_NOMINAL_E7: f64 = 1.0e-7;
-const EPS_SWIFT_RENDERED_NOMINAL_E6: f64 = 1.0e-6;
 const EPS_SWIFT_APPROXIMATELY_EQUAL_E9: f64 = 1.0e-9;
 const SWIFT_RENDERED_LENGTH_SCALES_MM: &[f64] = &[
     EPS_SWIFT_RENDERED_NOMINAL_E7,
-    EPS_SWIFT_RENDERED_NOMINAL_E6,
-    1.0e-3,
+    UnitSymbol::Nm.canonical().0,
+    UnitSymbol::Um.canonical().0,
     0.0254,
-    1.0,
-    10.0,
-    25.4,
-    304.8,
-    1000.0,
+    UnitSymbol::Mm.canonical().0,
+    UnitSymbol::Cm.canonical().0,
+    UnitSymbol::In.canonical().0,
+    UnitSymbol::Ft.canonical().0,
+    UnitSymbol::M.canonical().0,
 ];
 
 const ROOT_CLASS: &str = "PrizMetrik.GdtAnalysisSupport.GdtPart";
@@ -218,19 +220,19 @@ fn sequence_targets(
         for &(sequence, attr) in &stream.faces {
             let face = faces.get(format!("sldprt:brep:face#{attr}{tail}").as_str());
             let target = face.map(|&face| PmiTarget::Face { face: face.clone() });
-            state_target(targets, sequence, target);
+            insert_consistent_option(targets, u64::from(sequence), target);
         }
         for &(sequence, attr) in &stream.edges {
             let edge = edges.get(format!("sldprt:brep:edge#{attr}{tail}").as_str());
             let target = edge.map(|&edge| PmiTarget::Edge { edge: edge.clone() });
-            state_target(targets, sequence, target);
+            insert_consistent_option(targets, u64::from(sequence), target);
         }
         for &(sequence, attr) in &stream.vertices {
             let vertex = vertices.get(format!("sldprt:brep:vertex#{attr}{tail}").as_str());
             let target = vertex.map(|&vertex| PmiTarget::Vertex {
                 vertex: vertex.clone(),
             });
-            state_target(targets, sequence, target);
+            insert_consistent_option(targets, u64::from(sequence), target);
         }
     };
     let mut targets = BTreeMap::new();
@@ -241,23 +243,6 @@ fn sequence_targets(
     state(&mut own, &sequences.active);
     targets.extend(own);
     targets
-}
-
-/// Two targets of one sequence number leave it without a target.
-fn state_target(
-    targets: &mut BTreeMap<u64, Option<PmiTarget>>,
-    sequence: u32,
-    target: Option<PmiTarget>,
-) {
-    match targets.entry(u64::from(sequence)) {
-        Entry::Vacant(entry) => {
-            entry.insert(target);
-        }
-        Entry::Occupied(mut entry) if *entry.get() != target => {
-            entry.insert(None);
-        }
-        Entry::Occupied(_) => {}
-    }
 }
 
 struct FeatureIndex<'a> {
@@ -2684,13 +2669,11 @@ fn rendered_nominal(
     unique_measurement(candidates)
 }
 
-const RENDERED_BYTES: std::ops::RangeInclusive<usize> = 2..=256;
-
 fn rendered_projections(payload: &[u8]) -> (Vec<RenderedDimension>, Vec<SphericalDiameterDisplay>) {
     let mut dimensions = Vec::new();
     let mut spherical_diameters = Vec::new();
-    for offset in 0..payload.len() {
-        if !text_range(payload, offset).is_some_and(|text| RENDERED_BYTES.contains(&text.len())) {
+    for offset in memchr::memmem::find_iter(payload, &cadmpeg_core::mfc_string::MARKER) {
+        if text_range(payload, offset).is_none_or(|text| text.len() < 2) {
             continue;
         }
         let Some((text, _)) = text_at(payload, offset) else {
@@ -2719,8 +2702,8 @@ fn history_spherical_diameter_displays(
 }
 
 fn spherical_diameter_display_literals(text: &str) -> Vec<SphericalDiameterDisplay> {
-    use crate::history::literals::Mark;
-    Mark::marked_decimals(text, &[Mark::SphericalDiameter], false)
+    use crate::equation::Mark;
+    crate::history::literals::marked_decimals(text, &[Mark::SphericalDiameter], false)
         .map(|(_, token_start, parsed)| {
             let (value, decimal_places) =
                 parsed.map_or((None, None), |(value, places)| (Some(value), Some(places)));
@@ -2735,9 +2718,9 @@ fn spherical_diameter_display_literals(text: &str) -> Vec<SphericalDiameterDispl
 }
 
 fn rendered_multiplicity(prefix: &str) -> Option<u32> {
-    let token = prefix.split_whitespace().last()?.strip_suffix('X')?;
-    let count = token.parse::<u32>().ok()?;
-    (count > 0).then_some(count)
+    let token = prefix.split_whitespace().last()?;
+    let (count, rest) = crate::history::literals::dimension_count(token)?;
+    rest.is_empty().then(|| u32::try_from(count).ok()).flatten()
 }
 
 fn display_value_normalizes_to(
@@ -2762,8 +2745,8 @@ fn display_value_normalizes_to(
 }
 
 fn rendered_dimension_literals(text: &str) -> Vec<RenderedDimension> {
-    use crate::history::literals::Mark;
-    Mark::marked_decimals(text, &[Mark::Diameter, Mark::Depth], true)
+    use crate::equation::Mark;
+    crate::history::literals::marked_decimals(text, &[Mark::Diameter, Mark::Depth], true)
         .filter_map(|(mark, _, parsed)| {
             let (value, decimal_places) = parsed?;
             let kind = match mark {

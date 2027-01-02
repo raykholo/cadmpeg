@@ -172,6 +172,43 @@
                       "value": 1.0
                     }
                   },
+                  "fcstd:Points": {
+                    "kind": "list",
+                    "value": [
+                      {
+                        "kind": "vector",
+                        "value": {
+                          "x": 0.0,
+                          "y": 0.0,
+                          "z": 0.0
+                        }
+                      },
+                      {
+                        "kind": "vector",
+                        "value": {
+                          "x": 9.0,
+                          "y": 0.0,
+                          "z": 0.0
+                        }
+                      },
+                      {
+                        "kind": "vector",
+                        "value": {
+                          "x": 9.0,
+                          "y": 6.0,
+                          "z": 0.0
+                        }
+                      },
+                      {
+                        "kind": "vector",
+                        "value": {
+                          "x": 0.0,
+                          "y": 6.0,
+                          "z": 0.0
+                        }
+                      }
+                    ]
+                  },
                   "fcstd:Proxy.class": {
                     "kind": "text",
                     "value": {
@@ -179,11 +216,25 @@
                       "value": "BSpline"
                     }
                   },
+                  "fcstd:Proxy.encoded": {
+                    "kind": "text",
+                    "value": {
+                      "kind": "literal",
+                      "value": "yes"
+                    }
+                  },
                   "fcstd:Proxy.module": {
                     "kind": "text",
                     "value": {
                       "kind": "literal",
                       "value": "draftobjects.bspline"
+                    }
+                  },
+                  "fcstd:Proxy.value": {
+                    "kind": "text",
+                    "value": {
+                      "kind": "literal",
+                      "value": "IkJTcGxpbmUi"
                     }
                   },
                   "fcstd:ShapeMaterial": {
@@ -6896,11 +6947,25 @@
                 "value": "Circle"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.circle"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IkNpcmNsZSI="
               }
             },
             "fcstd:Radius": {
@@ -7086,11 +7151,25 @@
                 "value": "Polygon"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.polygon"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IlBvbHlnb24i"
               }
             },
             "fcstd:Radius": {
@@ -7275,11 +7354,25 @@
                 "value": "Rectangle"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.rectangle"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IlJlY3RhbmdsZSI="
               }
             },
             "fcstd:Rows": {
@@ -7480,11 +7573,25 @@
                 "value": "Rectangle"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.rectangle"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IlJlY3RhbmdsZSI="
               }
             },
             "fcstd:Rows": {
@@ -7669,11 +7776,25 @@
                 "value": "Rectangle"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.rectangle"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IlJlY3RhbmdsZSI="
               }
             },
             "fcstd:Rows": {
@@ -7865,11 +7986,25 @@
                 "value": "ShapeString"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.shapestring"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IlNoYXBlU3RyaW5nIg=="
               }
             },
             "fcstd:ScaleToSize": {
@@ -8089,6 +8224,43 @@
                 "value": false
               }
             },
+            "fcstd:Points": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 0.0,
+                    "y": 7.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 12.0,
+                    "y": 7.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 12.0,
+                    "y": 0.0,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
             "fcstd:Proxy.class": {
               "kind": "text",
               "value": {
@@ -8096,11 +8268,25 @@
                 "value": "Wire"
               }
             },
+            "fcstd:Proxy.encoded": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "yes"
+              }
+            },
             "fcstd:Proxy.module": {
               "kind": "text",
               "value": {
                 "kind": "literal",
                 "value": "draftobjects.wire"
+              }
+            },
+            "fcstd:Proxy.value": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "IldpcmUi"
               }
             },
             "fcstd:ShapeMaterial": {
@@ -30442,7 +30628,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#BSpline: Area, Points, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#BSpline: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30454,7 +30640,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#Circle: Area, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Circle: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30466,7 +30652,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#Polygon: Area, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Polygon: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30478,7 +30664,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#Rectangle: Area, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Rectangle: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30490,7 +30676,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#Rectangle001: Area, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Rectangle001: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30502,7 +30688,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#Rectangle002: Area, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Rectangle002: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30514,19 +30700,7 @@
             "namespace": "fcstd"
           }
         },
-        "message": "feature fcstd:design:feature#ShapeString: Proxy are not stated in the design operation.",
-        "severity": "warning"
-      },
-      {
-        "code": {
-          "kind": "namespaced",
-          "value": {
-            "code": "feature.native-value-omitted",
-            "kind": "feature_history_retained",
-            "namespace": "fcstd"
-          }
-        },
-        "message": "feature fcstd:design:feature#Wire: Area, Points, Proxy are not stated in the design operation.",
+        "message": "feature fcstd:design:feature#Wire: Area are not stated in the design operation.",
         "severity": "warning"
       },
       {
@@ -30630,7 +30804,17 @@
     "content_digest": "<elided: digest over tolerantly compared geometry>",
     "decode_digest": "3fb5ba6f113490ffb70d9819cc2a85e6f7d8d6860f9af6988a36b2638b80f030",
     "file_digests": {},
-    "retained_records": {},
+    "retained_records": {
+      "fcstd:file:archive-framing#0": {
+        "bytes": {
+          "data": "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",
+          "kind": "inline"
+        },
+        "offset": 0,
+        "stream": "archive-framing",
+        "untyped": []
+      }
+    },
     "unrepresented": []
   }
 }

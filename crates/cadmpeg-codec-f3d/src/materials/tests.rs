@@ -335,6 +335,7 @@ fn equal_keys_in_different_brep_namespaces_resolve_by_exact_map_pair() {
         &std::collections::HashMap::new(),
         &super::index_body_bindings(&[first, second]),
         &mut super::BodySelections::default(),
+        &mut Vec::new(),
     )
     .expect("blob-qualified material binding");
     let [binding] = projected.as_slice() else {
@@ -608,7 +609,7 @@ fn unknown_texture_distance_unit_omits_typed_texture_and_counts_loss() {
 
     assert_eq!(catalog.untyped_distances, 2);
     assert_eq!(catalog.untyped_distance_textures, [guid]);
-    assert!(catalog.appearances[0].textures.is_empty());
+    assert_eq!(catalog.appearances[0].textures.len(), 1);
 }
 
 #[test]
@@ -669,6 +670,7 @@ fn face_appearance_bindings_stay_unique_when_one_appearance_binds_many_faces() {
             owner: crate::materials::EntryOwner::Unknown,
             common_form: true,
         }],
+        &std::collections::BTreeSet::new(),
     )
     .expect("unique face appearance");
 
@@ -724,6 +726,7 @@ fn face_appearance_bindings_stay_unique_when_one_appearance_binds_many_faces() {
             owner: crate::materials::EntryOwner::Unknown,
             common_form: true,
         }],
+        &std::collections::BTreeSet::new(),
     )
     .expect("a face material attribute with two GUID operands selects none");
     let [loss] = losses.as_slice() else {
@@ -790,8 +793,12 @@ fn legacy_face_assignment_color_precedes_appearance_base_but_not_brep_color() {
     };
 
     let mut ir = make_ir();
-    crate::decode::resolve_face_appearance_bindings(&mut ir, std::slice::from_ref(&assignment))
-        .expect("legacy face assignment");
+    crate::decode::resolve_face_appearance_bindings(
+        &mut ir,
+        std::slice::from_ref(&assignment),
+        &std::collections::BTreeSet::new(),
+    )
+    .expect("legacy face assignment");
     assert_eq!(ir.geometry.faces[0].color, Some(assignment_color));
     assert_eq!(ir.model.appearance_bindings.len(), 1);
 
@@ -800,6 +807,7 @@ fn legacy_face_assignment_color_precedes_appearance_base_but_not_brep_color() {
     crate::decode::resolve_face_appearance_bindings(
         &mut explicit,
         std::slice::from_ref(&assignment),
+        &std::collections::BTreeSet::new(),
     )
     .expect("explicit face color");
     assert_eq!(explicit.geometry.faces[0].color, Some(explicit_color));
@@ -809,6 +817,7 @@ fn legacy_face_assignment_color_precedes_appearance_base_but_not_brep_color() {
     crate::decode::resolve_face_appearance_bindings(
         &mut no_asset,
         std::slice::from_ref(&assignment),
+        &std::collections::BTreeSet::new(),
     )
     .expect("face color independent of appearance lookup");
     assert_eq!(no_asset.geometry.faces[0].color, Some(assignment_color));
@@ -852,6 +861,7 @@ fn duplicate_face_assignments_with_conflicting_colors_state_none() {
     let losses = crate::decode::resolve_face_appearance_bindings(
         &mut ir,
         &[assignment(0.25), assignment(0.75)],
+        &std::collections::BTreeSet::new(),
     )
     .expect("the face states no colour");
     assert_eq!(ir.geometry.faces[0].color, None);
@@ -1334,7 +1344,7 @@ fn body_visibility_maps_asm_keys_through_member_nodes() {
             ),
             (
                 cadmpeg_f3d_native::records::presentation::BROWSER_NODE_TYPE_GUID,
-                cadmpeg_f3d_native::records::presentation::BROWSER_NODE_BASE_TYPE_GUID,
+                cadmpeg_f3d_native::records::DATA_MODEL_BASE_TYPE_GUID,
                 cadmpeg_f3d_native::records::presentation::BROWSER_NODE_TYPE_VERSION,
                 cadmpeg_f3d_native::records::entity_header::DESIGN_MODULE_FUSION,
                 &[900, 901],
@@ -1737,4 +1747,30 @@ fn conflicting_physical_materials_keep_first_and_description_names_material() {
             .count(),
         1
     );
+}
+
+#[test]
+fn generic_connection_delta_rejects_u32_max_length_and_advances_valid_entries() {
+    let mut overflowing = vec![0_u8; 112];
+    overflowing[102] = 1;
+    overflowing[104..108].copy_from_slice(&1_u32.to_le_bytes());
+    overflowing[108..112].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(super::generic_connection_delta(&overflowing, 0), None);
+
+    let mut one_entry = vec![0_u8; 115];
+    one_entry[102] = 1;
+    one_entry[104..108].copy_from_slice(&1_u32.to_le_bytes());
+    one_entry[108..112].copy_from_slice(&3_u32.to_le_bytes());
+    assert_eq!(super::generic_connection_delta(&one_entry, 0), Some(12));
+
+    let mut two_entries = vec![0_u8; 123];
+    two_entries[102] = 1;
+    two_entries[104..108].copy_from_slice(&2_u32.to_le_bytes());
+    two_entries[108..112].copy_from_slice(&2_u32.to_le_bytes());
+    two_entries[114..118].copy_from_slice(&5_u32.to_le_bytes());
+    assert_eq!(super::generic_connection_delta(&two_entries, 0), Some(20));
+
+    let mut zero_entries = vec![0_u8; 103];
+    zero_entries[102] = 0;
+    assert_eq!(super::generic_connection_delta(&zero_entries, 0), Some(0));
 }

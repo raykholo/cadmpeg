@@ -64,6 +64,7 @@ cadmpeg_core::named_optional_field!(
     DesignWorkPointInput,
     "vertex_input"
 );
+cadmpeg_core::named_optional_field!(deserialize_vertex_record, u32, "vertex_record");
 cadmpeg_core::named_optional_field!(deserialize_location_plane, DesignHolePlane, "plane");
 cadmpeg_core::named_optional_field!(deserialize_location_edge, DesignHoleEdge, "edge");
 cadmpeg_core::named_optional_field!(deserialize_edge_fraction, Located<FiniteReal>, "fraction");
@@ -147,6 +148,13 @@ pub struct DesignHoleLocation {
         deserialize_with = "deserialize_vertex_input"
     )]
     pub vertex_input: Option<DesignWorkPointInput>,
+    /// Design record that the tracked identity of `vertex_input` names.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_vertex_record"
+    )]
+    pub vertex_record: Option<u32>,
     /// Reconstructed construction plane that the sole input of a
     /// `refType` 17 record selects.
     #[serde(
@@ -170,6 +178,11 @@ type StoredEntry<'a> = (&'a [FiniteReal; 3], &'a DesignDirectionFrame);
 impl DesignHoleLocation {
     fn stored_entry(&self) -> StoredEntry<'_> {
         (&self.position, &self.frame)
+    }
+
+    /// The stored point in the frame of the component that owns the Hole.
+    fn own_point(&self) -> Option<[f64; 3]> {
+        Some(self.frame.point(self.position)?.map(FiniteReal::get))
     }
 }
 
@@ -210,19 +223,22 @@ pub struct DesignHolePlane {
 
 impl DesignHolePlane {
     fn normal(&self) -> Option<[FiniteReal; 3]> {
-        let u = self.u_axis.map(FiniteReal::get);
-        let v = self.v_axis.map(FiniteReal::get);
-        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let orthonormal = (dot(u, u) - 1.0).abs() <= EPS_HOLE_PLANE_FRAME
-            && (dot(v, v) - 1.0).abs() <= EPS_HOLE_PLANE_FRAME
-            && dot(u, v).abs() <= EPS_HOLE_PLANE_FRAME;
-        if !orthonormal {
+        let [u, v] = [self.u_axis, self.v_axis]
+            .map(|axis| cadmpeg_ir::math::Vector3::from(axis.map(FiniteReal::get)));
+        let cross = u.cross(v);
+        let norm = cross.norm();
+        if !norm.is_finite() || norm <= 0.0 {
+            return None;
+        }
+        let normal = cross.scale(1.0 / norm);
+        let frame = cadmpeg_ir::transform::Transform::from_columns([u, v, normal])?;
+        if frame.rigid_deviation() > EPS_HOLE_PLANE_FRAME {
             return None;
         }
         Some([
-            FiniteReal::new(u[1] * v[2] - u[2] * v[1])?,
-            FiniteReal::new(u[2] * v[0] - u[0] * v[2])?,
-            FiniteReal::new(u[0] * v[1] - u[1] * v[0])?,
+            FiniteReal::new(cross.x)?,
+            FiniteReal::new(cross.y)?,
+            FiniteReal::new(cross.z)?,
         ])
     }
 
@@ -454,7 +470,7 @@ impl DesignHoleConstruction {
                         return Some(vec![location.stored_entry()]);
                     }
                 }
-                (self
+                if self
                     .locations
                     .iter()
                     .any(|location| location.reference_type == POINT_DATA_HOST_POINT)
@@ -462,8 +478,21 @@ impl DesignHoleConstruction {
                         .locations
                         .iter()
                         .all(|location| location.plane.is_none())
-                    && all_at(own.first()?))
-                .then_some(vec![self.locations.first()?.stored_entry()])
+                    && all_at(own.first()?)
+                {
+                    return Some(vec![self.locations.first()?.stored_entry()]);
+                }
+                let carrier = self.frame.point(self.position)?.map(FiniteReal::get);
+                if self.centered_on_edge_axis(carrier) {
+                    return Some(vec![(&self.position, &self.frame)]);
+                }
+                let face_point = self.locations.iter().find(|location| {
+                    location.reference_type == POINT_DATA_HOST_POINT
+                        && location
+                            .own_point()
+                            .is_some_and(|point| self.centered_on_edge_axis(point))
+                })?;
+                Some(vec![face_point.stored_entry()])
             }
             HOLE_CARRIER_PLANE_POINT => match self.locations.as_slice() {
                 [location]
@@ -476,6 +505,49 @@ impl DesignHoleConstruction {
             },
             _ => None,
         }
+    }
+
+    /// Whether face points and edge centers place the Hole at `origin`: the face
+    /// points lie in the plane through that position across the carrier normal,
+    /// and the edge centers on the line along the normal.
+    fn centered_on_edge_axis(&self, origin: [f64; 3]) -> bool {
+        let Some(normal) = self.normal() else {
+            return false;
+        };
+        let lies = |location: &DesignHoleLocation| {
+            let Some(point) = location.own_point() else {
+                return false;
+            };
+            let offset: [f64; 3] = std::array::from_fn(|axis| point[axis] - origin[axis]);
+            let along: f64 = (0..3).map(|axis| offset[axis] * normal[axis]).sum();
+            match location.reference_type {
+                POINT_DATA_HOST_POINT => {
+                    location.plane.is_none() && along.abs() <= EPS_HOLE_CARRIER_POSITION_CM
+                }
+                POINT_DATA_EDGE_CENTER => (0..3).all(|axis| {
+                    (offset[axis] - along * normal[axis]).abs() <= EPS_HOLE_CARRIER_POSITION_CM
+                }),
+                _ => false,
+            }
+        };
+        let holds = |reference_type: u32| {
+            self.locations
+                .iter()
+                .any(|location| location.reference_type == reference_type)
+        };
+        holds(POINT_DATA_HOST_POINT)
+            && holds(POINT_DATA_EDGE_CENTER)
+            && self.locations.iter().all(lies)
+    }
+
+    /// Whether the point of `location` is an entry point of the Hole.
+    pub fn enters_at(&self, location: &DesignHoleLocation) -> bool {
+        let (Some(entries), Some(point)) = (self.entry_points(), location.own_point()) else {
+            return false;
+        };
+        entries
+            .iter()
+            .any(|entry| hole_position_matches(entry, &point))
     }
 
     pub fn placed_by_sketch_points(&self) -> bool {
@@ -675,7 +747,8 @@ pub struct DesignHoleFaceSelection {
     pub next_byte_offset: u64,
 }
 
-/// The face of the state before a Hole that its stored placement selects.
+/// The face of the state before a Hole that its stored placement or the names of
+/// its face selection select.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesignPlacementFace {
@@ -687,6 +760,9 @@ pub struct DesignPlacementFace {
     /// surface.
     #[serde(default, skip_serializing_if = "crate::history_records::is_default")]
     pub replaced: bool,
+    /// Whether the names of the face selection give the face.
+    #[serde(default, skip_serializing_if = "crate::history_records::is_default")]
+    pub named: bool,
 }
 
 /// What states the start face of a Hole.
@@ -698,12 +774,15 @@ pub enum StartFaceEvidence {
     Placement,
     /// The stored placement, on a face that the transition replaces.
     ReplacedFace,
+    /// The names of the face selection, which selects no face by itself.
+    Named,
 }
 
 impl DesignPlacementFace {
     pub fn evidence(self) -> StartFaceEvidence {
         match self {
             Self { drilled: true, .. } => StartFaceEvidence::Stated,
+            Self { named: true, .. } => StartFaceEvidence::Named,
             Self { replaced: true, .. } => StartFaceEvidence::ReplacedFace,
             Self { .. } => StartFaceEvidence::Placement,
         }
@@ -986,6 +1065,82 @@ mod tests {
         assert_eq!(entry_points(&scaled), None);
         let skew = plane_located(B, [0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.6, 0.8, 0.0]);
         assert_eq!(entry_points(&skew), None);
+    }
+
+    #[test]
+    fn a_face_point_carrier_enters_on_the_axis_of_an_edge_off_its_face() {
+        // The carrier normal is +z and its plane is z = 2.
+        const BEHIND: [f64; 3] = [1.0, 1.5, 1.9];
+        const IN_FRONT: [f64; 3] = [1.0, 1.5, 2.4];
+        for (face, edge) in [(A, BEHIND), (B, BEHIND), (A, IN_FRONT), (B, IN_FRONT)] {
+            for points in [[(17, face), (5, edge)], [(5, edge), (17, face)]] {
+                let hole = carrier(19, A, &points);
+                assert_eq!(entry_points(&hole), Some(vec![A]));
+                for location in &hole.locations {
+                    let at_entry = location.reference_type == 17 && face == A;
+                    assert_eq!(hole.enters_at(location), at_entry);
+                }
+            }
+        }
+        let centered = carrier(19, A, &[(17, A), (5, A)]);
+        assert!(centered.locations.iter().all(|at| centered.enters_at(at)));
+        for points in [
+            // The edge center lies beside the carrier line.
+            &[(17, B), (5, [1.0, 1.6, 1.9])][..],
+            // The face point lies outside the carrier plane.
+            &[(17, [3.0, 1.5, 2.1]), (5, BEHIND)],
+            // A second edge center lies beside the line.
+            &[(17, B), (5, BEHIND), (5, B)],
+            // One of the two records is absent.
+            &[(5, BEHIND)],
+            &[(17, A), (17, B)],
+            // Another rule places a point.
+            &[(17, B), (5, BEHIND), (6, A)],
+        ] {
+            assert_eq!(entry_points(&carrier(19, A, points)), None, "{points:?}");
+        }
+        let mut on_plane = plane_located(B, [0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        on_plane
+            .locations
+            .extend(carrier(19, A, &[(5, BEHIND)]).locations);
+        assert_eq!(entry_points(&on_plane), None);
+    }
+
+    /// f3d.md: the axis of the edge meets the start face at the face point, and
+    /// the carrier position lies beside that axis, or on it away from the face.
+    #[test]
+    fn a_face_point_on_the_axis_of_an_edge_places_the_hole_away_from_the_carrier() {
+        const EDGE: [f64; 3] = [3.0, 1.5, 2.6];
+        for points in [
+            &[(17, B), (5, EDGE)][..],
+            &[(5, EDGE), (17, B)],
+            &[(17, A), (5, EDGE), (17, B)],
+        ] {
+            for position in [A, [2.9, 1.5, 7.0], [3.0, 1.5, 7.0]] {
+                let hole = carrier(19, position, points);
+                assert_eq!(entry_points(&hole), Some(vec![B]), "{points:?}");
+                for location in &hole.locations {
+                    let at_entry = location.position == crate::bytes::test_support::reals(B);
+                    assert_eq!(hole.enters_at(location), at_entry);
+                }
+            }
+        }
+        // The axes of two edges do not meet the face at one point.
+        let apart = [(17, B), (5, EDGE), (5, [3.0, 1.6, 2.6])];
+        assert_eq!(entry_points(&carrier(19, A, &apart)), None);
+    }
+
+    #[test]
+    fn an_edge_axis_is_compared_in_the_frame_of_the_hole() {
+        // f3d.md: the located pose takes z of the other component to x of the
+        // Hole, and `STORED` to `OWN`.
+        const STORED: [f64; 3] = [0.3, 0.5, 0.7];
+        const OWN: [f64; 3] = [5.7, -0.3, -0.5];
+        let mut hole = carrier(19, STORED, &[(17, OWN), (5, [5.5, -0.3, -0.5])]);
+        hole.frame = crate::records::test_support::direction_frame::located_direction();
+        assert_places(&hole, OWN);
+        hole.locations[1].position = crate::bytes::test_support::reals([5.7, -0.3, -0.7]);
+        assert_eq!(entry_points(&hole), None);
     }
 
     #[test]

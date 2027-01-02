@@ -5,6 +5,8 @@
 //! once by a typed scalar owner, the settings record, a construction group, a
 //! group member, or the optional point-selection pair.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::DesignPipeConstruction;
 use crate::ids::design_segment;
 use crate::records::decal::DesignRecordHeader;
@@ -83,6 +85,11 @@ pub fn is_persistent(data: &SegmentTypeData) -> bool {
 
 pub fn is_recipe(data: &SegmentTypeData) -> bool {
     has_type(data, RECIPE_GUID, SELECTION_BASE, &[2, 3])
+}
+
+/// Whether `data` is the recipe-selection type of one of its three versions.
+pub fn is_recipe_of_any_version(data: &SegmentTypeData) -> bool {
+    has_type(data, RECIPE_GUID, SELECTION_BASE, &[1, 2, 3])
 }
 
 pub struct PipeIndex<'a> {
@@ -215,7 +222,7 @@ impl<'a> PipeIndex<'a> {
         for id in members.values().copied() {
             let (data, _) = self.typed(segment, id)?;
             if has_type(data, SETTINGS_GUID, SETTINGS_BASE, &[1]) {
-                settings += 1;
+                settings = settings.checked_add(1)?;
                 if !claimed.insert(id) {
                     return None;
                 }

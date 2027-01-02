@@ -207,20 +207,62 @@ const EPS_APEX: f64 = 6.3e-12;
 const EPS_POLE: f64 = 1.0e-7;
 
 impl RevolvedForm {
+    /// The radius threshold within which a ruled cone end is treated as the
+    /// apex, matching [`Self::end_radius`]. `None` for non-conical forms.
+    #[must_use]
+    pub fn apex_tolerance(&self) -> Option<f64> {
+        match self.profile {
+            RevolvedProfile::Ruled { radius, slope, .. } if slope != 0.0 => {
+                Some(EPS_APEX * radius.abs().max(1.0))
+            }
+            RevolvedProfile::Ruled { .. } | RevolvedProfile::Circular { .. } => None,
+        }
+    }
+
     /// The signed radius at `v` where a patch ends there: [`Self::radius_at`],
     /// and zero at the apex of a cone, whose parameter is known to rounding
     /// only. The residue there would turn the tip over.
     #[must_use]
     pub fn end_radius(&self, v: f64) -> f64 {
         let end = self.radius_at(v);
-        match self.profile {
-            RevolvedProfile::Ruled { radius, slope, .. }
-                if slope != 0.0 && end.abs() <= EPS_APEX * radius.abs().max(1.0) =>
-            {
-                0.0
-            }
-            RevolvedProfile::Ruled { .. } | RevolvedProfile::Circular { .. } => end,
+        if self
+            .apex_tolerance()
+            .is_some_and(|tolerance| end.abs() <= tolerance)
+        {
+            0.0
+        } else {
+            end
         }
+    }
+
+    /// The most that a point with a second parameter in `v` moves per unit of
+    /// each parameter.
+    #[must_use]
+    pub fn speeds(&self, v: [f64; 2]) -> [f64; 2] {
+        match self.profile {
+            RevolvedProfile::Ruled { slope, ratio, .. } => {
+                let [low, high] = v.map(|v| self.radius_at(v).abs());
+                let ratio = ratio.max(1.0);
+                [low.max(high) * ratio, (slope * ratio).portable_hypot(1.0)]
+            }
+            RevolvedProfile::Circular { offset, radius } => {
+                [offset.abs() + radius.abs(), radius.abs()]
+            }
+        }
+    }
+
+    /// Whether two points of the parameters that are `gap` apart at the second
+    /// parameter `v` are one point within the distance `tolerance`. A radius
+    /// below one counts as one: a step of the angle at a pole or at an apex
+    /// moves no point, and joins nothing.
+    #[must_use]
+    pub fn meets(&self, gap: [f64; 2], v: f64, tolerance: f64) -> bool {
+        let climb = match self.profile {
+            RevolvedProfile::Ruled { .. } => 1.0,
+            RevolvedProfile::Circular { radius, .. } => radius.abs().max(1.0),
+        };
+        gap[0].abs() * self.radius_at(v).abs().max(1.0) <= tolerance
+            && gap[1].abs() * climb <= tolerance
     }
 
     /// Whether the section at the second parameter `v` is a point on the axis:
@@ -359,6 +401,20 @@ mod tests {
         assert!(!RevolvedForm::from(&ring).is_pole(PI));
         let horn = TorusSurface::try_new(origin, axis, reference, 2.0, 2.0).expect("torus");
         assert!(RevolvedForm::from(&horn).is_pole(PI));
+    }
+
+    #[test]
+    fn a_step_of_the_angle_counts_as_its_length_on_the_section() {
+        let cylinder = |radius| {
+            let origin = Point3::new(0.0, 0.0, 0.0);
+            let (axis, reference) = (Vector3::new(0.0, 0.0, 1.0), Vector3::new(1.0, 0.0, 0.0));
+            let cylinder = CylinderSurface::try_new(origin, axis, reference, radius);
+            RevolvedForm::from(&cylinder.expect("cylinder"))
+        };
+        let meets = |radius, gap| cylinder(radius).meets(gap, 0.0, 1.0e-3);
+        assert!(meets(1.0e4, [5.0e-8, 0.0]) && !meets(1.0e4, [5.0e-7, 0.0]));
+        assert!(meets(1.0e-2, [5.0e-4, 0.0]) && !meets(1.0e-2, [5.0e-3, 0.0]));
+        assert!(meets(1.0e4, [0.0, 5.0e-4]) && !meets(1.0e4, [0.0, 5.0e-3]));
     }
 
     #[test]

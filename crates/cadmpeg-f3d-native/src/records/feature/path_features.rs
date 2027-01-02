@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Path features: revolve, loft, sweep and pipe constructions.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::extrude::DesignExtrudeOperation;
 use super::work_geometry::DesignWorkPointConstruction;
 use crate::records::identity::Located;
@@ -440,6 +442,13 @@ pub struct DesignSweepConstruction {
         deserialize_with = "deserialize_profile_scaling"
     )]
     pub profile_scaling: Option<DesignSweepProfileScaling>,
+    /// Record of the group of guide faces that a short six-lane scope names.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_guide_faces"
+    )]
+    pub guide_faces: Option<u32>,
     /// Chain-selection flag after the result-operation u32.
     #[serde(
         default,
@@ -505,6 +514,8 @@ cadmpeg_core::named_optional_field!(
     "profile_scaling"
 );
 
+cadmpeg_core::named_optional_field!(deserialize_guide_faces, u32, "guide_faces");
+
 impl DesignSweepOrientationKind {
     pub const fn from_stored(value: u32) -> Option<Self> {
         match value {
@@ -567,19 +578,20 @@ impl DesignSweepBodyForm {
             short_six_lane_sweep_controls as short, six_lane_sweep_controls as six,
             two_lane_sweep_controls as two,
         };
-        let [_, _, references] = SHORT_SWEEP_REFERENCES;
-        let typed = short::ORIENTATION + references * TYPED_REFERENCE_GROWTH;
+        const SIX_GUIDED: usize = six::ORIENTATION + GUIDE_REFERENCE_GROWTH;
+        const SHORT_GUIDED: usize = short::ORIENTATION + GUIDE_REFERENCE_GROWTH;
+        const TYPED: usize =
+            short::ORIENTATION + SHORT_SWEEP_REFERENCES[2] * TYPED_REFERENCE_GROWTH;
+        const TYPED_GUIDED: usize = TYPED + GUIDE_REFERENCE_GROWTH + TYPED_REFERENCE_GROWTH;
         match (self, kind.follows_rail()) {
             (Self::Two, false) => Some(two::ORIENTATION),
             (Self::Two, true) => None,
             (Self::Six, false) => Some(six::ORIENTATION),
-            (Self::Six, true) => Some(six::ORIENTATION + GUIDE_REFERENCE_GROWTH),
+            (Self::Six, true) => Some(SIX_GUIDED),
             (Self::ShortSix, false) => Some(short::ORIENTATION),
-            (Self::ShortSix, true) => Some(short::ORIENTATION + GUIDE_REFERENCE_GROWTH),
-            (Self::TypedShortSix, false) => Some(typed),
-            (Self::TypedShortSix, true) => {
-                Some(typed + GUIDE_REFERENCE_GROWTH + TYPED_REFERENCE_GROWTH)
-            }
+            (Self::ShortSix, true) => Some(SHORT_GUIDED),
+            (Self::TypedShortSix, false) => Some(TYPED),
+            (Self::TypedShortSix, true) => Some(TYPED_GUIDED),
         }
     }
 }
@@ -634,8 +646,14 @@ impl DesignPipeSection {
     /// Bytes from the end of the prefix to the section-shape u32. Six
     /// references precede it; `typed` tells whether they carry a type GUID.
     pub const fn shape_delta(typed: bool) -> usize {
-        let growth = if typed { 6 * TYPED_REFERENCE_GROWTH } else { 0 };
-        crate::layout::pipe_section_frame::SHAPE + growth
+        const UNTYPED_SHAPE: usize = crate::layout::pipe_section_frame::SHAPE;
+        const TYPED_SHAPE: usize =
+            crate::layout::pipe_section_frame::SHAPE + 6 * TYPED_REFERENCE_GROWTH;
+        if typed {
+            TYPED_SHAPE
+        } else {
+            UNTYPED_SHAPE
+        }
     }
 
     pub const fn shape(self) -> Option<DesignPipeSectionShape> {

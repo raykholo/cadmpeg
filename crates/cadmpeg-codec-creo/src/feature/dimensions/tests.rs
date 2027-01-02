@@ -166,3 +166,176 @@ fn shell_wall_dimension_ignores_unrelated_dimension_kind() {
     ];
     assert_eq!(super::shell_thickness(&rows, 100), Some(positive(2.5)));
 }
+
+#[test]
+fn bad_dimension_slot_reports_dimension_table_unread() {
+    let (mut bytes, starts) =
+        dim_array(b"", &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(LATER)]);
+    bytes[starts[1]] = 0xff;
+    let mut losses = Vec::new();
+    let parsed = super::dimensions_with_losses(&bytes, 0, &mut losses);
+    assert!(parsed.is_empty());
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::CreoLossCode::DimensionTableUnread.kind()));
+}
+
+#[test]
+fn blend_dimension_constants_and_packed_owners_are_stored_values() {
+    for (encoded, expected) in [
+        (b"\x0d".as_slice(), 0.25),
+        (b"\x0e", 0.5),
+        (b"\x00\x0c\x9a", 0.1),
+        (b"\x00\x0e\x00", 0.5),
+    ] {
+        let later = [
+            b"\xe3\xe2\xe2\xe1\x08\x03\xc0\x40\x00\x20\xe4\x02\xe3".as_slice(),
+            encoded,
+        ]
+        .concat();
+        let rows = dimensions(
+            &dim_array(
+                b"",
+                &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(&later)],
+            )
+            .0,
+        );
+        assert_eq!(
+            round_radius(&rows, 16_384),
+            RoundDimensionRadius::Constant(positive(expected))
+        );
+    }
+    for encoded in [b"\x00\x0e".as_slice(), b"\xe1", b"\x00\xff\x00"] {
+        let later = [
+            b"\xe3\xe2\xe2\xe1\x08\x03\x64\x20\xe4\x02\xe3".as_slice(),
+            encoded,
+        ]
+        .concat();
+        let rows = dimensions(
+            &dim_array(
+                b"",
+                &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(&later)],
+            )
+            .0,
+        );
+        assert_eq!(round_radius(&rows, 100), RoundDimensionRadius::Ambiguous);
+    }
+}
+
+#[test]
+fn equal_chamfer_rows_state_one_distance_and_conflicts_withhold_it() {
+    let later = |value: &[u8]| {
+        [
+            b"\xe3\xe2\xe2\xe1\x08\x09\x64\x20\xe4\x02\xe3".as_slice(),
+            value,
+        ]
+        .concat()
+    };
+    let first = later(b"\x2f\x14\x00");
+    for (second, expected) in [
+        (
+            b"\x2f\x14\x00".as_slice(),
+            super::ChamferDimensionSize::Constant(positive(5.0)),
+        ),
+        (
+            b"\x2f\x18\x00",
+            super::ChamferDimensionSize::Distances(positive(5.0), positive(6.0)),
+        ),
+        (b"\xe1", super::ChamferDimensionSize::Ambiguous),
+        (b"\x18", super::ChamferDimensionSize::Ambiguous),
+    ] {
+        let second = later(second);
+        let rows = dimensions(
+            &dim_array(
+                b"",
+                &[
+                    DimSlot::Prototype(PROTOTYPE),
+                    DimSlot::Later(&first),
+                    DimSlot::Later(&second),
+                ],
+            )
+            .0,
+        );
+        assert_eq!(super::chamfer_size(&rows, 100), expected);
+    }
+}
+
+#[test]
+fn two_byte_dimension_owners_keep_the_existing_compact_reading() {
+    let later = b"\xe3\xe2\xe2\xe1\x08\x03\x80\x07\x20\xe4\x02\xe3\x2f\x14\x00";
+    let rows =
+        dimensions(&dim_array(b"", &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(later)]).0);
+    assert_eq!(
+        round_radius(&rows, 7),
+        RoundDimensionRadius::Constant(positive(5.0))
+    );
+}
+
+#[test]
+fn angular_chamfer_rows_and_short_packed_owners_remain_unread() {
+    let angle = b"\xe3\xe2\xe2\xe1\x08\x15\x64\x20\xe4\x02\xe3\x2f\x14\x00";
+    let rows =
+        dimensions(&dim_array(b"", &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(angle)]).0);
+    assert_eq!(
+        super::chamfer_size(&rows, 100),
+        super::ChamferDimensionSize::Ambiguous
+    );
+    let owner = b"\xe3\xe2\xe2\xe1\x08\x03\xc0\x00\x07\x20\xe4\x02\xe3\x2f\x14\x00";
+    let rows =
+        dimensions(&dim_array(b"", &[DimSlot::Prototype(PROTOTYPE), DimSlot::Later(owner)]).0);
+    assert_eq!(round_radius(&rows, 7), RoundDimensionRadius::NotPresent);
+}
+
+#[test]
+fn chamfer_dimension_forms_preserve_slot_order_and_refuse_invalid_rows() {
+    use super::{ChamferDimensionSize as Size, ModelDimension};
+    let row = |dim_type, value| ModelDimension {
+        offset: 0,
+        dim_type,
+        feature_id: Some(100),
+        value,
+    };
+    for (rows, expected) in [
+        (vec![], Size::NotPresent),
+        (vec![row(9, Some(3.0))], Size::Constant(positive(3.0))),
+        (
+            vec![row(9, Some(3.0)), row(9, Some(5.0))],
+            Size::Distances(positive(3.0), positive(5.0)),
+        ),
+        (
+            vec![row(9, Some(5.0)), row(9, Some(3.0))],
+            Size::Distances(positive(5.0), positive(3.0)),
+        ),
+        (
+            vec![row(9, Some(3.0)), row(21, Some(60.0))],
+            Size::DistanceAngle(positive(3.0), positive(60.0)),
+        ),
+        (
+            vec![row(21, Some(60.0)), row(9, Some(3.0))],
+            Size::Ambiguous,
+        ),
+        (vec![row(9, Some(3.0)); 3], Size::Constant(positive(3.0))),
+        (
+            vec![row(9, Some(3.0)), row(9, Some(3.0)), row(9, Some(5.0))],
+            Size::Ambiguous,
+        ),
+        (
+            vec![row(9, Some(3.0)), row(9, Some(5.0)), row(9, Some(5.0))],
+            Size::Ambiguous,
+        ),
+        (vec![row(9, Some(0.0))], Size::Ambiguous),
+        (vec![row(9, Some(-3.0))], Size::Ambiguous),
+        (
+            vec![row(9, Some(3.0)), row(21, Some(180.0))],
+            Size::Ambiguous,
+        ),
+        (vec![row(9, Some(3.0)), row(21, Some(0.0))], Size::Ambiguous),
+        (
+            vec![row(9, Some(3.0)), row(21, Some(-1.0))],
+            Size::Ambiguous,
+        ),
+        (vec![row(9, Some(3.0)), row(9, None)], Size::Ambiguous),
+    ] {
+        assert_eq!(super::chamfer_size(&rows, 100), expected);
+    }
+}

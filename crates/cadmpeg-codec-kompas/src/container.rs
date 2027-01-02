@@ -1,29 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ASCON KOMPAS-3D container detection, ZIP and OLE2 CFBF opening,
 //! cross-format disambiguation, stream classification, and `ContainerSummary`.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use cadmpeg_container::compound::ledger::StreamLedger;
 use cadmpeg_container::compound::{
     CompoundEntry, CompoundPrefixProbe, CompoundSnapshot, CompoundStreamEntry, MAGIC as CFB_MAGIC,
 };
 use cadmpeg_container::{ArchiveSnapshot, EntryRecord, ZipCompression};
 use cadmpeg_core::container::{ContainerEntry, ContainerRole, EntryStorage, VerbatimLabel};
-use cadmpeg_core::decode::{index_from_u32, DecodeContext, View};
+use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Confidence;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::unknown::part::GivenUpPart;
 use cadmpeg_ir::{ContainerKind, ContainerSummary};
 
 use crate::dialect::{KompasDialect, KompasDocKind};
 use crate::loss::KompasLossCode;
 use crate::ole2;
 use crate::xml::{self, KompasMetadata};
-
-const ZIP_LOCAL_SIG: &[u8; 4] = b"PK\x03\x04";
-const ZIP_LOCAL_HEADER_LEN: usize = 30;
-const ZIP_FLAG_ENCRYPTED: u16 = 0x0001;
-const ZIP_FLAG_DESCRIPTOR: u16 = 0x0008;
 
 // resource-cap: MAX_XML_MEMBER_BYTES = 2
 pub(crate) const MAX_XML_MEMBER_BYTES: u64 = 16 * 1024 * 1024;
@@ -399,15 +397,12 @@ pub(crate) fn open<'a>(
                 "OLE2 compound file does not carry KOMPAS-3D stream or metadata markers".into(),
             ));
         }
-        let mut losses = Vec::new();
-        for note in snapshot.deviation_notes(|_| false) {
-            losses.push(KompasLossCode::ContainerNoncanonical.note(note));
-        }
         return Ok(OpenedContainer {
             source: OpenedSource::Ole2 {
                 snapshot: Box::new(snapshot),
             },
-            losses,
+            // The deviations follow the reads: see `deviation_losses`.
+            losses: Vec::new(),
         });
     }
 
@@ -446,10 +441,21 @@ pub(crate) fn open<'a>(
     })
 }
 
+/// The compound deviations, less the broken chains of the streams that `ledger`
+/// gives up.
+pub(crate) fn deviation_losses<'s>(
+    snapshot: &'s CompoundSnapshot<'_>,
+    ledger: &'s StreamLedger<'_>,
+) -> impl Iterator<Item = LossNote> + 's {
+    snapshot
+        .deviation_notes(|id| ledger.failure(id).is_some())
+        .map(|note| KompasLossCode::ContainerNoncanonical.note(note))
+}
+
 /// Builds a [`ContainerSummary`] for `cadmpeg inspect`.
-pub(crate) fn summary(
-    ctx: &DecodeContext<'_>,
-    root: View<'_>,
+pub(crate) fn summary<'a>(
+    ctx: &DecodeContext<'a>,
+    root: View<'a>,
 ) -> Result<ContainerSummary, CodecError> {
     let mut opened = open(ctx, root)?;
     match &opened.source {
@@ -498,7 +504,12 @@ pub(crate) fn summary(
             ))
         }
         OpenedSource::Ole2 { snapshot } => {
-            let meta = ole2::extract_ole2_metadata(ctx, snapshot, &mut opened.losses)?;
+            let mut ledger = StreamLedger::default();
+            let meta = ole2::extract_ole2_metadata(ctx, snapshot, &mut ledger, &mut opened.losses)?;
+            opened.losses.extend(deviation_losses(snapshot, &ledger));
+            opened
+                .losses
+                .extend(ledger.give_ups(ctx, false)?.iter().map(GivenUpPart::loss));
             let mut declared = Vec::new();
             if let Some(kind) = meta.doc_kind {
                 declared.push((
@@ -890,7 +901,7 @@ fn probe_c3d_bytes(bytes: &[u8], markers: &mut BTreeSet<String>) {
     if bytes.len() >= 2
         && (bytes[0] & 0x0f) == 8
         && (bytes[0] >> 4) <= 7
-        && (u16::from(bytes[0]) * 256 + u16::from(bytes[1])).is_multiple_of(31)
+        && ((u16::from(bytes[0]) << 8) | u16::from(bytes[1])).is_multiple_of(31)
     {
         markers.insert("zlib".to_owned());
     }
@@ -934,95 +945,31 @@ fn is_kompas_cfb_snapshot(ctx: &DecodeContext<'_>, snapshot: &CompoundSnapshot<'
 }
 
 fn detect_zip_prefix(ctx: &DecodeContext<'_>, bytes: &[u8]) -> Result<Confidence, CodecError> {
-    let mut rest = bytes;
     let mut saw_meta_product_info = false;
     let mut saw_meta_info = false;
     let mut saw_companion = false;
-
-    for _ in 0..MAX_PREFIX_LOCAL_MEMBERS {
-        if rest.len() < ZIP_LOCAL_HEADER_LEN || !rest.starts_with(ZIP_LOCAL_SIG) {
-            break;
-        }
-        let Some(flags) = View::u16_le_at(rest, 6) else {
-            break;
-        };
-        let Some(method) = View::u16_le_at(rest, 8) else {
-            break;
-        };
-        let Some(compressed_u32) = View::u32_le_at(rest, 18) else {
-            break;
-        };
-        let Some(name_len_u16) = View::u16_le_at(rest, 26) else {
-            break;
-        };
-        let Some(extra_len_u16) = View::u16_le_at(rest, 28) else {
-            break;
-        };
-        let name_len = usize::from(name_len_u16);
-        let extra_len = usize::from(extra_len_u16);
-        let Some(name_end) = ZIP_LOCAL_HEADER_LEN.checked_add(name_len) else {
-            break;
-        };
-        let Some(name_bytes) = rest.get(ZIP_LOCAL_HEADER_LEN..name_end) else {
-            break;
-        };
-        let name = String::from_utf8_lossy(name_bytes);
-        if is_foreign_zip_marker(&name) {
+    for member in
+        cadmpeg_container::PackageEvidence::local_members(bytes).take(MAX_PREFIX_LOCAL_MEMBERS)
+    {
+        let name = member.name();
+        if is_foreign_zip_marker(name) {
             return Ok(Confidence::No);
         }
-        if is_meta_product_info_name(&name) {
+        if is_meta_product_info_name(name) {
             saw_meta_product_info = true;
-        } else if is_meta_info_name(&name) {
+        } else if is_meta_info_name(name) {
             saw_meta_info = true;
-        } else if is_kompas_zip_companion_name(&name) {
+        } else if is_kompas_zip_companion_name(name) {
             saw_companion = true;
         }
-
-        let Some(header_len) = name_end.checked_add(extra_len) else {
-            break;
-        };
-        let data = rest.get(header_len..).unwrap_or_default();
-        let has_descriptor = (flags & ZIP_FLAG_DESCRIPTOR) != 0;
-        let has_wide_sizes = compressed_u32 == u32::MAX;
-        let has_size = !(has_wide_sizes || (has_descriptor && compressed_u32 == 0));
-        let compressed_size = if has_size {
-            index_from_u32(compressed_u32)
-        } else {
-            0
-        };
-        let payload = data
-            .get(..compressed_size)
-            .filter(|_| has_size)
-            .unwrap_or(data);
-        let encrypted = (flags & ZIP_FLAG_ENCRYPTED) != 0;
-
-        if !encrypted && (is_meta_product_info_name(&name) || is_meta_info_name(&name)) {
-            if method == 0 {
-                if is_package_member(&name, Some(payload)) {
+        if is_meta_product_info_name(name) || is_meta_info_name(name) {
+            if let Some(probe) = member.probe(ctx, MAX_PROBE_BYTES)? {
+                if is_package_member(name, Some(&probe)) {
                     return Ok(Confidence::High);
-                }
-            } else if method == 8 {
-                let cap = payload.len().min(MAX_PROBE_BYTES);
-                if let Some(inflated) =
-                    ctx.inflate_probe(View::over_retained(&payload[..cap]), MAX_PROBE_BYTES, false)?
-                {
-                    if is_package_member(&name, Some(&inflated)) {
-                        return Ok(Confidence::High);
-                    }
                 }
             }
         }
-
-        let after = data.get(compressed_size..).unwrap_or_default();
-        let Some(next) = cadmpeg_core::bytes::find(after, ZIP_LOCAL_SIG) else {
-            break;
-        };
-        let Some(next_rest) = after.get(next..) else {
-            break;
-        };
-        rest = next_rest;
     }
-
     if saw_meta_product_info || (saw_meta_info && saw_companion) {
         return Ok(Confidence::Medium);
     }

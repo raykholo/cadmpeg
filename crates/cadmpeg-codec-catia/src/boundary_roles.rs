@@ -117,10 +117,13 @@ fn outer_polygon(mut polygons: Vec<Vec<Point2>>, periodic_u: bool) -> OuterBound
     if points > MAX_PLANAR_BOUNDARY_POINTS {
         return OuterBoundary::Bounded(points);
     }
-    if periodic_u {
-        if let Some(outer) = largest_abs(&areas) {
-            align_polygons_periodic(&mut polygons, outer, [Some(std::f64::consts::TAU), None]);
-        }
+    if periodic_u
+        && largest_abs(&areas).is_some_and(|outer| {
+            align_polygons_periodic(&mut polygons, outer, [Some(std::f64::consts::TAU), None])
+                .is_err()
+        })
+    {
+        return OuterBoundary::Unstated;
     }
     match unique_largest(&areas, area_tolerance) {
         Some(outer)
@@ -177,7 +180,9 @@ fn unique_largest(areas: &[f64], area_tolerance: f64) -> Option<usize> {
 /// Whether the holes `polygons[1..]` lie inside the outer boundary
 /// `polygons[0]`, apart from one another.
 pub(crate) fn holes_lie_inside(mut polygons: Vec<Vec<Point2>>, periods: [Option<f64>; 2]) -> bool {
-    align_polygons_periodic(&mut polygons, 0, periods);
+    if align_polygons_periodic(&mut polygons, 0, periods).is_err() {
+        return false;
+    }
     let (tolerance, _, _) = polygon_metrics(&polygons);
     holes_nest_once(&polygons, 0, tolerance)
 }
@@ -265,7 +270,7 @@ mod tests {
     use crate::test_support::test_geometry;
     use cadmpeg_ir::geometry::SurfaceGeometry;
     use cadmpeg_ir::ids::LoopId;
-    use cadmpeg_ir::math::Point3;
+    use cadmpeg_ir::math::{Point3, Vector3};
     use cadmpeg_ir::topology::FaceLoops;
 
     fn classify_surface(
@@ -378,6 +383,34 @@ mod tests {
             "bound of {} points",
             super::MAX_PLANAR_BOUNDARY_POINTS
         )));
+    }
+
+    #[test]
+    fn a_bounded_cylinder_face_is_not_reported_as_a_planar_face() {
+        let cylinder = test_geometry::cylinder_surface(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            10.0,
+        );
+        let patch =
+            |angle: f64, height: f64| Point3::new(10.0 * angle.cos(), 10.0 * angle.sin(), height);
+        let along = u32::try_from(super::MAX_PLANAR_BOUNDARY_POINTS).expect("fixture point count");
+        let outer = (0..along)
+            .map(|index| patch(f64::from(index) / f64::from(along), 0.0))
+            .chain([patch(1.0, 10.0), patch(0.0, 10.0)])
+            .collect();
+        let hole = vec![patch(0.4, 4.0), patch(0.6, 4.0), patch(0.5, 6.0)];
+        let mut refusal = crate::nurbs::LaneRefusals::new();
+        crate::families::standard::decode::classify_surface_boundaries(
+            &cylinder,
+            &rows(vec![outer, hole]),
+            &mut refusal,
+        );
+        let [note] = &refusal.take_notes()[..] else {
+            panic!("one bounded face");
+        };
+        assert!(!note.message.contains("planar"), "{}", note.message);
     }
 
     #[test]
@@ -625,5 +658,33 @@ mod tests {
             reversed < 0.0 && (reversed + 1.0e-6).abs() < 1.0e-9,
             "got {reversed}"
         );
+    }
+
+    #[test]
+    fn holes_lie_inside_checks_helical_and_dense_tail_periodic_loops() {
+        const TAU: f64 = std::f64::consts::TAU;
+        let p = |[u, v]: [f64; 2]| super::Point2::new(u, v);
+        let ribbon = vec![p([0.0, 0.0]), p([2.0, 0.0]), p([7.0, 5.0]), p([5.0, 5.0])];
+        let hole = vec![
+            p([0.2, 0.05]),
+            p([0.4, 0.05]),
+            p([0.4, 0.15]),
+            p([0.2, 0.15]),
+        ];
+        assert!(super::holes_lie_inside(
+            vec![ribbon, hole],
+            [Some(TAU), None]
+        ));
+
+        let mut dense = vec![p([0.0, 0.0]), p([5.0, 0.0]), p([5.0, 5.0])];
+        for i in 0..20 {
+            dense.push(p([4.9 + f64::from(i) * 0.001, 4.9]));
+        }
+        dense.push(p([0.0, 5.0]));
+        let tail_hole = vec![p([0.2, 0.2]), p([0.5, 0.2]), p([0.5, 0.5]), p([0.2, 0.5])];
+        assert!(super::holes_lie_inside(
+            vec![dense, tail_hole],
+            [Some(TAU), None]
+        ));
     }
 }

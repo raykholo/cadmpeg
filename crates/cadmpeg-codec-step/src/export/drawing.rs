@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Drawing sets, sheets and views.
 
+use cadmpeg_core::collections::insert_consistent_option;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cadmpeg_check::validate::PmiContexts;
@@ -32,6 +33,7 @@ use crate::writer::{refs, string, Emitter, Ref};
 mod camera;
 mod curves;
 mod extent;
+mod saved;
 
 use extent::Extents;
 
@@ -40,6 +42,8 @@ pub(super) struct Plan<'a> {
     sets: Vec<(&'a Drawing, &'a DrawingSet)>,
     sheets: Vec<PlannedSheet<'a>>,
     views: BTreeMap<&'a str, PlannedView<'a>>,
+    /// The views that no drawing record lists.
+    saved: BTreeMap<&'a str, PlannedView<'a>>,
     frames: BTreeMap<&'a str, Option<Frame<'a>>>,
     charges: Charges<'a, Drawing>,
 }
@@ -183,6 +187,21 @@ impl<'a> Plan<'a> {
                 listings,
             });
         }
+        let listed = drawings.iter().flat_map(Drawing::listed);
+        let listed = listed.collect::<BTreeSet<_>>();
+        for drawing in drawings {
+            if let DrawingDefinition::View(view) = &drawing.definition {
+                if !listed.contains(&drawing.id) {
+                    let planned = PlannedView {
+                        drawing,
+                        view,
+                        scale: None,
+                        group: &[],
+                    };
+                    plan.saved.insert(drawing.id.as_str(), planned);
+                }
+            }
+        }
         for drawing in drawings {
             plan.charge(drawing);
         }
@@ -201,14 +220,7 @@ impl<'a> Plan<'a> {
     }
 
     fn frame(&mut self, id: &'a str, frame: Option<Frame<'a>>) {
-        self.frames
-            .entry(id)
-            .and_modify(|known| {
-                if *known != frame {
-                    *known = None;
-                }
-            })
-            .or_insert(frame);
+        insert_consistent_option(&mut self.frames, id, frame);
     }
 
     fn flatten(
@@ -301,7 +313,9 @@ impl<'a> Plan<'a> {
     fn charge(&mut self, drawing: &'a Drawing) {
         let id = drawing.id.as_str();
         match &drawing.definition {
-            DrawingDefinition::View(_) if !self.views.contains_key(id) => {
+            DrawingDefinition::View(_)
+                if !self.views.contains_key(id) && !self.saved.contains_key(id) =>
+            {
                 let why = "a view is on no sheet that was written";
                 return self.charges.not_written(drawing, why);
             }
@@ -339,13 +353,16 @@ impl<'a> Plan<'a> {
             | DrawingDefinition::Sheet(_)
             | DrawingDefinition::View(_) => {}
         }
+        let is_saved = self.saved.contains_key(id);
+        let mut settings = drawing.source_settings.keys();
+        let settings = settings.any(|key| !is_saved || key.as_str() != saved::DEFAULT_VIEW);
         let dropped = [
             (!drawing.assets.is_empty()).then_some("its assets"),
             drawing
                 .unstated
                 .is_some()
                 .then_some("the mark that its source states more than it does"),
-            (!drawing.native_options.is_empty() || !drawing.source_settings.is_empty())
+            (!drawing.native_options.is_empty() || settings)
                 .then_some("its source options and settings"),
         ];
         for what in dropped.into_iter().flatten() {
@@ -355,11 +372,13 @@ impl<'a> Plan<'a> {
 }
 
 fn owners(definitions: &[ProductDefinition]) -> HashMap<&str, Option<&str>> {
-    let mut owners = HashMap::new();
+    let listed: HashMap<_, _> =
+        cadmpeg_ir::products::first_listing(definitions, |definition| &definition.bodies);
+    let mut owners: HashMap<_, _> = listed
+        .into_iter()
+        .map(|(body, definition)| (body.as_str(), Some(definition.id.as_str())))
+        .collect();
     for definition in definitions {
-        for body in &definition.bodies {
-            owners.insert(body.as_str(), Some(definition.id.as_str()));
-        }
         for body in definition.instance_bodies.iter().flat_map(|of| &of.bodies) {
             owners.insert(body.as_str(), None);
         }
@@ -409,11 +428,12 @@ impl<'a> Builder<'a> {
             sets,
             sheets,
             views,
+            saved,
             charges,
             ..
         } = plan;
         let ir = self.ir;
-        if sheets.is_empty() && sets.is_empty() {
+        if sheets.is_empty() && sets.is_empty() && saved.is_empty() {
             return self.charge(&charges);
         }
         let flat = if sheets.is_empty() {
@@ -463,6 +483,7 @@ impl<'a> Builder<'a> {
             writer.sheet(sheet, texts.unwrap_or_default(), &mut maps);
         }
         writer.sets(&sets);
+        writer.saved_views(&saved, placements);
         writer.finish(placements);
     }
 
@@ -512,6 +533,21 @@ impl<'a> Writer<'_, 'a> {
         }
         items.extend(self.curves(planned));
         items.extend(texts);
+        self.charge_view(planned);
+        let name = planned.drawing.name.as_deref().unwrap_or("");
+        let reference = self.b.emitter.emit(
+            "PRESENTATION_VIEW",
+            &format!("{},{},{}", string(name), refs(&items), self.flat),
+        );
+        self.area(planned.drawing, reference);
+        Mapped {
+            origin,
+            view: reference,
+            map: None,
+        }
+    }
+
+    fn charge_view(&mut self, planned: &PlannedView<'a>) {
         let view = planned.view;
         let dropped = [
             view.scale_from
@@ -527,17 +563,6 @@ impl<'a> Writer<'_, 'a> {
         ];
         for what in dropped.into_iter().flatten() {
             self.charges.reduced(planned.drawing, what);
-        }
-        let name = planned.drawing.name.as_deref().unwrap_or("");
-        let reference = self.b.emitter.emit(
-            "PRESENTATION_VIEW",
-            &format!("{},{},{}", string(name), refs(&items), self.flat),
-        );
-        self.area(planned.drawing, reference);
-        Mapped {
-            origin,
-            view: reference,
-            map: None,
         }
     }
 

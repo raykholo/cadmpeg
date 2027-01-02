@@ -2,9 +2,11 @@
 //! Sketch constraints and dimensions (`docs/formats/solidedge.md` §5.5).
 //!
 //! Each supported profile member is projected into neutral planar sketch
-//! constraints over the owning sketch's entities. Unread members, proxy
+//! constraints over the owning sketch's entities. Unread members, unread proxy
 //! operands and unsupported selector bits stay counted by class in
 //! `sketch.relations-unread`.
+
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,14 +26,22 @@ use cadmpeg_ir::scalar::FinitePoint2;
 use super::current_members::curve_ends;
 use super::KEYPOINT_CLASS;
 use crate::feature_list::ListedIndex;
-use crate::layout::{align_2d, intersect_2d, keypoint_2d, point_on_2d};
+use crate::layout::intersect_2d;
 use crate::proxy::PROXY_CLASS;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::slots::unit_axis;
 
+pub(crate) mod axis;
 mod dimensions;
+mod extreme_points;
 mod geometric;
+mod hole_diameters;
+mod operands;
 mod origin_proxy;
+mod projected;
+
+pub(crate) use hole_diameters::HoleDiameter;
+use operands::{Form, PointPair};
 
 const POINT_ON_CLASS: &str = "CLSID_JPointOn2d";
 const ALIGN_HZ_CLASS: &str = "CLSID_JAlignHz2d";
@@ -43,14 +53,49 @@ pub(super) const SEL_START: u32 = 0x1;
 pub(super) const SEL_END: u32 = 0x2;
 pub(super) const SEL_CENTER: u32 = 0x4;
 pub(super) const SEL_MIDPOINT: u32 = 0x20;
+/// The selector of a sketch point itself.
+pub(super) const SEL_POINT: u32 = 0x40;
+
+/// The reason for a shorter record whose relation the saved geometry does not
+/// decide.
+const UNDECIDED: &str = "saved geometry does not decide the relation";
+
+/// Why a relation is unread that names a topology proxy.
+const PROXY_OPERAND: &str = "proxy operand";
+/// Why a member is unread that is no relation the decoder knows.
+pub(super) const UNSUPPORTED_CLASS: &str = "unsupported relation class";
 
 const EPS_DIR: f64 = 1e-6;
 const EPS_POINT_FIT_MM: f64 = 1e-2;
+
+/// The keypoint selector of point `number` of a line, an arc or a circle, in
+/// stored curve coordinates (§5.5).
+pub(super) fn point_selector(curve: &PlanarCurve, number: u32) -> Option<u32> {
+    match (curve, number) {
+        (PlanarCurve::Line { .. }, 0) | (PlanarCurve::Arc { .. }, 1) => Some(SEL_START),
+        (PlanarCurve::Line { .. }, 1) | (PlanarCurve::Arc { .. }, 2) => Some(SEL_END),
+        (PlanarCurve::Line { .. }, 2) => Some(SEL_MIDPOINT),
+        (PlanarCurve::Arc { .. } | PlanarCurve::Circle { .. }, 0) => Some(SEL_CENTER),
+        _ => None,
+    }
+}
+
+/// [`point_selector`], and the ends of a spline and a hole or sketch point.
+pub(super) fn point_number_selector(curve: &PlanarCurve, number: u32) -> Option<u32> {
+    match (curve, number) {
+        (PlanarCurve::Nurbs(_), 0) => Some(SEL_START),
+        (PlanarCurve::Nurbs(_), 1) => Some(SEL_END),
+        (PlanarCurve::Point(_), 0) => Some(SEL_CENTER),
+        _ => point_selector(curve, number),
+    }
+}
 
 pub(super) enum MemberOutcome {
     Emitted,
     Unread(&'static str),
     Disagrees(&'static str),
+    /// A diameter that the hole step of the profile can state (§5.5).
+    HoleDiameter(HoleDiameter),
 }
 
 pub(super) struct RelationCtx<'a, 'c> {
@@ -87,7 +132,7 @@ impl RelationCtx<'_, '_> {
                 .object_of_class(self.types, id, PROXY_CLASS)
                 .is_some()
         }) {
-            "proxy operand"
+            PROXY_OPERAND
         } else {
             "operand not in sketch"
         }
@@ -101,7 +146,10 @@ pub(super) struct SketchContext {
     pub(super) sketch: SketchId,
     pub(super) frame: FrameValue,
     pub(super) curves: BTreeMap<u32, (SketchEntityId, PlanarCurve)>,
+    pub(super) construction: BTreeSet<u32>,
     pub(super) cw_arcs: BTreeSet<u32>,
+    /// The members that are sketch points and not hole positions.
+    pub(super) points: BTreeSet<u32>,
     pub(super) members: Vec<(u32, u32)>,
     pub(super) extra_unread: Vec<u32>,
 }
@@ -150,15 +198,17 @@ pub(super) enum PointPlan {
 pub(super) struct Keypoints {
     profile: u32,
     sketch: SketchId,
+    construction: BTreeSet<u32>,
     minted: BTreeMap<(u32, PointKind), SketchEntityId>,
     coords: BTreeMap<SketchEntityId, (f64, f64)>,
 }
 
 impl Keypoints {
-    fn new(profile: u32, sketch: SketchId) -> Self {
+    fn new(profile: u32, sketch: SketchId, construction: BTreeSet<u32>) -> Self {
         Self {
             profile,
             sketch,
+            construction,
             minted: BTreeMap::new(),
             coords: BTreeMap::new(),
         }
@@ -180,7 +230,9 @@ impl Keypoints {
         let (curve_id, curve) = sketch.curves.get(&member)?;
         if let PlanarCurve::Point(point) = curve {
             let p = point.get();
-            return (selector == SEL_CENTER).then(|| PointPlan::Existing {
+            let named = selector == SEL_CENTER
+                || (selector == SEL_POINT && sketch.points.contains(&member));
+            return named.then(|| PointPlan::Existing {
                 id: curve_id.clone(),
                 coords: Some((p.u, p.v)),
             });
@@ -259,6 +311,7 @@ impl Keypoints {
                 ctx.charge_entities(1, "project Solid Edge sketch keypoint entity")?;
                 out.entities.push(SketchEntity {
                     roles,
+                    construction: self.construction.contains(&member).then_some(true),
                     ..SketchEntity::new(
                         id.clone(),
                         self.sketch.clone(),
@@ -344,13 +397,7 @@ pub(super) fn project(
     listed_index: &ListedIndex<'_>,
     sketches: &[SketchContext],
 ) -> Result<ProjectedRelations, CodecError> {
-    let mut out = ProjectedRelations {
-        entities: Vec::new(),
-        constraints: Vec::new(),
-        derived: BTreeMap::new(),
-        unread: BTreeMap::new(),
-        disagrees: BTreeMap::new(),
-    };
+    let mut out = ProjectedRelations::default();
     for sketch in sketches {
         for &member_id in &sketch.extra_unread {
             let class = cluster
@@ -359,7 +406,12 @@ pub(super) fn project(
                 .unwrap_or("unknown");
             add_count(&mut out.unread, class, "unmatched trailing-list entry")?;
         }
-        let mut keypoints = Keypoints::new(sketch.profile, sketch.sketch.clone());
+        let mut keypoints = Keypoints::new(
+            sketch.profile,
+            sketch.sketch.clone(),
+            sketch.construction.clone(),
+        );
+        let mut unused_proxies = projected::listed_proxies(cluster, types, sketch);
         for &(source_profile, member_id) in &sketch.members {
             let Some(object) = cluster.object(member_id) else {
                 add_count(&mut out.unread, "unknown", "member object absent")?;
@@ -369,6 +421,9 @@ pub(super) fn project(
                 add_count(&mut out.unread, "unknown", "member has no class")?;
                 continue;
             };
+            if class == PROXY_CLASS {
+                continue;
+            }
             let mut rctx = RelationCtx {
                 ctx,
                 cluster,
@@ -379,24 +434,72 @@ pub(super) fn project(
                 keypoints: &mut keypoints,
                 out: &mut out,
             };
-            match project_member(&mut rctx, class, &object)? {
+            if !unused_proxies.is_empty() {
+                for operand in projected::operand_ids(&rctx, class, object.bytes) {
+                    unused_proxies.remove(&operand);
+                }
+            }
+            let outcome = match project_member(&mut rctx, class, &object)? {
+                MemberOutcome::Unread(PROXY_OPERAND) => {
+                    projected::project_member(&mut rctx, class, &object)?
+                        .unwrap_or(MemberOutcome::Unread(PROXY_OPERAND))
+                }
+                outcome => outcome,
+            };
+            match outcome {
                 MemberOutcome::Emitted => {}
                 MemberOutcome::Unread(reason) => add_count(&mut out.unread, class, reason)?,
                 MemberOutcome::Disagrees(reason) => add_count(&mut out.disagrees, class, reason)?,
+                MemberOutcome::HoleDiameter(dimension) => out.hole_diameters.push(dimension),
             }
         }
+        out.unused_proxies.extend(unused_proxies);
     }
+    out.projections_with_other_ends
+        .retain(|id| !out.derived.contains_key(id));
     out.entities.sort_by(|a, b| a.id.cmp(&b.id));
     out.constraints.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
 }
 
+#[derive(Default)]
 pub(super) struct ProjectedRelations {
+    /// The topology proxies that a sketch lists and that none of its relations
+    /// names, for each sketch.
+    pub(super) unused_proxies: Vec<u32>,
+    /// Fix relations whose point number is read by an assumption (§5.5).
+    pub(super) assumed_fixed_points: usize,
+    pub(super) assumed_states: usize,
+    pub(super) assumed_points: usize,
+    /// The dimensions of a kind whose meaning is an assumption (§5.5).
+    pub(super) assumed_kinds: usize,
+    /// The dimensions between two sketch curves that use an assumed reference
+    /// line (§5.5).
+    pub(super) assumed_references: usize,
+    /// The dimensions that use a point by a point index whose meaning in their
+    /// record form is an assumption (§5.5).
+    pub(super) assumed_indices: usize,
+    /// The relations and dimensions that read a selector as an extreme point of
+    /// an arc or a circle (§5.5).
+    pub(super) assumed_extremes: usize,
+    /// Sketch curves without a derivation that lie on a projected curve with
+    /// other ends.
+    pub(super) projections_with_other_ends: BTreeSet<SketchEntityId>,
+    /// The relations to a proxy that has the tag of an older save (§5.5).
+    pub(super) assumed_proxy_tags: usize,
+    /// The relations that use a projected curve by assumption (§5.5).
+    pub(super) assumed_projected_operands: usize,
+    /// The sketch curves that are projections of an element of another
+    /// document (§5.5).
+    pub(super) external_projections: usize,
+    /// The relations that use a projected spline, which is read as polynomial.
+    pub(super) polynomial_operands: usize,
     pub(super) entities: Vec<SketchEntity<Planar>>,
     pub(super) constraints: Vec<SketchConstraint<Planar>>,
     pub(super) derived: BTreeMap<SketchEntityId, Derivation>,
     pub(super) unread: BTreeMap<(String, &'static str), usize>,
     pub(super) disagrees: BTreeMap<(String, &'static str), usize>,
+    pub(super) hole_diameters: Vec<HoleDiameter>,
 }
 
 fn add_count(
@@ -427,7 +530,7 @@ fn project_member(
                 return Ok(outcome);
             }
             Ok(dimensions::project_member(rctx, class, object)?
-                .unwrap_or(MemberOutcome::Unread("unsupported relation class")))
+                .unwrap_or(MemberOutcome::Unread(UNSUPPORTED_CLASS)))
         }
     }
 }
@@ -443,25 +546,21 @@ fn project_keypoint(
     rctx: &mut RelationCtx<'_, '_>,
     object: &Object<'_>,
 ) -> Result<MemberOutcome, CodecError> {
-    let b = object.bytes;
-    if b.len() != keypoint_2d::LEN {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
-    }
-    let (Some(first), Some(second), Some(sel_a), Some(sel_b)) = (
-        View::u32_le_at(b, keypoint_2d::FIRST),
-        View::u32_le_at(b, keypoint_2d::SECOND),
-        View::u32_le_at(b, keypoint_2d::FIRST_SELECTOR),
-        View::u32_le_at(b, keypoint_2d::SECOND_SELECTOR),
-    ) else {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
+    let pair = match operands::keypoint(rctx, object.bytes) {
+        Ok(pair) => pair,
+        Err(reason) => return Ok(MemberOutcome::Unread(reason)),
     };
+    let [(first, _), (second, _)] = pair.points;
     if first == second {
         return Ok(MemberOutcome::Unread("self-referencing keypoint"));
+    }
+    if let Some(outcome) = extreme_points::project_shared(rctx, object, &pair)? {
+        return Ok(outcome);
     }
     project_points(
         rctx,
         object,
-        [(first, sel_a), (second, sel_b)],
+        &pair,
         "project Solid Edge sketch keypoint constraint",
         PointRelationKind::Coincident,
     )
@@ -475,13 +574,30 @@ fn points_fit(kind: PointRelationKind, (u, v): (f64, f64)) -> bool {
     }
 }
 
-/// Whether the saved point is off the line or the circle of `curve`. Another
+/// Whether the saved point is on the line or the circle of `curve`. Another
 /// curve does not decide it.
-fn misses_curve(point: Option<(f64, f64)>, curve: &PlanarCurve) -> bool {
+fn meets_curve(point: Option<(f64, f64)>, curve: &PlanarCurve) -> Option<bool> {
     point
         .zip(Shape::of_planar(curve))
         .and_then(|((u, v), curve)| Shape::point([u, v]).meets(curve, &dimensions::SavedGeometry))
-        .is_some_and(|residual| !residual.holds() && residual.off() > EPS_POINT_FIT_MM)
+        .filter(|residual| !residual.off().is_nan())
+        .map(|residual| residual.holds() || residual.off() <= EPS_POINT_FIT_MM)
+}
+
+fn misses_curve(point: Option<(f64, f64)>, curve: &PlanarCurve) -> bool {
+    meets_curve(point, curve) == Some(false)
+}
+
+/// [`meets_curve`], and for another curve whether the point is on it. An
+/// elliptical arc counts with its whole ellipse, as an arc does with its circle.
+fn lies_on_curve(point: Option<(f64, f64)>, curve: &PlanarCurve) -> bool {
+    meets_curve(point, curve).unwrap_or_else(|| {
+        let mut whole = curve.clone();
+        if let PlanarCurve::Ellipse { range, .. } = &mut whole {
+            *range = None;
+        }
+        point.is_some_and(|(u, v)| whole.passes_through(Point2 { u, v }, EPS_POINT_FIT_MM))
+    })
 }
 
 fn build_point_relation(
@@ -499,10 +615,11 @@ fn build_point_relation(
 fn project_points(
     rctx: &mut RelationCtx<'_, '_>,
     object: &Object<'_>,
-    [(first, sel_a), (second, sel_b)]: [(u32, u32); 2],
+    pair: &PointPair,
     operation: &'static str,
     kind: PointRelationKind,
 ) -> Result<MemberOutcome, CodecError> {
+    let [(first, sel_a), (second, sel_b)] = pair.points;
     let has_first = rctx.sketch.curves.contains_key(&first);
     let has_second = rctx.sketch.curves.contains_key(&second);
     if has_first && has_second {
@@ -521,6 +638,8 @@ fn project_points(
                     "the saved points do not have the relation",
                 ));
             }
+        } else if pair.form == Form::Short {
+            return Ok(MemberOutcome::Unread(UNDECIDED));
         }
         let a = rctx.keypoints.realize(rctx.ctx, plan_a, rctx.out)?;
         let b = rctx.keypoints.realize(rctx.ctx, plan_b, rctx.out)?;
@@ -531,7 +650,7 @@ fn project_points(
         )?;
         return Ok(MemberOutcome::Emitted);
     }
-    if has_first ^ has_second {
+    if pair.form == Form::Full && has_first ^ has_second {
         let (curve_member, curve_sel, proxy_member, proxy_sel, proxy_first) = if has_first {
             (first, sel_a, second, sel_b, false)
         } else {
@@ -563,6 +682,7 @@ fn project_points(
                 .is_some_and(|(u, v)| points_fit(kind, (u - target.u, v - target.v)))
             {
                 let entity = rctx.keypoints.realize(rctx.ctx, plan, rctx.out)?;
+                projected::count_spline(rctx, &target.operand)?;
                 let (a, b) = if proxy_first {
                     (target.operand, Operand::Entity(entity))
                 } else {
@@ -586,16 +706,14 @@ fn project_point_on(
     rctx: &mut RelationCtx<'_, '_>,
     object: &Object<'_>,
 ) -> Result<MemberOutcome, CodecError> {
-    let b = object.bytes;
-    if b.len() != point_on_2d::LEN {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
-    }
-    let (Some(owner), Some(curve), Some(sel)) = (
-        View::u32_le_at(b, point_on_2d::POINT_OWNER),
-        View::u32_le_at(b, point_on_2d::CURVE),
-        View::u32_le_at(b, point_on_2d::POINT_SELECTOR),
-    ) else {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
+    let operands::PointOnCurve {
+        owner,
+        selector: sel,
+        curve,
+        form,
+    } = match operands::point_on(rctx, object.bytes) {
+        Ok(operands) => operands,
+        Err(reason) => return Ok(MemberOutcome::Unread(reason)),
     };
     let Some(plan_a) = rctx.keypoints.plan(rctx.sketch, owner, sel) else {
         if !rctx.sketch.curves.contains_key(&owner) {
@@ -607,7 +725,12 @@ fn project_point_on(
     };
     if let Some((curve_id, saved)) = rctx.sketch.curves.get(&curve) {
         let curve_id = curve_id.clone();
-        if misses_curve(rctx.keypoints.coords(&plan_a), saved) {
+        let coords = rctx.keypoints.coords(&plan_a);
+        let misses = match form {
+            Form::Full => misses_curve(coords, saved),
+            Form::Short => !lies_on_curve(coords, saved),
+        };
+        if misses {
             return Ok(MemberOutcome::Disagrees(
                 "the saved point is not on the curve",
             ));
@@ -622,6 +745,11 @@ fn project_point_on(
             },
         )?;
         return Ok(MemberOutcome::Emitted);
+    }
+    if form == Form::Short {
+        return Ok(MemberOutcome::Unread(
+            rctx.missing_operand_reason(&[owner, curve]),
+        ));
     }
     if let Some(line) = origin_proxy::resolve_ref_plane_line(
         rctx.cluster,
@@ -658,31 +786,14 @@ fn project_align(
     object: &Object<'_>,
     vertical: bool,
 ) -> Result<MemberOutcome, CodecError> {
-    let b = object.bytes;
-    if b.len() != align_2d::LEN {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
-    }
-    let (Some(ref_word), Some(first), Some(second), Some(sel_a), Some(sel_b), Some(dx), Some(dy)) = (
-        View::u32_le_at(b, align_2d::REF_WORD),
-        View::u32_le_at(b, align_2d::FIRST),
-        View::u32_le_at(b, align_2d::SECOND),
-        View::u32_le_at(b, align_2d::FIRST_SELECTOR),
-        View::u32_le_at(b, align_2d::SECOND_SELECTOR),
-        View::f64_le_at(b, align_2d::DIR_X),
-        View::f64_le_at(b, align_2d::DIR_Y),
-    ) else {
-        return Ok(MemberOutcome::Unread("unexpected record length"));
+    let pair = match operands::align(rctx, object.bytes) {
+        Ok(pair) => pair,
+        Err(reason) => return Ok(MemberOutcome::Unread(reason)),
     };
-    if ref_word != 0 {
-        return Ok(MemberOutcome::Unread("non-zero reference word"));
-    }
-    if !aligned_to_x(dx, dy) {
-        return Ok(MemberOutcome::Unread("rotated reference direction"));
-    }
     project_points(
         rctx,
         object,
-        [(first, sel_a), (second, sel_b)],
+        &pair,
         "project Solid Edge sketch alignment constraint",
         if vertical {
             PointRelationKind::Vertical

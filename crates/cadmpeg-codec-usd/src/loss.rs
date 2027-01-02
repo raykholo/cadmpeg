@@ -59,8 +59,10 @@ pub(crate) enum UsdLossCode {
     MaterialNotTransferred,
     TextureMappingApproximated,
     TextureValueApproximated,
+    MaterialValueClamped,
     TextureUnlocated,
     BrepElementNotTransferred,
+    BrepCarrierNotTransferred,
     BrepSubsetNotTransferred,
     TopologyFaceBoundaryUnstated,
     JointPropertyNotTransferred,
@@ -269,6 +271,9 @@ impl UsdLossCode {
                 Info,
                 T::AppearanceReduced,
             ),
+            Self::MaterialValueClamped => {
+                ("material.value-clamped", Info, T::MaterialNotTransferred)
+            }
             Self::TextureUnlocated => (
                 "appearance.texture-unlocated",
                 Info,
@@ -278,6 +283,11 @@ impl UsdLossCode {
                 "brep.element-not-transferred",
                 Info,
                 T::TopologyNotTransferred,
+            ),
+            Self::BrepCarrierNotTransferred => (
+                "brep.exact-carrier-not-transferred",
+                Info,
+                T::AttributesNotTransferred,
             ),
             Self::BrepSubsetNotTransferred => (
                 "brep.subset-not-transferred",

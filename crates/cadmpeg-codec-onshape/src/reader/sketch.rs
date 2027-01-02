@@ -2,6 +2,7 @@
 const SPLINE_DOMAIN_TOLERANCE: f64 = 1e-9;
 const POINT_U_TOLERANCE: f64 = 1e-6;
 const POINT_V_TOLERANCE: f64 = 1e-6;
+use crate::reader::MM_PER_METRE;
 use std::collections::BTreeMap;
 
 use cadmpeg_core::json;
@@ -257,7 +258,7 @@ fn stored_frame(feature: &Value) -> Mapping<Value> {
         plane
             .get("origin")
             .ok_or("the sketch attachment origin is missing")?,
-        1000.0,
+        MM_PER_METRE,
     )?;
     let normal = topology::unit(topology::vector(
         plane
@@ -337,8 +338,8 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
         return Ok((
             SolvedGeometry::Point {
                 position: point(
-                    coordinate(entity, "x")? * 1000.0,
-                    coordinate(entity, "y")? * 1000.0,
+                    coordinate(entity, "x")? * MM_PER_METRE,
+                    coordinate(entity, "y")? * MM_PER_METRE,
                 ),
             },
             None,
@@ -357,7 +358,7 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
         let height = number(entity, "ascent")
             .ok()
             .filter(|ascent| *ascent > 0.0)
-            .and_then(|ascent| Length::new(ascent * 1000.0))
+            .and_then(|ascent| Length::new(ascent * MM_PER_METRE))
             .map(Dimension::Literal);
         let angle = if entity.get("baselineDirectionX").is_some()
             || entity.get("baselineDirectionY").is_some()
@@ -376,8 +377,8 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
         return Ok((
             SolvedGeometry::Text {
                 anchor: point(
-                    coordinate(entity, "baselineStartX")? * 1000.0,
-                    coordinate(entity, "baselineStartY")? * 1000.0,
+                    coordinate(entity, "baselineStartX")? * MM_PER_METRE,
+                    coordinate(entity, "baselineStartY")? * MM_PER_METRE,
                 ),
                 content: TextContent {
                     font,
@@ -405,18 +406,21 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
             let end = coordinate(entity, "endParam")?;
             Ok((
                 SolvedGeometry::Line {
-                    start: point((x + start * dx) * 1000.0, (y + start * dy) * 1000.0),
-                    end: point((x + end * dx) * 1000.0, (y + end * dy) * 1000.0),
+                    start: point(
+                        (x + start * dx) * MM_PER_METRE,
+                        (y + start * dy) * MM_PER_METRE,
+                    ),
+                    end: point((x + end * dx) * MM_PER_METRE, (y + end * dy) * MM_PER_METRE),
                 },
                 None,
             ))
         }
         "BTCurveGeometryCircle-115" => {
             let center = point(
-                coordinate(geometry, "xCenter")? * 1000.0,
-                coordinate(geometry, "yCenter")? * 1000.0,
+                coordinate(geometry, "xCenter")? * MM_PER_METRE,
+                coordinate(geometry, "yCenter")? * MM_PER_METRE,
             );
-            let radius = number(geometry, "radius")? * 1000.0;
+            let radius = number(geometry, "radius")? * MM_PER_METRE;
             let clockwise = super::boolean_field(geometry, "clockwise")?;
             if entity.get("btType").and_then(Value::as_str) == Some("BTMSketchCurve-4") {
                 let angle = if geometry.get("xDir").is_some() || geometry.get("yDir").is_some() {
@@ -490,8 +494,8 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                 }
                 bounds = Some([start, end]);
             }
-            let raw_major = number(geometry, "radius")? * 1000.0;
-            let raw_minor = number(geometry, "minorRadius")? * 1000.0;
+            let raw_major = number(geometry, "radius")? * MM_PER_METRE;
+            let raw_minor = number(geometry, "minorRadius")? * MM_PER_METRE;
             let raw_angle = y.atan2(x);
             let swapped = raw_minor > raw_major;
             let axes = EllipseAxes {
@@ -502,8 +506,8 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
             Ok((
                 SolvedGeometry::Ellipse {
                     center: point(
-                        coordinate(geometry, "xCenter")? * 1000.0,
-                        coordinate(geometry, "yCenter")? * 1000.0,
+                        coordinate(geometry, "xCenter")? * MM_PER_METRE,
+                        coordinate(geometry, "yCenter")? * MM_PER_METRE,
                     ),
                     major_angle: axes.angle,
                     major_radius: axes.radii[0],
@@ -555,8 +559,8 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
             let mut points = Vec::new();
             for [u, v] in controls.as_chunks::<2>().0 {
                 points.push(point(
-                    u.as_f64().ok_or("spline coordinate is missing")? * 1000.0,
-                    v.as_f64().ok_or("spline coordinate is missing")? * 1000.0,
+                    u.as_f64().ok_or("spline coordinate is missing")? * MM_PER_METRE,
+                    v.as_f64().ok_or("spline coordinate is missing")? * MM_PER_METRE,
                 ));
             }
             Ok((
@@ -869,8 +873,8 @@ pub(super) fn map(
                     endpoint_refs: Vec::new(),
                     conic: None,
                     geometry: SolvedGeometry::Line {
-                        start: point(x * 1000.0, y * 1000.0),
-                        end: point((x + dx) * 1000.0, (y + dy) * 1000.0),
+                        start: point(x * MM_PER_METRE, y * MM_PER_METRE),
+                        end: point((x + dx) * MM_PER_METRE, (y + dy) * MM_PER_METRE),
                     },
                 });
             }
@@ -1216,13 +1220,15 @@ fn dimension_record(
     let value = quantity(dimension, angular, history).ok();
     let id = quantities::mint(&format!("{}/{constraint}", scope.native))
         .map_err(|_| "the sketch dimension id is not an id")?;
+    let ordinal = history
+        .parameters
+        .len()
+        .checked_add(staged.parameters.len())
+        .ok_or("the sketch dimension ordinal overflows")?;
     Ok(Parameter {
         id,
         owner: Some(owner),
-        name: format!(
-            "dimension{}",
-            history.parameters.len() + staged.parameters.len()
-        ),
+        name: format!("dimension{ordinal}"),
         dimension: kind,
         value,
         definition: super::expression::definition(dimension, kind, history)?,

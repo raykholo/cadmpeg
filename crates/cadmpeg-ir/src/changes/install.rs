@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::design::selection::{OccurrencePath, StepRef};
+use crate::design::selection::OccurrencePath;
 use crate::ids::{BodyId, OccurrenceId, ProductDefinitionId};
 use crate::products::{relist, InstanceBodies, ProductDefinition};
 use crate::queries::entities::{upsert, ExtentIndex};
@@ -25,9 +25,7 @@ fn instance_owner<'a>(
     members: &'a BTreeMap<OccurrenceId, ProductDefinitionId>,
     definitions: &'a [ProductDefinition],
 ) -> Option<&'a ProductDefinitionId> {
-    let StepRef::Occurrence(occurrence) = &path.0.first()?.occurrence else {
-        return None;
-    };
+    let occurrence = path.first_occurrence_id()?;
     members.get(occurrence).or_else(|| {
         crate::products::owner(definitions, occurrence).map(|definition| &definition.id)
     })
@@ -97,12 +95,18 @@ impl CadIr {
     /// records replace the held records of the same ids, its names join
     /// [`Design::names`](crate::document::Design::names), each instance-body
     /// entry joins the definition that owns the first occurrence of its path,
-    /// else the scope, and each other body is listed by its owner alone. The
-    /// current states of the scope, the occurrence membership, and the poses
-    /// stay as they are.
+    /// else the scope, each occurrence in `state.members` moves to its stated
+    /// owner, and each other body is listed by its owner alone. The current
+    /// states of the scope and the poses stay as they are.
     pub fn install_state(&mut self, scope: &ProductDefinitionId, state: ResolvedState) {
         let members = state.members;
         let incoming = state.state;
+        let owned_members: Vec<(&OccurrenceId, &ProductDefinitionId)> = members.iter().collect();
+        relist(
+            &mut self.model.product_definitions,
+            |definition| &mut definition.occurrences,
+            &owned_members,
+        );
         let instanced: HashSet<&BodyId> = incoming.instance_bodies.values().flatten().collect();
         let owned: Vec<(&BodyId, &ProductDefinitionId)> = state
             .records

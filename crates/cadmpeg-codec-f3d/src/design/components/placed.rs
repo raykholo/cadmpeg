@@ -24,6 +24,9 @@ use cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey;
 use cadmpeg_f3d_native::records::sketch_placement::placements_agree;
 use cadmpeg_f3d_native::records::xref::XrefReference;
 
+/// The operand of a paste that its design operation does not state.
+const PASTED_PLACEMENT: &str = "the pasted placement";
+
 pub(crate) struct Sources<'a> {
     pub(crate) references: &'a [XrefReference],
     pub(crate) paths: &'a LocalOccurrencePaths,
@@ -37,6 +40,46 @@ impl Sources<'_> {
             .iter()
             .any(|occurrence| &occurrence.id == id)
     }
+
+    /// The occurrence that the record `native` places. Each instance of a
+    /// component that is placed several times repeats the occurrences in that
+    /// component; these copies are one occurrence, and the first stands for it.
+    fn placed_by(&self, native: &str) -> Option<&Occurrence> {
+        let mut copies = self.occurrences.iter().filter(|occurrence| {
+            occurrence
+                .native_ref
+                .as_ref()
+                .map(cadmpeg_ir::ids::Identity::as_str)
+                == Some(native)
+        });
+        let first = copies.next()?;
+        let own = crate::tree::identity_segment(&first.id);
+        copies
+            .all(|copy| {
+                copy.prototype == first.prototype && crate::tree::identity_segment(&copy.id) == own
+            })
+            .then_some(first)
+    }
+
+    /// The occurrence of the key `key` in `stream`, also in a component that is
+    /// placed several times.
+    fn keyed_in(&self, stream: &str, key: &DesignOccurrenceKey) -> Option<OccurrenceId> {
+        let named = crate::record_ids::neutral_component_occurrence_id(key);
+        self.paths.expanded(stream, &named).or_else(|| {
+            let mut carriers = self.carriers.iter().filter(|carrier| {
+                cadmpeg_f3d_native::ids::native_stream(&carrier.id) == Some(stream)
+                    && carrier
+                        .occurrence_guid
+                        .as_str()
+                        .eq_ignore_ascii_case(key.as_str())
+            });
+            let carrier = carriers.next()?;
+            if carriers.next().is_some() {
+                return None;
+            }
+            Some(self.placed_by(&carrier.id)?.id.clone())
+        })
+    }
 }
 
 pub(crate) fn read(
@@ -45,6 +88,7 @@ pub(crate) fn read(
     sources: &Sources<'_>,
 ) -> Vec<LossNote> {
     let mut losses = Vec::new();
+    let mirrored = mirrored_paths(scopes);
     for scope in scopes {
         if !timeline_scopes.contains(&scope.id) {
             continue;
@@ -56,7 +100,11 @@ pub(crate) fn read(
                 .and_then(|run| repeated(scope, run, sources)),
             DesignScopePayload::ComponentInsert(_) => inserted(scope, sources, &mut losses),
             DesignScopePayload::DerivedInstance(stored) => {
-                Some(derived(scope, stored.as_ref(), sources, &mut losses))
+                let mut placed = derived(scope, stored.as_ref(), sources, &mut losses);
+                placed.mirror_seed = stored
+                    .as_ref()
+                    .and_then(|stored| mirror_seed(scope, stored, &mirrored, sources, &mut losses));
+                Some(placed)
             }
             DesignScopePayload::CopyPaste(Some(operation)) => {
                 copied(scope, operation, sources, &mut losses)
@@ -86,20 +134,22 @@ fn inserted(
             let names = candidates
                 .into_iter()
                 .map(|candidate| candidate.id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect::<crate::loss::named_records::NamedRecords>();
             losses.push(F3dLossCode::FeatureComponentInsertAmbiguous.note(format!(
                 "component insert {} matches multiple xref references ({names}): no unresolved occurrence was added",
                 scope.id
             )));
             return Some(DesignPlacedOccurrences {
-                occurrences: Vec::new(),
                 unjoined: vec![u64::from(scope.record_index)],
+                ..DesignPlacedOccurrences::default()
             });
         }
     };
     if let Some(reference) = reference {
-        if let Some(occurrence) = crate::xref::unique_occurrence(reference, sources.occurrences) {
+        if let Some(occurrence) = sources
+            .placed_by(&reference.id)
+            .filter(|occurrence| crate::xref::is_document_definition(&occurrence.prototype))
+        {
             return Some(DesignPlacedOccurrences::joined(occurrence.id.clone()));
         }
         losses.push(
@@ -123,6 +173,7 @@ fn inserted(
         DesignPlacedOccurrences {
             occurrences: Vec::new(),
             unjoined: vec![u64::from(scope.record_index)],
+            mirror_seed: None,
         }
     })
 }
@@ -148,21 +199,7 @@ fn derived(
             .relation
             .as_ref()
             .and_then(|relation| relation.carrier.as_ref())
-            .map(|carrier| {
-                crate::record_ids::neutral_component_occurrence_id(&carrier.occurrence_guid)
-            })
-            .and_then(|id| {
-                let key = cadmpeg_ir::ids::Identity::from(id.clone())
-                    .key()
-                    .as_str()
-                    .to_ascii_lowercase();
-                if sources.paths.ambiguous(stream, &[key]) {
-                    None
-                } else {
-                    sources.paths.resolve_id(stream, &id).or(Some(id))
-                }
-            })
-            .filter(|id| sources.projected(id));
+            .and_then(|carrier| keyed(stream, &carrier.occurrence_guid, sources));
         match occurrence {
             Some(id) if placed.occurrences.contains(&id) => {}
             Some(id) => placed.occurrences.push(id),
@@ -180,6 +217,78 @@ fn derived(
     placed
 }
 
+/// The one projected occurrence of the key `key` in `stream`.
+fn keyed(stream: &str, key: &DesignOccurrenceKey, sources: &Sources<'_>) -> Option<OccurrenceId> {
+    let id = crate::record_ids::neutral_component_occurrence_id(key);
+    let path = cadmpeg_ir::ids::Identity::from(id.clone())
+        .key()
+        .as_str()
+        .to_ascii_lowercase();
+    if sources.paths.ambiguous(stream, &[path]) {
+        return sources.keyed_in(stream, key);
+    }
+    Some(sources.paths.resolve_id(stream, &id).unwrap_or(id)).filter(|id| sources.projected(id))
+}
+
+/// A path of occurrence keys that a step of a component-mirror item copies:
+/// the stream, the record of the item, and the keys.
+type MirroredPath = (String, u64, Vec<DesignOccurrenceKey>);
+
+/// The occurrences that the steps of each component-mirror item copy.
+fn mirrored_paths(scopes: &[DesignParameterScope]) -> HashSet<MirroredPath> {
+    scopes
+        .iter()
+        .filter_map(|scope| {
+            let stored = scope.derived_instance_construction()?;
+            let step = stored.component_mirror.as_ref()?;
+            Some((
+                cadmpeg_f3d_native::ids::native_stream(&scope.id)?.to_owned(),
+                stored.reference.target,
+                step.seed_path.clone(),
+            ))
+        })
+        .filter(|(_, _, path)| !path.is_empty())
+        .collect()
+}
+
+/// The occurrence whose mirror image the step `scope` places. A step whose
+/// path extends the path of another step of its item copies a component that
+/// the mirrored component contains: the copy is no mirror image of its own.
+fn mirror_seed(
+    scope: &DesignParameterScope,
+    stored: &DesignDerivedInstanceConstruction,
+    mirrored: &HashSet<MirroredPath>,
+    sources: &Sources<'_>,
+    losses: &mut Vec<LossNote>,
+) -> Option<OccurrenceId> {
+    let step = stored.component_mirror.as_ref()?;
+    if stored.places_no_source() {
+        return None;
+    }
+    let stream = cadmpeg_f3d_native::ids::native_stream(&scope.id)?;
+    let nested = (1..step.seed_path.len()).any(|count| {
+        mirrored.contains(&(
+            stream.to_owned(),
+            stored.reference.target,
+            step.seed_path[..count].to_vec(),
+        ))
+    });
+    if nested {
+        return None;
+    }
+    let seed = step
+        .seed_path
+        .last()
+        .and_then(|seed| keyed(stream, seed, sources));
+    if seed.is_none() {
+        losses.push(F3dLossCode::FeatureOccurrencePathUnresolved.note(format!(
+            "{} is a step of a component mirror whose seed has no unique occurrence path; it is stated as the placement of its copy.",
+            scope.id
+        )));
+    }
+    seed
+}
+
 fn copied(
     scope: &DesignParameterScope,
     operation: &DesignCopyPasteComponentOperation,
@@ -188,9 +297,7 @@ fn copied(
 ) -> Option<DesignPlacedOccurrences> {
     let stream = cadmpeg_f3d_native::ids::native_stream(&scope.id)
         .unwrap_or(cadmpeg_f3d_native::ids::DEFAULT_STREAM);
-    let named =
-        crate::record_ids::neutral_component_occurrence_id(&operation.copied_occurrence_guid);
-    let occurrence = sources.paths.expanded(stream, &named);
+    let occurrence = sources.keyed_in(stream, &operation.copied_occurrence_guid);
     if occurrence.is_none() {
         losses.push(
             F3dLossCode::FeatureOccurrencePathUnresolved
@@ -238,19 +345,7 @@ fn pasted(
     let mut joined = local
         .into_iter()
         .chain(external)
-        .flat_map(|(native, stored)| {
-            sources
-                .occurrences
-                .iter()
-                .filter(move |occurrence| {
-                    occurrence
-                        .native_ref
-                        .as_ref()
-                        .map(cadmpeg_ir::ids::Identity::as_str)
-                        == Some(native)
-                })
-                .map(move |occurrence| (occurrence, stored))
-        });
+        .filter_map(|(native, stored)| Some((sources.placed_by(native)?, stored)));
     let (Some((occurrence, stored)), None) = (joined.next(), joined.next()) else {
         return None;
     };
@@ -260,10 +355,15 @@ fn pasted(
             .then_some("which is not the placement that its occurrence stores"),
     };
     if let Some(reason) = reason {
-        losses.push(F3dLossCode::FeatureDesignOperandOmitted.note(format!(
-            "feature {}: the design operation does not state the pasted placement, {reason}.",
-            crate::record_ids::neutral_feature_id(scope)
-        )));
+        let feature = crate::record_ids::neutral_feature_id(scope);
+        losses.push(
+            F3dLossCode::FeatureDesignOperandOmitted
+                .note(format!(
+                    "feature {feature}: the design operation does not state {PASTED_PLACEMENT}, {reason}."
+                ))
+                .with_entity(feature.as_str())
+                .with_fields([PASTED_PLACEMENT]),
+        );
     }
     Some(DesignPlacedOccurrences::joined(occurrence.id.clone()))
 }
@@ -276,10 +376,8 @@ fn repeated(
     let stream = cadmpeg_f3d_native::ids::native_stream(&scope.id)
         .unwrap_or(cadmpeg_f3d_native::ids::DEFAULT_STREAM);
     let joined = |key: &DesignOccurrenceKey| {
-        let named = crate::record_ids::neutral_component_occurrence_id(key);
         sources
-            .paths
-            .expanded(stream, &named)
+            .keyed_in(stream, key)
             .filter(|id| sources.projected(id))
     };
     let mut placed = DesignPlacedOccurrences::default();
@@ -318,17 +416,14 @@ fn patterned(
     let occurrences = std::iter::once(seed)
         .chain(generated)
         .map(|instance| {
-            let named =
-                crate::record_ids::neutral_component_occurrence_id(&instance.occurrence_guid);
             sources
-                .paths
-                .expanded(stream, &named)
+                .keyed_in(stream, &instance.occurrence_guid)
                 .filter(|id| sources.projected(id))
         })
         .collect::<Option<_>>()?;
     Some(DesignPlacedOccurrences {
         occurrences,
-        unjoined: Vec::new(),
+        ..DesignPlacedOccurrences::default()
     })
 }
 

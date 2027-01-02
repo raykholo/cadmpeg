@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The own Design reference of a construction recipe ([spec "§3.1"](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md)).
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::ops::RangeInclusive;
 
@@ -21,6 +22,8 @@ const FROM_LAST_REFERENCE: usize = 8;
 /// The own reference, the discriminator, the zero entry count and the length
 /// of the family name.
 const FROM_OWN_REFERENCE_TO_NAME: usize = 16;
+/// The same fields of a grouped prefix, whose names have no discriminator.
+const FROM_GROUPED_OWN_REFERENCE_TO_NAME: usize = 12;
 
 /// The end of the operands of a recipe prefix.
 struct ClosingTable {
@@ -31,20 +34,28 @@ struct ClosingTable {
 /// Offset of the own Design reference of the recipe whose family name starts
 /// at `name_at`. The recipe record starts at or after `floor`.
 pub(super) fn offset(bytes: &[u8], floor: usize, name_at: usize) -> Option<usize> {
+    let prefix = || bytes.get(floor..name_at.checked_sub(size_of::<u32>())?);
     let before_table = || {
-        let prefix = bytes.get(floor..name_at.checked_sub(size_of::<u32>())?)?;
-        closing_table(prefix)?
+        closing_table(prefix()?)?
             .at
             .checked_sub(FROM_LAST_REFERENCE)?
             .checked_add(floor)
     };
-    before_table().or_else(|| name_at.checked_sub(FROM_OWN_REFERENCE_TO_NAME))
+    let grouped = || prefix().is_some_and(super::dimension_frames::ends_with_plain_grouped_prefix);
+    before_table().or_else(|| {
+        name_at.checked_sub(if grouped() {
+            FROM_GROUPED_OWN_REFERENCE_TO_NAME
+        } else {
+            FROM_OWN_REFERENCE_TO_NAME
+        })
+    })
 }
 
 /// Whether a closing table with entries follows the operands of the recipe
 /// prefix `prefix`.
 pub(crate) fn precedes_closing_table(prefix: &[u8]) -> bool {
     closing_table(prefix).is_some_and(|table| table.entries != 0)
+        || super::dimension_frames::is_grouped_prefix_with_table(prefix)
 }
 
 /// The Design reference by which a face pick with the recipe `recipe` and the
@@ -65,7 +76,11 @@ fn closing_table(prefix: &[u8]) -> Option<ClosingTable> {
             let operands =
                 View::u32_le_at(prefix, *at).and_then(|count| usize::try_from(count).ok());
             operands.is_some_and(|count| {
-                (1..=(prefix.len() - *at) / MINIMUM_OPERAND_SIZE).contains(&count)
+                prefix
+                    .len()
+                    .checked_sub(*at)
+                    .and_then(|remaining| remaining.checked_div(MINIMUM_OPERAND_SIZE))
+                    .is_some_and(|limit| (1..=limit).contains(&count))
             })
         })?;
     let mut view = View::over_retained(prefix);

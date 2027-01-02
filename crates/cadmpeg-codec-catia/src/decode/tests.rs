@@ -385,6 +385,10 @@ fn every_transferred_vertex_needs_a_stored_row_and_not_the_reverse() {
     ] {
         assert!(!on_rows(&[miss]));
     }
+    assert_eq!(
+        super::points_lie_on_rows_bounded(rows.iter().copied(), &rows, 1.0e-5, 1),
+        super::RowCheck::Bounded
+    );
 }
 
 #[test]
@@ -537,6 +541,50 @@ fn merge_standard_with_wire_renames_released_ids_on_given_up_parts() {
 }
 
 #[test]
+fn a_wire_merge_moves_the_links_of_an_unknown_record_with_the_ids_that_it_renames() {
+    let colliding = cadmpeg_ir::ids::VertexId::mint("catia:test:vertex#0").expect("vertex id");
+    let side = || {
+        let mut side = crate::families::FamilyOutput {
+            ir: cadmpeg_ir::CadIr::empty(),
+            report: cadmpeg_ir::codec::DecodeBody::new(
+                cadmpeg_ir::report::decode::DecodeTransfer::ContainerOnly {},
+            ),
+            annotations: cadmpeg_ir::Annotations::default(),
+            unknowns: Vec::new(),
+            given_up: Vec::new(),
+            admitted_model_entities: 0,
+            face_families: crate::face_family::FaceFamilies::default(),
+        };
+        side.ir
+            .geometry
+            .vertices
+            .push(cadmpeg_ir::topology::Vertex::new(
+                colliding.clone(),
+                cadmpeg_ir::ids::PointId::mint("catia:test:point#0").expect("point id"),
+            ));
+        side
+    };
+    let mut fallback = side();
+    fallback
+        .unknowns
+        .push(cadmpeg_ir::native::unknown::UnknownRecord::retained(
+            cadmpeg_ir::ids::UnknownId::mint("catia:test:unknown#0").expect("unknown id"),
+            0,
+            vec![1],
+            vec![colliding.to_string()],
+        ));
+
+    let merged = crate::test_support::with_service_context(|ctx| {
+        super::merge_standard_with_wire(ctx, side(), fallback)
+    })
+    .expect("merge succeeds");
+
+    let renamed = merged.ir.geometry.vertices[1].id.to_string();
+    assert_ne!(renamed, colliding.to_string());
+    assert_eq!(merged.unknowns[0].links(), [renamed]);
+}
+
+#[test]
 fn dropped_legacy_run_count_tracks_runs_omitted_from_inventory() {
     assert_eq!(
         super::dropped_legacy_run_count(3, 2).expect("one dropped"),
@@ -547,4 +595,20 @@ fn dropped_legacy_run_count_tracks_runs_omitted_from_inventory() {
         0
     );
     assert!(super::dropped_legacy_run_count(1, 2).is_err());
+}
+
+#[test]
+fn three_untransferred_pmi_tolerances_carry_their_count() {
+    let transfer = crate::pmi::geometric_tolerance::Transfer {
+        unresolved_candidates: 3,
+        ..Default::default()
+    };
+    let notes = super::tolerance_losses(&transfer);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].count, Some(3));
+    assert_eq!(
+        notes[0].code.local_code(),
+        "attributes.pmi-tolerance-untransferred"
+    );
+    assert!(notes[0].message.contains('3'));
 }

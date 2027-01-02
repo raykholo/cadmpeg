@@ -128,8 +128,21 @@ fn a_component_that_moved_since_the_pick_places_the_profile_and_the_axis_alike()
 }
 
 #[test]
-fn a_revolution_whose_component_stands_as_at_the_pick_states_nothing() {
-    assert_charged_alone(&of_root_sketch(10.0).stated(), false);
+fn a_revolution_whose_component_stands_as_at_the_pick_states_the_component_alone() {
+    let stated = of_root_sketch(10.0).stated();
+    let [profile, line] = contexts(&stated);
+    assert_eq!(profile, line);
+    let Some(PickContext::InContext {
+        own: Some(own),
+        target: None,
+        ..
+    }) = profile
+    else {
+        panic!("the root component: {profile:?}")
+    };
+    assert_eq!(*own, path(&["1"]));
+    assert_eq!(option(&stated), None);
+    assert!(!stated.lost(STORED) && !stated.lost(HOLDER));
 }
 
 type Change = fn(&mut Document);
@@ -217,6 +230,34 @@ fn a_revolution_of_an_archive_member_places_the_profile_and_the_axis() {
         };
         assert_eq!(frame.origin.get(), Point3::new(0.0, 0.0, -10.0));
         assert!(stated.lost(STORED) && !stated.lost(HOLDER), "{z}");
+    }
+}
+
+#[test]
+fn a_member_revolution_that_states_its_component_keeps_the_placement_only_where_it_moved() {
+    for (z, moved) in [(10.0, false), (30.0, true)] {
+        let stated = of_member(z).stating_component().stated();
+        assert_eq!(option(&stated).is_some(), moved, "{z}");
+        assert_eq!(stated.lost(STORED), moved, "{z}");
+        assert!(contexts(&stated).iter().all(Option::is_some), "{z}");
+        assert!(!stated.lost(HOLDER), "{z}: {:?}", stated.losses);
+    }
+}
+
+#[test]
+fn a_target_of_a_member_revolution_that_states_its_component_is_charged_in_another_frame() {
+    for (source, charged) in [(0.0, true), (1.0, false)] {
+        let mut document = of_member(10.0).stating_component();
+        document.records.design_parameter_scopes[0]
+            .operand_places
+            .push(places(120, place(&[], source)));
+        let stated = document.stated();
+        assert_eq!(
+            stated.lost(HOLDER),
+            charged,
+            "{source}: {:?}",
+            stated.losses
+        );
     }
 }
 

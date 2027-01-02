@@ -4,6 +4,7 @@
 use crate::design_read::parameters::ParameterValue;
 use crate::equation::{self, Function, Tree};
 use crate::history::literals::{parse_dimension_display_length, parse_parameter_literal};
+use crate::sole::sole;
 use cadmpeg_core::convert::{f64_from_i64, truncate_f64_to_i64, truncate_f64_to_u32};
 use cadmpeg_core::{decode::DecodeContext, CodecError};
 use cadmpeg_ir::design::expr::{AddOp, MulOp};
@@ -328,7 +329,7 @@ pub(super) fn exponentiate_parameter_value(
             return match base {
                 0 => Some(ParameterValue::Integer(0)),
                 1 => Some(ParameterValue::Integer(1)),
-                -1 => Some(ParameterValue::Integer(if exponent % 2 == 0 {
+                -1 => Some(ParameterValue::Integer(if (*exponent & 1) == 0 {
                     1
                 } else {
                     -1
@@ -380,7 +381,7 @@ fn integer_power_real(base: i64, exponent: i64) -> Option<f64> {
         if exponent & 1 != 0 {
             value *= factor;
         }
-        exponent >>= 1;
+        exponent = exponent.checked_shr(1)?;
         factor *= factor;
     }
     Some(value.recip())
@@ -394,12 +395,7 @@ impl Function {
             return conditional_parameter_value(&condition, when_true, when_false);
         }
         let arguments = arguments.as_slice();
-        let unary = || {
-            let [argument] = arguments else {
-                return None;
-            };
-            Some(argument)
-        };
+        let unary = || sole(arguments);
         let angle = || {
             let ParameterValue::Angle(value) = unary()? else {
                 return None;

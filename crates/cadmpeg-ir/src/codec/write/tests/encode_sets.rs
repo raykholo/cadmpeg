@@ -3,14 +3,16 @@
 
 use crate::codec::write::test_support::CATALOG_WRITE_TARGETS;
 use crate::codec::write::{
-    target::{Catalog, DialectFree, ResolvedWrite},
-    ArenaCoverage, ArenaDisposition, ArenaDispositions, EditSupport, EncodeError, EncodeInput,
-    Encoder, EncoderBackend, ExportBody, OutputNames, Outputs, PlannedOutput, UnnamedOutput,
+    target::{Catalog, ResolvedWrite},
+    ArenaCoverage, ArenaDisposition, ArenaDispositions, Companion, EditSupport, EncodeError,
+    EncodeInput, Encoder, EncoderBackend, ExportBody, OutputNames, Outputs, PlannedOutput,
+    UnnamedOutput,
 };
 use crate::design::feature::OperationFamily;
 use crate::examples::unit_cube;
 use crate::ids::FormatId;
 use crate::report::strictness::code_name;
+use crate::test_support::codec::decode_result;
 use crate::test_support::design::{id, unresolved};
 use crate::CadIr;
 use cadmpeg_core::serde_erase::json;
@@ -49,7 +51,7 @@ fn the_destination_names_the_root_output_of_an_encode_that_names_none() {
         plan.outputs(),
         [PlannedOutput {
             definition: Some(root),
-            ..PlannedOutput::new()
+            ..PlannedOutput::new(false)
         }]
     );
 }
@@ -159,12 +161,12 @@ fn a_per_file_encode_writes_one_output_per_file_definition() {
             PlannedOutput {
                 definition: Some(definition_id("root")),
                 name: Some(output_name("assembly.out")),
-                ..PlannedOutput::new()
+                ..PlannedOutput::new(false)
             },
             PlannedOutput {
                 definition: Some(definition_id("part")),
                 name: Some(output_name("part.out")),
-                ..PlannedOutput::new()
+                ..PlannedOutput::new(false)
             },
         ]
     );
@@ -428,7 +430,7 @@ fn an_output_that_cannot_be_written_leaves_the_others_written() {
         [PlannedOutput {
             definition: Some(definition_id("root")),
             name: Some(output_name("assembly.out")),
-            ..PlannedOutput::new()
+            ..PlannedOutput::new(false)
         }]
     );
     let unwritten = plan
@@ -446,30 +448,19 @@ fn an_output_that_cannot_be_written_leaves_the_others_written() {
     assert!(matches!(error, EncodeError::Failed(_)), "got {error:?}");
 }
 
-#[derive(Default)]
-struct PlannedDocuments(std::sync::Mutex<Vec<CadIr>>);
-
-impl EncoderBackend for PlannedDocuments {
-    const FORMAT: FormatId = crate::format_id!("cadir");
-    const NAME: &'static str = "CADIR";
-    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Design);
-    const REUSES_SOURCE: bool = false;
-    const EDIT_SUPPORT: EditSupport = EditSupport::EvaluatedOnly;
-    const DEFINITION_PER_FILE: bool = true;
-    type Target = DialectFree;
-    const TARGET: DialectFree = DialectFree;
-
-    fn plan_resolved(
-        &self,
-        _: &DecodeContext<'_>,
-        _token: crate::native::NativeToken,
-        input: EncodeInput<'_>,
-        (): (),
-    ) -> Result<ExportBody, CodecError> {
+super::synthesized_backend!(
+    #[derive(Default)]
+    PlannedDocuments(std::sync::Mutex<Vec<CadIr>>);
+    format = "cadir",
+    name = "CADIR",
+    demand = DecodeDemand::at(DecodeDepth::Design),
+    edit = EditSupport::EvaluatedOnly,
+    per_file = true,
+    body = |self, input| {
         self.0.lock().unwrap().push(input.ir.clone());
         Ok(synthesized_body(input.ir))
     }
-}
+);
 
 fn ids_of(document: &CadIr, arena: &str) -> Vec<String> {
     document
@@ -497,28 +488,17 @@ fn two_names() -> OutputNames {
     ])
 }
 
-struct LoweringPerFile {
-    reporting: &'static [&'static str],
-    refused: &'static [&'static str],
-}
-
-impl EncoderBackend for LoweringPerFile {
-    const FORMAT: FormatId = crate::format_id!("cadir");
-    const NAME: &'static str = "CADIR";
-    const DEMAND: DecodeDemand = DecodeDemand::at(DecodeDepth::Design);
-    const REUSES_SOURCE: bool = false;
-    const EDIT_SUPPORT: EditSupport = EditSupport::VerifiedHistory;
-    const DEFINITION_PER_FILE: bool = true;
-    type Target = DialectFree;
-    const TARGET: DialectFree = DialectFree;
-
-    fn plan_resolved(
-        &self,
-        _: &DecodeContext<'_>,
-        _token: crate::native::NativeToken,
-        input: EncodeInput<'_>,
-        (): (),
-    ) -> Result<ExportBody, CodecError> {
+super::synthesized_backend!(
+    LoweringPerFile {
+        reporting: &'static [&'static str],
+        refused: &'static [&'static str],
+    };
+    format = "cadir",
+    name = "CADIR",
+    demand = DecodeDemand::at(DecodeDepth::Design),
+    edit = EditSupport::VerifiedHistory,
+    per_file = true,
+    body = |self, input| {
         let mut body = held_records_body(self.refused, input)?;
         let feature = &input.ir.design.features[0].id;
         if self.reporting.contains(&key(feature.as_str())) {
@@ -530,7 +510,7 @@ impl EncoderBackend for LoweringPerFile {
         }
         Ok(body)
     }
-}
+);
 
 #[test]
 fn an_encode_set_keeps_file_local_targets_and_identifies_each_files_rows() {
@@ -1221,7 +1201,8 @@ fn a_member_whose_factory_is_in_no_output_is_held_whole() {
     assert_eq!(charged("without the records of other outputs they name"), 0);
 }
 
-fn edited_payloads(ir: &CadIr, outputs: Outputs<'_>) -> Vec<String> {
+fn edited_payloads(ir: CadIr, outputs: Outputs<'_>) -> Vec<String> {
+    let decoded = decode_result(ir);
     let mut written = Vec::new();
     cadir_backend::<true, _>(|ctx, input| {
         Ok(ExportBody::synthesized(
@@ -1231,7 +1212,7 @@ fn edited_payloads(ir: &CadIr, outputs: Outputs<'_>) -> Vec<String> {
             crate::codec::write::NativeDispositions::written(),
         ))
     })
-    .plan(EncodeInput::new(ir, None).with_outputs(outputs).unedited())
+    .plan(EncodeInput::of_decode(&decoded).with_outputs(outputs))
     .unwrap()
     .write_each(|_, bytes| {
         written.push(String::from_utf8_lossy(bytes).into_owned());
@@ -1244,13 +1225,74 @@ fn edited_payloads(ir: &CadIr, outputs: Outputs<'_>) -> Vec<String> {
 #[test]
 fn only_an_output_of_the_whole_document_keeps_it_unedited() {
     let (whole, _) = rooted("root");
-    assert_eq!(edited_payloads(&whole, Outputs::Root), ["false"]);
+    assert_eq!(edited_payloads(whole, Outputs::Root), ["false"]);
     let names = OutputNames::from([
         (definition_id("root"), output_name("assembly.out")),
         (definition_id("part"), output_name("part.out")),
     ]);
     assert_eq!(
-        edited_payloads(&two_file_document(), Outputs::Named(&names)),
+        edited_payloads(two_file_document(), Outputs::Named(&names)),
         ["true", "true"]
     );
+}
+
+#[test]
+fn a_file_that_a_payload_names_is_an_output_beside_it() {
+    let plan = |ir: &CadIr, outputs| {
+        cadir_backend::<true, _>(|_, input| {
+            let mut body = synthesized_body(input.ir);
+            body.bytes = b"model".to_vec();
+            body.companions = vec![Companion {
+                name: output_name("meshes/cube.stl"),
+                bytes: b"mesh".to_vec(),
+            }];
+            Ok(body)
+        })
+        .plan(EncodeInput::new(ir, None).with_outputs(outputs))
+        .unwrap()
+    };
+    let (ir, _) = rooted("root");
+    let whole = plan(&ir, Outputs::Root);
+    assert_eq!(whole.report().census, whole.censuses()[0]);
+    assert_eq!(whole.censuses()[1].total(), 0);
+    let mut written = Vec::new();
+    whole
+        .write_each(|output, bytes| {
+            let name = output.name.as_ref().map(ToString::to_string);
+            written.push((name, output.companion, bytes.to_vec()));
+            Ok(())
+        })
+        .unwrap();
+    let mesh = Some("meshes/cube.stl".to_owned());
+    assert_eq!(
+        written,
+        [
+            (mesh, true, b"mesh".to_vec()),
+            (None, false, b"model".to_vec())
+        ]
+    );
+    let error = plan(&ir, Outputs::Root)
+        .write_to(&mut Vec::new())
+        .unwrap_err();
+    assert!(matches!(error, EncodeError::Failed(_)), "{error}");
+
+    let names = OutputNames::from([
+        (definition_id("root"), output_name("assembly.out")),
+        (definition_id("part"), output_name("part.out")),
+    ]);
+    let set = plan(&two_file_document(), Outputs::Named(&names));
+    let companions: Vec<_> = set
+        .outputs()
+        .iter()
+        .map(|output| output.companion)
+        .collect();
+    assert_eq!(companions, [false, true, false, true]);
+    let mut written = Vec::new();
+    set.write_each(|output, _| {
+        written.push(output.name.as_ref().map(ToString::to_string));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(written[1].as_deref(), Some("assembly.out"));
+    assert_eq!(written[3].as_deref(), Some("part.out"));
 }

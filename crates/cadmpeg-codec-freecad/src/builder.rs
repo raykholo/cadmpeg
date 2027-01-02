@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Source-less schema-4 document construction.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Cursor, Write};
@@ -96,7 +97,7 @@ impl FcstdDocumentBuilder {
     ) -> Result<&mut Self, CodecError> {
         let name = name.into();
         valid_identifier(&name, "object")?;
-        if self.objects.iter().any(|object| object.name == name) {
+        if self.has_object(&name) {
             return Err(CodecError::malformed(format_args!(
                 "duplicate source-less FCStd object {name}"
             )));
@@ -108,6 +109,11 @@ impl FcstdDocumentBuilder {
             dependencies: Vec::new(),
         });
         Ok(self)
+    }
+
+    /// Whether the document holds an object of `name`.
+    pub(crate) fn has_object(&self, name: &str) -> bool {
+        self.objects.iter().any(|object| object.name == name)
     }
 
     /// Schedule an existing dependency before its consumer on restore.
@@ -234,7 +240,7 @@ impl FcstdDocumentBuilder {
     }
 
     pub(crate) fn archive_bytes(self) -> Result<Vec<u8>, CodecError> {
-        let document = self.document_xml();
+        let document = self.document_xml()?;
         let side_entries = self.restoration_entries(&document)?;
         let mut cursor = Cursor::new(Vec::new());
         {
@@ -332,7 +338,7 @@ impl FcstdDocumentBuilder {
         Ok(ordered)
     }
 
-    fn document_xml(&self) -> String {
+    fn document_xml(&self) -> Result<String, CodecError> {
         let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
         let mut dropped = false;
         xml.push_str(
@@ -370,7 +376,10 @@ impl FcstdDocumentBuilder {
             dropped |= push_xml(&mut xml, &object.type_name, XmlPlace::Attribute);
             xml.push_str("\" name=\"");
             dropped |= push_xml(&mut xml, &object.name, XmlPlace::Attribute);
-            let object_id = format!("\" id=\"{}\" Touched=\"1\"/>\n", index + 1);
+            let object_ordinal = index
+                .checked_add(1)
+                .ok_or_else(|| CodecError::Malformed("document object index overflows".into()))?;
+            let object_id = format!("\" id=\"{object_ordinal}\" Touched=\"1\"/>\n");
             xml.push_str(&object_id);
         }
         xml.push_str("  </Objects>\n");
@@ -400,7 +409,7 @@ impl FcstdDocumentBuilder {
         }
         xml.push_str("  </ObjectData>\n</Document>\n");
         debug_assert!(!dropped || self.shortened_texts().next().is_some());
-        xml
+        Ok(xml)
     }
 }
 

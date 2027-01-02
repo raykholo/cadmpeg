@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Edge-identity operands, edge operands and the resolved axis they carry.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_ir::native::bytes::NativeBytes;
 
@@ -41,7 +42,8 @@ impl DesignEdgeIdentityLayout {
     }
 
     pub fn local_id_offset(self) -> u64 {
-        self.marker_offset() + 1
+        let marker = self.marker_offset();
+        marker.checked_add(1).unwrap_or(marker)
     }
 
     pub fn is_compact(self) -> bool {
@@ -131,7 +133,11 @@ impl DesignEdgeIdentityOperand {
             draft.record_index,
             draft.byte_offset,
             0,
-            draft.layout.local_id_offset() + 94,
+            draft
+                .layout
+                .local_id_offset()
+                .checked_add(94)
+                .ok_or("local_id_offset overflows")?,
         )?;
         let value = Self {
             frame,
@@ -199,10 +205,12 @@ impl DesignEdgeIdentityOperand {
         (self.asset_id.as_str(), self.context_id.as_str())
     }
     fn asset_id_offset(&self) -> u64 {
-        self.local_id_offset() + 18
+        let base = self.local_id_offset();
+        base.checked_add(18).unwrap_or(base)
     }
     fn context_id_offset(&self) -> u64 {
-        self.local_id_offset() + 94
+        let base = self.local_id_offset();
+        base.checked_add(94).unwrap_or(base)
     }
 }
 
@@ -231,7 +239,9 @@ pub struct DesignEdgeIdentityOperandDraft {
 
 impl DesignEdgeIdentityOperand {
     pub(super) fn local_id_offset(&self) -> u64 {
-        self.byte_offset() + self.layout.local_id_offset()
+        let base = self.byte_offset();
+        base.checked_add(self.layout.local_id_offset())
+            .unwrap_or(base)
     }
 }
 
@@ -720,17 +730,17 @@ impl EdgeResolvedAxisWire {
 fn deserialize_edge_resolved_axis<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<DesignAxis>, D::Error> {
-    let wire = EdgeResolvedAxisWire::deserialize(deserializer)?;
-    match (wire.resolved_axis_origin, wire.resolved_axis_direction) {
-        (None, None) => Ok(None),
-        (Some(origin), Some(direction)) => Ok(Some(
-            DesignAxis::from_parts(origin, direction)
-                .ok_or_else(|| serde::de::Error::custom("resolved axis direction is zero"))?,
-        )),
-        _ => Err(serde::de::Error::custom(
-            "resolved_axis_origin and resolved_axis_direction must occur together",
-        )),
-    }
+    cadmpeg_core::absent_key::deserialize_admitted(
+        deserializer,
+        |wire: EdgeResolvedAxisWire| match (wire.resolved_axis_origin, wire.resolved_axis_direction)
+        {
+            (None, None) => Ok(None),
+            (Some(origin), Some(direction)) => DesignAxis::from_parts(origin, direction)
+                .map(Some)
+                .ok_or("resolved axis direction is zero"),
+            _ => Err("resolved_axis_origin and resolved_axis_direction must occur together"),
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -17,7 +17,7 @@
 //! advance monotonically from one end of the 3D interval to the other.
 
 use cadmpeg_ir::eval::decode::pcurve_uv;
-use cadmpeg_ir::eval::end_order::{EndMisses, EndOrder};
+use cadmpeg_ir::eval::end_order::{chain_follows, EndMisses, EndOrder};
 use cadmpeg_ir::eval::foot::{curve_foot, FootAxis, FootJet, FootSearch};
 use cadmpeg_ir::eval::{pcurve_point_and_tangent, EvaluationFailure};
 use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry};
@@ -320,10 +320,12 @@ impl<'ir> UseFrame<'_, 'ir> {
         };
         let misses = EndMisses::new([a, b], [self.start, self.end]);
         Ok(match misses.within(self.alpha.max(span.fit)) {
-            Some(EndOrder::Either) if !self.closed => Some(match misses.nearer() {
-                Some(Sense::Reversed) => EndOrder::Against,
-                Some(Sense::Forward) | None => EndOrder::Along,
-            }),
+            Some(EndOrder::Either) if !self.closed && self.curve.is_none() => {
+                Some(match misses.nearer() {
+                    Some(Sense::Reversed) => EndOrder::Against,
+                    Some(Sense::Forward) | None => EndOrder::Along,
+                })
+            }
             order => order,
         })
     }
@@ -511,8 +513,7 @@ impl<'ir> UseFrame<'_, 'ir> {
     }
 
     fn joins(&self, eval: &Eval<'_, '_>, spans: &[Span<'_>]) -> Measure<bool> {
-        let mut previous = self.start;
-        let mut tolerance = self.alpha;
+        let mut images = Vec::with_capacity(spans.len());
         for span in spans {
             let (Some(a), Some(b)) = (soft(span.uv(eval, span.t0))?, soft(span.uv(eval, span.t1))?)
             else {
@@ -521,13 +522,17 @@ impl<'ir> UseFrame<'_, 'ir> {
             let (Some(a), Some(b)) = (soft(self.map(eval, a))?, soft(self.map(eval, b))?) else {
                 return Ok(false);
             };
-            if a.distance(previous) > tolerance.max(span.fit) {
-                return Ok(false);
-            }
-            previous = b;
-            tolerance = self.alpha.max(span.fit);
+            images.push([a, b]);
         }
-        Ok(previous.distance(self.end) <= tolerance)
+        let fit = |joint: Option<usize>| joint.and_then(|at| spans.get(at)).map(|span| span.fit);
+        Ok(chain_follows(
+            &images,
+            [self.start, self.end],
+            |joint, left, right| {
+                let fits = [fit(joint.checked_sub(1)), fit(Some(joint))];
+                left.distance(right) <= fits.into_iter().flatten().fold(self.alpha, f64::max)
+            },
+        ))
     }
 
     pub(crate) fn witness(&self, eval: &Eval<'_, '_>, spans: &[Span<'_>]) -> Measure<f64> {

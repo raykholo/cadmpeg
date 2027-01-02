@@ -169,14 +169,19 @@ macro_rules! walk_fields {
 }
 mod assembly;
 mod body;
+mod configuration_rules;
 mod datum;
 mod dressup;
+mod fabrication;
+mod motion;
 mod root;
+mod route;
 mod shared;
 mod sheet_metal;
 mod sketch;
 mod surface;
 mod swept;
+mod weld;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -192,8 +197,8 @@ use crate::design::construction::{
 use crate::design::dimension::{Bound, Dimension, ParameterRef};
 use crate::design::expr::{Expression, ExpressionToken, MeasureTarget, Neutral, Node};
 use crate::design::ids::{
-    ArrangementId, ConfigurationId, ContainerId, FeatureId, ParameterId, ParameterProgramId,
-    SheetMetalRuleId, SketchId, SpatialSketchId, SpreadsheetId,
+    ArrangementId, ConfigurationId, ContainerId, FeatureId, MotionStudyId, ParameterId,
+    ParameterProgramId, SheetMetalRuleId, SketchId, SpatialSketchId, SpreadsheetId,
 };
 use crate::design::names::CodecName;
 use crate::design::options::NativeOptions;
@@ -205,7 +210,7 @@ use crate::design::selection::{
 use crate::design::units::Quantity;
 use crate::ids::TessellationId;
 use crate::ids::{AppearanceId, OccurrenceId, PhysicalMaterialId, ProductDefinitionId};
-use crate::scalar::Angle;
+use crate::scalar::{Angle, Fraction};
 
 /// A value whose selections, constructions, dimensions, expressions, and
 /// references a [`Visit`] can take.
@@ -269,6 +274,14 @@ pub trait Visit<'a> {
     /// same.
     fn rotation(&mut self, angle: &'a Dimension<Angle>) -> Result<(), CodecError> {
         self.dimension(angle)
+    }
+
+    /// A fraction of a [`PathExtent`], which a parameter states above 1 for a
+    /// sweep past the end of its path.
+    ///
+    /// [`PathExtent`]: crate::design::ops::swept::PathExtent
+    fn path_fraction(&mut self, fraction: &'a Dimension<Fraction>) -> Result<(), CodecError> {
+        self.dimension(fraction)
     }
 
     /// An expression inside a feature operation or a sheet-metal rule, before
@@ -353,6 +366,8 @@ pub enum Named {
     Feature,
     /// A physical material.
     Material,
+    /// A motion study.
+    MotionStudy,
     /// An occurrence.
     Occurrence,
     /// A design parameter.
@@ -845,6 +860,7 @@ references! {
     ConfigurationId => Configuration,
     ContainerId => Container,
     FeatureId => Feature,
+    MotionStudyId => MotionStudy,
     OccurrenceId => Occurrence,
     ParameterId => Parameter,
     ParameterProgramId => Program,

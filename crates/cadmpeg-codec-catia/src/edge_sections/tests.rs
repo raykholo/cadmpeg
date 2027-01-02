@@ -42,6 +42,8 @@ use cadmpeg_ir::transform::Transform;
 use super::trace::{Outlines, MAX_TRACE_STEPS_PER_ITEM};
 use crate::support::Support;
 
+mod corners;
+
 const ORIGIN: Point3 = Point3 {
     x: 0.0,
     y: 0.0,
@@ -1162,7 +1164,7 @@ fn hub_trace(ir: &CadIr, outlines: &Outlines, path: [Point3; 3]) -> Option<Vec<P
 #[test]
 fn the_walks_along_the_display_edges_have_a_bound() {
     let (ir, path) = hub(1000);
-    let outlines = Outlines::new(&ir);
+    let outlines = Outlines::new(&ir).expect("outlines");
     assert_eq!(hub_trace(&ir, &outlines, path), Some(vec![path[1]]));
     let traced = (0..3 * MAX_TRACE_STEPS_PER_ITEM)
         .take_while(|_| hub_trace(&ir, &outlines, path).is_some())
@@ -1206,7 +1208,7 @@ fn a_walk_goes_on_past_a_vertex_where_the_outline_touches_itself() {
     .with_triangle_groups(groups)
     .expect("groups");
     assert_eq!(
-        hub_trace(&ir, &Outlines::new(&ir), path),
+        hub_trace(&ir, &Outlines::new(&ir).expect("outlines"), path),
         Some(vec![path[1]])
     );
 }

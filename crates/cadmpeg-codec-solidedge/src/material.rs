@@ -6,10 +6,13 @@
 //! §15.1 stores the density. A mass and a volume that `PartsLiteData` stores
 //! are the check of that density.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::BTreeMap;
 
 use cadmpeg_container::property_set::frame::{PropertySetStream, Section};
 use cadmpeg_container::property_set::value::{Value, ValueHeader, CODE_PAGE_UTF16, VT_LPWSTR};
+use cadmpeg_core::decode::insert_unique_with;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::appearance::AppearanceTarget;
@@ -129,7 +132,10 @@ fn variable(bytes: &[u8], name: &str, unit: u32) -> Option<f64> {
         .filter(|(_, window)| *window == pattern)
         .filter_map(|(at, _)| {
             let zero = View::u32_le_at(bytes, at.checked_sub(8)?)?;
-            (zero == 0).then(|| View::f64_le_at(bytes, at + pattern.len()))?
+            if zero != 0 {
+                return None;
+            }
+            View::f64_le_at(bytes, at.checked_add(pattern.len())?)
         });
     let value = values.next()?;
     values.next().is_none().then_some(value)
@@ -159,12 +165,10 @@ fn property_set(
         Err(error) => return Ok(Err(error.to_string())),
     };
     let mut name: Option<String> = None;
-    let mut name_count = 0_usize;
-    let mut entries: BTreeMap<u32, (&'static str, Option<AttributeValue>)> = BTreeMap::new();
+    let mut entries: BTreeMap<(u32, &'static str), Option<AttributeValue>> = BTreeMap::new();
     for slot in slots.iter() {
         if slot.id == NAME {
-            name_count += 1;
-            if name_count > 1 {
+            if name.is_some() {
                 return Ok(Err(
                     "the property set lists the material name more than once".into(),
                 ));
@@ -175,11 +179,8 @@ fn property_set(
             name = Some(text);
         } else if let Some((_, prop_name)) = PROPERTIES.iter().find(|(known, _)| *known == slot.id)
         {
-            let decoded = value(slot.view);
-            entries
-                .entry(slot.id)
-                .and_modify(|(_, existing)| *existing = None)
-                .or_insert((*prop_name, decoded));
+            // A repeated property is unread, as one that does not decode is.
+            insert_unique_with(&mut entries, (slot.id, *prop_name), || value(slot.view));
         }
     }
     let Some(name) = name else {
@@ -190,7 +191,7 @@ fn property_set(
         properties: Vec::new(),
         unread: Vec::new(),
     };
-    for (id, (prop_name, decoded)) in entries {
+    for ((id, prop_name), decoded) in entries {
         match decoded {
             Some(value) => found.properties.push((id, prop_name, value)),
             None => found.unread.push(prop_name),
@@ -383,10 +384,10 @@ fn material(
                 _ => None,
             }),
     };
-    ctx.charge_entities(
-        u64_from_index(properties.len() + 1),
-        "project Solid Edge material",
-    )?;
+    let entity_count = u64_from_index(properties.len())
+        .checked_add(1_u64)
+        .ok_or_else(|| CodecError::Malformed("material entity count overflow".into()))?;
+    ctx.charge_entities(entity_count, "project Solid Edge material")?;
     let id = PhysicalMaterialId::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "physical-material"),
         cadmpeg_ir::identity_key!("root"),

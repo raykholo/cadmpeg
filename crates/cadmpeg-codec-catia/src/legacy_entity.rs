@@ -3,7 +3,8 @@
 
 use std::cell::OnceCell;
 
-use cadmpeg_core::decode::{u64_from_index, View};
+use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
+use cadmpeg_core::CodecError;
 use serde::{Deserialize, Serialize};
 
 use crate::container::{self, FragmentedStream, InnerDir, OuterContainerDeclaration};
@@ -14,7 +15,7 @@ pub(crate) mod restatement;
 mod stream_form;
 
 use design_records::DesignRecords;
-use stream_form::{ByteOrder, StreamForm};
+use stream_form::StreamForm;
 
 pub(crate) const CATALOG_OPEN: &[u8] = b"\xde\x04\xfe\xfe\x12CATCatalogManager";
 const SCHEMA_PROGRAM_PREFIX: &[u8] = b"\xfe\xfe\xfe";
@@ -25,8 +26,13 @@ pub(crate) const SCHEMA_PROGRAM_OFFSET_FROM_CATALOG: usize =
     CATALOG_OPEN.len() + SCHEMA_PROGRAM_PREFIX.len();
 
 /// Stored legacy identity record lead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, cadmpeg_derive::WireCode)]
 #[serde(try_from = "u8", into = "u8")]
+#[wire(
+    repr = u8,
+    start = 0x81,
+    error_fmt = "lead {value:#x} is not 0x81 to 0x84, 0xe5, or 0xfd"
+)]
 pub(crate) enum CatiaLegacyIdentityLead {
     /// Lead `0x81`.
     Lead81,
@@ -37,38 +43,11 @@ pub(crate) enum CatiaLegacyIdentityLead {
     /// Lead `0x84`.
     Lead84,
     /// Lead `0xe5`.
+    #[wire(code = 0xe5)]
     LeadE5,
     /// Lead `0xfd`.
+    #[wire(code = 0xfd)]
     LeadFd,
-}
-
-impl TryFrom<u8> for CatiaLegacyIdentityLead {
-    type Error = String;
-
-    fn try_from(lead: u8) -> Result<Self, Self::Error> {
-        match lead {
-            0x81 => Ok(Self::Lead81),
-            0x82 => Ok(Self::Lead82),
-            0x83 => Ok(Self::Lead83),
-            0x84 => Ok(Self::Lead84),
-            0xe5 => Ok(Self::LeadE5),
-            0xfd => Ok(Self::LeadFd),
-            _ => Err(format!("lead {lead:#x} is not 0x81 to 0x84, 0xe5, or 0xfd")),
-        }
-    }
-}
-
-impl From<CatiaLegacyIdentityLead> for u8 {
-    fn from(lead: CatiaLegacyIdentityLead) -> Self {
-        match lead {
-            CatiaLegacyIdentityLead::Lead81 => 0x81,
-            CatiaLegacyIdentityLead::Lead82 => 0x82,
-            CatiaLegacyIdentityLead::Lead83 => 0x83,
-            CatiaLegacyIdentityLead::Lead84 => 0x84,
-            CatiaLegacyIdentityLead::LeadE5 => 0xe5,
-            CatiaLegacyIdentityLead::LeadFd => 0xfd,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,21 +102,32 @@ pub(crate) struct RunStreams<'a> {
 }
 
 impl<'a> RunStreams<'a> {
+    pub(crate) fn of_charged(ctx: &DecodeContext<'_>, data: &'a [u8]) -> Result<Self, CodecError> {
+        Self::build(Some(ctx), data)
+    }
+
+    #[cfg(test)]
     pub(crate) fn of(data: &'a [u8]) -> Self {
+        Self::build(None, data).expect("uncharged legacy stream scan cannot fail")
+    }
+
+    fn build(ctx: Option<&DecodeContext<'_>>, data: &'a [u8]) -> Result<Self, CodecError> {
         let openers = memchr::memmem::find_iter(data, CATALOG_OPEN).collect::<Vec<_>>();
         let (directory_offset, directory) = (!openers.is_empty())
             .then(|| container::parse_outer_stream_directory_with_range(data))
             .flatten()
             .map(|(range, directory)| (range.start, directory))
             .unzip();
-        Self {
-            fragmented: directory.map_or_else(Vec::new, |directory| {
-                FragmentedStream::holding(data, &directory, &openers)
-            }),
+        let fragmented = match directory {
+            Some(directory) => FragmentedStream::holding(ctx, data, &directory, &openers)?,
+            None => Vec::new(),
+        };
+        Ok(Self {
             data,
             openers,
             directory_offset,
-        }
+            fragmented,
+        })
     }
 
     pub(crate) fn runs(&self) -> Vec<StoredRun<'_>> {
@@ -175,13 +165,20 @@ pub(crate) struct StoredRun<'a> {
     stream: Option<&'a FragmentedStream>,
     run: LegacyEntityRun,
     records: OnceCell<Option<DesignRecords<'a>>>,
-    proxy_records: OnceCell<Option<Vec<ProxyRecord<'a>>>>,
+    proxy_records: OnceCell<Option<ProxyRun<'a>>>,
 }
 
 pub(in crate::legacy_entity) struct ProxyRecord<'a> {
     pub(in crate::legacy_entity) entity_id: u32,
     pub(in crate::legacy_entity) element: Option<&'a [u8]>,
     pub(in crate::legacy_entity) point: &'a [u8],
+}
+
+/// The connector proxy records of a run, up to the first one without a reading.
+pub(in crate::legacy_entity) struct ProxyRun<'a> {
+    pub(in crate::legacy_entity) records: Vec<ProxyRecord<'a>>,
+    /// Where the records end, when that is short of the catalog.
+    pub(in crate::legacy_entity) stopped: Option<usize>,
 }
 
 const PROXY_RECORD_OPENER: &[u8] = b"\x08\x0fCATAsmCstProxy";
@@ -229,7 +226,7 @@ impl<'a> StoredRun<'a> {
         )
     }
 
-    pub(in crate::legacy_entity) fn proxy_records(&self) -> Option<&[ProxyRecord<'a>]> {
+    pub(in crate::legacy_entity) fn proxy_records(&self) -> Option<&ProxyRun<'a>> {
         self.proxy_records
             .get_or_init(|| {
                 let start = self.run.first_identity.offset;
@@ -243,14 +240,20 @@ impl<'a> StoredRun<'a> {
                     .unwrap_or_else(StreamForm::headerless);
                 let proxy_form = ProxyForm {
                     allow_inline_names: true,
-                    big_endian: form.order == ByteOrder::Big,
+                    order: form.order,
                 };
                 let mut at = start.checked_add(relative)?;
                 let mut last_id = 0_u32;
                 let mut proxies = Vec::new();
                 while at < end {
-                    let raw = proxy::read(self.bytes.get(at..end)?, proxy_form)?;
-                    (raw.entity_id > last_id).then_some(())?;
+                    let Some(raw) = self
+                        .bytes
+                        .get(at..end)
+                        .and_then(|rest| proxy::read(rest, proxy_form))
+                        .filter(|raw| raw.entity_id > last_id)
+                    else {
+                        break;
+                    };
                     last_id = raw.entity_id;
                     proxies.push(ProxyRecord {
                         entity_id: raw.entity_id,
@@ -259,9 +262,30 @@ impl<'a> StoredRun<'a> {
                     });
                     at = at.checked_add(raw.end)?;
                 }
-                (!proxies.is_empty() && at == end).then_some(proxies)
+                Some(ProxyRun {
+                    records: proxies,
+                    stopped: (at != end).then_some(at),
+                })
             })
-            .as_deref()
+            .as_ref()
+    }
+
+    fn proxy_opens_at(&self, at: usize) -> bool {
+        self.bytes
+            .get(at..)
+            .is_some_and(|rest| rest.starts_with(PROXY_RECORD_OPENER))
+    }
+
+    /// The general reading of the records that start at `start` or after it.
+    fn records_from(&self, start: usize) -> DesignRecords<'a> {
+        let mut design = design_records::read(self.bytes, &self.run);
+        design.records.retain(|record| record.offset >= start);
+        design.unread_objects = design
+            .records
+            .iter()
+            .filter(|record| record.object.is_none())
+            .count();
+        design
     }
 
     pub(crate) fn records(&self) -> Option<&DesignRecords<'a>> {

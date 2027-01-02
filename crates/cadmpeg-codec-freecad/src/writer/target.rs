@@ -7,7 +7,7 @@
 //!
 //! [`Encoder::plan`]: cadmpeg_ir::codec::write::Encoder::plan
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::{DecodeContext, DecodeDepth};
 use cadmpeg_core::dialect::DialectId;
@@ -15,6 +15,7 @@ use cadmpeg_core::parallelism::Schedule;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::write::{
     edit_unverified,
+    kept_source::KeptSource,
     target::{ResolvedWrite, WrittenRow},
     ArenaCoverage, Consumption, EncodeInput, ExportBody, ListedExportLoss, NativeDisposition,
     NativeDispositions, PatchConsumption, WritePath,
@@ -29,7 +30,10 @@ use cadmpeg_lower::edits::dropped_edits;
 use super::parametric::edits::ParameterEdits;
 use super::{recover, write, Omissions, WriteOutcome};
 use crate::dialect::FcstdDialect;
-use crate::native::{DocumentFacts, EntryEncoding, EntryFacts, StoredEntry};
+use crate::framing::{self, ARCHIVE_FRAMING_ID};
+use crate::native::{
+    ArchiveSpan, ArchiveSpanRole, DocumentFacts, EntryEncoding, EntryFacts, StoredEntry,
+};
 use crate::persistence::Vocabulary;
 
 /// What resolving a [`cadmpeg_ir::codec::write::target::TargetRequest`] against the source decided.
@@ -120,16 +124,18 @@ const PATCH_DECLINED: &str =
 
 /// Choose the retained graph, the design history, or neutral topology once.
 ///
-/// An input without a retained document is constructed. A retained document
-/// is patched, except where a record that the patch does not write is edited
-/// and the construction holds the complete document (§3.4, Paths items 2 to 4).
+/// An input that is its source file unedited is written as that file
+/// ([`replay`]). An input without a retained document is constructed. Another
+/// retained document is patched, except where a record that the patch does not
+/// write is edited and the construction holds the complete document (§3.4,
+/// Paths).
 pub(crate) fn plan(
     ctx: &DecodeContext<'_>,
     token: NativeToken,
     input: EncodeInput<'_>,
     resolved: &ResolvedWrite<'_>,
 ) -> Result<ExportBody, CodecError> {
-    let ir = input.ir;
+    let ir = input.ir();
     let namespace = ir.native.own(token);
     let geometry_only =
         ir.scope() == DecodeDepth::Geometry.scope() && !ir.geometry.bodies.is_empty();
@@ -151,6 +157,9 @@ pub(crate) fn plan(
             return Err(resolved.unavailable(BASELINE_UNAVAILABLE));
         }
         return construct(ctx, input);
+    }
+    if let Some(body) = replay(ctx, token, input, resolved)? {
+        return Ok(body);
     }
     let baseline = admit_unedited(ctx, &input)?;
     let mut patched = None;
@@ -188,7 +197,7 @@ pub(crate) fn plan(
     let mut body = match patched {
         Some(body) => body,
         None => {
-            let (resolution, written_row) = resolve(ctx, token, input.ir, resolved)?;
+            let (resolution, written_row) = resolve(ctx, token, input.ir(), resolved)?;
             let mut body = if baseline == Baseline::Edited(None) {
                 patch_edits(ctx, token, input, &resolution)?.body
             } else {
@@ -205,16 +214,78 @@ pub(crate) fn plan(
     Ok(body)
 }
 
+/// The source file, where the target is its dialect, nobody edited the
+/// document, and the retained framing and the records that hold the members
+/// give back a file with the digest of the source (§3.4, Paths item 1).
+fn replay(
+    ctx: &DecodeContext<'_>,
+    token: NativeToken,
+    input: EncodeInput<'_>,
+    resolved: &ResolvedWrite<'_>,
+) -> Result<Option<ExportBody>, CodecError> {
+    let (Some(namespace), Some(fidelity)) = (input.ir().native.own(token), input.fidelity()) else {
+        return Ok(None);
+    };
+    if !resolved.preserves_source() {
+        return Ok(None);
+    }
+    let KeptSource::Unedited(framing) = input.kept_source(ctx, ARCHIVE_FRAMING_ID)? else {
+        return Ok(None);
+    };
+    let (mut ledger, _) = super::read_arena::<ArchiveSpan>(ctx, namespace, "physical_ledger")?;
+    ledger.sort_by_key(|span| span.span.start());
+    let (entries, _) = read_entries(ctx, namespace)?;
+    let given_up = fidelity
+        .retained_records()
+        .values()
+        .filter(|record| record.stream().is_empty())
+        .filter_map(|record| Some((record.offset(), record.data()?)))
+        .collect::<HashMap<_, _>>();
+    let members = ledger
+        .iter()
+        .filter_map(|span| {
+            let ArchiveSpanRole::CompressedPayload(name) = &span.role else {
+                return None;
+            };
+            Some((name.as_str(), *given_up.get(&span.span.start())?))
+        })
+        .chain(entries.iter().map(|entry| (entry.name(), entry.data())))
+        .collect();
+    let Some(archive) = framing::join(ctx, &ledger, framing, members)?
+        .filter(|archive| Sha256Digest::digest(archive) == fidelity.decode_digest)
+    else {
+        return Ok(None);
+    };
+    let mut body = ExportBody::new(
+        archive,
+        super::census(input.ir()),
+        WritePath::VerbatimReplay,
+        ArenaCoverage::Complete,
+        native_written(),
+    );
+    body.notes
+        .push("preserved source container replayed verbatim".to_owned());
+    Ok(Some(body))
+}
+
+fn native_written() -> NativeDispositions {
+    let mut native = NativeDispositions::dropped("which the FCStd writer does not write");
+    native.namespace("fcstd", NativeDisposition::Written);
+    native
+}
+
 fn states_model(ir: &CadIr) -> bool {
     super::parametric::has_history(ir) || !ir.geometry.bodies.is_empty()
 }
 
-/// Constructs a schema 4 document from the design history. Where a feature has
-/// no `FreeCAD` form, the document holds the geometry stored behind it and the
-/// features that follow, or, where no stored state allows that, the bodies and
-/// the product structure.
+/// Constructs a schema 4 document from the design history. The parametric plan
+/// writes a history that it holds completely. The design writer writes one with
+/// a revolution, hole, pattern, fillet or chamfer beside the evaluated bodies.
+/// Where another feature has no `FreeCAD` form, the document holds the geometry
+/// stored behind it and the features that follow, or, where no stored state
+/// allows that, the bodies and the product structure.
 fn construct(ctx: &DecodeContext<'_>, input: EncodeInput<'_>) -> Result<ExportBody, CodecError> {
-    let ir = input.ir;
+    let ir = input.ir();
     if !super::parametric::has_history(ir) {
         return super::synthesis::plan(ctx, input);
     }
@@ -222,6 +293,9 @@ fn construct(ctx: &DecodeContext<'_>, input: EncodeInput<'_>) -> Result<ExportBo
         Err(CodecError::NotImplemented(reason)) => reason,
         planned => return planned,
     };
+    if super::design::exceeds_parametric(ir) {
+        return super::synthesis::plan_with_design(ctx, input, &reason);
+    }
     if let Some((at, reason)) = super::parametric::refusal(ctx, ir) {
         if let Some(body) = super::parametric::plan_over_stored(ctx, ir, at, &reason)? {
             return Ok(body);
@@ -236,8 +310,8 @@ fn construct_complete(
     ctx: &DecodeContext<'_>,
     input: EncodeInput<'_>,
 ) -> Result<ExportBody, CodecError> {
-    if super::parametric::has_history(input.ir) {
-        super::parametric::plan(ctx, input.ir)
+    if super::parametric::has_history(input.ir()) {
+        super::parametric::plan(ctx, input.ir())
     } else {
         super::synthesis::plan_every_body(ctx, input)
     }
@@ -278,19 +352,24 @@ fn admit_unedited(
     input: &EncodeInput<'_>,
 ) -> Result<Baseline, CodecError> {
     let expected = input
-        .fidelity
+        .fidelity()
         .and_then(|fidelity| fidelity.codec_digests.get(UNCARRIED_DIGEST));
-    if input.unedited
+    if input.is_unedited()
         && (expected.is_some()
-            || input.ir.source.as_ref().map(cadmpeg_ir::SourceMeta::format) == Some("fcstd")
-                && input.ir.scope().depth() == DecodeDepth::Design)
+            || input
+                .ir()
+                .source
+                .as_ref()
+                .map(cadmpeg_ir::SourceMeta::format)
+                == Some("fcstd")
+                && input.ir().scope().depth() == DecodeDepth::Design)
     {
         return Ok(Baseline::Unedited);
     }
     let Some(expected) = expected else {
         return Ok(Baseline::Unrecorded);
     };
-    let current = match uncarried_digest(ctx, input.ir) {
+    let current = match uncarried_digest(ctx, input.ir()) {
         Ok(current) => current,
         Err(error) => {
             let reason = error.to_string();
@@ -331,7 +410,7 @@ fn patch_edits(
         resolution.entries(),
         &[],
     )
-    .and_then(|()| ParameterEdits::read(ctx, token, input.ir, &archive));
+    .and_then(|()| ParameterEdits::read(ctx, token, input.ir(), &archive));
     let edits = match edits {
         Ok(edits) => edits,
         Err(error) => {
@@ -344,10 +423,10 @@ fn patch_edits(
     };
     let mut bytes = Vec::new();
     let outcome = write(ctx, &mut bytes, resolution, Some(&edits))?;
-    let mut elsewhere = input.ir.clone();
+    let mut elsewhere = input.ir().clone();
     elsewhere.design = edits.stored().design.clone();
     let expected = input
-        .fidelity
+        .fidelity()
         .and_then(|fidelity| fidelity.codec_digests.get(UNCARRIED_DIGEST));
     let mut losses = Vec::new();
     if Some(&uncarried_digest(ctx, &elsewhere)?) != expected {
@@ -412,8 +491,7 @@ fn finish(
 
 fn patched_body(bytes: Vec<u8>, outcome: WriteOutcome, mut losses: Vec<LossNote>) -> ExportBody {
     losses.extend(outcome.losses);
-    let mut native = NativeDispositions::dropped("which the FCStd writer does not write");
-    native.namespace("fcstd", NativeDisposition::Written);
+    let mut native = native_written();
     outcome.omitted.declare(&mut native);
     let mut body = ExportBody::new(
         bytes,
@@ -462,7 +540,7 @@ pub(super) fn retained_baseline<'a>(
     };
     let mut omitted = Omissions::default();
     let (records, unreadable) = read_entries(ctx, namespace)?;
-    let omitted_members = entry_names(ctx, namespace, &unreadable);
+    let omitted_members = entry_names(ctx, namespace, &unreadable)?;
     for id in unreadable {
         omitted.push(super::UNREADABLE_ENTRY, id);
     }
@@ -565,22 +643,7 @@ fn read_entries(
             Vec::new(),
         ));
     }
-    let ids = namespace
-        .arenas()
-        .get("entries")
-        .into_iter()
-        .flatten()
-        .map(cadmpeg_ir::native::NativeRecord::id);
-    let mut read = Vec::new();
-    for (id, record) in ids.zip(namespace.arena_iter_as_for_decode::<StoredEntry>(ctx, "entries")) {
-        match record {
-            Ok(record) => read.push((id, Some(record))),
-            Err(error) => {
-                super::recover(error.into())?;
-                read.push((id, None));
-            }
-        }
-    }
+    let read = super::read_arena_each::<StoredEntry>(ctx, namespace, "entries")?;
     let checked = Schedule::default().map(read.len(), |at| {
         read[at].1.as_ref().and_then(StoredEntry::check)
     });
@@ -599,22 +662,20 @@ fn entry_names(
     ctx: &DecodeContext<'_>,
     namespace: &cadmpeg_ir::native::NativeNamespace,
     ids: &[String],
-) -> HashSet<String> {
+) -> Result<HashSet<String>, CodecError> {
     #[derive(serde::Deserialize)]
     struct Named {
         name: String,
     }
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
     let ids = ids.iter().map(String::as_str).collect::<HashSet<_>>();
-    namespace
-        .arenas()
-        .get("entries")
+    Ok(super::read_arena_each::<Named>(ctx, namespace, "entries")?
         .into_iter()
-        .flatten()
-        .map(cadmpeg_ir::native::NativeRecord::id)
-        .zip(namespace.arena_iter_as_for_decode::<Named>(ctx, "entries"))
         .filter(|(id, _)| ids.contains(id))
-        .filter_map(|(_, named)| named.ok().map(|named| named.name))
-        .collect()
+        .filter_map(|(_, named)| named.map(|named| named.name))
+        .collect())
 }
 
 fn read_declaration(

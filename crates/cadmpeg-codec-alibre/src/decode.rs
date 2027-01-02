@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Decode of an Alibre part: the ACIS body of `SAB_DATA`.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::BTreeMap;
 
@@ -101,6 +102,9 @@ pub(crate) fn decode_part<'a>(
             if let Some(message) = part.unread.message() {
                 losses.push(AlibreLossCode::HistoryRecordUnread.note(message));
             }
+            if let Some(message) = part.rounded_message() {
+                losses.push(AlibreLossCode::HistoryIntegerRounded.note(message));
+            }
             facts.configurations = crate::configurations::stated(&part);
             if facts.wants_elements {
                 facts.elements.datums = crate::assembly::datums(&part);
@@ -165,6 +169,9 @@ pub(crate) fn decode_part<'a>(
         .as_ref()
         .map(crate::properties::step_document_properties)
         .unwrap_or_default();
+    losses.extend(crate::properties::disagreement_loss(
+        &step_props.disagreeing,
+    ));
     let doc_meta = PartDocumentMeta {
         attributes: prop_meta
             .as_ref()
@@ -183,7 +190,7 @@ pub(crate) fn decode_part<'a>(
             .unwrap_or_default(),
     };
     let autograph = readable(container.stream(ctx, AUTOGRAPH_STREAM))?.and_then(Autograph::parse);
-    let autograph_read = autograph.is_some();
+    let autograph_read = autograph.as_ref().is_some_and(|read| read.complete);
     let face_source = facts.wants_elements.then(|| autograph.clone()).flatten();
     let mut decoded = from_kernel(
         ctx,
@@ -334,13 +341,11 @@ fn from_kernel(
         )));
     }
     let (_, remainder) = transfer_into_ir(ctx, &mut ir, token, brep)?;
-    let geometry_transferred = !(ir.geometry.surfaces.is_empty()
-        && ir.geometry.points.is_empty()
-        && ir.geometry.faces.is_empty());
+    let geometry_transferred = ir.has_transferred_geometry();
     if !geometry_transferred {
         losses.push(
             AlibreLossCode::GeometryFramedWithoutCarriers
-                .note("the stream framed but its records decoded no surfaces, points, or faces"),
+                .note("the stream framed but its records decoded no geometry carriers"),
         );
     }
     losses.extend(settle_losses(

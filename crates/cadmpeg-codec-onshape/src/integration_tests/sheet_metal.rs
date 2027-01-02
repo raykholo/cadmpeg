@@ -424,6 +424,58 @@ fn a_turned_sheet_metal_extrusion_runs_against_the_profile_normal() {
     );
 }
 
+#[test]
+fn symmetric_sheet_metal_extrusion_reads_symmetric_bound_and_total_distance() {
+    let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("/features.json") {
+            let feature = &mut value["features"][1];
+            feature["featureType"] = json!("sheetMetalStart");
+            feature["parameters"] = json!([
+                {"parameterId":"sketchCurves","queries":[
+                    {"btType":"BTMIndividualSketchRegionQuery-140","featureId":"Base sketch"}]},
+                {"parameterId":"process","value":"EXTRUDE"},
+                {"parameterId":"oppositeDirection","value":false},
+                {"parameterId":"endBound","value":"SYMMETRIC"},
+                {"parameterId":"depth","expression":"2 * 10 mm"},
+                {"parameterId":"thickness","expression":"1 mm"}
+            ]);
+        }
+    });
+    let result = review::decode(&bytes);
+    let operation = review::design_operation(result.ir(), "Plate");
+    assert_eq!(
+        operation["kind"],
+        "sheet_metal",
+        "{:?}",
+        result.report().losses
+    );
+    let extent = &operation["value"]["kind"]["value"]["extent"];
+    assert_eq!(extent["kind"], "symmetric", "{extent}");
+    let parameter = extent["amount"]["value"]
+        .as_str()
+        .expect("symmetric sheet-metal depth binds a parameter");
+    let source_kind = result
+        .ir()
+        .design
+        .parameters
+        .iter()
+        .find(|entry| entry.id.as_str() == parameter)
+        .and_then(|entry| {
+            entry
+                .native_options
+                .get(&cadmpeg_ir::codec_name!("onshape:source_kind"))
+        });
+    assert_eq!(
+        source_kind,
+        Some(&cadmpeg_ir::design::options::NativeOption::Text(
+            cadmpeg_ir::design::dimension::Dimension::Literal(cadmpeg_core::nonblank_literal!(
+                "TotalDistance"
+            ))
+        )),
+        "expected TotalDistance parameter for {parameter}"
+    );
+}
+
 fn corner_break(blend: &str) -> Vec<Value> {
     let mut rows = vec![
         selection("entities"),
@@ -850,4 +902,31 @@ fn a_sheet_metal_rule_takes_the_k_factor_only_where_it_is_the_bend_calculation()
         assert_eq!(unread, usize::from(!stated), "{kind:?}");
         review::validate(result);
     }
+}
+
+#[test]
+fn a_held_k_factor_outside_the_sheet_states_no_allowance() {
+    let decoded = |factor: &str| {
+        let rows = vec![
+            selection("parts"),
+            selection("faces"),
+            json!({"parameterId":"oppositeDirection","value":false}),
+            json!({"parameterId":"process","value":"CONVERT"}),
+            json!({"parameterId":"thickness","expression":"1 mm"}),
+            json!({"parameterId":"kFactor","expression":factor}),
+        ];
+        let result = review::decode(&bundle("sheetMetalStart", rows));
+        let allowance = result.ir().design.sheet_metal_rules[0].allowance.is_some();
+        let refusals = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| OnshapeLossCode::SheetMetalControlsAssumed.matches(loss))
+            .count();
+        (allowance, refusals)
+    };
+    let (inside, outside) = (decoded("0.4"), decoded("1.5"));
+    assert!(inside.0);
+    assert!(!outside.0);
+    assert_eq!(outside.1, inside.1 + 1);
 }

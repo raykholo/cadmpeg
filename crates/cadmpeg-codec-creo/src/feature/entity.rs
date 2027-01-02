@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `AllFeatur` generated-entity tables and walker-order entity graph.
 
-use std::collections::BTreeSet;
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::CodecError;
 
@@ -163,13 +165,25 @@ pub(crate) fn dummy_table_entry(entity_id: u32) -> FeatureEntityTableEntry {
 
 const LOOP_HEAD_CLASS: u32 = 212;
 const LOOP_HEAD_USE_CLASS: u32 = 2006;
+const SKETCH_CURVE_CLASS: u32 = 533;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EntryPayload {
-    Source { entity: Option<u32> },
+    Source {
+        entity: Option<u32>,
+    },
     Related(RelatedPayload),
-    LoopHead { head: u32, tail: u32 },
-    Plain { class: PlainClass },
+    LoopHead {
+        head: u32,
+        tail: u32,
+    },
+    /// A sketch curve and the section entity that draws it.
+    SketchCurve {
+        source: u32,
+    },
+    Plain {
+        class: PlainClass,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +320,7 @@ impl FeatureEntityTableEntry {
             EntryPayload::Source { .. } => 200,
             EntryPayload::Related(related) => related.class.class_id(),
             EntryPayload::LoopHead { .. } => LOOP_HEAD_CLASS,
+            EntryPayload::SketchCurve { .. } => SKETCH_CURVE_CLASS,
             EntryPayload::Plain { class } => class.get(),
         }
     }
@@ -320,6 +335,13 @@ impl FeatureEntityTableEntry {
     pub(crate) fn loop_tail_id(&self) -> Option<u32> {
         match self.payload {
             EntryPayload::LoopHead { tail, .. } => Some(tail),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn curve_source_entity_id(&self) -> Option<u32> {
+        match self.payload {
+            EntryPayload::SketchCurve { source } => Some(source),
             _ => None,
         }
     }
@@ -389,12 +411,9 @@ pub(crate) fn loop_boundary_surface(
             .filter(|table| table.feature_id == entry.feature_id)
             .flat_map(|table| table.entries.iter().map(move |row| (table, row)))
     };
-    let mut heads = owned().filter(|(_, row)| row.loop_head_id() == Some(head));
-    let (_, head_row) = heads.next()?;
-    if heads.next().is_some() {
-        return None;
-    }
-    let mut uses = owned().filter(|(_, row)| {
+    let heads = owned().filter(|(_, row)| row.loop_head_id() == Some(head));
+    let (_, head_row) = cadmpeg_core::decode::exactly_one(heads)?;
+    let uses = owned().filter(|(_, row)| {
         matches!(
             row.payload,
             EntryPayload::Related(RelatedPayload {
@@ -404,10 +423,7 @@ pub(crate) fn loop_boundary_surface(
             }) if entity == head_row.entity_id
         )
     });
-    let (table, surface_row) = uses.next()?;
-    if uses.next().is_some() {
-        return None;
-    }
+    let (table, surface_row) = cadmpeg_core::decode::exactly_one(uses)?;
     table
         .contains_surface_id(surface_row.entity_id)
         .then_some(surface_row.entity_id)
@@ -431,35 +447,61 @@ pub(crate) fn entity_graph(
         return Ok((Vec::new(), Vec::new()));
     }
     let mut entities = Vec::new();
-    let mut offset = 0;
+    let mut offset = 0_usize;
     while let Some(token) = psb::token_at(payload, offset) {
-        offset += token.length;
+        offset = offset
+            .checked_add(token.length)
+            .ok_or_else(|| CodecError::malformed("creo feature entity offset overflow"))?;
         if token.kind != psb::TokenKind::NamedRecord || token.length < 3 {
             continue;
         }
-        let name_start = token.offset + 2;
-        let name_end = token.offset + token.length - 1;
+        let type_offset = token
+            .offset
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("creo feature entity type offset overflow"))?;
+        let name_start = token
+            .offset
+            .checked_add(2)
+            .ok_or_else(|| CodecError::malformed("creo feature entity name offset overflow"))?;
+        let name_end = token
+            .offset
+            .checked_add(token.length)
+            .and_then(|end| end.checked_sub(1))
+            .ok_or_else(|| CodecError::malformed("creo feature entity name end overflow"))?;
         let entity_id = u32::try_from(entities.len())
             .map_err(|_| CodecError::malformed("creo feature entity id exceeds u32"))?;
-        let name_bytes = &payload[name_start..name_end];
+        let name_bytes = payload
+            .get(name_start..name_end)
+            .ok_or_else(|| CodecError::malformed("creo feature entity name out of bounds"))?;
+        let type_byte = payload
+            .get(type_offset)
+            .copied()
+            .ok_or_else(|| CodecError::malformed("creo feature entity type out of bounds"))?;
         entities.push(FeatureEntity {
             entity_id,
-            type_byte: payload[token.offset + 1],
+            type_byte,
             name: String::from_utf8_lossy(name_bytes).into_owned(),
             offset: token.offset,
         });
     }
     let mut source = None;
     let mut references = Vec::new();
-    let mut next_entity = 0;
-    let mut offset = 0;
+    let mut next_entity = 0_usize;
+    let mut offset = 0_usize;
     while let Some(token) = psb::token_at(payload, offset) {
-        offset += token.length;
+        offset = offset
+            .checked_add(token.length)
+            .ok_or_else(|| CodecError::malformed("creo feature entity offset overflow"))?;
         if token.kind == psb::TokenKind::NamedRecord {
             source = entities.get(next_entity).map(|entity| entity.entity_id);
-            next_entity += 1;
+            next_entity = next_entity
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("creo feature entity index overflow"))?;
         } else if token.kind == psb::TokenKind::EntityReference {
-            let Ok((target_entity_id, _)) = psb::reference_id(payload, token.offset + 1) else {
+            let ref_start = token.offset.checked_add(1).ok_or_else(|| {
+                CodecError::malformed("creo feature entity reference offset overflow")
+            })?;
+            let Ok((target_entity_id, _)) = psb::reference_id(payload, ref_start) else {
                 continue;
             };
             references.push(FeatureEntityReference {
@@ -479,7 +521,7 @@ pub(super) fn read_entries(
 ) -> Option<Vec<FeatureEntityTableEntry>> {
     let count = usize::try_from(count).ok()?;
     let remaining = payload.len().checked_sub(body_start)?;
-    if count > remaining / 2 {
+    if count > remaining.checked_div(2)? {
         return None;
     }
     let mut entries = Vec::new();
@@ -510,6 +552,12 @@ pub(super) fn read_entries(
                     ),
                     Err(_) => (EntryPayload::Source { entity: None }, after_class),
                 }
+            } else if let Some((source, after_source)) = (class_id == SKETCH_CURVE_CLASS)
+                .then(|| psb::reference_id(payload, after_class).ok())
+                .flatten()
+                .filter(|(_, after_source)| payload.get(*after_source) == Some(&0xf6))
+            {
+                (EntryPayload::SketchCurve { source }, after_source)
             } else if class_id == LOOP_HEAD_CLASS {
                 psb::reference_id(payload, after_class)
                     .and_then(|(head, after_head)| {
@@ -567,22 +615,24 @@ pub(super) fn read_entries(
                     .copied()
                     .filter(|state| matches!(state, 0 | 1)),
                 EntryPayload::Related(related) => Some(related.state.as_u8()),
-                EntryPayload::LoopHead { .. } | EntryPayload::Plain { .. } => None,
+                EntryPayload::LoopHead { .. }
+                | EntryPayload::SketchCurve { .. }
+                | EntryPayload::Plain { .. } => None,
             };
-            let terminal_table_separator = (index + 1 == count
+            let after_state = body_start.checked_add(1)?;
+            let trailer_end = body_start.checked_add(3)?;
+            let terminal_table_separator = (index.checked_add(1)? == count
                 && terminal_state.is_some()
-                && payload.get(body_start + 1..body_start + 3)
-                    == Some(&[0xf2, psb::token::ENTITY_REF]))
-            .then_some(body_start + 1);
+                && payload.get(after_state..trailer_end) == Some(&[0xf2, psb::token::ENTITY_REF]))
+            .then_some(after_state);
             let end_offset = if let Some(end_offset) = terminal_table_separator {
                 end_offset
             } else {
-                body_start
-                    + payload
-                        .get(body_start..)?
-                        .iter()
-                        .position(|&byte| byte == 0xe3)?
-                    + 1
+                let relative = payload
+                    .get(body_start..)?
+                    .iter()
+                    .position(|&byte| byte == 0xe3)?;
+                body_start.checked_add(relative)?.checked_add(1)?
             };
             entries.push(FeatureEntityTableEntry {
                 entity_id: id,
@@ -613,7 +663,10 @@ pub(crate) fn entity_tables(
         if count == 0 {
             continue;
         }
-        if payload.get(after_table_class..after_table_class + 2) != Some(&[0xfb, 0xe3]) {
+        let Some(entries_start) = after_table_class.checked_add(2) else {
+            continue;
+        };
+        if payload.get(after_table_class..entries_start) != Some(&[0xfb, 0xe3]) {
             continue;
         }
         let Some(&(_, row_end, feature_id)) = spans
@@ -622,7 +675,10 @@ pub(crate) fn entity_tables(
         else {
             continue;
         };
-        let Some(entries) = read_entries(&payload[..row_end], after_table_class + 2, count) else {
+        let Some(row_slice) = payload.get(..row_end) else {
+            continue;
+        };
+        let Some(entries) = read_entries(row_slice, entries_start, count) else {
             continue;
         };
         let mut table_surface_ids = BTreeSet::new();
@@ -642,10 +698,36 @@ pub(crate) fn entity_tables(
     tables
 }
 
+/// The section entities that draw the curves `curves` of a sketch feature, in
+/// the given order.
+pub(crate) fn sketch_curve_sources(
+    tables: &[FeatureEntityTable],
+    feature: u32,
+    curves: &[u32],
+) -> Option<Vec<u32>> {
+    let mut by_curve = BTreeMap::<u32, Option<u32>>::new();
+    for entry in tables
+        .iter()
+        .filter(|table| table.feature_id == feature)
+        .flat_map(|table| &table.entries)
+    {
+        by_curve
+            .entry(entry.entity_id)
+            .and_modify(|source| *source = None)
+            .or_insert(entry.curve_source_entity_id());
+    }
+    let sources = curves
+        .iter()
+        .map(|curve| *by_curve.get(curve)?)
+        .collect::<Option<Vec<_>>>()?;
+    let distinct = sources.iter().collect::<BTreeSet<_>>().len() == sources.len();
+    distinct.then_some(sources)
+}
+
 #[cfg(test)]
 mod tests {
     use super::FeatureEntityTable;
-    use super::{loop_boundary_surface, read_entries};
+    use super::{loop_boundary_surface, read_entries, sketch_curve_sources};
     use crate::feature::rows::dummy_loop_history_entry;
 
     #[test]
@@ -696,5 +778,23 @@ mod tests {
             loop_boundary_surface(&other_subtype, &[table(&[3691], HEAD_AND_USE)]),
             None
         );
+    }
+
+    #[test]
+    fn a_sketch_curve_entry_names_the_section_entity_that_draws_it() {
+        let sources = |payload: &[u8], curves: &[u32]| {
+            let entries = read_entries(payload, 0, 2).expect("entries admitted");
+            assert!(entries.iter().all(|entry| entry.class_id() == 533));
+            let table = crate::test_support::feature_entity_table(4, 81, entries);
+            sketch_curve_sources(std::slice::from_ref(&table), 4, curves)
+        };
+        let curves = b"\x47\x82\x15\x05\xf6\xe3\x48\x82\x15\x09\xf6\xe3";
+        assert_eq!(sources(curves, &[72, 71]), Some(vec![9, 5]));
+        assert_eq!(sources(curves, &[71, 73]), None);
+        assert_eq!(sources(curves, &[71, 71]), None);
+        let unended = b"\x47\x82\x15\x05\x01\xe3\x48\x82\x15\x09\xf6\xe3";
+        assert_eq!(sources(unended, &[71]), None);
+        let repeated = b"\x47\x82\x15\x05\xf6\xe3\x47\x82\x15\x09\xf6\xe3";
+        assert_eq!(sources(repeated, &[71]), None);
     }
 }

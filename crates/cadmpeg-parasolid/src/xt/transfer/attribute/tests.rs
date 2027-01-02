@@ -151,6 +151,7 @@ fn facts(instances: Vec<AttributeInstance>, refused: &[u32]) -> AttributeFacts {
                 xmt: *xmt,
             })
             .collect(),
+        non_utf8_string_offsets: Vec::new(),
     }
 }
 
@@ -233,6 +234,7 @@ fn attach_to_cube(
             classes: vec![class],
             instances,
             unresolved: Vec::new(),
+            non_utf8_string_offsets: Vec::new(),
         },
     };
     let identity = ParasolidIdentityProfile::new("nx");
@@ -431,5 +433,16 @@ fn system_colour_applies_to_body_and_preserves_existing_color() {
     assert_eq!(
         ir.geometry.bodies[0].color,
         Color::new(0.25, 0.5, 0.75, 1.0)
+    );
+}
+
+#[test]
+fn a_wrong_system_alpha_keeps_red_green_and_blue() {
+    use cadmpeg_ir::topology::Color;
+
+    let fields = [AttributeFieldValue::Real(vec![0.25, 0.5, 0.75, 1.5])];
+    assert_eq!(
+        super::system_colour(&fields),
+        Color::new(0.25, 0.5, 0.75, 1.0).map(|color| (color, true))
     );
 }

@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Source locations for decoded and synthetic ASM entities.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::attributes::unknown_record_id;
 use super::dense::{
-    u32_to_usize, IdCache, ReachableBits, RecordKind, RecordTableView, R_EMITTED_ATTR,
-    R_EMITTED_ENTITY, R_EMITTED_PROC_CURVE, R_EMITTED_PROC_SURF, R_EMITTED_UNKNOWN, R_RANGED_EDGE,
+    u32_to_usize, IdCache, ReachableBits, RecordKind, RecordTableView, R_COMPUTED_EDGE_RANGE,
+    R_CURVE_FORWARD_USE, R_CURVE_REVERSED_USE, R_EMITTED_ATTR, R_EMITTED_ENTITY,
+    R_EMITTED_PROC_CURVE, R_EMITTED_PROC_SURF, R_EMITTED_UNKNOWN, R_PCURVE,
 };
 use super::{AsmBrep, Carriers};
-use crate::ids::{brep_id, IdFormat};
+use crate::ids::{brep_id, brep_key, IdFormat};
 use crate::sab::Record;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::annotations::{AnnotationBuilder, StreamHandle};
 use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
-use cadmpeg_ir::ids::{AttributeId, Identity, ProceduralCurveId, ProceduralSurfaceId};
-use cadmpeg_ir::StreamName;
+use cadmpeg_ir::ids::{
+    AttributeId, CurveId, Identity, PcurveId, ProceduralCurveId, ProceduralSurfaceId,
+};
+use cadmpeg_ir::{Exactness, StreamName};
 
 use crate::fast_hash::{FastMap, FastSet};
 use cadmpeg_core::parallelism::Schedule;
@@ -54,6 +59,35 @@ impl AnnotationTag {
 pub struct AnnotationRecord {
     /// Globally unique IR entity id.
     pub id: Identity,
+    /// Where the source stores the record. `None` is a record that the decoder
+    /// builds itself, which `docs/cadir-v11.md` §3.2 marks derived as a whole.
+    pub source: Option<AnnotationSource>,
+}
+
+impl AnnotationRecord {
+    /// Marks in `annotations` what the decoder computed of this record.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a derived field.
+    pub fn mark(&self, annotations: &mut AnnotationBuilder) -> Result<(), CodecError> {
+        match &self.source {
+            Some(source) => {
+                for field in &source.derived_fields {
+                    annotations.derived(&self.id, field)?;
+                }
+            }
+            None => {
+                annotations.exactness(&self.id, Exactness::Derived);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The source record that states an entity.
+#[derive(Debug)]
+pub struct AnnotationSource {
     /// BREP ZIP entry containing the source SAB record.
     pub stream: String,
     /// Byte offset in the decompressed ASM stream.
@@ -109,7 +143,11 @@ fn merge_lcp_runs<'a>(
         &l_first.id.as_str().as_bytes()[..lcp],
         r_last.id.as_str().as_bytes(),
     );
-    let mut out = Vec::with_capacity(left.len() + right.len());
+    let mut out = if let Some(cap) = left.len().checked_add(right.len()) {
+        Vec::with_capacity(cap)
+    } else {
+        Vec::new()
+    };
     let (mut li, mut ri) = (0_usize, 0_usize);
     while li < left.len() && ri < right.len() {
         let l = left[li];
@@ -119,10 +157,16 @@ fn merge_lcp_runs<'a>(
             .then_with(|| l.1.cmp(&r.1));
         if cmp.is_le() {
             out.push(l);
-            li += 1;
+            let Some(next) = li.checked_add(1) else {
+                break;
+            };
+            li = next;
         } else {
             out.push(r);
-            ri += 1;
+            let Some(next) = ri.checked_add(1) else {
+                break;
+            };
+            ri = next;
         }
     }
     out.extend_from_slice(&left[li..]);
@@ -141,7 +185,14 @@ fn sort_records_lcp<'a>(entries: &mut Vec<(&'a AnnotationRecord, usize)>, worker
         return;
     }
     let chunk_count = workers.min(entries.len() / 2_048).max(1);
-    let chunk_len = entries.len().div_ceil(chunk_count);
+    let Some(chunk_len) = entries
+        .len()
+        .checked_sub(1)
+        .and_then(|last| last.checked_div(chunk_count))
+        .and_then(|q| q.checked_add(1))
+    else {
+        return;
+    };
     let schedule = Schedule::at_once(workers);
     let chunks: Vec<&mut [(&'a AnnotationRecord, usize)]> = entries.chunks_mut(chunk_len).collect();
     let mut runs = schedule.map_owned(chunks, |chunk: &mut [(&'a AnnotationRecord, usize)]| {
@@ -212,17 +263,17 @@ fn annotate_direct<'a>(
 ) -> Result<(), CodecError> {
     let mut last: Option<(&str, StreamHandle)> = None;
     for record in records {
-        let stream = match &last {
-            Some((name, handle)) if *name == record.stream => handle,
-            _ => {
-                let handle = StreamHandle::new(stream_name(&record.stream));
-                &last.insert((&record.stream, handle)).1
-            }
-        };
-        annotations.note(&record.id, stream, record.offset, Some(record.tag.as_str()));
-        for field in &record.derived_fields {
-            annotations.derived(&record.id, field)?;
+        if let Some(source) = &record.source {
+            let stream = match &last {
+                Some((name, handle)) if *name == source.stream => handle,
+                _ => {
+                    let handle = StreamHandle::new(stream_name(&source.stream));
+                    &last.insert((&source.stream, handle)).1
+                }
+            };
+            annotations.note(&record.id, stream, source.offset, Some(source.tag.as_str()));
         }
+        record.mark(annotations)?;
     }
     Ok(())
 }
@@ -238,25 +289,28 @@ fn annotate_sorted_with_workers<'a>(
     let mut idx = 0_usize;
     while idx < entries.len() {
         let id = entries[idx].0.id.as_str();
-        let mut end = idx + 1;
+        let mut end = idx
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("annotation index overflow"))?;
         while end < entries.len() && entries[end].0.id.as_str() == id {
-            end += 1;
+            end = end
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("annotation index overflow"))?;
         }
-        // Last occurrence wins for provenance note; derived fields union across all occurrences.
-        let last_record = entries[end - 1].0;
-        let stream = streams
-            .entry(last_record.stream.as_str())
-            .or_insert_with(|| StreamHandle::new(stream_name(&last_record.stream)));
-        annotations.note(
-            &last_record.id,
-            stream,
-            last_record.offset,
-            Some(last_record.tag.as_str()),
-        );
-        for &(record, _) in &entries[idx..end] {
-            for field in &record.derived_fields {
-                annotations.derived(&record.id, field)?;
-            }
+        let occurrences = &entries[idx..end];
+        // Last stored occurrence wins for provenance note; marks union across all occurrences.
+        let stored = occurrences
+            .iter()
+            .rev()
+            .find_map(|(record, _)| Some((&record.id, record.source.as_ref()?)));
+        if let Some((id, source)) = stored {
+            let stream = streams
+                .entry(source.stream.as_str())
+                .or_insert_with(|| StreamHandle::new(stream_name(&source.stream)));
+            annotations.note(id, stream, source.offset, Some(source.tag.as_str()));
+        }
+        for (record, _) in occurrences {
+            record.mark(annotations)?;
         }
         idx = end;
     }
@@ -268,6 +322,8 @@ pub(super) struct AnnotationDenseInputs<'a> {
     pub(super) reach: &'a ReachableBits,
     pub(super) carriers: &'a Carriers,
     pub(super) carrier_out_idx: &'a [u32],
+    pub(super) extended_pcurves: &'a FastSet<PcurveId>,
+    pub(super) point_edges: &'a FastSet<i64>,
     pub(super) stream: &'a str,
     pub(super) format: IdFormat,
 }
@@ -344,10 +400,12 @@ impl Rows<'_, '_> {
         )?;
         Ok(AnnotationRecord {
             id,
-            stream: self.stream.to_owned(),
-            offset: cadmpeg_core::decode::u64_from_index(record.offset),
-            tag,
-            derived_fields,
+            source: Some(AnnotationSource {
+                stream: self.stream.to_owned(),
+                offset: cadmpeg_core::decode::u64_from_index(record.offset),
+                tag,
+                derived_fields,
+            }),
         })
     }
 
@@ -378,6 +436,8 @@ pub(super) fn emit_annotation_records_dense<const DERIVED_ONLY: bool>(
         reach,
         carriers,
         carrier_out_idx,
+        extended_pcurves,
+        point_edges,
         stream,
         format,
     } = *inputs;
@@ -396,17 +456,38 @@ pub(super) fn emit_annotation_records_dense<const DERIVED_ONLY: bool>(
         if DERIVED_ONLY || (bits & R_EMITTED_ENTITY) != 0 {
             let mut derived_fields =
                 derived_carrier_fields(kind, out, carrier_out_idx[canon]).to_vec();
-            if kind.is_edge()
-                && (bits & R_RANGED_EDGE) != 0
-                && record
-                    .ref_at(8)
-                    .and_then(|curve| view.pos_of(curve))
-                    .is_some_and(|curve| view.kinds[curve] == RecordKind::Ellipse)
-            {
+            if (bits & R_COMPUTED_EDGE_RANGE) != 0 {
                 derived_fields.push("carrier.param_range");
             }
+            let index = view.indices[pos];
+            if (bits & R_EMITTED_ENTITY) != 0 {
+                if carriers.computed_shapes.contains(&index) {
+                    derived_fields.push("geometry");
+                    let both = R_CURVE_FORWARD_USE | R_CURVE_REVERSED_USE;
+                    if (bits & both) == both {
+                        let id = brep_id!(format, CurveId, "entity", brep_key!(index, ":reversed"));
+                        out.annotation_records.push(AnnotationRecord {
+                            id: id.into(),
+                            source: None,
+                        });
+                    }
+                }
+                if kind.is_edge() && point_edges.contains(&index) {
+                    let id = brep_id!(format, CurveId, "point-edge-curve", index);
+                    out.annotation_records.push(AnnotationRecord {
+                        id: id.into(),
+                        source: None,
+                    });
+                }
+                if (bits & R_PCURVE) != 0
+                    && !extended_pcurves.is_empty()
+                    && extended_pcurves.contains(&PcurveId::from(id_cache.for_pos(canon, index)))
+                {
+                    derived_fields.push("geometry");
+                }
+            }
             if !DERIVED_ONLY || !derived_fields.is_empty() {
-                let id = id_cache.for_pos(canon, view.indices[pos]);
+                let id = id_cache.for_pos(canon, index);
                 out.annotation_records
                     .push(rows.source_row(record, id, derived_fields)?);
             }

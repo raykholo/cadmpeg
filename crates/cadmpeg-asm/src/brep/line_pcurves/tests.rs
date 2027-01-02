@@ -4,7 +4,8 @@
 use super::restate_line_pcurves;
 use crate::brep::carriers::StreamCarriers;
 use crate::brep::{
-    decode_with_carriers, decode_with_purpose, id, inspect_with_header, AsmBrep, DecodePurpose,
+    decode_with_carriers, decode_with_purpose, id, inspect, AsmBrep, DecodeOptions, DecodePurpose,
+    SubtypeSource,
 };
 use crate::ids::IdFormat;
 use crate::nurbs::toks::SubtypeTable;
@@ -241,6 +242,23 @@ fn a_line_pcurve_reaches_the_vertices_past_its_knots() {
 }
 
 #[test]
+fn only_a_line_pcurve_that_runs_past_its_knots_has_a_derived_geometry() {
+    let derived = |stated, vertices| {
+        let brep = decoded_line_uses([0.0, 1.0], false, &[tolerant(stated, vertices)]);
+        let pcurve = id(FORMAT, LINE_PCURVE);
+        brep.annotation_records
+            .iter()
+            .find(|record| record.id.as_str() == pcurve.as_str())
+            .and_then(|record| record.source.as_ref())
+            .expect("the pcurve record has a provenance")
+            .derived_fields
+            .clone()
+    };
+    assert_eq!(derived([2.0, 3.0], [2.0, 3.0]), ["geometry"]);
+    assert_eq!(derived([0.0, 1.0], [0.0, 1.0]), [""; 0]);
+}
+
+#[test]
 fn a_line_pcurve_stays_when_its_held_interval_meets_the_vertices() {
     let fixture = LineUseFixture {
         stated: Some([2.0, 3.0]),
@@ -409,7 +427,17 @@ fn an_inspection_decode_restates_the_line_pcurve() {
     .expect("fixture is within the service input limit");
     let brep = ctx
         .scratch(bytes.len(), |scratch| {
-            inspect_with_header(scratch, &records, None, "stream", FORMAT)
+            inspect(
+                scratch,
+                &records,
+                DecodeOptions {
+                    header: None,
+                    source_bytes: None,
+                    subtypes: SubtypeSource::Auto,
+                    stream: "stream",
+                    format: FORMAT,
+                },
+            )
         })
         .expect("the inspection decodes")
         .expect("the inspection is within its limits");

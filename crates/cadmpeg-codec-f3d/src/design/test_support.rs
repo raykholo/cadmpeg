@@ -167,6 +167,68 @@ pub(crate) fn parameter_record(
     out
 }
 
+/// A millimetre dimension parameter of record 20 that record 21 owns, in the
+/// stream `f3d:A`.
+pub(crate) fn millimetre_parameter(
+    source_ordinal: u32,
+    source_kind: &str,
+    expression: &str,
+    name: &str,
+    evaluated_value: f64,
+) -> cadmpeg_f3d_native::records::parameters::DesignParameter {
+    dimension_parameter(
+        (source_ordinal, source_kind),
+        expression,
+        name,
+        (evaluated_value, "mm"),
+    )
+}
+
+/// [`millimetre_parameter`] with a stated unit.
+pub(crate) fn dimension_parameter(
+    (source_ordinal, source_kind): (u32, &str),
+    expression: &str,
+    name: &str,
+    (evaluated_value, unit): (f64, &str),
+) -> cadmpeg_f3d_native::records::parameters::DesignParameter {
+    use cadmpeg_f3d_native::records::identity::{Located, RecordedValue};
+    use cadmpeg_f3d_native::records::parameters::{
+        DesignParameter, DesignParameterDiscriminator, DesignParameterDraft, DesignParameterSource,
+    };
+
+    DesignParameter::try_from(DesignParameterDraft {
+        id: "f3d:A:design-parameter#20".into(),
+        byte_offset: 0,
+        class_tag: cadmpeg_f3d_native::records::references::DesignClassTag::try_from(
+            "305".to_owned(),
+        )
+        .unwrap(),
+        record_index: 20,
+        source_ordinal,
+        source: DesignParameterSource::new(
+            source_kind.into(),
+            Some(21),
+            Some(Located {
+                value: DesignParameterDiscriminator::Code0,
+                offset: 22,
+            }),
+        )
+        .unwrap(),
+        expression: expression.into(),
+        expression_offset: 40,
+        source_kind_offset: 60,
+        unit: Some(RecordedValue {
+            value: unit.into(),
+            offset: 70,
+        }),
+        name: name.into(),
+        name_offset: 80,
+        evaluated_value,
+        evaluated_value_offset: 90,
+    })
+    .unwrap()
+}
+
 pub(crate) fn parameter_owner_frame() -> Vec<u8> {
     let mut frame = counted_reference_record(104, *b"292", 44, 1, 12);
     frame[35..39].copy_from_slice(&2u32.to_le_bytes());
@@ -321,6 +383,16 @@ pub(crate) fn timeline_of(
     )
 }
 
+/// The order records of a design without a Design body map.
+pub(crate) fn order_of(
+    timelines: &[cadmpeg_f3d_native::records::entity_header::DesignFeatureTimeline],
+) -> cadmpeg_f3d_native::records::feature::derived_base::OrderRecords<'_> {
+    cadmpeg_f3d_native::records::feature::derived_base::OrderRecords {
+        timelines,
+        bodies: &[],
+    }
+}
+
 pub(crate) fn synthetic_feature_timelines(
     scopes: &[cadmpeg_f3d_native::records::feature::scope::DesignParameterScope],
 ) -> Vec<cadmpeg_f3d_native::records::entity_header::DesignFeatureTimeline> {
@@ -422,6 +494,16 @@ pub(crate) struct AnnotationFrameSpec<'a> {
 pub(crate) fn annotation_frame(
     spec: &AnnotationFrameSpec<'_>,
 ) -> cadmpeg_f3d_native::records::dimensions::DesignDimensionAnnotationFrame {
+    annotation_frame_of(spec, &[spec.member], vec![7, 8])
+}
+
+/// The frame of [`annotation_frame`] with `annotation_bytes`, that measures
+/// `members`, given in ascending order, in place of the member of `spec`.
+pub(crate) fn annotation_frame_of(
+    spec: &AnnotationFrameSpec<'_>,
+    members: &[u32],
+    annotation_bytes: Vec<u8>,
+) -> cadmpeg_f3d_native::records::dimensions::DesignDimensionAnnotationFrame {
     use cadmpeg_f3d_native::records::dimensions::{
         DesignDimensionAnnotationFrame, DesignDimensionAnnotationFrameDraft,
         DesignDimensionAnnotationOperand,
@@ -431,9 +513,11 @@ pub(crate) fn annotation_frame(
     let reference: u64 = if spec.typed { 51 } else { 11 };
     let base = 100;
     let operand = |ordinal: u64| base + 24 + ordinal * (reference + 4);
-    let annotation_byte_offset =
-        operand(2) + u64_from_index(crate::layout::dimension_annotation_absent_metadata::LEN);
-    let governing_owner_reference_offset = annotation_byte_offset + 2 + 1;
+    let annotation_byte_offset = operand(u64_from_index(members.len()) + 1)
+        + u64_from_index(crate::layout::dimension_annotation_absent_metadata::LEN);
+    let annotation_length = u64_from_index(annotation_bytes.len());
+    let governing_owner_reference_offset = annotation_byte_offset + annotation_length + 1;
+    let frame_length = 398 + annotation_length;
     let draft = DesignDimensionAnnotationFrameDraft {
         id: format!("{}:design-dimension-annotation-frame#{base}", spec.stream),
         companion_record_index: Some(spec.container),
@@ -441,9 +525,9 @@ pub(crate) fn annotation_frame(
         byte_offset: base,
         class_tag: "263".to_owned().try_into().unwrap(),
         record_index: 3,
-        frame_length: 400,
-        operands: [None, NonZeroU32::new(spec.member)]
-            .into_iter()
+        frame_length,
+        operands: std::iter::once(None)
+            .chain(members.iter().map(|member| NonZeroU32::new(*member)))
             .zip(0..)
             .map(
                 |(geometry_record_index, ordinal)| DesignDimensionAnnotationOperand {
@@ -456,18 +540,24 @@ pub(crate) fn annotation_frame(
             .collect(),
         entity_genesis: None,
         metadata_absent: true,
-        annotation_bytes: vec![7, 8],
+        annotation_bytes,
         annotation_byte_offset,
         governing_owner_record_index: spec.governing_owner,
         governing_owner_reference_offset,
-        return_members: vec![cadmpeg_f3d_native::records::identity::Located {
-            value: NonZeroU32::new(spec.member).unwrap(),
-            offset: governing_owner_reference_offset + reference + 4,
-        }],
+        return_members: members
+            .iter()
+            .zip(0..)
+            .map(
+                |(member, ordinal)| cadmpeg_f3d_native::records::identity::Located {
+                    value: NonZeroU32::new(*member).unwrap(),
+                    offset: governing_owner_reference_offset + reference + 4 + ordinal * reference,
+                },
+            )
+            .collect(),
         paired_class_tag: "259".to_owned().try_into().unwrap(),
-        paired_byte_offset: base + 400,
+        paired_byte_offset: base + frame_length,
         owner_reference: spec.sketch,
-        owner_reference_offset: base + 420,
+        owner_reference_offset: base + frame_length + 20,
     };
     if spec.typed {
         DesignDimensionAnnotationFrame::try_new_typed(draft, 0).unwrap()
@@ -516,7 +606,7 @@ pub(crate) fn typed_annotation_of(
     cadmpeg_f3d_native::records::dimensions::DesignDimensionAnnotationFrame::try_new_typed(
         cadmpeg_f3d_native::records::dimensions::DesignDimensionAnnotationFrameDraft {
             id: format!("{stream}:design-dimension-annotation-frame#50"),
-            companion_record_index: None,
+            companion_record_index: Some(22),
             governing_companion_record_index: 22,
             byte_offset: 0,
             class_tag: cadmpeg_f3d_native::records::references::DesignClassTag::try_from(
@@ -587,7 +677,7 @@ pub(crate) fn selection_envelope_head(
     bytes.push(1);
     bytes.extend_from_slice(&u64::from(target).to_le_bytes());
     if let Some(type_id) = type_id {
-        crate::test_support::lp_ascii(&mut bytes, type_id);
+        cadmpeg_test_support::bytes::push_lp(&mut bytes, type_id);
     }
     bytes.extend_from_slice(&[0; 2]);
     bytes.extend_from_slice(&presence.to_le_bytes());

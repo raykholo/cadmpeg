@@ -11,7 +11,7 @@ use cadmpeg_ir::eval::{nurbs_curve_point_at_with_basis, EvaluationFailure};
 use cadmpeg_ir::geometry::nurbs::NurbsCurve;
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::scalar::Magnification;
-use cadmpeg_parasolid::geometry::nurbs::{b_curve_of, BCurve};
+use cadmpeg_parasolid::geometry::nurbs::{b_curve_of, read_curve_fields, BCurve};
 use cadmpeg_parasolid::records::node_type::{BODY, B_CURVE};
 use cadmpeg_parasolid::records::primary::Node;
 use cadmpeg_parasolid::records::PrimaryRecords;
@@ -39,19 +39,34 @@ impl ConstructionCurve {
             .map_err(|_| CodecError::malformed("SLDPRT construction curve degree overflows"))?;
         let knots = curve.knots().as_slice();
         let spans = (degree..curve.pole_rows().count())
-            .filter(|&span| knots[span] < knots[span + 1])
+            .filter(|&span| {
+                knots
+                    .get(span)
+                    .zip(span.checked_add(1).and_then(|next| knots.get(next)))
+                    .is_some_and(|(&a, &b)| a < b)
+            })
             .collect::<Vec<_>>();
         let Some(&last) = spans.last() else {
             return Ok(curve.pole_rows().raw_points());
         };
+        let basis_len = degree
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("SLDPRT construction curve degree overflows"))?;
         let mut basis =
-            ctx.alloc_filled(degree + 1, 0.0, "sample SLDPRT construction curve basis")?;
+            ctx.alloc_filled(basis_len, 0.0, "sample SLDPRT construction curve basis")?;
         let mut points = Vec::new();
         for span in spans {
-            let steps = per_span + u32::from(span == last);
+            let next_span = span.checked_add(1).ok_or_else(|| {
+                CodecError::malformed("SLDPRT construction curve span index overflows")
+            })?;
+            let steps = per_span
+                .checked_add(u32::from(span == last))
+                .ok_or_else(|| {
+                    CodecError::malformed("SLDPRT construction curve step count overflows")
+                })?;
             for step in 0..steps {
                 let fraction = f64::from(step) / f64::from(per_span);
-                let t = knots[span] + (knots[span + 1] - knots[span]) * fraction;
+                let t = knots[span] + (knots[next_span] - knots[span]) * fraction;
                 match nurbs_curve_point_at_with_basis(ctx, &curve, t, &mut basis) {
                     Ok(point) => points.push(point.get()),
                     Err(EvaluationFailure::ResourceLimit(limit)) => return Err(limit.into()),
@@ -94,14 +109,13 @@ fn boundary_curve<'a>(nodes: &BTreeMap<u32, Node<'a>>) -> Option<Node<'a>> {
 
 fn control_vertices(nodes: &BTreeMap<u32, Node<'_>>, curve: Node<'_>) -> Option<Vec<Point3>> {
     let data = nodes.get(&curve.pointer("nurbs")?)?;
-    let count = usize::try_from(data.integer("n_vertices")?).ok()?;
-    let values = nodes
-        .get(&data.pointer("bspline_vertices")?)?
-        .reals("vertices")?;
-    if data.logical("rational")?
-        || data.short("vertex_dim")? != 3
+    let desc = read_curve_fields(*data)?;
+    let count = desc.vertex_count;
+    let values = nodes.get(&desc.vertices)?.reals("vertices")?;
+    if desc.rational
+        || desc.vertex_dim != 3
         || count.checked_mul(3)? != values.len()
-        || usize::from(data.short("degree")?) >= count
+        || usize::from(desc.degree) >= count
     {
         return None;
     }

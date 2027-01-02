@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The exact NURBS of a decoded curve, and the join of the segments of a
 //! compound curve into one NURBS.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use crate::decoded_curve::DecodedCurve;
 use crate::geometry_error::error;
@@ -9,7 +10,7 @@ use crate::loss::Diagnostics;
 use cadmpeg_core::decode::index_from_u32;
 use cadmpeg_ir::geometry::nurbs::arc::RationalArc;
 use cadmpeg_ir::geometry::nurbs::homogeneous::HomogeneousSpline;
-use cadmpeg_ir::geometry::nurbs::NurbsCurve;
+use cadmpeg_ir::geometry::nurbs::{nurbs_curve_parameter_domain, NurbsCurve};
 use cadmpeg_ir::geometry::CurveGeometry;
 use cadmpeg_ir::geometry::SolvedCurveGeometry;
 use cadmpeg_ir::math::Point3;
@@ -20,9 +21,11 @@ use cadmpeg_ir::scalar::PositiveLength;
 use std::f64::consts::TAU;
 
 pub(crate) fn exact_nurbs(curve: &DecodedCurve, offset: usize) -> Result<NurbsJoin, GeometryError> {
-    let curve = match curve {
+    let (curve, computed) = match curve {
         DecodedCurve::Leaf { geometry, .. } => match geometry {
-            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)) => nurbs.clone(),
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)) => {
+                (nurbs.clone(), curve.is_computed())
+            }
             CurveGeometry::Solved(SolvedCurveGeometry::Circle(circle_curve)) => {
                 let center = circle_curve.center();
                 let axis = circle_curve.frame().axis().as_raw();
@@ -36,7 +39,7 @@ pub(crate) fn exact_nurbs(curve: &DecodedCurve, offset: usize) -> Result<NurbsJo
                     yaxis,
                     radius,
                 };
-                arc_nurbs(&circle, full_turn(offset)?, offset)?
+                (arc_nurbs(&circle, full_turn(offset)?, offset)?, true)
             }
             _ => return Err(error(offset, "curve has no exact NURBS representation")),
         },
@@ -47,25 +50,37 @@ pub(crate) fn exact_nurbs(curve: &DecodedCurve, offset: usize) -> Result<NurbsJo
         } => {
             let mut segments = Vec::new();
             let mut warnings = Diagnostics::new();
+            let mut computed = false;
             for (index, (start, child)) in children.iter().enumerate() {
-                let end = children
-                    .get(index + 1)
+                let end = index
+                    .checked_add(1)
+                    .and_then(|next| children.get(next))
                     .map_or(*end_parameter, |(next, _)| *next);
-                let target = [*start, end];
-                if target[0] >= target[1] {
-                    return Err(error(offset, "polycurve segment domain is invalid"));
-                }
+                let target = crate::wire::increasing_interval(
+                    cadmpeg_ir::scalar::FiniteVector::from([*start, end]),
+                    offset,
+                    "polycurve segment domain is invalid",
+                )?;
                 let mut piece = exact_nurbs(child, offset)?;
                 warnings.append(&mut piece.warnings);
-                segments.push(remap_nurbs_domain(piece.curve, target, offset)?);
+                let domain = nurbs_curve_parameter_domain(&piece.curve)
+                    .map(cadmpeg_ir::scalar::IncreasingParameterInterval::endpoints);
+                computed |= piece.computed || domain != Some(target.get());
+                segments.push(remap_nurbs_domain(
+                    piece.curve,
+                    target.finite_components(),
+                    offset,
+                )?);
             }
             let mut joined = join_nurbs_segments(&segments, offset)?;
+            joined.computed |= computed;
             joined.warnings.prepend(warnings);
             return Ok(joined);
         }
     };
     Ok(NurbsJoin {
         curve,
+        computed,
         warnings: Diagnostics::new(),
     })
 }
@@ -91,10 +106,9 @@ pub(crate) fn remap_nurbs_domain(
 ) -> Result<NurbsCurve, GeometryError> {
     let degree =
         usize::try_from(curve.degree()).map_err(|_| error(offset, "curve degree is too large"))?;
-    let end_index = curve
-        .knots()
-        .len()
-        .checked_sub(degree + 1)
+    let end_index = degree
+        .checked_add(1)
+        .and_then(|offset_len| curve.knots().len().checked_sub(offset_len))
         .ok_or_else(|| error(offset, "curve knot vector is invalid"))?;
     let source = [
         *curve
@@ -103,13 +117,19 @@ pub(crate) fn remap_nurbs_domain(
             .ok_or_else(|| error(offset, "curve knot vector is invalid"))?,
         curve.knots()[end_index],
     ];
-    if source[0] >= source[1] {
-        return Err(error(offset, "curve domain is invalid"));
-    }
-    if target[0] >= target[1] {
-        return Err(error(offset, "curve target domain is invalid"));
-    }
-    let target = target.map(FiniteReal::get);
+    let source = crate::wire::increasing_interval(
+        cadmpeg_ir::scalar::FiniteVector::new(source)
+            .ok_or_else(|| error(offset, "curve domain is invalid"))?,
+        offset,
+        "curve domain is invalid",
+    )?
+    .get();
+    let target = crate::wire::increasing_interval(
+        cadmpeg_ir::scalar::FiniteVector::from(target),
+        offset,
+        "curve target domain is invalid",
+    )?
+    .get();
     let mut remapped = Vec::new();
     for knot in curve.knots().iter().copied() {
         let fraction = cadmpeg_ir::scalar::parameter_fraction(knot, source[0], source[1])
@@ -172,7 +192,11 @@ pub(crate) fn join_nurbs_segments(
         .without_equal_weights()
         .into_curve()
         .map_err(|error| GeometryError::malformed(offset, error.to_string()))?;
-    Ok(NurbsJoin { curve, warnings })
+    Ok(NurbsJoin {
+        curve,
+        computed: segments.len() > 1,
+        warnings,
+    })
 }
 
 pub(crate) fn meet_halfway(previous: &mut HomogeneousSpline, next: &mut HomogeneousSpline) -> f64 {
@@ -251,6 +275,9 @@ pub(crate) const MAX_JOIN_DEGREE: usize = 64;
 #[derive(Debug)]
 pub(crate) struct NurbsJoin {
     pub(crate) curve: NurbsCurve,
+    /// Whether the decoder computed the spline. A spline that the file stores
+    /// whole is not.
+    pub(crate) computed: bool,
     pub(crate) warnings: Diagnostics,
 }
 

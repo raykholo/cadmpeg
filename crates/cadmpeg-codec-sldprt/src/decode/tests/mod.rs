@@ -27,12 +27,15 @@ mod loop_chain;
 mod lost_faces;
 mod merges;
 mod metadata_fallback;
+mod missing_bodies;
+mod no_body;
 mod nurbs_surfaces;
 mod offset_support;
 mod partition_merge;
 mod pcurves;
 mod ring_admission;
 mod round_trip;
+mod saved_solids;
 mod surface_curves;
 mod unnamed_colour_owner;
 mod unstated_partitions;
@@ -363,6 +366,7 @@ fn parallel_container_and_display_match_serial() {
             annotations: &mut ann_s,
             unknowns: &mut unk_s,
             eligible_features: &eligible,
+            configurations: &[],
         },
         Schedule {
             serial_span: Duration::ZERO,
@@ -383,6 +387,7 @@ fn parallel_container_and_display_match_serial() {
             annotations: &mut ann_p,
             unknowns: &mut unk_p,
             eligible_features: &eligible,
+            configurations: &[],
         },
         Schedule {
             serial_span: Duration::ZERO,
@@ -417,6 +422,7 @@ fn parallel_container_and_display_match_serial() {
                 annotations: &mut ann,
                 unknowns: &mut unk,
                 eligible_features: &eligible,
+                configurations: &[],
             },
             Schedule {
                 serial_span: Duration::ZERO,
@@ -434,8 +440,6 @@ fn parallel_container_and_display_match_serial() {
 
 #[test]
 fn overlapped_prefix_matches_serial_on_normal_and_refusal_budgets() {
-    use std::collections::BTreeSet;
-
     use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 
     let mut source = crate::test_support::tessellation::sldprt_with_body_and_display_list(
@@ -464,8 +468,9 @@ fn overlapped_prefix_matches_serial_on_normal_and_refusal_budgets() {
             &ctx,
             cadmpeg_ir::codec::Codec::native_token(&crate::SldprtCodec),
             super::ScannedPart::Owned(&mut scan),
-            &BTreeSet::new(),
+            &crate::assembly::ComponentSites::default(),
             true,
+            false,
             workers,
         )
         .map_err(|e| e.to_string())?;

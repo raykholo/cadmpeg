@@ -4,6 +4,9 @@
 //!
 //! `siemens_nx.md` §7.1 "**Edge names.**" and "**Picked edges.**" state them.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use super::pattern_members::literal;
 use std::collections::BTreeMap;
 
 use super::feature_constructions::read_nullable_payload_ref;
@@ -82,19 +85,12 @@ pub(crate) fn picked_edges(
         .collect()
 }
 
-fn literal(bytes: &[u8], at: &mut usize, expected: &[u8]) -> Option<()> {
-    bytes.get(*at..)?.starts_with(expected).then_some(())?;
-    *at += expected.len();
-    Some(())
-}
-
 fn flag(bytes: &[u8], at: &mut usize) -> Option<()> {
     literal(bytes, at, &[0x00]).or_else(|| literal(bytes, at, &[0x01]))
 }
 
 fn tolerance(bytes: &[u8], at: &mut usize) -> Option<()> {
-    ShiftedBinary64::read(bytes.get(*at..*at + 8)?)?;
-    *at += 8;
+    ShiftedBinary64::read(cadmpeg_core::bytes::take_at(bytes, at, 8_usize)?)?;
     Some(())
 }
 
@@ -106,10 +102,8 @@ fn record(bytes: &[u8], at: &mut usize, holder: usize) -> Option<usize> {
 }
 
 /// The one value that `read` gives for the start offsets of `bytes`.
-fn only<T>(bytes: &[u8], read: impl Fn(usize) -> Option<T>) -> Option<T> {
-    let mut values = (0..bytes.len()).filter_map(read);
-    let value = values.next()?;
-    values.next().is_none().then_some(value)
+pub(super) fn only<T>(bytes: &[u8], read: impl Fn(usize) -> Option<T>) -> Option<T> {
+    super::unique_candidate((0..bytes.len()).filter_map(read))
 }
 
 /// The name records that a `BLEND` payload in the object `holder` lists.
@@ -151,7 +145,7 @@ fn chamfer_records(payload: &[u8], holder: usize) -> Option<Vec<usize>> {
         read_om_scalar(payload, at)?;
     }
     for _ in 0..3 {
-        *at += PayloadIndexToken::read(payload.get(*at..)?)?.raw().len();
+        *at = at.checked_add(PayloadIndexToken::read(payload.get(*at..)?)?.raw().len())?;
     }
     literal(payload, at, &[0xff, 0x01])?;
     let len = read_list_len(payload, at)?;
@@ -166,9 +160,9 @@ fn chamfer_records(payload: &[u8], holder: usize) -> Option<Vec<usize>> {
 
 /// The name records of the chains of a `CHAMFER` payload, from its collector.
 fn chamfer_chains(payload: &[u8], at: &mut usize, holder: usize) -> Option<Vec<usize>> {
-    *at += PayloadIndexToken::read(payload.get(*at..)?)?.raw().len();
+    *at = at.checked_add(PayloadIndexToken::read(payload.get(*at..)?)?.raw().len())?;
     literal(payload, at, &[0x01, 0x02])?;
-    *at += 1;
+    *at = at.checked_add(1_usize)?;
     for _ in 0..3 {
         read_nullable_payload_ref(payload, at)?;
     }
@@ -198,7 +192,7 @@ fn edge_name(object: &[u8], index: usize, places: &BTreeMap<usize, usize>) -> Op
     only(object, |start| {
         let number = *object.get(start)?;
         (1..=NUMBER_MAX).contains(&number).then_some(())?;
-        let at = &mut (start + 1);
+        let at = &mut start.checked_add(1_usize)?;
         let first = *places.get(&record(object, at, index)?)?;
         let second = *places.get(&record(object, at, index)?)?;
         let faces = [

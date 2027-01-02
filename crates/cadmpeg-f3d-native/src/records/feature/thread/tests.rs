@@ -110,3 +110,59 @@ fn an_extended_thread_names_no_face_group_without_its_two_owners() {
         Vec::<u32>::new()
     );
 }
+
+#[test]
+fn the_owner_position_of_a_typed_owners_thread_survives_the_wire() {
+    use crate::records::feature::thread::DesignThreadForm;
+
+    for (name, form) in [
+        (
+            "standard_owners_leading",
+            DesignThreadForm::StandardOwnersLeading,
+        ),
+        (
+            "standard_owners_trailing",
+            DesignThreadForm::StandardOwnersTrailing,
+        ),
+    ] {
+        let mut wire = thread_wire();
+        wire["form"] = cadmpeg_core::json!(name);
+        let construction: DesignThreadConstruction = json::from_value(wire.clone()).unwrap();
+        assert_eq!(construction.form, form);
+        assert_eq!(json::to_value(construction).unwrap(), wire);
+    }
+}
+
+#[test]
+fn the_groups_of_a_counted_thread_lead_the_first_reference_pairs() {
+    use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+    use crate::records::feature::thread::DesignThreadForm;
+    use crate::records::identity::ReferenceRun;
+
+    let mut scope = DesignParameterScope::try_empty(
+        "f3d:Design1/BulkStream.dat:design-parameter-scope#0",
+        DesignFeatureKind::Thread,
+        40,
+    )
+    .unwrap();
+    scope
+        .try_edit(|draft| {
+            draft.reference_count_offset += 200;
+            draft.reference_members = ReferenceRun::unlocated(vec![11, 12, 13, 14]);
+            draft.layout_fixture_frame();
+        })
+        .unwrap();
+    for form in [
+        DesignThreadForm::StandardLegacy,
+        DesignThreadForm::StandardCompact,
+    ] {
+        for groups in [&[11][..], &[11, 13]] {
+            assert!(form.face_groups_hold(groups, &scope, &[]));
+        }
+        for groups in [&[][..], &[13], &[11, 12], &[11, 13, 15]] {
+            assert!(!form.face_groups_hold(groups, &scope, &[]));
+        }
+    }
+    assert!(DesignThreadForm::Standard.face_groups_hold(&[11], &scope, &[]));
+    assert!(!DesignThreadForm::Standard.face_groups_hold(&[11, 13], &scope, &[]));
+}

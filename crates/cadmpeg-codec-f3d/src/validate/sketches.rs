@@ -142,37 +142,8 @@ pub(super) fn validate_sketch_relations(ctx: &Ctx<'_, '_>, findings: &mut Vec<Fi
 
 pub(super) fn validate_sketch_geometry_identities(ctx: &Ctx<'_, '_>, findings: &mut Vec<Finding>) {
     let native = ctx.native;
-    let mut sketch_point_identities = std::collections::HashMap::new();
     let mut sketch_geometry_records = HashSet::new();
     for point in &native.sketch_points {
-        let duplicate = if let (Some(persistent_id), Some(owner_reference)) =
-            (point.persistent_id(), point.owner_reference)
-        {
-            let incident = point.companion().incident_curves.len();
-            match sketch_point_identities.entry((
-                design_stream(&point.id),
-                owner_reference,
-                persistent_id,
-            )) {
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(incident);
-                    false
-                }
-                std::collections::hash_map::Entry::Occupied(first) => {
-                    (incident == 1) == (*first.get() == 1)
-                }
-            }
-        } else {
-            false
-        };
-        if duplicate {
-            push_constant_finding(
-                findings,
-                Check::NativeLinks,
-                "Fusion sketch point has an invalid persistent identity",
-                Some(point.id.clone()),
-            );
-        }
         if !sketch_geometry_records.insert((design_stream(&point.id), point.record_index)) {
             push_constant_finding(
                 findings,
@@ -245,9 +216,6 @@ pub(super) fn emit_sketch_relation_finding(
 
 pub(super) fn validate_sketch_relation_owners(ctx: &Ctx, findings: &mut Vec<Finding>) {
     let native = ctx.native;
-    let owners_by_index = &ctx.owners_by_index;
-    let companions_by_index = &ctx.companions_by_index;
-    let placements_by_scope = &ctx.placements_by_scope;
     let sketch_owner_ids = &ctx.sketch_owner_ids;
     let owned_sketch_records = native
         .sketch_points
@@ -401,16 +369,9 @@ pub(super) fn validate_sketch_relation_owners(ctx: &Ctx, findings: &mut Vec<Find
     }
     for pair in &native.design_dimension_locus_pairs {
         let native_stream = design_stream(&pair.id);
-        let owner = companions_by_index
-            .get(&(native_stream, pair.governing_companion_record_index))
-            .and_then(|companion| {
-                owners_by_index.get(&(native_stream, companion.owner_record_index()))
-            })
-            .and_then(|parameter_owner| {
-                placements_by_scope.get(&(native_stream, parameter_owner.scope_record_index()))
-            })
-            .and_then(|placement| u32::try_from(placement.entity_id.suffix()).ok());
-        let Some(owner) = owner else {
+        let Some(owner) =
+            governing_sketch_owner(ctx, native_stream, pair.governing_companion_record_index)
+        else {
             continue;
         };
         for member in [
@@ -457,16 +418,9 @@ pub(super) fn validate_sketch_relation_owners(ctx: &Ctx, findings: &mut Vec<Find
     }
     for pair in &native.design_dimension_null_locus_pairs {
         let native_stream = design_stream(&pair.id);
-        let owner = companions_by_index
-            .get(&(native_stream, pair.governing_companion_record_index))
-            .and_then(|companion| {
-                owners_by_index.get(&(native_stream, companion.owner_record_index()))
-            })
-            .and_then(|parameter_owner| {
-                placements_by_scope.get(&(native_stream, parameter_owner.scope_record_index()))
-            })
-            .and_then(|placement| u32::try_from(placement.entity_id.suffix()).ok());
-        let Some(owner) = owner else {
+        let Some(owner) =
+            governing_sketch_owner(ctx, native_stream, pair.governing_companion_record_index)
+        else {
             continue;
         };
         let member = pair.loci()[1].geometry_index();
@@ -505,6 +459,24 @@ pub(super) fn validate_sketch_relation_owners(ctx: &Ctx, findings: &mut Vec<Find
             );
         }
     }
+}
+
+fn governing_sketch_owner(
+    ctx: &Ctx<'_, '_>,
+    native_stream: &str,
+    governing_companion_record_index: u32,
+) -> Option<u32> {
+    ctx.companions_by_index
+        .get(&(native_stream, governing_companion_record_index))
+        .and_then(|companion| {
+            ctx.owners_by_index
+                .get(&(native_stream, companion.owner_record_index()))
+        })
+        .and_then(|parameter_owner| {
+            ctx.placements_by_scope
+                .get(&(native_stream, parameter_owner.scope_record_index()))
+        })
+        .and_then(|placement| u32::try_from(placement.entity_id.suffix()).ok())
 }
 
 pub(super) fn validate_profile_curve_selection(

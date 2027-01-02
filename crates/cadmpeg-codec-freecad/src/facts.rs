@@ -24,7 +24,7 @@ use cadmpeg_ir::scalar::{FinitePoint3, FiniteVector3};
 
 use crate::enumeration::Enumeration;
 use crate::native::{
-    id_key, model_id, native_id, parse_bool, stored_property, LinkTarget, PropertyBody,
+    id_key, model_id, native_id, property_bool_word, stored_property, LinkTarget, PropertyBody,
     PropertyRecord, ValueRecord,
 };
 use crate::property_type::link_form;
@@ -104,7 +104,7 @@ impl<'a, 'ctx> Facts<'a, 'ctx> {
     }
 
     pub(crate) fn peek_length(&self, name: &str) -> Option<PositiveLength> {
-        PositiveLength::new(self.peek(name, "Float")?.parse().ok()?)
+        PositiveLength::new(crate::native::parse_finite(self.peek(name, "Float")?)?)
     }
 
     pub(crate) fn consume<T>(&mut self, name: &'static str, value: Option<T>) -> Option<T> {
@@ -120,7 +120,10 @@ impl<'a, 'ctx> Facts<'a, 'ctx> {
 
     pub(crate) fn real(&mut self, name: &'static str) -> Option<FiniteReal> {
         let text = self.peek(name, "Float")?;
-        self.consume(name, text.parse().ok().and_then(FiniteReal::new))
+        self.consume(
+            name,
+            crate::native::parse_finite(text).and_then(FiniteReal::new),
+        )
     }
 
     pub(crate) fn flag(&mut self, name: &'static str) -> Option<bool> {
@@ -249,10 +252,17 @@ pub(crate) fn codec_name(name: &str) -> Option<CodecName> {
 }
 
 pub(crate) fn native_name(value: impl Into<String>) -> Option<NativeName> {
-    Some(NativeName {
+    Some(native_name_from(NativeNameValue::Text(
+        NonBlankString::new(value.into())?,
+    )))
+}
+
+/// A `FreeCAD` name whose value is already parsed (text, or an integer index).
+pub(crate) fn native_name_from(value: NativeNameValue) -> NativeName {
+    NativeName {
         codec: cadmpeg_ir::codec_id!("fcstd"),
-        value: NativeNameValue::Text(NonBlankString::new(value.into())?),
-    })
+        value,
+    }
 }
 
 pub(crate) fn native_pick(within: Option<NativeOwner>, name: &str) -> Option<Picked> {
@@ -281,22 +291,48 @@ pub(crate) fn point(vector: FiniteVector<3>) -> Option<FinitePoint3> {
     FinitePoint3::new(cadmpeg_ir::math::Point3 { x, y, z })
 }
 
+pub(crate) fn vector_components<'a>(
+    mut get: impl FnMut(&str) -> Option<&'a str>,
+) -> Option<FiniteVector<3>> {
+    FiniteVector::new([
+        crate::native::parse_finite(get("valueX")?)?,
+        crate::native::parse_finite(get("valueY")?)?,
+        crate::native::parse_finite(get("valueZ")?)?,
+    ])
+}
+
 pub(crate) fn vector_value(value: &ValueRecord) -> Option<FiniteVector<3>> {
-    let vector = [
-        value.attributes.get("valueX")?.parse().ok()?,
-        value.attributes.get("valueY")?.parse().ok()?,
-        value.attributes.get("valueZ")?.parse().ok()?,
-    ];
-    FiniteVector::new(vector)
+    vector_components(|name| value.attributes.get(name).map(String::as_str))
+}
+
+/// The vector of a property whose value is one `PropertyVector` element.
+pub(crate) fn sole_vector(property: &PropertyRecord) -> Option<FiniteVector<3>> {
+    vector_value(property.sole_value("PropertyVector")?)
+}
+
+pub(crate) fn axis_text<'a>(
+    value: &'a ValueRecord,
+    axis: &str,
+    attrs: [&str; 3],
+) -> Option<&'a str> {
+    let index = match axis {
+        "x" => 0,
+        "y" => 1,
+        "z" => 2,
+        _ => return None,
+    };
+    value.attributes.get(attrs[index]).map(String::as_str)
+}
+
+/// The value element `tag`, where no second element has that tag.
+pub(crate) fn unrepeated<'a>(property: &'a PropertyRecord, tag: &str) -> Option<&'a ValueRecord> {
+    let mut matches = property.values().iter().filter(|value| value.tag == tag);
+    let value = matches.next()?;
+    matches.next().is_none().then_some(value)
 }
 
 pub(crate) fn attribute<'a>(property: &'a PropertyRecord, tag: &str) -> Option<&'a str> {
-    let mut matches = property.values().iter().filter(|value| value.tag == tag);
-    let value = matches.next()?;
-    matches
-        .next()
-        .is_none()
-        .then_some(value)?
+    unrepeated(property, tag)?
         .attributes
         .get("value")
         .map(String::as_str)
@@ -365,7 +401,7 @@ pub(crate) fn option(property: &PropertyRecord) -> Option<NativeOption> {
     };
     let real = |text: &str| {
         Some(NativeOption::Real(Dimension::Literal(FiniteReal::new(
-            text.parse().ok()?,
+            crate::native::parse_finite(text)?,
         )?)))
     };
     let items = |tag: &str, attribute: &str, of: &dyn Fn(&str) -> Option<NativeOption>| {
@@ -378,25 +414,30 @@ pub(crate) fn option(property: &PropertyRecord) -> Option<NativeOption> {
             .collect::<Option<Vec<_>>>()?;
         (items.len() == count).then_some(NativeOption::List(items))
     };
+    let root = crate::property_type::property_type(kind).and_then(|spec| spec.root);
     match kind {
         "App::PropertyBool" => Some(NativeOption::Bool(Dimension::Literal(
-            crate::native::parse_bool(attribute(property, "Bool")?)?,
+            crate::native::property_bool_word(attribute(property, root?)?)?,
         ))),
-        "App::PropertyEnumeration"
-        | "App::PropertyInteger"
-        | "App::PropertyIntegerConstraint"
-        | "App::PropertyPercent" => integer(attribute(property, "Integer")?),
-        "App::PropertyLength" | "App::PropertyDistance" => Some(NativeOption::Length(
-            Dimension::Literal(Length::new(attribute(property, "Float")?.parse().ok()?)?),
-        )),
+        "App::PropertyEnumeration" => {
+            let selected = crate::enumeration::Enumeration::of(property)?;
+            Some(NativeOption::Integer(Dimension::Literal(
+                selected.signed_index()?,
+            )))
+        }
+        "App::PropertyInteger" | "App::PropertyIntegerConstraint" | "App::PropertyPercent" => {
+            integer(attribute(property, root?)?)
+        }
+        "App::PropertyLength" | "App::PropertyDistance" => {
+            Some(NativeOption::Length(Dimension::Literal(Length::new(
+                crate::native::parse_finite(attribute(property, root?)?)?,
+            )?)))
+        }
         "App::PropertyAngle" => Some(NativeOption::Angle(Dimension::Literal(Angle::new(
-            attribute(property, "Float")?
-                .parse::<f64>()
-                .ok()?
-                .to_radians(),
+            crate::native::parse_finite(attribute(property, root?)?)?.to_radians(),
         )?))),
         "App::PropertyFloat" | "App::PropertyFloatConstraint" | "App::PropertyPrecision" => {
-            real(attribute(property, "Float")?)
+            real(attribute(property, root?)?)
         }
         "App::PropertyString"
         | "App::PropertyFont"
@@ -404,26 +445,15 @@ pub(crate) fn option(property: &PropertyRecord) -> Option<NativeOption> {
         | "App::PropertyFile"
         | "App::PropertyFileIncluded"
         | "App::PropertyPath"
-        | "App::PropertyPersistentObject" => {
-            let tag = property.values().first()?.tag.as_str();
-            Some(NativeOption::text(attribute(property, tag)?))
-        }
+        | "App::PropertyPersistentObject" => Some(NativeOption::text(attribute(property, root?)?)),
         "App::PropertyVector" | "App::PropertyVectorDistance" | "App::PropertyDirection" => {
-            let vector = vector_value(property.sole_value("PropertyVector")?)?;
-            let [x, y, z] = vector.get();
+            let [x, y, z] = sole_vector(property)?.get();
             FiniteVector3::new(cadmpeg_ir::math::Vector3 { x, y, z }).map(NativeOption::Vector)
         }
-        "App::PropertyPosition" => {
-            point(vector_value(property.sole_value("PropertyVector")?)?).map(NativeOption::Point)
-        }
-        "App::PropertyColor" => integer(
-            property
-                .sole_value("PropertyColor")?
-                .attributes
-                .get("value")?,
-        ),
+        "App::PropertyPosition" => point(sole_vector(property)?).map(NativeOption::Point),
+        "App::PropertyColor" => integer(property.sole_value(root?)?.attributes.get("value")?),
         "Materials::PropertyMaterial" => {
-            let value = property.sole_value("PropertyMaterial")?;
+            let value = property.sole_value(root?)?;
             let has_image = ["image", "imagePath"].iter().any(|name| {
                 value
                     .attributes
@@ -439,6 +469,15 @@ pub(crate) fn option(property: &PropertyRecord) -> Option<NativeOption> {
             Some(NativeOption::text(text))
         }),
         "App::PropertyIntegerList" => items("I", "v", &integer),
+        "App::PropertyMap" => {
+            let [root] = property.values() else {
+                return None;
+            };
+            (root.tag == "Map"
+                && root.attributes.len() == 1
+                && root.attributes.get("count").map(String::as_str) == Some("0"))
+            .then_some(NativeOption::List(Vec::new()))
+        }
         _ => None,
     }
 }
@@ -447,13 +486,12 @@ pub(crate) fn optional_vector_property(
     properties: &[&PropertyRecord],
     name: &str,
 ) -> Option<FiniteVector<3>> {
-    let property = typed_property(properties, name, &["App::PropertyVector"])?;
-    vector_value(property.values().first()?)
+    sole_vector(typed_property(properties, name, &["App::PropertyVector"])?)
 }
 
 pub(crate) fn bool_property(properties: &[&PropertyRecord], name: &str) -> Option<bool> {
     let property = typed_property(properties, name, &["App::PropertyBool"])?;
-    parse_bool(attribute(property, "Bool")?)
+    property_bool_word(attribute(property, "Bool")?)
 }
 
 pub(crate) fn typed_property<'a>(

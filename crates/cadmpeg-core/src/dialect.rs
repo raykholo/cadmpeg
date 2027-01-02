@@ -46,7 +46,8 @@ use crate::text::{CodecId, NonBlankString};
 /// Serializes and deserializes as the plain string. Read it with
 /// [`DialectId::as_str`] or print it; there is no other access to the raw
 /// string.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
 #[cfg_attr(feature = "schema", derive(JsonSchema), schemars(with = "String"))]
 pub struct DialectId {
     value: Cow<'static, str>,
@@ -222,9 +223,10 @@ impl Serialize for DialectId {
     }
 }
 
-impl<'de> Deserialize<'de> for DialectId {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::parse(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+impl TryFrom<String> for DialectId {
+    type Error = DialectIdError;
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        Self::parse(id)
     }
 }
 
@@ -394,14 +396,15 @@ struct DialectLayersWire {
 
 impl<'de> Deserialize<'de> for DialectLayers {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = DialectLayersWire::deserialize(deserializer)?;
-        let mut layers = Self::of(wire.primary);
-        for layer in wire.extra {
-            layers
-                .insert(layer)
-                .map_err(|rejected| <D::Error as serde::de::Error>::custom(rejected.to_string()))?;
-        }
-        Ok(layers)
+        crate::absent_key::deserialize_admitted(deserializer, |wire: DialectLayersWire| {
+            let mut layers = Self::of(wire.primary);
+            for layer in wire.extra {
+                layers
+                    .insert(layer)
+                    .map_err(|rejected| rejected.to_string())?;
+            }
+            Ok::<_, String>(layers)
+        })
     }
 }
 

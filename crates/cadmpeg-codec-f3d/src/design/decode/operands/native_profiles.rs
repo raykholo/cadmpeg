@@ -2,10 +2,11 @@
 //! The reason of each Extrude and Sweep profile that stays a native pick and
 //! that no other loss gives.
 
-use std::collections::HashMap;
-
-use super::face_sources::indexed_operand_headers;
-use super::sketch_profiles::{composable_sketch_profiles, parse_sketch_profile};
+use super::face_sources::OperandHeaderIndex;
+use super::lost_references::LostReferences;
+use super::sketch_profiles::{
+    composable_sketch_profiles, parse_sketch_profile, separate_sketch_profiles,
+};
 use crate::container::ContainerScan;
 use crate::design::extrusions::Extrusion;
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
@@ -13,7 +14,6 @@ use crate::loss::F3dLossCode;
 use cadmpeg_core::container::ContainerRole;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::ids::native_stream;
-use cadmpeg_f3d_native::records::decal::DesignRecordHeader;
 use cadmpeg_f3d_native::records::entity_header::DesignEntityHeader;
 use cadmpeg_f3d_native::records::feature::scope::{
     DesignParameterScope, DesignScopePayload, DesignSweepScope,
@@ -32,8 +32,9 @@ use cadmpeg_f3d_native::records::topology::face::DesignFaceOperand;
 use cadmpeg_f3d_native::records::topology::sketch_profile::DesignSketchProfileOperand;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::names::NativeNameValue;
+use cadmpeg_ir::design::options::BodyForm;
 use cadmpeg_ir::design::selection::{OrderedSelection, PickTarget, Picked, Picks};
-use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::report::loss::{withdraw_all, LossNote};
 
 const REASONS: [F3dLossCode; 7] = [
     F3dLossCode::FeatureProfileRegionUnresolved,
@@ -53,11 +54,13 @@ pub(crate) struct MemberRecords<'a> {
     pub(crate) curves: &'a [DesignProfileCurveSelection],
     pub(crate) entities: &'a [DesignEntitySelectionOperand],
     pub(crate) placements: &'a [DesignSketchPlacement],
+    pub(crate) lost: &'a LostReferences,
 }
 
 #[derive(Debug, Default, PartialEq)]
 struct Members {
     faces: Vec<u32>,
+    cached: Vec<u32>,
     absent: Vec<u32>,
     open: Vec<u32>,
     curves: Vec<u32>,
@@ -93,19 +96,24 @@ pub(crate) fn charge_native_profiles<'e>(
         });
         let mut stated = false;
         for loss in &mut reasons {
-            if names(&loss.message, &owner) {
+            if loss.is_about(&extrusion.feature) {
                 stated = true;
-            } else if groups.iter().any(|group| {
-                names(
-                    &loss.message,
-                    &format!("Extrude profile group {}", group.id),
-                )
-            }) {
+            } else if groups.iter().any(|group| loss.is_about(&group.id)) {
                 loss.message = format!("{owner}: {}", loss.message);
+                loss.entity = Some(extrusion.feature.as_str().to_owned());
                 stated = true;
             }
         }
         if stated {
+            continue;
+        }
+        // Each operand of a profile over several Sketches states its own picks,
+        // and their losses follow with the regions.
+        if extrusion
+            .scope
+            .extrude_native_profiles()
+            .is_some_and(separate_sketch_profiles)
+        {
             continue;
         }
         let reason = if native.is_none() {
@@ -131,16 +139,20 @@ pub(crate) fn charge_native_profiles<'e>(
         } else {
             members(extrusion.scope, stream, &groups, records).reason()
         };
-        unstated.push(F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
-            "{owner} keeps its profile as a native pick: {reason}."
-        )));
+        unstated.push(
+            F3dLossCode::FeatureProfileRegionUnresolved
+                .note(format!(
+                    "{owner} keeps its profile as a native pick: {reason}."
+                ))
+                .with_entity(extrusion.feature.as_str()),
+        );
     }
     losses.extend(unstated);
 }
 
 pub(crate) struct SketchOperands<'a, 's> {
     pub(crate) scan: &'a ContainerScan<'s>,
-    pub(crate) headers: &'a [DesignRecordHeader],
+    pub(crate) headers: &'a OperandHeaderIndex<'a>,
     pub(crate) entities: &'a [DesignEntityHeader],
 }
 
@@ -149,7 +161,6 @@ pub(crate) fn unstated_sweep_profile_losses(
     records: &MemberRecords<'_>,
     operands: &SketchOperands<'_, '_>,
 ) -> Result<Vec<LossNote>, CodecError> {
-    let headers = indexed_operand_headers(operands.headers);
     let mut losses = Vec::new();
     for scope in scopes {
         let DesignScopePayload::Sweep(Some(DesignSweepScope {
@@ -181,17 +192,21 @@ pub(crate) fn unstated_sweep_profile_losses(
                 entities: Vec::new(),
                 ..members(scope, stream, &groups, records)
             };
-            let mut causes = operands.take(group, stream, &headers, &mut found.unread)?;
+            let mut causes = operands.take(group, stream, operands.headers, &mut found.unread)?;
             if found != Members::default() {
                 causes.push(found.reason());
             }
             (!causes.is_empty()).then(|| causes.join(", and "))
         };
         if let Some(reason) = reason {
-            losses.push(F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
-                "Feature {} keeps its profile as a native pick: {reason}.",
-                crate::record_ids::neutral_feature_id(scope)
-            )));
+            let feature = crate::record_ids::neutral_feature_id(scope);
+            losses.push(
+                F3dLossCode::FeatureProfileRegionUnresolved
+                    .note(format!(
+                        "Feature {feature} keeps its profile as a native pick: {reason}."
+                    ))
+                    .with_entity(feature.as_str()),
+            );
         }
     }
     Ok(losses)
@@ -202,7 +217,7 @@ impl SketchOperands<'_, '_> {
         &self,
         group: &DesignConstructionOperandGroup,
         stream: &str,
-        headers: &HashMap<(&str, u32), &DesignRecordHeader>,
+        headers: &OperandHeaderIndex,
         unread: &mut Vec<u32>,
     ) -> Result<Vec<String>, CodecError> {
         let mut causes = Vec::new();
@@ -249,6 +264,16 @@ impl SketchOperands<'_, '_> {
 }
 
 pub(crate) fn charge_unheld_profiles(features: &[Feature], losses: &mut Vec<LossNote>) {
+    let along_curves = features
+        .iter()
+        .filter(|feature| runs_along_its_curves(feature))
+        .map(|feature| feature.id.as_str().to_owned())
+        .collect();
+    withdraw_all(
+        losses,
+        &F3dLossCode::FeatureProfileRegionUnresolved.kind(),
+        &along_curves,
+    );
     let mut unheld = Vec::new();
     for feature in features {
         let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
@@ -259,7 +284,7 @@ pub(crate) fn charge_unheld_profiles(features: &[Feature], losses: &mut Vec<Loss
             losses.iter().any(|loss| {
                 (loss.code == F3dLossCode::FeaturePickStateUnstored.kind()
                     || REASONS.iter().any(|code| loss.code == code.kind()))
-                    && names(&loss.message, feature.id.as_str())
+                    && loss.is_about(&feature.id)
             })
         };
         if picks.is_empty() || stated() {
@@ -268,10 +293,13 @@ pub(crate) fn charge_unheld_profiles(features: &[Feature], losses: &mut Vec<Loss
         let records = picks
             .into_iter()
             .filter_map(|pick| match &pick.native.as_ref()?.value {
-                NativeNameValue::Integers(records) => Some(records),
+                NativeNameValue::Integers(values) => match values.as_slice() {
+                    [record] => Some(*record),
+                    // Not a record: the slot of a held face or edge.
+                    _ => None,
+                },
                 _ => None,
             })
-            .flatten()
             .collect::<Vec<_>>();
         let members = if records.is_empty() {
             "its members".to_owned()
@@ -281,9 +309,28 @@ pub(crate) fn charge_unheld_profiles(features: &[Feature], losses: &mut Vec<Loss
         unheld.push(F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
             "Feature {} keeps its profile as a native pick: the stored states before the feature do not hold one entity for each face that {members} select.",
             feature.id
-        )));
+        )).with_entity(feature.id.as_str()));
     }
     losses.extend(unheld);
+}
+
+/// Whether `feature` is a surface or a wall along Sketch curves, all of which
+/// its profile names. Such a profile needs no region.
+fn runs_along_its_curves(feature: &Feature) -> bool {
+    let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+        return false;
+    };
+    let Picks::Named(picks) = &extrude.profile.picks else {
+        return false;
+    };
+    let picks = picks.as_slice();
+    matches!(
+        extrude.output.body,
+        Some(BodyForm::Thin(_) | BodyForm::Sheet)
+    ) && !picks.is_empty()
+        && picks
+            .iter()
+            .all(|pick| matches!(pick.target, PickTarget::SketchEntity(_)))
 }
 
 fn native_picks(profile: &OrderedSelection) -> Vec<&Picked> {
@@ -305,12 +352,6 @@ fn native_picks(profile: &OrderedSelection) -> Vec<&Picked> {
             .filter(native)
             .collect(),
     }
-}
-
-fn names(message: &str, owner: &str) -> bool {
-    message
-        .split_once(owner)
-        .is_some_and(|(_, rest)| !rest.starts_with(|next: char| next.is_ascii_alphanumeric()))
 }
 
 impl<'a> MemberRecords<'a> {
@@ -395,6 +436,7 @@ fn members(
             {
                 &mut members.faces
             }
+            Some(_) if records.lost.uses_cache(stream, record) => &mut members.cached,
             Some(face) if names_a_face(face) => &mut members.open,
             Some(_) => &mut members.absent,
             None if curve() => &mut members.curves,
@@ -440,6 +482,11 @@ impl Members {
                 &self.curves,
                 "its members",
                 " select Sketch curves that form no one selection",
+            ),
+            (
+                &self.cached,
+                "the design uses the geometry that it cached for its members",
+                "",
             ),
             (
                 &self.absent,

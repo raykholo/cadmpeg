@@ -817,8 +817,20 @@ fn outer_catpreview_extracts_exact_jpeg_and_ignores_finjpl_or_invalid_streams() 
     let tail_preview = tail_scan.preview.as_ref().expect("preview with tail");
     assert_eq!(tail_preview.data, jpeg);
 
-    // Empty 4-byte zero stream, truncated JPEG, zero height, and bad component count
-    // emit no preview and charge no preview loss.
+    // Empty 4-byte zero stream emits no preview and charges no preview loss.
+    let empty =
+        crate::test_support::decode_catpart(outer_package_catpart(&[("CATPreview", &[0u8; 4])]));
+    assert!(empty.ir().model.assets.is_empty());
+    assert!(crate::test_support::load_native(&empty)
+        .preview_images
+        .is_empty());
+    assert!(!empty
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code().contains("preview")));
+
+    // Truncated JPEG, zero height, and bad component count emit no preview and charge a loss.
     let mut truncated = preview.clone();
     truncated.truncate(preview.len() - 1);
     let sof = preview
@@ -829,23 +841,22 @@ fn outer_catpreview_extracts_exact_jpeg_and_ignores_finjpl_or_invalid_streams() 
     zero_height[sof + 5..sof + 7].copy_from_slice(&0u16.to_be_bytes());
     let mut bad_components = preview;
     bad_components[sof + 9] = 2;
-    for invalid in [
-        [0u8; 4].as_slice(),
-        &truncated,
-        &zero_height,
-        &bad_components,
-    ] {
+    for invalid in [&truncated, &zero_height, &bad_components] {
         let decoded =
             crate::test_support::decode_catpart(outer_package_catpart(&[("CATPreview", invalid)]));
         assert!(decoded.ir().model.assets.is_empty());
         assert!(crate::test_support::load_native(&decoded)
             .preview_images
             .is_empty());
-        assert!(!decoded
-            .report()
-            .losses
-            .iter()
-            .any(|loss| loss.code.local_code().contains("preview")));
+        assert!(
+            decoded
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.code.local_code().contains("preview")),
+            "expected a preview loss, got {:?}",
+            decoded.report().losses
+        );
     }
 
     // Legacy FINJPL 0x01010003 segment without outer streams is ignored.
@@ -856,7 +867,7 @@ fn outer_catpreview_extracts_exact_jpeg_and_ignores_finjpl_or_invalid_streams() 
 }
 
 #[test]
-fn outer_catpropertysets_prefers_summary_over_larger_container_set_and_rejects_conflict() {
+fn outer_catpropertysets_keeps_the_first_stated_summary_values() {
     let summary_bytes = summary_property_sets(true);
     let large_payload = vec![0xaa; summary_bytes.len() + 64];
     let mut list = Vec::new();
@@ -901,9 +912,107 @@ fn outer_catpropertysets_prefers_summary_over_larger_container_set_and_rejects_c
         ("CATPropertySets", &summary_bytes),
         ("CATPropertySets", &other_bytes),
     ]);
-    assert!(crate::test_support::scan_service(conflicting)
-        .summary
-        .is_none());
+    let scan = crate::test_support::scan_service(conflicting.clone());
+    let summary = scan.summary.as_ref().expect("the first stated values stay");
+    assert_eq!(
+        summary
+            .last_save_version
+            .as_ref()
+            .map(super::property_sets::SaveVersion::summary)
+            .as_deref(),
+        Some("V5R27 SP2 HF0")
+    );
+    assert!(summary.disagreeing.contains("last_save_version"));
+    let decoded_conflict = crate::test_support::decode_catpart(conflicting);
+    assert!(decoded_conflict
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::CatiaLossCode::SourceSummaryAmbiguous.kind()));
+}
+
+#[test]
+fn outer_directory_normal_metadata_repeats_report_no_ambiguity() {
+    let file = outer_package_catpart(&[
+        ("CATStorageProperty", b"storage-a"),
+        ("CATStorageProperty", b"storage-b"),
+        ("CATPropertySets", b"props-a"),
+        ("CATPropertySets", b"props-b"),
+    ]);
+    let decoded = crate::test_support::decode_catpart(file);
+    assert!(
+        decoded
+            .report()
+            .losses
+            .iter()
+            .all(|loss| loss.code != crate::loss::CatiaLossCode::SourceOuterStreamAmbiguous.kind()),
+        "unexpected outer-stream ambiguity loss on normal per-container metadata: {:?}",
+        decoded.report().losses
+    );
+}
+
+#[test]
+fn outer_directory_duplicate_stream_reports_loss_only_when_content_differs() {
+    let small = preview_stream(&sample_jpeg());
+    let mut large = small.clone();
+    large.extend_from_slice(&[0x00, 0x00]);
+    let mut same_len_different = small.clone();
+    let last = same_len_different.len() - 1;
+    same_len_different[last] ^= 0xff;
+    for streams in [
+        [
+            ("CATPreview", small.as_slice()),
+            ("CATPreview", large.as_slice()),
+        ],
+        [
+            ("CATPreview", small.as_slice()),
+            ("CATPreview", same_len_different.as_slice()),
+        ],
+    ] {
+        let decoded = crate::test_support::decode_catpart(outer_package_catpart(&streams));
+        let loss = decoded
+            .report()
+            .losses
+            .iter()
+            .find(|loss| loss.code == crate::loss::CatiaLossCode::SourceOuterStreamAmbiguous.kind())
+            .unwrap_or_else(|| {
+                panic!(
+                    "expected an outer-stream ambiguity loss, got {:?}",
+                    decoded.report().losses
+                )
+            });
+        assert!(
+            loss.message.contains("disagree"),
+            "unexpected message: {:?}",
+            loss.message
+        );
+    }
+    let identical = crate::test_support::decode_catpart(outer_package_catpart(&[
+        ("CATPreview", small.as_slice()),
+        ("CATPreview", small.as_slice()),
+    ]));
+    assert!(
+        identical
+            .report()
+            .losses
+            .iter()
+            .all(|loss| loss.code != crate::loss::CatiaLossCode::SourceOuterStreamAmbiguous.kind()),
+        "unexpected ambiguity loss for identical duplicates: {:?}",
+        identical.report().losses
+    );
+    let unreadable = super::InnerDir {
+        inner: 0,
+        header_offset: 0,
+        descriptors: vec![
+            test_descriptor("CATPreview", 10, 4),
+            test_descriptor("CATPreview", 20, 4),
+        ],
+    };
+    let count = crate::test_support::with_service_context(|ctx| {
+        super::outer_stream_ambiguities(ctx, &[], Some(&unreadable))
+    })
+    .expect("ambiguity check");
+    assert_eq!(count, 1);
 }
 
 #[test]
@@ -934,6 +1043,40 @@ fn product_package_emits_preview_asset_and_save_attributes() {
             .len(),
         1
     );
+}
+
+#[test]
+fn data_stream_fallback_prefers_geometry_marker_over_catprodcont() {
+    let data_payload = b"CATProdCont\0CGMGeom\0";
+    let file = outer_package_catpart(&[("Data", data_payload)]);
+    let kind = crate::container::classify_v5_document(&file);
+    assert_eq!(kind, crate::container::V5DocumentKind::CatPart);
+}
+
+#[test]
+fn data_stream_fallback_preserves_origin_main_precedence() {
+    for (data_payload, expected) in [
+        (
+            b"CATDrwCont\0CATShapeCont\0".as_slice(),
+            crate::container::V5DocumentKind::CatShape,
+        ),
+        (
+            b"ASMPRODUCT\0CATShapeCont\0".as_slice(),
+            crate::container::V5DocumentKind::CatProduct,
+        ),
+        (
+            b"CATShape\0CATDrwCont\0".as_slice(),
+            crate::container::V5DocumentKind::CatShape,
+        ),
+    ] {
+        let file = outer_package_catpart(&[("Data", data_payload)]);
+        assert_eq!(
+            crate::container::classify_v5_document(&file),
+            expected,
+            "{}",
+            String::from_utf8_lossy(data_payload)
+        );
+    }
 }
 
 #[test]
@@ -1381,6 +1524,36 @@ fn outer_stream_view_reads_named_and_declared_streams() {
 }
 
 #[test]
+fn outer_stream_view_reads_the_document_identities_and_the_save_time() {
+    // A declaration of another base class names no document, also when it is
+    // the first one of the file.
+    let data = framed_declaration_payload(&[
+        ("CATPrtCont", "CATProdCont", [1, 0, 0, 1]),
+        ("CATProdCont", "CATFeatCont", [0x0102_0304, 0, 0, 2]),
+        ("CGMGeom", "CATFeatCont", [3, 0, 0, 3]),
+    ]);
+    let props = summary_property_sets(true);
+    let file = synthetic_outer_v5(&[("Data", &data), ("CATPropertySets", &props)]);
+    let view = crate::V5OuterStreamView::parse(&file).expect("valid V5_CFV2 view");
+    let identity = |first: [u8; 4], last: u8| {
+        let mut identity = [0; 16];
+        identity[..4].copy_from_slice(&first);
+        identity[15] = last;
+        identity
+    };
+    assert_eq!(
+        view.document_identities(),
+        [identity([1, 2, 3, 4], 2), identity([0, 0, 0, 3], 3)]
+    );
+    assert_eq!(view.saved_unix_seconds(), Some(1_500_000_000));
+
+    let file = synthetic_outer_v5(&[("Data", b"CATFeatCont\0")]);
+    let view = crate::V5OuterStreamView::parse(&file).expect("valid V5_CFV2 view");
+    assert!(view.document_identities().is_empty());
+    assert_eq!(view.saved_unix_seconds(), None);
+}
+
+#[test]
 fn declared_product_container_wins_over_cgmgeom_and_transfers_instances() {
     let mut product_data = framed_declaration_payload(&[
         ("CGMGeom", "CATFeatCont", [1, 0, 0, 1]),
@@ -1456,3 +1629,25 @@ fn declared_product_container_wins_over_cgmgeom_and_transfers_instances() {
 }
 
 mod product_losses;
+
+#[test]
+fn malformed_vertex_table_headers_do_not_hide_later_tables() {
+    // Each header states a row count that fits the file. Its first row has no finite point. The
+    // tables that the headers claim are together longer than four times the file.
+    const DECOYS: usize = 24;
+    let mut data = Vec::new();
+    for _ in 0..DECOYS {
+        data.extend_from_slice(&crate::wire::records::VERTEX_TABLE);
+        data.push(20);
+        crate::test_support::test_topology::push_vertex_row(&mut data, [f32::NAN, 0.0, 0.0]);
+    }
+    data.extend_from_slice(&[0; 20 * crate::wire::records::VERTEX_ROW_BYTES]);
+    crate::test_support::test_topology::push_vertex_table(
+        &mut data,
+        &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    );
+    let (tables, truncated) = super::counted_vertex_tables(&data);
+    assert!(!truncated);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].len(), 3);
+}

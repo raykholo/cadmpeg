@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::LazyLock;
+
 use super::{
     charge_native_profiles, charge_unheld_profiles, unstated_sweep_profile_losses, MemberRecords,
     SketchOperands,
 };
+use crate::design::decode::operands::lost_references::LostReferences;
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use crate::loss::F3dLossCode;
 use crate::test_support::extrusion::new_body;
 use crate::test_support::history::{
     bounded_face_member, four_face_bounded_operand, operand_group_wire,
 };
+use crate::test_support::lost_reference_records::lost_selection;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
 use cadmpeg_f3d_native::records::feature::path_features::DesignSweepConstruction;
@@ -74,6 +78,8 @@ fn entity(record: u32) -> DesignEntitySelectionOperand {
     .unwrap()
 }
 
+static NONE_LOST: LazyLock<LostReferences> = LazyLock::new(LostReferences::default);
+
 fn records<'a>(
     groups: &'a [DesignConstructionOperandGroup],
     faces: &'a [DesignFaceOperand],
@@ -87,6 +93,7 @@ fn records<'a>(
         curves: &[],
         entities,
         placements: &[],
+        lost: &NONE_LOST,
     }
 }
 
@@ -113,7 +120,10 @@ fn a_stated_reason_has_no_second_one() {
     let id = &groups[0].id;
 
     let own = format!("{}: 1 operand names no Sketch.", feature());
-    let absent = F3dLossCode::FeatureExtrudeProfileSketchAbsent.note(own.clone());
+    let feature_id = crate::record_ids::neutral_feature_id(&scope());
+    let absent = F3dLossCode::FeatureExtrudeProfileSketchAbsent
+        .note(own.clone())
+        .about(&feature_id);
     assert_eq!(charged(id, &records, vec![absent]), [own]);
 
     let disputed = format!("Extrude profile group {id} stays native: a cap cannot be read.");
@@ -122,18 +132,34 @@ fn a_stated_reason_has_no_second_one() {
         F3dLossCode::FeatureExtrudeProfileFaceSearchCapped,
     ] {
         assert_eq!(
-            charged(id, &records, vec![code.note(disputed.clone())]),
+            charged(id, &records, vec![code.note(disputed.clone()).about(id)]),
             [format!("{}: {disputed}", feature())]
         );
     }
 
-    let other = F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
-        "{}1 keeps its profile as a native pick.",
-        feature()
-    ));
+    let other = F3dLossCode::FeatureProfileRegionUnresolved
+        .note(format!("{} is not the subject.", feature()))
+        .about(format!("{feature_id}1"));
     let longer = F3dLossCode::FeatureExtrudeProfileFaceSetDisputed
-        .note(format!("Extrude profile group {id}1 stays native."));
+        .note(format!("Extrude profile group {id} is not the subject."))
+        .about(format!("{id}1"));
     assert_eq!(charged(id, &records, vec![other, longer]).len(), 3);
+}
+
+#[test]
+fn a_member_that_uses_cached_geometry_has_its_own_reason() {
+    let groups = [group(&[110, 111])];
+    let faces = [face(110, 0, &[], true), face(111, 1, &[], false)];
+    let lost = lost_selection(STREAM, 110, "ENTITY_REFERENCE_LOST_USE_CACHE");
+    let records = MemberRecords {
+        lost: &lost,
+        ..records(&groups, &faces, &[])
+    };
+    let [reason] = charged(&groups[0].id, &records, Vec::new())
+        .try_into()
+        .expect("one reason");
+    assert!(reason.contains("cached for its members [110]"), "{reason}");
+    assert!(reason.contains("its members [111] store"), "{reason}");
 }
 
 fn body(record: u32, face: Option<i64>) -> DesignBodyRecipeOperand {
@@ -168,6 +194,7 @@ fn sweep(stream: &str, construction: bool) -> DesignParameterScope {
                 value_offsets: Vec::new(),
                 orientation: None,
                 profile_scaling: None,
+                guide_faces: None,
                 chain_selection: None,
                 solid_flag: None,
             }),
@@ -202,9 +229,11 @@ fn a_native_sweep_section_names_its_feature_and_a_stated_one_has_no_note() {
         };
         let scope = sweep(STREAM, construction);
         let losses = crate::test_support::zip_fixture::with_scan(&archive, |scan| {
+            let header_index =
+                crate::design::decode::operands::face_sources::indexed_operand_headers(&[]);
             let operands = SketchOperands {
                 scan,
-                headers: &[],
+                headers: &header_index,
                 entities: &[],
             };
             unstated_sweep_profile_losses(std::slice::from_ref(&scope), &records, &operands)
@@ -258,9 +287,11 @@ fn a_sketch_operand_that_a_sweep_does_not_keep_has_its_own_cause() {
         ),
     ] {
         let losses = crate::test_support::zip_fixture::with_scan(&archive, |scan| {
+            let header_index =
+                crate::design::decode::operands::face_sources::indexed_operand_headers(&headers);
             let operands = SketchOperands {
                 scan,
-                headers: &headers,
+                headers: &header_index,
                 entities,
             };
             let records = records(&groups, &[], &[]);
@@ -313,8 +344,12 @@ fn a_face_profile_that_no_state_holds_has_one_reason() {
     let region = "Feature f3d:model:feature#3 keeps its profile as a native pick: a reason.";
     let unstored = "feature f3d:model:feature#4: 1 picks resolve to entities of a state.";
     let mut losses = vec![
-        F3dLossCode::FeatureProfileRegionUnresolved.note(region.to_owned()),
-        F3dLossCode::FeaturePickStateUnstored.note(unstored.to_owned()),
+        F3dLossCode::FeatureProfileRegionUnresolved
+            .note(region.to_owned())
+            .about(&features[2].id),
+        F3dLossCode::FeaturePickStateUnstored
+            .note(unstored.to_owned())
+            .about(&features[3].id),
         F3dLossCode::FeatureDesignOperandNative
             .note(format!("feature {}: native.", features[0].id)),
     ];
@@ -333,4 +368,48 @@ fn a_face_profile_that_no_state_holds_has_one_reason() {
     let count = losses.len();
     charge_unheld_profiles(&features, &mut losses);
     assert_eq!(losses.len(), count);
+}
+
+#[test]
+fn a_surface_along_its_sketch_curves_has_no_unresolved_region() {
+    let picks = |targets: &[&str]| {
+        let picks = targets
+            .iter()
+            .enumerate()
+            .map(|(index, target)| match *target {
+                "curve" => cadmpeg_core::json!({
+                    "target": {
+                        "kind": "sketch_entity",
+                        "value": format!("f3d:model:sketch-entity#{index}")
+                    }
+                }),
+                _ => pick(110, None),
+            })
+            .collect::<Vec<_>>();
+        cadmpeg_core::json!({"kind": "named", "value": picks})
+    };
+    let shaped = |number: u32, body: &str, targets: &[&str]| {
+        let mut feature = json::to_value(extrude(number, &picks(targets))).unwrap();
+        feature["definition"]["operation"]["value"]["output"]["body"]["kind"] = body.into();
+        json::from_value::<Feature>(feature).unwrap()
+    };
+    let features = [
+        shaped(1, "sheet", &["curve", "curve"]),
+        shaped(2, "sheet", &["curve", "record"]),
+        shaped(3, "solid", &["curve"]),
+    ];
+    let mut losses = features
+        .iter()
+        .map(|feature| {
+            F3dLossCode::FeatureProfileRegionUnresolved
+                .note(format!("Feature {}: a reason.", feature.id))
+                .with_entity(feature.id.as_str())
+        })
+        .collect::<Vec<_>>();
+    charge_unheld_profiles(&features, &mut losses);
+    let charged = losses.iter().map(|loss| loss.entity.as_deref().unwrap());
+    assert_eq!(
+        charged.collect::<Vec<_>>(),
+        [features[1].id.as_str(), features[2].id.as_str()]
+    );
 }

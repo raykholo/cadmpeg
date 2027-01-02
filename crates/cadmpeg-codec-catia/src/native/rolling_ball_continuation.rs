@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Retained numeric continuations of consolidated rolling-ball jets.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -183,8 +184,10 @@ fn source_scalar_matches(
     }
 }
 
-fn tail_offset(token_len: usize, tail_start: usize) -> u64 {
-    u64_from_index(a_frame::LEN + token_len + tail_start)
+fn tail_offset(token_len: usize, tail_start: usize) -> Option<u64> {
+    u64_from_index(a_frame::LEN)
+        .checked_add(u64_from_index(token_len))?
+        .checked_add(u64_from_index(tail_start))
 }
 
 pub(super) fn valid_record(record: &CatiaRollingBallContinuation) -> bool {
@@ -192,7 +195,8 @@ pub(super) fn valid_record(record: &CatiaRollingBallContinuation) -> bool {
     header_valid(width, record.frame.header_token())
         && fields(&record.frame.payload).is_some_and(|parsed| {
             record.site_count == u64_from_index(parsed.count)
-                && record.tail_offset == tail_offset(record.frame.token_len(), parsed.tail_start)
+                && Some(record.tail_offset)
+                    == tail_offset(record.frame.token_len(), parsed.tail_start)
                 && record.current_u_bits == [parsed.current[0], parsed.current[1]]
                 && record.current_v_bits == [parsed.current[2], parsed.current[3]]
                 && record.reference_scalar_bits == parsed.current[4]
@@ -235,23 +239,6 @@ impl TryFrom<ContinuationWire> for CatiaRollingBallContinuation {
     }
 }
 
-fn candidates<'a>(
-    bytes: &'a [u8],
-    records: &'a [ConsolidatedRecord],
-) -> impl Iterator<Item = (&'a ConsolidatedRecord, &'a [u8], Fields)> + 'a {
-    records
-        .iter()
-        .filter(|r| {
-            r.family() == ConsolidatedFamily::A
-                && r.class() == 0x32
-                && header_valid(r.width(), r.header_token())
-        })
-        .filter_map(|r| {
-            let payload = bytes.get(r.payload()?)?;
-            Some((r, payload, fields(payload)?))
-        })
-}
-
 fn scalar_jet(
     ctx: &DecodeContext<'_>,
     payload: &[u8],
@@ -281,7 +268,6 @@ fn scalar_jet(
 
 fn admit(
     ctx: &DecodeContext<'_>,
-    ordinal: usize,
     source: &ConsolidatedRecord,
     payload: &[u8],
     parsed: &Fields,
@@ -291,12 +277,17 @@ fn admit(
     let frame = ConsolidatedRawFrame::from_record(source, retained)?.into();
     let jet = scalar_jet(ctx, payload, parsed)?;
     Ok(CatiaRollingBallContinuation {
-        id: format!("catia:consolidated:rolling-ball-continuation#{ordinal}"),
+        id: super::consolidated_id(
+            "rolling-ball-continuation",
+            u64_from_index(source.byte_offset()),
+        ),
         source_index: u64_from_index(source.source_index()),
         source_offset: u64_from_index(source.source_range().start),
         frame,
         site_count: u64_from_index(parsed.count),
-        tail_offset: tail_offset(source.token_len(), parsed.tail_start),
+        tail_offset: tail_offset(source.token_len(), parsed.tail_start).ok_or_else(|| {
+            CodecError::malformed("rolling-ball continuation tail offset overflows")
+        })?,
         current_u_bits: [parsed.current[0], parsed.current[1]],
         current_v_bits: [parsed.current[2], parsed.current[3]],
         reference_scalar_bits: parsed.current[4],
@@ -313,12 +304,18 @@ pub(super) fn derive(
     bytes: &[u8],
     records: &[ConsolidatedRecord],
 ) -> Result<Vec<CatiaRollingBallContinuation>, CodecError> {
-    super::admit_records(
+    super::derive_consolidated_records(
         ctx,
-        candidates(bytes, records)
-            .enumerate()
-            .map(|(ordinal, (r, p, f))| admit(ctx, ordinal, r, p, &f)),
-        "admit CATIA rolling-ball continuations",
+        bytes,
+        records,
+        (
+            ConsolidatedFamily::A,
+            0x32,
+            "admit CATIA rolling-ball continuations",
+        ),
+        |r| header_valid(r.width(), r.header_token()),
+        fields,
+        |ctx, r, p, f| admit(ctx, r, p, &f),
     )
 }
 

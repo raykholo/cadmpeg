@@ -4,6 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{BuildHasher, Hash};
 
+/// Returns the sole item of `iter`, or `None` when it is empty or yields more than one item.
+pub fn exactly_one<T>(mut iter: impl Iterator<Item = T>) -> Option<T> {
+    let first = iter.next()?;
+    iter.next().is_none().then_some(first)
+}
+
 /// Indexes `entries` by key, mapping a key that occurs more than once to `None`.
 ///
 /// A repeated key stays in the table as `None`, so a third occurrence cannot
@@ -85,9 +91,27 @@ pub fn insert_unique_with<K, V>(
 pub trait UniqueTable<K, V> {
     /// See [`insert_unique_with`].
     fn insert_unique_with(&mut self, key: K, value: impl FnOnce() -> Option<V>);
+
+    /// See [`insert_agreeing`](crate::collections::insert_agreeing).
+    fn insert_agreeing_with(&mut self, key: K, value: V, agrees: impl FnOnce(&V, &V) -> bool);
 }
 
 impl<K: Eq + Hash, V, S: BuildHasher> UniqueTable<K, V> for HashMap<K, Option<V>, S> {
+    fn insert_agreeing_with(&mut self, key: K, value: V, agrees: impl FnOnce(&V, &V) -> bool) {
+        match self.entry(key) {
+            std::collections::hash_map::Entry::Vacant(entry) => _ = entry.insert(Some(value)),
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                if entry
+                    .get()
+                    .as_ref()
+                    .is_some_and(|held| !agrees(held, &value))
+                {
+                    entry.insert(None);
+                }
+            }
+        }
+    }
+
     fn insert_unique_with(&mut self, key: K, value: impl FnOnce() -> Option<V>) {
         self.entry(key)
             .and_modify(|held| *held = None)
@@ -96,6 +120,21 @@ impl<K: Eq + Hash, V, S: BuildHasher> UniqueTable<K, V> for HashMap<K, Option<V>
 }
 
 impl<K: Ord, V> UniqueTable<K, V> for BTreeMap<K, Option<V>> {
+    fn insert_agreeing_with(&mut self, key: K, value: V, agrees: impl FnOnce(&V, &V) -> bool) {
+        match self.entry(key) {
+            std::collections::btree_map::Entry::Vacant(entry) => _ = entry.insert(Some(value)),
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                if entry
+                    .get()
+                    .as_ref()
+                    .is_some_and(|held| !agrees(held, &value))
+                {
+                    entry.insert(None);
+                }
+            }
+        }
+    }
+
     fn insert_unique_with(&mut self, key: K, value: impl FnOnce() -> Option<V>) {
         self.entry(key)
             .and_modify(|held| *held = None)
@@ -108,8 +147,8 @@ mod tests {
     use std::collections::{BTreeSet, HashMap, HashSet};
 
     use super::{
-        insert_unique_with, repeated_keys, unique_btree_index, unique_entries, unique_index,
-        unique_keys,
+        exactly_one, insert_unique_with, repeated_keys, unique_btree_index, unique_entries,
+        unique_index, unique_keys,
     };
 
     #[test]
@@ -152,5 +191,12 @@ mod tests {
         insert_unique_with(&mut table, 2, || None);
         insert_unique_with(&mut table, 2, || Some(20));
         assert_eq!(table, HashMap::from([(1, None), (2, None)]));
+    }
+
+    #[test]
+    fn exactly_one_accepts_only_single_item() {
+        assert_eq!(exactly_one(std::iter::empty::<u32>()), None);
+        assert_eq!(exactly_one([7_u32].into_iter()), Some(7));
+        assert_eq!(exactly_one([7_u32, 8].into_iter()), None);
     }
 }

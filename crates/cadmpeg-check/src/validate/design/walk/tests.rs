@@ -286,6 +286,7 @@ fn walk_reaches_each_native_key_and_region_of_the_json() {
         FeatureDefinition::new(FeatureOperation::Native {
             kind: CodecName::new(&codec(), "custom").unwrap(),
             marker: None,
+            geometry: None,
             native_options: opt_map(&["sel", "nat_dup"], Some(("sk_nat", "bad_e7"))),
             source_settings: opt_map(&["nat_dup"], None),
         }),
@@ -381,6 +382,7 @@ fn walk_reaches_each_native_key_and_region_of_the_json() {
                         definition: Some(FeatureDefinition::new(FeatureOperation::Native {
                             kind: CodecName::new(&codec(), "ov").unwrap(),
                             marker: None,
+                            geometry: None,
                             native_options: opt_map(&["cfg_ov_dup"], None),
                             source_settings: opt_map(&["cfg_ov_dup"], None),
                         })),
@@ -405,6 +407,7 @@ fn walk_reaches_each_native_key_and_region_of_the_json() {
                         definition: Some(FeatureDefinition::new(FeatureOperation::Native {
                             kind: CodecName::new(&codec(), "arr_ov").unwrap(),
                             marker: None,
+                            geometry: None,
                             native_options: opt_map(&["arr_ov_dup"], None),
                             source_settings: opt_map(&["arr_ov_dup"], None),
                         })),
@@ -505,7 +508,8 @@ fn walk_reaches_each_native_key_and_region_of_the_json() {
     let index = DesignIndex::with_records(Arc::new(DesignRecords::new(&ir)));
     let mut expected = json_checks(&ir.design, &index.records);
 
-    let (held, _) = crate::validate::design::collect(&ctx, &ir, &index).unwrap();
+    let model_ids = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+    let (held, _) = crate::validate::design::collect(&ctx, &ir, &index, &model_ids).unwrap();
     let mut findings = Vec::new();
     check_native_keys(&held, &mut findings);
     for selection in held.iter().flat_map(|record| &record.selections) {

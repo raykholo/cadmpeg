@@ -4,9 +4,12 @@
 //! Helpers hand-build `.prt` byte images. They construct raw bytes only;
 //! decode and owner tests own the assertions.
 
+pub(crate) mod appearance;
+pub(crate) mod datum_steps;
 pub(crate) mod general_tolerance;
 pub(crate) mod legacy_assembly;
 pub(crate) mod revolved_rows;
+pub(crate) mod ruled_rows;
 pub(crate) mod spline_rows;
 pub(crate) mod test_design;
 
@@ -155,8 +158,10 @@ pub(crate) fn visibgeom_payload(srf: u8, crv: u8) -> Vec<u8> {
     p.extend_from_slice(b"srf_array\0");
     p.extend_from_slice(&[0xf8, srf]);
     p.extend_from_slice(&[0xe0, 0x22, b'p', 0]);
-    p.extend_from_slice(b"crv_array\0");
-    p.extend_from_slice(&[0xf3, 0xf8, crv]);
+    if crv != 0 {
+        p.extend_from_slice(b"crv_array\0");
+        p.extend_from_slice(&[0xf3, 0xf8, crv]);
+    }
     p
 }
 
@@ -204,7 +209,6 @@ pub(crate) fn legacy_persistence(data: &[u8]) -> Persistence {
 pub(crate) fn segment_table(segments: Vec<FeatureSegment>) -> FeatureSegmentTable {
     FeatureSegmentTable {
         declared_count: u32::try_from(segments.len()).expect("segment count"),
-        has_elided_prototype: false,
         entity_ref: None,
         rows: segments.into_iter().map(SegmentRow::Ordinary).collect(),
         offset: 0,
@@ -214,7 +218,6 @@ pub(crate) fn segment_table(segments: Vec<FeatureSegment>) -> FeatureSegmentTabl
 pub(crate) fn order_table(rows: Vec<FeatureOrderRow>) -> FeatureOrderTable {
     FeatureOrderTable {
         declared_count: u32::try_from(rows.len()).expect("order row count"),
-        has_prototype: false,
         entity_ref: None,
         rows,
         offset: 0,
@@ -393,6 +396,7 @@ pub(crate) fn feature_segment(
     offset: usize,
 ) -> FeatureSegment {
     FeatureSegment {
+        construction: false,
         kind,
         directions: [None; 3],
         center_id: None,
@@ -525,7 +529,6 @@ pub(crate) fn trimmed_line_definition(
     FeatureDefinition {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
-            has_elided_prototype: false,
             entity_ref: None,
             rows: std::iter::once(SegmentRow::Ordinary(segment.clone())).collect(),
             offset: 0,
@@ -632,7 +635,7 @@ pub(crate) fn diameter_relation_table(
 ) -> FeatureRelationTable {
     FeatureRelationTable {
         rows_end: None,
-        declared_count: 3,
+        declared_count: 1,
         entity_ref: None,
         rows: vec![FeatureRelation {
             relation_id: 1,
@@ -780,12 +783,18 @@ pub(crate) fn allfeatur_row(
 /// A counted frame with datum plane 4 of feature 1 on `y = 0`, with its stored
 /// frame.
 pub(crate) fn complete_datum_plane_payload() -> Vec<u8> {
+    datum_plane_payload(
+        [-2.0, -3.0, 2.0, 3.0, 2.0, 0.0, 3.0, -2.0, 0.0, -3.0],
+        [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0],
+    )
+}
+
+/// A counted frame with datum plane 4 of feature 1, with its parameter and
+/// model boxes and its stored frame.
+pub(crate) fn datum_plane_payload(boxes: [f64; 10], frame: [f64; 12]) -> Vec<u8> {
     let mut payload = b"srf_array\0\xf8\x01".to_vec();
     payload.extend([4, 0x22, 1, 1, 1, 0]);
-    for values in [
-        [-2.0, -3.0, 2.0, 3.0, 2.0, 0.0, 3.0, -2.0, 0.0, -3.0].as_slice(),
-        &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0],
-    ] {
+    for values in [boxes.as_slice(), &frame] {
         for value in values {
             payload.push(0xed);
             payload.extend(f64::to_be_bytes(*value));

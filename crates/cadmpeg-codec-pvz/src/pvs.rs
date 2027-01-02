@@ -2,6 +2,8 @@
 //! `.pvs` structure members (§3): the header, the stream directory, and the
 //! model the streams carry.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 mod atom;
 mod element;
 mod properties;
@@ -143,6 +145,42 @@ pub(crate) fn declared(member: View<'_>) -> Option<Declared> {
         })
 }
 
+/// The signature or XML version of a member that declares a generation other
+/// than the known ones.
+pub(crate) fn unknown_declaration(member: View<'_>) -> Option<(Form, &str)> {
+    let window = member.window();
+    let digits = |text: &[u8]| text.len() == 4 && text.iter().all(u8::is_ascii_digit);
+    if let Some(leading) = window.get(..SIGNATURE_LEN) {
+        if leading.strip_prefix(BINARY_PREFIX).is_some_and(digits) {
+            return std::str::from_utf8(leading)
+                .ok()
+                .map(|text| (Form::Binary, text));
+        }
+    }
+    let version = xml::declared_version(window).filter(|version| digits(version))?;
+    std::str::from_utf8(version)
+        .ok()
+        .map(|text| (Form::Xml, text))
+}
+
+/// Refuses a structure in which an occurrence places no stored definition.
+fn check_occurrences(definitions: &[Definition]) -> Result<(), CodecError> {
+    let count = definitions.len();
+    for (index, definition) in definitions.iter().enumerate() {
+        if let Some(occurrence) = definition
+            .occurrences
+            .iter()
+            .find(|occurrence| occurrence.definition >= count)
+        {
+            return Err(CodecError::malformed(format_args!(
+                "definition {index} places definition {} of {count}",
+                occurrence.definition
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The role a definition plays in the product tree (§3.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DefinitionRole {
@@ -215,24 +253,39 @@ pub(crate) struct Residue {
 }
 
 impl Residue {
-    fn element(&mut self, element: &Element<'_>) {
-        *self.elements.entry(element.family).or_default() += 1;
+    fn element(&mut self, element: &Element<'_>) -> Result<(), CodecError> {
+        let count = self.elements.entry(element.family).or_default();
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("PVZ structure element counter overflows"))?;
+        Ok(())
     }
 
-    fn xml_element(&mut self, name: &str) {
-        *self.xml_elements.entry(name.to_owned()).or_default() += 1;
+    fn xml_element(&mut self, name: &str) -> Result<(), CodecError> {
+        let count = self.xml_elements.entry(name.to_owned()).or_default();
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("PVZ XML element counter overflows"))?;
+        Ok(())
     }
 
-    fn absorb(&mut self, other: Self) {
+    fn absorb(&mut self, other: Self) -> Result<(), CodecError> {
         for (family, count) in other.elements {
-            *self.elements.entry(family).or_default() += count;
+            let total = self.elements.entry(family).or_default();
+            *total = total
+                .checked_add(count)
+                .ok_or_else(|| CodecError::malformed("PVZ structure element counter overflows"))?;
         }
         for (name, count) in other.xml_elements {
-            *self.xml_elements.entry(name).or_default() += count;
+            let total = self.xml_elements.entry(name).or_default();
+            *total = total
+                .checked_add(count)
+                .ok_or_else(|| CodecError::malformed("PVZ XML element counter overflows"))?;
         }
         self.palette.extend(other.palette);
         self.tally.merge(&other.tally);
         self.skipped_streams.extend(other.skipped_streams);
+        Ok(())
     }
 
     pub(crate) fn losses(&self) -> Vec<LossNote> {
@@ -363,10 +416,21 @@ fn read_binary(
         match stream.kind {
             stream_type::STRING_POOL | stream_type::STRUCTURE => {}
             stream_type::PROPERTIES => {
+                let offset = stream
+                    .payload
+                    .start()
+                    .checked_sub(member.start())
+                    .ok_or_else(|| {
+                        CodecError::malformed(format_args!(
+                            "structure stream offset {} precedes member start {}",
+                            stream.payload.start(),
+                            member.start()
+                        ))
+                    })?;
                 let mut part = Part::at(
                     "pvz",
                     "pvs-stream",
-                    u64_from_index(stream.payload.start().abs_diff(member.start())),
+                    u64_from_index(offset),
                     stream.payload.window(),
                     [ArenaClass::Model],
                 )

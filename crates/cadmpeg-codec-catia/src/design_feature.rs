@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Transfer of exact CATIA reference history nodes.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_core::graph::follow;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::FeatureId;
@@ -15,6 +17,7 @@ use std::ops::ControlFlow;
 use crate::ids::neutral_history_id;
 use crate::native::entity_record::CatiaEntityRecord;
 use crate::native::feature_tree::compact_entries;
+use crate::native::named_records::graph_catalogs;
 use crate::native::named_records::{NamedRecord, NamedRecords};
 use crate::native::paired_records::PairedRecords;
 use crate::native::{
@@ -179,10 +182,7 @@ fn record(
     object: &CatiaDesignObject,
     operation: impl FnOnce(&FeatureId) -> Operation,
 ) -> Result<OperationRecord, CodecError> {
-    let id = FeatureId::from(neutral_history_id(
-        &object.id,
-        &cadmpeg_ir::identity_component!("feature"),
-    )?);
+    let id = crate::native::feature_id(&object.id)?;
     ctx.charge_entities(1, "admit CATIA design feature")?;
     let operation = operation(&id);
     Ok(OperationRecord {
@@ -294,17 +294,13 @@ fn admit_compact_features(
     pairs: &PairedRecords<'_, '_>,
     transfer: &mut DesignFeatureTransfer,
 ) -> Result<(), CodecError> {
-    let catalogs = native
-        .catalogs
-        .iter()
-        .map(|catalog| (catalog.id.as_str(), catalog))
-        .collect::<HashMap<_, _>>();
+    let catalogs = graph_catalogs(&native.catalogs, &native.object_graphs);
     let graphs = native
         .object_graphs
         .iter()
         .filter(|graph| graph_scope.contains(graph.id.as_str()))
         .filter_map(|graph| {
-            let catalog = catalogs.get(graph.catalog.as_deref()?)?;
+            let catalog = catalogs.get(graph.id.as_str())?;
             Some((graph.id.as_str(), (graph, *catalog)))
         })
         .collect::<HashMap<_, _>>();
@@ -334,16 +330,16 @@ fn admit_compact_features(
             continue;
         }
         let Some((_, object)) = pairs.pair(graph.id.as_str(), entity.entity_id) else {
-            transfer.unpaired_compact_count += 1;
+            transfer.unpaired_compact_count = transfer
+                .unpaired_compact_count
+                .checked_add(1)
+                .ok_or_else(|| {
+                    CodecError::malformed("CATIA unpaired compact feature count overflow")
+                })?;
             continue;
         };
         let native_id = crate::native::design_object_id(graph.byte_offset, entity.entity_id);
-        let Some(feature) = history_id(&native_id, &cadmpeg_ir::identity_component!("feature"))?
-            .map(FeatureId::from)
-        else {
-            transfer.unpaired_compact_count += 1;
-            continue;
-        };
+        let feature = crate::native::feature_id(&native_id)?;
         if !admitted.insert(feature.clone()) {
             continue;
         }
@@ -357,7 +353,12 @@ fn admit_compact_features(
         } else {
             let Some(id) = history_id(&native_id, &cadmpeg_ir::identity_component!("sketch"))?
             else {
-                transfer.unpaired_compact_count += 1;
+                transfer.unpaired_compact_count = transfer
+                    .unpaired_compact_count
+                    .checked_add(1)
+                    .ok_or_else(|| {
+                        CodecError::malformed("CATIA unpaired compact feature count overflow")
+                    })?;
                 continue;
             };
             ctx.charge_entities(1, "admit CATIA design sketch")?;

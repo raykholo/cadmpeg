@@ -12,10 +12,21 @@
 //! severity from the code so the two cannot drift apart across sites, and it
 //! leaves only the per-instance message to the caller.
 //!
+use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::{
     loss::{LossKind, LossNote, NamespacedLossKind},
     Severity,
 };
+
+/// Takes the entity from each of `losses` that names no record of `ir`, the
+/// finished document. A note can name a record before the decoder knows whether
+/// the document holds it.
+pub(crate) fn name_held_records(ir: &CadIr, losses: &mut [LossNote]) {
+    let held = cadmpeg_ir::codec::write::record_ids(ir);
+    for loss in losses {
+        loss.entity = loss.entity.take().filter(|entity| held.contains(entity));
+    }
+}
 
 cadmpeg_ir::loss_codes! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -25,15 +36,32 @@ pub(crate) enum CreoLossCode {
     CompressedSectionUnexpanded => ("container.compressed-section-unexpanded", Warning, RecordNotTyped),
     PhysicalGeometryOwnerUnresolved => ("container.physical-geometry-owner-unresolved", Warning, RecordNotTyped),
     SurfaceRowRepeated => ("container.surface-row-repeated", Warning, RecordNotTyped),
+    /// A counted `srf_array` frame holds more rows than it declares, so its rows are withheld.
+    SurfaceArrayOverfull => ("container.surface-array-overfull", Warning, RecordNotTyped),
+    /// A counted `lo_array` frame holds more rows than it declares, so its rows are withheld.
+    LoopArrayOverfull => ("container.loop-array-overfull", Warning, RecordNotTyped),
+    /// A `dim_array` table could not be read completely, so its rows are withheld.
+    DimensionTableUnread => ("feature.dimension-table-unread", Warning, FeatureHistoryRetained),
+    SurfaceContourChainUnresolved => ("geometry.surface-contour-chain-unresolved", Warning, GeometryNotTransferred),
+    TabulatedCylinderReplayUnresolved => ("geometry.tabulated-cylinder-replay-unresolved", Warning, GeometryNotTransferred),
     ConstructionPlaneUnread => ("geometry.construction-plane-unread", Warning, RecordNotTyped),
     ConstructionPlaneEnvelopeAssumed => ("geometry.construction-plane-envelope-assumed", Warning, DecodeDiagnostic),
     ReferenceConicPrefixUnresolved => ("reference.conic-prefix-unresolved", Warning, RecordNotTyped),
     /// A row of a reference list states no curve.
     ReferenceRowUnread => ("reference.row-unread", Warning, GeometryNotTransferred),
+    /// A feature reference list breaks off before its stored count.
+    ReferenceListIncomplete => ("reference.list-incomplete", Warning, RecordNotTyped),
     /// A conic row reads, and its fields give no curve.
     ReferenceConicWithoutCurve => ("reference.conic-without-curve", Warning, GeometryNotTransferred),
     SourceDialectUnverified => ("source.dialect-unverified", Warning, SourceDialectUnverified),
     HeaderControlsOmitted => ("metadata.header-controls-omitted", Warning, MetadataNotTransferred),
+    MetadataUnread => ("metadata.record-unresolved", Warning, MetadataNotTransferred),
+    MetadataUnitUnresolved => ("metadata.unit-unresolved", Warning, MetadataNotTransferred),
+    MetadataDensityFlagAssumed => ("metadata.density-flag-assumed", Warning, DecodeDiagnostic),
+    /// The program's own symbols are told from a person's by table, class, and attribute bits.
+    MetadataParameterOriginAssumed => ("metadata.parameter-origin-assumed", Warning, DecodeDiagnostic),
+    /// A parameter unit identifier has no stored unit name.
+    MetadataParameterUnitAssumed => ("metadata.parameter-unit-assumed", Warning, DecodeDiagnostic),
     /// Legacy type-3 or type-4 byte-string retains non-UTF-8 source bytes.
     LegacyByteStringEncodingRetained => ("legacy.byte-string-encoding-retained", Warning, AttributesNotTransferred),
     /// Legacy type-0 object array element count differs from declared extents.
@@ -50,12 +78,21 @@ pub(crate) enum CreoLossCode {
     GeometryLengthScaleOverflow => ("geometry.length-scale-overflow", Warning, DecodeDiagnostic),
     SurfaceCarrierConflict => ("geometry.surface-carrier-conflict", Warning, DecodeDiagnostic),
     RevolvedRowExtentAssumed => ("geometry.revolved-row-extent-assumed", Warning, DecodeDiagnostic),
+    RuledArcEndBoundAssumed => ("geometry.ruled-arc-end-bound-assumed", Warning, DecodeDiagnostic),
     PmiAssociationsUnresolved => ("pmi.associations-unresolved", Warning, PmiOmitted),
     PmiRecordUnresolved => ("pmi.record-unresolved", Warning, PmiOmitted),
     PmiModifiersUnresolved => ("pmi.modifiers-unresolved", Warning, PmiOmitted),
     PmiLengthUnitAssumed => ("pmi.length-unit-assumed", Warning, DecodeDiagnostic),
     PmiAttributeUnitAssumed => ("pmi.attribute-unit-assumed", Warning, DecodeDiagnostic),
     PmiTextMagnitudeInferred => ("pmi.text-magnitude-inferred", Warning, DecodeDiagnostic),
+    PmiTextLengthUnitAssumed => ("pmi.text-length-unit-assumed", Warning, DecodeDiagnostic),
+    PmiTangentPlaneDisplayAssumed => ("pmi.tangent-plane-display-assumed", Warning, DecodeDiagnostic),
+    PmiNoteTextUnresolved => ("pmi.note-text-unresolved", Warning, PmiOmitted),
+    PmiNoteTextAssumed => ("pmi.note-text-assumed", Warning, DecodeDiagnostic),
+    PmiNoteOwnerUnresolved => ("pmi.note-owner-unresolved", Warning, PmiOmitted),
+    PmiNoteTargetUnresolved => ("pmi.note-target-unresolved", Warning, PmiOmitted),
+    PmiNoteTargetInferred => ("pmi.note-target-inferred", Warning, DecodeDiagnostic),
+    PmiSymbolUnresolved => ("pmi.symbol-unresolved", Warning, PmiOmitted),
     PmiDatumIdentityInferred => ("pmi.datum-identity-inferred", Warning, DecodeDiagnostic),
     PmiDatumLabelUnresolved => ("pmi.datum-label-unresolved", Warning, PmiOmitted),
     PmiFirstAttributeAssumed => ("pmi.first-attribute-assumed", Warning, DecodeDiagnostic),
@@ -106,6 +143,8 @@ pub(crate) enum CreoLossCode {
     CylinderIntersectionPcurveUnresolved => ("geometry.cylinder-intersection-pcurve-unresolved", Warning, GeometryNotTransferred),
     CountFramedCurveCarrierUnverified => ("geometry.count-framed-curve-carrier-unverified", Warning, CarrierAxisInferred),
     HoleCircleIntervalUnresolved => ("geometry.hole-circle-interval-unresolved", Warning, GeometryNotTransferred),
+    ConicIntervalUnresolved => ("geometry.conic-interval-unresolved", Warning, GeometryNotTransferred),
+    ConicIntervalSingleChart => ("geometry.conic-interval-single-chart", Warning, CarrierAxisInferred),
     HoleGeneratorUnresolved => ("geometry.hole-generator-unresolved", Warning, GeometryNotTransferred),
     SweepEnvelopeReplayUnresolved => ("geometry.sweep-envelope-replay-unresolved", Warning, GeometryNotTransferred),
     PcurveSampleCoordinatesDropped => ("geometry.pcurve-sample-coordinates-dropped", Warning, GeometryNotTransferred),
@@ -118,11 +157,21 @@ pub(crate) enum CreoLossCode {
     PeriodicTwinCarrierAssumed => ("geometry.periodic-twin-carrier-assumed", Warning, CarrierAxisInferred),
     NonVisibleCarrierVisibilityNotStated => ("presentation.non-visible-carrier-visibility-not-stated", Warning, MetadataNotTransferred),
     GeneralToleranceUnresolved => ("product.general-tolerance-unresolved", Warning, MetadataNotTransferred),
+    AppearanceTableUnread => ("appearance.table-unread", Warning, MetadataNotTransferred),
+    AppearanceElementUnresolved => ("appearance.element-unresolved", Warning, MetadataNotTransferred),
+    AppearanceComponentUnresolved => ("appearance.component-unresolved", Warning, MetadataNotTransferred),
+    AppearanceNameUnresolved => ("appearance.name-unresolved", Warning, MetadataNotTransferred),
+    AppearanceNameInferred => ("appearance.name-inferred", Warning, MetadataNotTransferred),
+    AppearancePartOwnerAssumed => ("appearance.part-owner-assumed", Warning, MetadataNotTransferred),
+    AppearanceColorUnbound => ("appearance.color-unbound", Warning, MetadataNotTransferred),
     LegacySurfaceCarrierUnresolved => ("geometry.legacy-surface-carrier-unresolved", Warning, GeometryNotTransferred),
     NurbsBoundaryCarrierUnresolved => ("geometry.nurbs-boundary-carrier-unresolved", Warning, GeometryNotTransferred),
     VisibGeomSurfaceAmbiguous => ("geometry.visibgeom-surface-ambiguous", Info, GeometryNotTransferred),
     SurfaceRowPackedReading => ("geometry.surface-row-packed-reading", Info, DecodeDiagnostic),
     SurfaceRowCompactReading => ("geometry.surface-row-compact-reading", Info, DecodeDiagnostic),
+    /// A surface array has more row headers than its count. The edges name those
+    /// at row starts, and the others are read as bytes of row bodies.
+    SurfaceRowStartReading => ("geometry.surface-row-start-reading", Info, DecodeDiagnostic),
     VisibGeomCurveAmbiguous => ("geometry.visibgeom-curve-ambiguous", Info, GeometryNotTransferred),
     SectionSegmentGeometryUnresolved => ("geometry.section-segment-unresolved", Warning, GeometryNotTransferred),
     CarrierVisibGeomPlanes => ("carrier.visibgeom-planes", Info, CarrierSummary),
@@ -159,23 +208,57 @@ pub(crate) enum CreoLossCode {
     FeatureNeutralSemanticsIncomplete => ("feature.neutral-semantics-incomplete", Warning, FeatureHistoryRetained),
     FeatureSweepIncomplete => ("feature.sweep-incomplete", Warning, FeatureHistoryRetained),
     FeatureDatumPlaneUnplaced => ("feature.datum-plane-unplaced", Warning, FeatureHistoryRetained),
+    DatumRecordUnread => ("feature.datum-record-unread", Warning, FeatureHistoryRetained),
+    DatumRecordBoundaryAssumed => ("feature.datum-record-boundary-assumed", Warning, FeatureHistoryRetained),
+    FeatureDatumDefinitionUnread => ("feature.datum-definition-unread", Warning, FeatureHistoryRetained),
+    FeatureDatumSourcesDiffer => ("feature.datum-sources-differ", Warning, FeatureHistoryRetained),
+    /// The reference names of a feature disagree, so its step has no name.
+    FeatureReferenceNamesDiffer => ("feature.reference-names-differ", Warning, FeatureHistoryRetained),
+    /// A mirrored copy is read as a mirror that follows its source, and no read field states it.
+    FeatureMirrorCopyAssumed => ("feature.mirror-copy-assumed", Warning, FeatureHistoryRetained),
+    /// A mirrored copy cannot be stated as a mirror, so its step stays as its own operation.
+    FeatureMirrorCopyUnread => ("feature.mirror-copy-unread", Warning, FeatureHistoryRetained),
+    /// A mirror step has the plane of its transform, but not the datum plane that it names.
+    FeatureMirrorPlaneReferenceUnread => ("feature.mirror-plane-reference-unread", Warning, FeatureHistoryRetained),
+    FeatureCoordinateSystemAxesAssumed => ("feature.coordinate-system-axes-assumed", Warning, FeatureHistoryRetained),
     ExtrudeDirectionUnresolved => ("feature.extrude-direction-unresolved", Warning, FeatureHistoryRetained),
     ExtrudeStartUnresolved => ("feature.extrude-start-unresolved", Warning, FeatureHistoryRetained),
     ExtrudeExtentUnresolved => ("feature.extrude-extent-unresolved", Warning, FeatureHistoryRetained),
     FeatureSurfaceOperationIncomplete => ("feature.surface-operation-incomplete", Warning, FeatureHistoryRetained),
     FeatureConstructionIncomplete => ("feature.construction-incomplete", Warning, FeatureHistoryRetained),
     FeatureRecognizedIncomplete => ("feature.recognized-incomplete", Warning, FeatureHistoryRetained),
+    FeatureBlendEdgesUnresolved => ("feature.blend-edges-unresolved", Warning, FeatureHistoryRetained),
+    FeatureBlendEdgesInferred => ("feature.blend-edges-inferred", Warning, FeatureHistoryRetained),
+    FeatureBlendEdgesConflict => ("feature.blend-edges-conflict", Warning, FeatureHistoryRetained),
+    FeatureBlendSizeUnresolved => ("feature.blend-size-unresolved", Warning, FeatureHistoryRetained),
     FeatureChamferDistanceAssumed => ("feature.chamfer-distance-assumed", Warning, FeatureHistoryRetained),
+    FeatureChamferReferenceInferred => ("feature.chamfer-reference-inferred", Warning, FeatureHistoryRetained),
+    FeatureChamferReferenceUnread => ("feature.chamfer-reference-unread", Warning, FeatureHistoryRetained),
     FeatureRoundRadiusAssumed => ("feature.round-radius-assumed", Warning, FeatureHistoryRetained),
     FeatureHoleDirectionAssumed => ("feature.hole-direction-assumed", Warning, FeatureHistoryRetained),
+    FeatureHolePlacementConflict => ("feature.hole-placement-conflict", Warning, FeatureHistoryRetained),
+    FeatureHoleStartOperandsUnread => ("feature.hole-start-operands-unread", Warning, FeatureHistoryRetained),
+    FeatureHoleDepthComputed => ("feature.hole-depth-computed", Warning, FeatureHistoryRetained),
+    FeatureHoleLengthInferred => ("feature.hole-length-inferred", Warning, FeatureHistoryRetained),
+    FeatureHoleSectionUnresolved => ("feature.hole-section-unresolved", Warning, FeatureHistoryRetained),
     FeatureShellDirectionInferred => ("feature.shell-direction-inferred", Warning, FeatureHistoryRetained),
     FeatureSweepProfileInferred => ("feature.sweep-profile-inferred", Warning, FeatureHistoryRetained),
+    FeatureSweepPathInferred => ("feature.sweep-path-inferred", Warning, FeatureHistoryRetained),
+    FeatureSweepPathUnresolved => ("feature.sweep-path-unresolved", Warning, FeatureHistoryRetained),
+    FeatureSweepSectionConstantAssumed => ("feature.sweep-section-constant-assumed", Warning, FeatureHistoryRetained),
+    FeatureSweepFormAssumed => ("feature.sweep-form-assumed", Warning, FeatureHistoryRetained),
+    FeatureSweepSolidInferred => ("feature.sweep-solid-inferred", Warning, FeatureHistoryRetained),
+    FeatureSectionConstructionInferred => ("feature.section-construction-inferred", Warning, DecodeDiagnostic),
     FeatureShellRemovedFaceAssumed => ("feature.shell-removed-face-assumed", Warning, FeatureHistoryRetained),
     FeatureShellDefinitionIncomplete => ("feature.shell-definition-incomplete", Warning, FeatureHistoryRetained),
     FeatureNativeSemantics => ("feature.native-semantics", Warning, FeatureHistoryRetained),
     FeatureStateSelectionUnresolved => ("feature.state-selection-unresolved", Warning, FeatureHistoryRetained),
     FeatureConstructionUnresolved => ("feature.construction-unresolved", Warning, FeatureHistoryRetained),
     FeatureWallOperandsUnresolved => ("feature.wall-operands-unresolved", Warning, FeatureHistoryRetained),
+    FeatureClassOperandsUnresolved => ("feature.class-operands-unresolved", Warning, FeatureHistoryRetained),
+    FeatureDivideToolInferred => ("feature.divide-tool-inferred", Warning, FeatureHistoryRetained),
+    FeatureFirstBodyAssumed => ("feature.first-body-assumed", Warning, FeatureHistoryRetained),
+    FeatureThreadFacesInferred => ("feature.thread-faces-inferred", Warning, FeatureHistoryRetained),
     FeatureFlangeOperandsUnresolved => ("feature.flange-operands-unresolved", Warning, FeatureHistoryRetained),
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
     FeatureFlangeAngleAssumed => ("feature.flange-angle-assumed", Warning, FeatureHistoryRetained),
@@ -187,18 +270,24 @@ pub(crate) enum CreoLossCode {
     SectionIncidenceMissing => ("section.incidence-missing", Warning, FeatureHistoryRetained),
     SectionRelationJoinMissing => ("section.relation-join-missing", Warning, FeatureHistoryRetained),
     SectionIncidenceNative => ("section.incidence-native", Warning, FeatureHistoryRetained),
+    /// A relation of an inactive incidence supplies a section coordinate.
+    SectionInactiveRelationAssumed => ("section.inactive-relation-assumed", Warning, FeatureHistoryRetained),
+    /// Other section rows contradict a line direction or the line of a section reference.
+    SectionLineEvidenceContradiction => ("section.line-evidence-contradiction", Warning, FeatureHistoryRetained),
     SectionRelationNative => ("section.relation-native", Warning, FeatureHistoryRetained),
     SectionFrameUnresolved => ("section.frame-unresolved", Warning, FeatureHistoryRetained),
     SectionOwnerInferred => ("section.owner-inferred", Warning, FeatureHistoryRetained),
     SectionRelationLocusUnplaced => ("section.relation-locus-unplaced", Warning, FeatureHistoryRetained),
     SectionRelationSinglePoint => ("section.relation-single-point", Warning, FeatureHistoryRetained),
     SectionRelationValueUnread => ("section.relation-value-unread", Warning, FeatureHistoryRetained),
+    SectionEndpointUnjoined => ("section.endpoint-unjoined", Warning, FeatureHistoryRetained),
     SectionVariableScalarOpaque => ("section.variable-scalar-opaque", Warning, FeatureHistoryRetained),
     SectionSolverVariableMissing => ("section.solver-variable-missing", Warning, FeatureHistoryRetained),
     SectionSolverVariableCountExceeded => ("section.solver-variable-count-exceeded", Warning, FeatureHistoryRetained),
     SectionDimensionValueUnresolved => ("section.dimension-value-unresolved", Warning, FeatureHistoryRetained),
     SectionDiameterValueUnresolved => ("section.diameter-value-unresolved", Warning, FeatureHistoryRetained),
     SectionDimensionBindingContradiction => ("section.dimension-binding-contradiction", Warning, FeatureHistoryRetained),
+    SectionConstraintDropped => ("section.constraint-dropped", Warning, FeatureHistoryRetained),
     ConfigurationDriverUnresolved => ("configuration.driver-unresolved", Warning, FeatureHistoryRetained),
     CurveExpressionProhibited => ("curve-expression.prohibited", Warning, FeatureHistoryRetained),
     CurveExpressionSolveUnresolved => ("curve-expression.solve-unresolved", Warning, FeatureHistoryRetained),
@@ -256,8 +345,21 @@ impl CreoLossCode {
         losses.push(self.note(message.to_string()));
     }
 
-    /// The notes that say `text` of `names` and name each of them, eight in
-    /// one note.
+    /// One note for each of `records`, the ids of records, that says `text` of
+    /// that record.
+    pub(crate) fn notes_about<'a>(
+        self,
+        text: &'a str,
+        records: &'a [String],
+    ) -> impl Iterator<Item = LossNote> + 'a {
+        records.iter().map(move |record| {
+            self.note(format!("{text}: {record}"))
+                .with_entity(record.as_str())
+        })
+    }
+
+    /// The notes that say `text` of `names`, which are not records of the
+    /// document, and name each of them, eight in one note.
     pub(crate) fn notes_naming<'a>(
         self,
         text: &'a str,
@@ -274,6 +376,18 @@ mod tests {
     use super::CreoLossCode;
 
     #[test]
+    fn each_record_of_a_list_has_its_own_note() {
+        let records = ["creo:model:feature#1", "creo:model:feature#2"].map(str::to_owned);
+        let notes = CreoLossCode::FeatureHoleDirectionAssumed
+            .notes_about("The direction is assumed", &records)
+            .collect::<Vec<_>>();
+        assert!(notes
+            .iter()
+            .map(|note| note.entity.as_deref())
+            .eq(records.iter().map(|record| Some(record.as_str()))));
+    }
+
+    #[test]
     fn code_strings_are_pinned() {
         let codes: Vec<&str> = CreoLossCode::ALL.iter().map(|c| c.code()).collect();
         assert_eq!(
@@ -283,13 +397,24 @@ mod tests {
                 "container.compressed-section-unexpanded",
                 "container.physical-geometry-owner-unresolved",
                 "container.surface-row-repeated",
+                "container.surface-array-overfull",
+                "container.loop-array-overfull",
+                "feature.dimension-table-unread",
+                "geometry.surface-contour-chain-unresolved",
+                "geometry.tabulated-cylinder-replay-unresolved",
                 "geometry.construction-plane-unread",
                 "geometry.construction-plane-envelope-assumed",
                 "reference.conic-prefix-unresolved",
                 "reference.row-unread",
+                "reference.list-incomplete",
                 "reference.conic-without-curve",
                 "source.dialect-unverified",
                 "metadata.header-controls-omitted",
+                "metadata.record-unresolved",
+                "metadata.unit-unresolved",
+                "metadata.density-flag-assumed",
+                "metadata.parameter-origin-assumed",
+                "metadata.parameter-unit-assumed",
                 "legacy.byte-string-encoding-retained",
                 "legacy.object-array-incomplete",
                 "legacy.object-payload-undefined",
@@ -300,12 +425,21 @@ mod tests {
                 "geometry.length-scale-overflow",
                 "geometry.surface-carrier-conflict",
                 "geometry.revolved-row-extent-assumed",
+                "geometry.ruled-arc-end-bound-assumed",
                 "pmi.associations-unresolved",
                 "pmi.record-unresolved",
                 "pmi.modifiers-unresolved",
                 "pmi.length-unit-assumed",
                 "pmi.attribute-unit-assumed",
                 "pmi.text-magnitude-inferred",
+                "pmi.text-length-unit-assumed",
+                "pmi.tangent-plane-display-assumed",
+                "pmi.note-text-unresolved",
+                "pmi.note-text-assumed",
+                "pmi.note-owner-unresolved",
+                "pmi.note-target-unresolved",
+                "pmi.note-target-inferred",
+                "pmi.symbol-unresolved",
                 "pmi.datum-identity-inferred",
                 "pmi.datum-label-unresolved",
                 "pmi.first-attribute-assumed",
@@ -354,6 +488,8 @@ mod tests {
                 "geometry.cylinder-intersection-pcurve-unresolved",
                 "geometry.count-framed-curve-carrier-unverified",
                 "geometry.hole-circle-interval-unresolved",
+                "geometry.conic-interval-unresolved",
+                "geometry.conic-interval-single-chart",
                 "geometry.hole-generator-unresolved",
                 "geometry.sweep-envelope-replay-unresolved",
                 "geometry.pcurve-sample-coordinates-dropped",
@@ -366,11 +502,19 @@ mod tests {
                 "geometry.periodic-twin-carrier-assumed",
                 "presentation.non-visible-carrier-visibility-not-stated",
                 "product.general-tolerance-unresolved",
+                "appearance.table-unread",
+                "appearance.element-unresolved",
+                "appearance.component-unresolved",
+                "appearance.name-unresolved",
+                "appearance.name-inferred",
+                "appearance.part-owner-assumed",
+                "appearance.color-unbound",
                 "geometry.legacy-surface-carrier-unresolved",
                 "geometry.nurbs-boundary-carrier-unresolved",
                 "geometry.visibgeom-surface-ambiguous",
                 "geometry.surface-row-packed-reading",
                 "geometry.surface-row-compact-reading",
+                "geometry.surface-row-start-reading",
                 "geometry.visibgeom-curve-ambiguous",
                 "geometry.section-segment-unresolved",
                 "carrier.visibgeom-planes",
@@ -407,23 +551,53 @@ mod tests {
                 "feature.neutral-semantics-incomplete",
                 "feature.sweep-incomplete",
                 "feature.datum-plane-unplaced",
+                "feature.datum-record-unread",
+                "feature.datum-record-boundary-assumed",
+                "feature.datum-definition-unread",
+                "feature.datum-sources-differ",
+                "feature.reference-names-differ",
+                "feature.mirror-copy-assumed",
+                "feature.mirror-copy-unread",
+                "feature.mirror-plane-reference-unread",
+                "feature.coordinate-system-axes-assumed",
                 "feature.extrude-direction-unresolved",
                 "feature.extrude-start-unresolved",
                 "feature.extrude-extent-unresolved",
                 "feature.surface-operation-incomplete",
                 "feature.construction-incomplete",
                 "feature.recognized-incomplete",
+                "feature.blend-edges-unresolved",
+                "feature.blend-edges-inferred",
+                "feature.blend-edges-conflict",
+                "feature.blend-size-unresolved",
                 "feature.chamfer-distance-assumed",
+                "feature.chamfer-reference-inferred",
+                "feature.chamfer-reference-unread",
                 "feature.round-radius-assumed",
                 "feature.hole-direction-assumed",
+                "feature.hole-placement-conflict",
+                "feature.hole-start-operands-unread",
+                "feature.hole-depth-computed",
+                "feature.hole-length-inferred",
+                "feature.hole-section-unresolved",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
+                "feature.sweep-path-inferred",
+                "feature.sweep-path-unresolved",
+                "feature.sweep-section-constant-assumed",
+                "feature.sweep-form-assumed",
+                "feature.sweep-solid-inferred",
+                "feature.section-construction-inferred",
                 "feature.shell-removed-face-assumed",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
                 "feature.construction-unresolved",
                 "feature.wall-operands-unresolved",
+                "feature.class-operands-unresolved",
+                "feature.divide-tool-inferred",
+                "feature.first-body-assumed",
+                "feature.thread-faces-inferred",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
                 "design.parameter-reference-as-text",
@@ -434,18 +608,22 @@ mod tests {
                 "section.incidence-missing",
                 "section.relation-join-missing",
                 "section.incidence-native",
+                "section.inactive-relation-assumed",
+                "section.line-evidence-contradiction",
                 "section.relation-native",
                 "section.frame-unresolved",
                 "section.owner-inferred",
                 "section.relation-locus-unplaced",
                 "section.relation-single-point",
                 "section.relation-value-unread",
+                "section.endpoint-unjoined",
                 "section.variable-scalar-opaque",
                 "section.solver-variable-missing",
                 "section.solver-variable-count-exceeded",
                 "section.dimension-value-unresolved",
                 "section.diameter-value-unresolved",
                 "section.dimension-binding-contradiction",
+                "section.constraint-dropped",
                 "configuration.driver-unresolved",
                 "curve-expression.prohibited",
                 "curve-expression.solve-unresolved",

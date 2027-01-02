@@ -1,4 +1,4 @@
-use super::{project_relation_point_geometry, RelationPointNotes};
+use super::{project_relation_point_geometry, MarkerPlacement, RelationPointNotes};
 use crate::classification::FeatureInputRelationFamily;
 use crate::configuration::{
     align_configuration_parameter_kinds, project_configuration_design_states,
@@ -270,6 +270,7 @@ fn a_configuration_write_with_a_subnormal_marker_goes_on_and_reports_the_point()
             read: &mut read,
             histories: &native.feature_histories,
             exact: &crate::resolved_features::profiles::ExactProfiles::default(),
+            sweep_assumptions: &mut crate::resolved_features::sweeps::SweepAssumptions::default(),
         },
         crate::resolved_features::lane_cache::CachedLanes {
             lanes: &native.feature_input_lanes,
@@ -485,4 +486,27 @@ fn a_relation_point_that_two_readings_place_apart_is_drawn_and_charged() {
             "{marks:?}"
         );
     }
+}
+
+/// `docs/formats/sldprt.md`: the stream of another configuration holds the coordinates of that
+/// configuration, which place nothing of the drawn sketch.
+#[test]
+fn a_stream_of_another_configuration_places_no_point_of_the_drawn_sketch() {
+    let sketch = mint::<SketchId>("sldprt:model:sketch#test");
+    let lane = |id: &str, configuration: Option<&str>| FeatureInputLane {
+        configuration: configuration.map(str::to_owned),
+        ..crate::test_support::records::feature_lane(id, Vec::new())
+    };
+    let lanes = [
+        lane("drawn", Some("1")),
+        lane("companion", Some("1")),
+        lane("other", Some("2")),
+        lane("unnamed", None),
+    ];
+    let sketches = [framed_sketch(sketch.clone(), Some("drawn"))];
+    let placement = MarkerPlacement::new(&[], &sketches, &[], &lanes);
+    let elsewhere = lanes
+        .each_ref()
+        .map(|lane| placement.elsewhere(lane, &sketch));
+    assert_eq!(elsewhere, [false, false, true, false]);
 }

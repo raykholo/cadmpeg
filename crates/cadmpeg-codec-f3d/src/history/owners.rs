@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bind component-local construction history to neutral product definitions.
 
+use crate::design::scope_histories::ScopeHistories;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cadmpeg_core::collections::insert_consistent;
-use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
 use cadmpeg_ir::products::ProductDefinition;
@@ -24,6 +24,7 @@ use crate::design::decode::{
     sketch_owners,
 };
 use crate::design::features;
+use crate::design::made::{Made, MadeBodies, ScopeOutputs};
 use crate::design::parameters::Parameter;
 use crate::design::sketches::Sketches;
 use crate::design::stored_results;
@@ -60,12 +61,21 @@ struct Owned {
 pub(crate) struct AttachInputs<'a> {
     pub(crate) sketches: &'a Sketches,
     pub(crate) parameters: &'a [Parameter],
-    pub(crate) scope_histories: &'a HashMap<String, String>,
-    pub(crate) inactive_outputs: &'a BTreeSet<String>,
+    pub(crate) scope_histories: &'a ScopeHistories,
+    pub(crate) outputs: &'a ScopeOutputs,
     pub(crate) history_owners: &'a HashMap<String, HistoryPairOwner>,
 }
 
+/// The component that owns a scope, and the bodies that the scope keeps where
+/// some of those that it makes lie outside that component.
+#[derive(Debug, Default)]
+pub(crate) struct ScopeOwner {
+    pub(crate) owner: Option<DesignScopeOwner>,
+    pub(crate) kept: Option<Vec<BodyId>>,
+}
+
 struct Sources<'a> {
+    made: &'a MadeBodies,
     sketches: &'a Sketches,
     definitions: &'a [ProductDefinition],
     bodies: &'a [Body],
@@ -167,7 +177,10 @@ fn changed_histories(
     native
         .design_parameter_scopes
         .iter()
-        .filter(|scope| inputs.inactive_outputs.contains(&scope.id))
+        .filter(|scope| {
+            let made = inputs.outputs.made.of(&scope.id);
+            matches!(made, Made::Changed { inactive: true, .. })
+        })
         .filter(|scope| {
             scope
                 .history_state_id()
@@ -175,7 +188,7 @@ fn changed_histories(
                 .is_some_and(|(state, previous)| state != previous)
         })
         .filter_map(|scope| {
-            let history = inputs.scope_histories.get(&scope.id)?;
+            let history = inputs.scope_histories.of(&scope.id)?;
             let blob = historical_brep_source(history)?;
             let owner = blobs
                 .get(&(native_stream(&scope.id)?, blob))
@@ -203,14 +216,14 @@ struct BlobOwner<'a> {
     clustered: bool,
 }
 
-pub(crate) fn attach(
-    ctx: &DecodeContext<'_>,
+/// The owner of each scope of the timelines, by scope id.
+pub(crate) fn decide(
     scan: &crate::container::ContainerScan<'_>,
-    native: &mut F3dNative,
+    native: &F3dNative,
     inputs: &AttachInputs<'_>,
-    ir: &mut CadIr,
+    ir: &CadIr,
     losses: &mut Vec<LossNote>,
-) -> Result<(), CodecError> {
+) -> Result<HashMap<String, ScopeOwner>, CodecError> {
     let AttachInputs {
         sketches,
         parameters,
@@ -224,7 +237,6 @@ pub(crate) fn attach(
         .map(|root| crate::record_ids::neutral_component_id(&root.context_uuid))
         .collect();
     let listed = sketch_owners::read(
-        ctx,
         scan,
         native,
         sketches,
@@ -251,6 +263,7 @@ pub(crate) fn attach(
         inputs,
     );
     let sources = Sources {
+        made: &inputs.outputs.made,
         sketches,
         definitions: &ir.model.product_definitions,
         bodies: &ir.geometry.bodies,
@@ -260,7 +273,6 @@ pub(crate) fn attach(
         changed: &changed,
     };
     let owned = read(native, &sources, parameters, scope_histories, losses)?;
-    state(&owned, &mut native.design_parameter_scopes);
     let owned_ids = owned
         .iter()
         .map(|feature| &feature.id)
@@ -290,34 +302,30 @@ pub(crate) fn attach(
             .map_or(record.record_index, |owner| owner.scope_record_index());
         resolve(native, &sources, losses, &record.id, record_index, None);
     }
-    Ok(())
+    Ok(by_scope(owned, &native.design_parameter_scopes))
 }
 
-fn state(owned: &[Owned], scopes: &mut [DesignParameterScope]) {
+fn by_scope(owned: Vec<Owned>, scopes: &[DesignParameterScope]) -> HashMap<String, ScopeOwner> {
     let document = cadmpeg_f3d_native::ids::archive_product_definition_id();
-    for scope in scopes.iter_mut() {
-        scope.product_owner = None;
-    }
-    for feature in owned {
-        let scope = &mut scopes[feature.scope];
-        scope.product_owner = feature.owner.as_ref().map(|owner| {
-            if *owner == document {
-                DesignScopeOwner::Document
-            } else {
-                DesignScopeOwner::Component(owner.clone())
-            }
-        });
-        if feature.partial {
-            let kept = &feature.outputs;
-            scope.output_bodies.retain(|body| kept.contains(body));
-        }
-    }
+    owned
+        .into_iter()
+        .map(|feature| {
+            let owner = feature.owner.map(|owner| {
+                if owner == document {
+                    DesignScopeOwner::Document
+                } else {
+                    DesignScopeOwner::Component(owner)
+                }
+            });
+            let kept = feature.partial.then_some(feature.outputs);
+            (scopes[feature.scope].id.clone(), ScopeOwner { owner, kept })
+        })
+        .collect()
 }
 
-fn features(native: &F3dNative, sketches: &Sketches) -> Vec<Owned> {
+fn features(native: &F3dNative, sketches: &Sketches, made: &MadeBodies) -> Vec<Owned> {
     let scopes = &native.design_parameter_scopes;
-    let timelines = &native.design_feature_timelines;
-    let ordinals = features::ordinals(scopes, timelines);
+    let ordinals = features::ordinals(scopes, native.order_records());
     let mut placed = features::read(
         scopes,
         &ordinals,
@@ -332,31 +340,31 @@ fn features(native: &F3dNative, sketches: &Sketches) -> Vec<Owned> {
         .iter()
         .map(|sketch| &sketch.id)
         .collect::<FastSet<_>>();
-    let positions = scopes
+    let rows = BodyRows::new(&native.design_body_bindings);
+    let mut features = scopes
         .iter()
         .enumerate()
-        .map(|(position, scope)| (scope.id.as_str(), position))
-        .collect::<FastMap<_, _>>();
-    let rows = BodyRows::new(&native.design_body_bindings);
-    let mut features = stored_results::read(scopes, timelines, &ordinals, &rows)
-        .into_iter()
-        .map(|producer| {
-            let placed = placed.remove(producer.scope.id.as_str());
-            let outputs = producer
-                .results
-                .clone()
-                .unwrap_or_else(|| producer.scope.output_bodies.clone());
-            let consumed = consumed_body(native, producer.scope)
+        .filter(|(_, scope)| {
+            native_stream(&scope.id).is_some_and(|stream| {
+                ordinals
+                    .positions
+                    .contains_key(&(stream, scope.record_index))
+            })
+        })
+        .map(|(position, scope)| {
+            let placed = placed.remove(scope.id.as_str());
+            let made = made.of(&scope.id);
+            let outputs = made.bodies().unwrap_or_default().to_vec();
+            let consumed = consumed_body(native, scope)
                 .filter(|consumed| outputs.iter().any(|body| body != *consumed))
                 .cloned();
-            let recorded = if producer.results.is_some() || producer.history_bindings.is_some() {
-                outputs.clone()
-            } else {
-                combine_results(native, &rows, producer.scope)
+            let recorded = match made {
+                Made::Named(_) | Made::NamedInHistory(_) => outputs.clone(),
+                Made::Changed { .. } | Made::Unread => combine_results(native, &rows, scope),
             };
             Owned {
-                scope: positions[producer.scope.id.as_str()],
-                id: producer.id,
+                scope: position,
+                id: crate::record_ids::neutral_feature_id(scope),
                 owner: None,
                 outputs,
                 sketch: placed.clone().filter(|sketch| planar.contains(sketch)),
@@ -444,10 +452,10 @@ fn read(
     native: &F3dNative,
     sources: &Sources<'_>,
     parameters: &[Parameter],
-    scope_histories: &HashMap<String, String>,
+    scope_histories: &ScopeHistories,
     losses: &mut Vec<LossNote>,
 ) -> Result<Vec<Owned>, CodecError> {
-    let mut features = features(native, sources.sketches);
+    let mut features = features(native, sources.sketches, sources.made);
     let timeline = features
         .iter()
         .map(|feature| feature.scope)
@@ -550,7 +558,9 @@ fn read(
             .is_some_and(|operation| operation.link.is_some());
         let follows_outputs = !component_context::is_joint(scope);
         let owner = feature.owner.as_ref().filter(|_| follows_outputs);
-        if let Some(owned_bodies) = owner.and_then(bodies_of) {
+        if let Some((owner, owned_bodies)) =
+            owner.and_then(|owner| Some((owner, bodies_of(owner)?)))
+        {
             let trimmed = !feature.stated
                 || linked
                     && feature
@@ -620,7 +630,7 @@ fn read(
                 )));
             } else if outside != 0 {
                 losses.push(F3dLossCode::ScopeOutputOwnerMismatch.note(format!(
-                    "Feature {} has {} output body link(s) outside its product definition; those links remain native.",
+                    "Feature {} has {} output body link(s) outside the product definition {owner}; the output bodies of its native scope do not include them.",
                     feature.id, outside
                 )));
                 feature.outputs = retained;
@@ -697,7 +707,14 @@ fn read(
         }
     }
     if !moved.is_empty() {
-        let inputs = inputs::read(native, sources.sketches, &features, parameters)?;
+        let inputs = inputs::read(
+            native,
+            sources.sketches,
+            &features,
+            parameters,
+            scope_histories,
+            losses,
+        )?;
         follow_consumed_inputs(
             &mut features,
             native,
@@ -716,7 +733,7 @@ fn follow_consumed_inputs(
     consumed: &[BTreeSet<usize>],
     mut moved: Vec<(usize, ProductDefinitionId)>,
     sources: &Sources<'_>,
-    scope_histories: &HashMap<String, String>,
+    scope_histories: &ScopeHistories,
 ) {
     if moved.is_empty() {
         return;
@@ -740,7 +757,7 @@ fn follow_consumed_inputs(
                 || component_context::is_joint(scope)
                 || scope.kind_name() == "CutPaste"
                 || names_component(sources.components.get(&scope.id))
-                || features[feature].stated && scope_histories.contains_key(&scope.id)
+                || features[feature].stated && scope_histories.of(&scope.id).is_some()
             {
                 continue;
             }
@@ -753,7 +770,7 @@ fn follow_consumed_inputs(
             let all_consumers_moved = consumers[input]
                 .iter()
                 .all(|&consumer| features[consumer].owner.as_ref() == Some(&owner));
-            if all_consumers_moved && !row.sketch.as_ref().is_some_and(elsewhere) {
+            if all_consumers_moved && row.sketch.as_ref().is_none_or(|sketch| !elsewhere(sketch)) {
                 features[input].owner = Some(owner.clone());
                 moved.push((input, owner.clone()));
             }
@@ -943,17 +960,17 @@ fn unbound_owner(
 fn follow_body_histories(
     native: &F3dNative,
     stored: &HashMap<String, StoredOwner>,
-    bound: &HashMap<String, String>,
+    scope_histories: &ScopeHistories,
     owners: &mut FastMap<usize, Option<ProductDefinitionId>>,
 ) -> BTreeSet<usize> {
     let mut moved = BTreeSet::new();
-    if bound.is_empty() {
+    if scope_histories.is_empty() {
         return moved;
     }
     let mut by_history = BTreeMap::<(&str, &str), Vec<(i64, usize)>>::new();
     for (position, scope) in native.design_parameter_scopes.iter().enumerate() {
         let (Some(history), Some(state), Some(stream)) = (
-            bound.get(&scope.id),
+            scope_histories.of(&scope.id),
             scope.history_state_id(),
             native_stream(&scope.id),
         ) else {
@@ -961,7 +978,7 @@ fn follow_body_histories(
         };
         if owners.contains_key(&position) && !component_context::is_joint(scope) {
             by_history
-                .entry((stream, history.as_str()))
+                .entry((stream, history))
                 .or_default()
                 .push((state, position));
         }

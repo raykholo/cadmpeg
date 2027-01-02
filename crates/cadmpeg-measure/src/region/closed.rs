@@ -20,6 +20,8 @@
 //! cut-circle intervals that the crossing directions bound. A crossing in
 //! `−v` starts an interval in `+u`, a crossing in `+v` ends it.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use cadmpeg_ir::topology::Face;
@@ -27,8 +29,8 @@ use cadmpeg_ir::topology::Face;
 use super::lifts;
 use super::membership::{Indicator, Oriented};
 use super::{
-    degenerate, invalid, ring_loops, ClosedRegion, LoopRegion, LoopShape, Membership, Region,
-    RegionInput, Wrap,
+    degenerate, invalid, polyline_size, ring_loops, ClosedRegion, LoopRegion, LoopShape,
+    Membership, Region, RegionInput, Wrap,
 };
 use crate::boundary::{ResolvedFace, ResolvedLoop};
 use crate::canonical::surface::Chart;
@@ -38,9 +40,6 @@ use crate::quadrature::root;
 use crate::reason::UnavailableReason;
 use crate::report::{Classification, LoopRole, NormalReading, RegionRule};
 use crate::tolerance::{MEMBER_OFFSET_RELATIVE, NESTING_SAMPLE_RELATIVE_DEVIATION};
-
-// resource-cap: MAX_MEMBERSHIP_PATHS = 4
-const MAX_MEMBERSHIP_PATHS: usize = 8;
 
 struct Active<'a, 'ir> {
     index: usize,
@@ -139,7 +138,9 @@ pub(super) fn classify(
     for ring in &active {
         loops[ring.index].factor = sign;
         for (axis, total) in shift.iter_mut().enumerate() {
-            *total += ring.resolved.net_shift[axis];
+            *total = total
+                .checked_add(ring.resolved.net_shift[axis])
+                .ok_or_else(|| invalid("torus net shift overflow"))?;
         }
     }
     if ring && shift != [0, 0] {
@@ -180,11 +181,6 @@ pub(super) fn classify(
     })
 }
 
-fn size(points: &[[f64; 2]]) -> f64 {
-    let [low, high] = cadmpeg_ir::numeric::planar::bounds(points);
-    (high[0] - low[0]).hypot(high[1] - low[1])
-}
-
 fn indicator_loops(
     input: &RegionInput<'_, '_>,
     chart: &Chart<'_>,
@@ -208,7 +204,7 @@ fn indicator_loops(
         let pieces = &ring.resolved.pieces;
         let count = pieces.len();
         let start = seams.iter().position(|&seam| seam).unwrap_or(0);
-        let deviation = NESTING_SAMPLE_RELATIVE_DEVIATION * size(&ring.shape.points);
+        let deviation = NESTING_SAMPLE_RELATIVE_DEVIATION * polyline_size(&ring.shape.points);
         let mut chain: Vec<[f64; 2]> = Vec::new();
         let flush = |chain: &mut Vec<[f64; 2]>, out: &mut Vec<Oriented>| {
             if chain.len() >= 2 {
@@ -225,7 +221,10 @@ fn indicator_loops(
             }
         };
         for offset in 0..count {
-            let position = (start + offset) % count;
+            let position = start
+                .checked_add(offset)
+                .and_then(|sum| sum.checked_rem(count))
+                .ok_or_else(|| invalid("loop piece index overflow"))?;
             if seams.get(position).copied().unwrap_or(false) {
                 flush(&mut chain, &mut loops);
                 continue;
@@ -246,23 +245,19 @@ fn reference(
     oriented: &[Oriented],
     poles: Option<[f64; 2]>,
 ) -> Measure<Indicator> {
-    let mut segments: Vec<([f64; 2], [f64; 2], f64, f64)> = Vec::new();
+    let mut segments = Vec::new();
+    let mut offsets = Vec::new();
     for polyline in oriented {
-        let offset = MEMBER_OFFSET_RELATIVE * size(&polyline.points);
-        for (a, b) in polyline.segments() {
-            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-            if length > 0.0 {
-                segments.push((a, b, length, offset));
-            }
+        let offset = MEMBER_OFFSET_RELATIVE * polyline_size(&polyline.points);
+        for segment in polyline.segments() {
+            segments.push(segment);
+            offsets.push(offset);
         }
     }
-    segments.sort_by(|left, right| right.2.total_cmp(&left.2));
-    for (a, b, length, offset) in segments.into_iter().take(MAX_MEMBERSHIP_PATHS) {
-        let left = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
-        let point = [
-            a[0].midpoint(b[0]) + left[0] * offset,
-            a[1].midpoint(b[1]) + left[1] * offset,
-        ];
+    for point in
+        super::longest_clear_left_points(&segments, chart.periods(), |index| offsets[index])
+    {
+        let point = point?;
         if poles.is_some_and(|[low, high]| point[1] <= low || point[1] >= high) {
             continue;
         }
@@ -295,7 +290,7 @@ fn cut_level(active: &[Active<'_, '_>]) -> f64 {
             ring.shape
                 .points
                 .iter()
-                .map(|point| point[1].rem_euclid(TAU))
+                .map(|point| f64::rem_euclid(point[1], TAU))
         })
         .collect();
     values.sort_by(f64::total_cmp);
@@ -311,7 +306,7 @@ fn cut_level(active: &[Active<'_, '_>]) -> f64 {
         }
     }
     let level = best.1 + best.0 / 2.0;
-    (level + PI).rem_euclid(TAU) - PI
+    f64::rem_euclid(level + PI, TAU) - PI
 }
 
 #[derive(Clone, Copy)]
@@ -332,7 +327,7 @@ fn cut_crossings(
     let mut breaks: Vec<Vec<Vec<f64>>> = (0..loops).map(|_| Vec::new()).collect();
     let mut crossings = Vec::new();
     for ring in active {
-        let deviation = NESTING_SAMPLE_RELATIVE_DEVIATION * size(&ring.shape.points);
+        let deviation = NESTING_SAMPLE_RELATIVE_DEVIATION * polyline_size(&ring.shape.points);
         let mut loop_breaks = Vec::with_capacity(ring.resolved.pieces.len());
         for (position, piece) in ring.resolved.pieces.iter().enumerate() {
             let seam = input
@@ -367,7 +362,7 @@ fn cut_crossings(
                     )?;
                     piece_breaks.push(parameter);
                     if !seam {
-                        let angle = piece.uv(eval, chart, parameter)?[0].rem_euclid(TAU);
+                        let angle = f64::rem_euclid(piece.uv(eval, chart, parameter)?[0], TAU);
                         let rising = (to_uv[1] > from_uv[1]) == (sign > 0.0);
                         crossings.push(Crossing {
                             u: angle,

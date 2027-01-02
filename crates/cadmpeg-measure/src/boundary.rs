@@ -763,7 +763,7 @@ impl<'ir> FaceFrame<'_, 'ir> {
                 ));
             };
             return Ok(Some((
-                Arc::new(CurveChart::new(record, self.body)?),
+                Arc::new(CurveChart::new(&self.owners.index, record, self.body)?),
                 use_curve.parameter_range.endpoints(),
                 UvSource::InvertedUseCurve,
             )));
@@ -771,10 +771,7 @@ impl<'ir> FaceFrame<'_, 'ir> {
         let (Ok(curve), Ok([t0, t1])) = (&edge.curve, &edge.interval) else {
             return Ok(None);
         };
-        let interval = match coedge.sense {
-            Sense::Forward => [*t0, *t1],
-            Sense::Reversed => [*t1, *t0],
-        };
+        let interval = coedge.sense.along([*t0, *t1]);
         Ok(Some((curve.clone(), interval, UvSource::InvertedEdgeCurve)))
     }
 }

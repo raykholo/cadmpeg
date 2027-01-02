@@ -15,7 +15,6 @@ use crate::test_support::container::sldprt_with_body;
 use crate::test_support::container::sldprt_with_partition_and_deltas;
 use crate::test_support::container::synthetic_sldprt;
 use crate::test_support::history::resolved_features_payload_with_names;
-use crate::test_support::parasolid::legacy_probe_payload;
 use crate::test_support::parasolid::owned_triangle;
 use crate::test_support::parasolid::parasolid_with_body;
 use crate::test_support::parasolid::triangle_body;
@@ -189,12 +188,11 @@ fn decode_without_geometry_falls_back_to_metadata() {
 
 #[test]
 fn capped_parasolid_probe_reports_the_section() {
-    let stream = parasolid_with_body("partition body", "SCH_SW_33103_11000", &[0x31; 5000]);
     let mut source = outer_header();
     source.extend(make_block(
         0x20,
         "Contents/Config-0-Partition",
-        &legacy_probe_payload(&stream, crate::parasolid::PROBE_WORK_PER_PAYLOAD_BYTE + 1),
+        &crate::test_support::parasolid::legacy_quadratic_probe_payload(),
     ));
     let decoded = SldprtCodec
         .decode(&mut Cursor::new(source), &DecodeOptions::default())
@@ -414,4 +412,27 @@ fn a_body_stream_in_the_carrier_form_is_read() {
         .losses
         .iter()
         .any(|loss| loss.code == SldprtLossCode::GeometryParasolidNotTransferred.kind()));
+}
+
+#[test]
+fn a_preview_whose_header_does_not_read_is_reported() {
+    let mut source = outer_header();
+    source.extend(make_block(0x10, "PreviewPNG", b"\x89PNG\r\n\x1a\n\0\0"));
+    source.extend(make_block(
+        0x20,
+        "Contents/Config-0-Partition",
+        &parasolid_with_body(
+            "partition body",
+            "SCH_SW_33103_11000",
+            &triangle_sheet(&[owned_triangle(0, 700, 0.0)]).stream_body(),
+        ),
+    ));
+    let decoded = SldprtCodec
+        .decode(&mut Cursor::new(source), &DecodeOptions::default())
+        .expect("decode the preview fixture");
+    assert!(decoded
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "metadata.preview-unreadable"));
 }

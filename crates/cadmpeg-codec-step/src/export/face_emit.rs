@@ -9,8 +9,8 @@ use std::sync::OnceLock;
 
 use cadmpeg_core::decode::{DecodeContext, ResourceLimit};
 use cadmpeg_core::parallelism::Schedule;
-use cadmpeg_ir::eval::approximation;
-use cadmpeg_ir::eval::end_order::{sense_from_inside, EndMisses};
+use cadmpeg_ir::eval::approximation::{self, TrimMiss};
+use cadmpeg_ir::eval::end_order::{sense_from_inside, EndMisses, EndOrder};
 use cadmpeg_ir::geometry::analytic::SphereSurface;
 use cadmpeg_ir::geometry::helix::{HelixCurveConstruction, HelixSurfaceConstruction};
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsSurface};
@@ -148,6 +148,8 @@ pub(crate) struct ModelTables<'a> {
     pub(super) pcurves: ArenaMap<'a, Pcurve>,
     pub(super) procedural_surfaces: FastMap<&'a str, &'a ProceduralSurface>,
     pub(super) procedural_curves: FastMap<&'a str, &'a ProceduralCurve>,
+    pub(super) locally_refined_by_carrier:
+        FastMap<&'a str, &'a crate::locally_refined::StepLocallyRefinedSplineRecord>,
     pub(super) edge_coedges: FastMap<&'a str, Vec<PcurveUse<'a>>>,
     pub(super) coedge_faces: FastMap<&'a str, (&'a str, &'a str)>,
     pub(super) model_index: ModelIndex<'a>,
@@ -260,8 +262,12 @@ impl<'a> ModelTables<'a> {
         let mut high = f64::NEG_INFINITY;
         let mut section = Vec::new();
         let mut arcs = Vec::new();
-        let section_angle =
-            |local: Vector3| (local.dot(transverse) / ratio).portable_atan2(local.dot(reference));
+        let section_angle = |local: Vector3| {
+            cadmpeg_ir::numeric::planar::planar_angle(
+                local.dot(reference),
+                local.dot(transverse) / ratio,
+            )
+        };
         // The points past `low` and `high` that an edge or an offset can reach.
         let (mut below, mut above) = (f64::INFINITY, f64::NEG_INFINITY);
         for use_ in self.faces_over(surface_id) {
@@ -509,14 +515,35 @@ impl<'a> ModelTables<'a> {
         let (Some(at_first), Some(at_second)) = (lift(first)?, lift(second)?) else {
             return Ok(None);
         };
-        let along_edge = match EndMisses::new([at_first, at_second], [start, end]).nearer() {
-            Some(sense) => Some(sense),
-            None => {
-                let inside = lift(first + (second - first) * CLOSED_EDGE_PROBE)?;
-                match (inside, self.edge_probes(context, edge)?) {
-                    (Some(inside), Some(probes)) => sense_from_inside(inside, probes),
-                    _ => None,
-                }
+        let misses = EndMisses::new([at_first, at_second], [start, end]);
+        let vertex_tolerance = |vertex: &cadmpeg_ir::ids::VertexId| {
+            self.vertices
+                .get(vertex.as_str())
+                .and_then(|vertex| vertex.tolerance)
+                .map_or(0.0, cadmpeg_ir::scalar::PositiveLength::get)
+        };
+        let allowance = edge
+            .tolerance
+            .map_or(0.0, cadmpeg_ir::scalar::PositiveLength::get)
+            .max(
+                edge.start()
+                    .map_or(0.0, vertex_tolerance)
+                    .max(edge.end().map_or(0.0, vertex_tolerance)),
+            )
+            .max(self.ir.tolerances.linear.get());
+        let probe_inside = || -> Result<Option<Sense>, ResourceLimit> {
+            let inside = lift(first + (second - first) * CLOSED_EDGE_PROBE)?;
+            Ok(match (inside, self.edge_probes(context, edge)?) {
+                (Some(inside), Some(probes)) => sense_from_inside(inside, probes),
+                _ => None,
+            })
+        };
+        let along_edge = if misses.within(allowance) == Some(EndOrder::Either) {
+            probe_inside()?.or_else(|| misses.nearer())
+        } else {
+            match misses.nearer() {
+                Some(sense) => Some(sense),
+                None => probe_inside()?,
             }
         };
         Ok(match along_edge {
@@ -812,10 +839,7 @@ impl<'a> ModelTables<'a> {
         let (Some(start), Some(end)) = (at(start)?, at(end)?) else {
             return Ok(None);
         };
-        Ok(Some(match coedge.sense {
-            Sense::Forward => (start, end),
-            Sense::Reversed => (end, start),
-        }))
+        Ok(Some(coedge.sense.along([start, end]).into()))
     }
 
     fn has_single_vertex_edge(&self, lp: &Loop) -> bool {
@@ -832,21 +856,51 @@ impl<'a> ModelTables<'a> {
         &self,
         lp: &Loop,
     ) -> Option<(&'a cadmpeg_ir::ids::VertexId, Vec<&'a str>)> {
+        for coedge_id in lp.coedges() {
+            let coedge = self.coedges.get(coedge_id.as_str()).copied()?;
+            if !coedge.pcurves.is_empty()
+                || self
+                    .edges
+                    .get(coedge.edge.as_str())
+                    .copied()?
+                    .curve()
+                    .is_none()
+            {
+                return None;
+            }
+        }
+        self.collapsed_ring(lp)
+    }
+
+    pub(super) fn collapsed_ring(
+        &self,
+        lp: &Loop,
+    ) -> Option<(&'a cadmpeg_ir::ids::VertexId, Vec<&'a str>)> {
         let mut vertex = None;
         let mut curves = Vec::new();
         for coedge_id in lp.coedges() {
             let coedge = self.coedges.get(coedge_id.as_str()).copied()?;
-            if !coedge.pcurves.is_empty() || coedge.use_curve.is_some() {
+            if coedge.use_curve.is_some() {
                 return None;
             }
             let edge = self.edges.get(coedge.edge.as_str()).copied()?;
-            let curve = self.curves.get(edge.curve()?.as_str()).copied()?;
             let start = single_vertex(edge)?;
-            if !is_point(curve) || vertex.is_some_and(|vertex| vertex != start) {
+            if vertex.is_some_and(|vertex| vertex != start) {
                 return None;
             }
             vertex = Some(start);
-            curves.push(curve.id.as_str());
+            if let Some(curve) = edge.curve() {
+                let curve = self.curves.get(curve.as_str()).copied()?;
+                if !is_point(curve) {
+                    return None;
+                }
+                curves.push(curve.id.as_str());
+            } else if !self
+                .collapsed_curveless_coedges
+                .contains(coedge_id.as_str())
+            {
+                return None;
+            }
         }
         Some((vertex?, curves))
     }
@@ -1266,6 +1320,7 @@ pub(super) trait EmitStore<'a> {
         &mut self,
         surface_id: &'a str,
     ) -> Option<(&'a str, SolvedSurfaceGeometry)>;
+    fn trim_miss(&self, surface_id: &str, face_id: &str, pcurve_id: &str) -> Option<TrimMiss>;
     fn resolve_unsolved_helix_curve(
         &mut self,
         id: &'a str,
@@ -1570,7 +1625,31 @@ pub(super) fn emit_face_with<'a, S: EmitStore<'a>>(
     }
 
     let face_loops = face.loops.boundary()?;
-    let loop_ids: Vec<&'a LoopId> = face_loops.iter().collect();
+    let mut loop_ids: Vec<&'a LoopId> = face_loops.iter().collect();
+    let whole = matches!(outer_bound, Some(OuterBound::Closed(_)));
+    if let Some(OuterBound::Closed(bound)) = &outer_bound {
+        if matches!(bound.as_ref(), closed_surfaces::ClosedBound::Seams(_)) {
+            for loop_id in std::mem::take(&mut loop_ids) {
+                let tables = s.tables();
+                let ring = tables
+                    .loops
+                    .get(loop_id.as_str())
+                    .copied()
+                    .and_then(|lp| tables.collapsed_ring(lp));
+                let Some((vertex, curves)) = ring else {
+                    loop_ids.push(loop_id);
+                    continue;
+                };
+                let point = tables.vertices.get(vertex.as_str()).copied();
+                for curve in curves {
+                    s.record_point_loop_curve(curve);
+                }
+                if let Some(vertex) = point {
+                    s.record_point_loop_point(vertex.point.as_str());
+                }
+            }
+        }
+    }
     let seam_ring: Vec<bool> = loop_ids
         .iter()
         .map(|loop_id| s.tables().seam_rings.contains_key(loop_id.as_str()))
@@ -1584,7 +1663,7 @@ pub(super) fn emit_face_with<'a, S: EmitStore<'a>>(
         let loop_id = loop_ids[index];
         let lid = loop_id.as_str();
         let beside_a_bound = !bound_refs.is_empty() || face_bounds.iter().any(Option::is_some);
-        if let Some(loop_ref) = emit_loop_with(s, lid, beside_a_bound) {
+        if let Some(loop_ref) = emit_loop_with(s, lid, beside_a_bound, whole) {
             let kind = if face.loop_role(loop_id) == LoopBoundaryRole::Outer {
                 "FACE_OUTER_BOUND"
             } else {
@@ -1703,6 +1782,7 @@ fn emit_loop_with<'a, S: EmitStore<'a>>(
     s: &mut S,
     loop_id: &'a str,
     beside_a_bound: bool,
+    whole: bool,
 ) -> Option<Ref> {
     let Some(lp) = s.tables().loops.get(loop_id).copied() else {
         s.topology_relation_loss(
@@ -1717,6 +1797,7 @@ fn emit_loop_with<'a, S: EmitStore<'a>>(
         LoopBoundary::Ring(_) => s
             .tables()
             .point_loop(lp)
+            .or_else(|| whole.then(|| s.tables().collapsed_ring(lp)).flatten())
             .map(|(vertex, curves)| (vertex, curves, Vec::new()))
             .or_else(|| {
                 beside_a_bound
@@ -2043,6 +2124,24 @@ fn emit_edge_curve_with<'a, S: EmitStore<'a>>(
         }
         let surface_id = use_.surface;
         let face_id = use_.face;
+        match s.trim_miss(surface_id, face_id, pcurve_id) {
+            Some(TrimMiss::Ends) => {
+                s.loss(
+                    StepLossCode::PcurveCarrierUnwritable,
+                    format!(
+                        "face {face_id} pcurve {pcurve_id} was omitted because its trim did not meet the edge on the fitted surface"
+                    ),
+                );
+                continue;
+            }
+            Some(TrimMiss::Between(deviation)) => s.loss(
+                StepLossCode::PcurveGlobalFidelityUnproved,
+                format!(
+                    "face {face_id} pcurve {pcurve_id} meets its edge at both ends and misses it by {deviation:.4} mm between them on the fitted surface"
+                ),
+            ),
+            None => {}
+        }
         let mark = s.emitter().non_finite_mark();
         let pcurve = emit_pcurve_with(s, use_, edge);
         if s.emitter().take_non_finite_since(mark) {
@@ -2220,15 +2319,7 @@ pub(super) fn emit_pcurve_with<'a, S: EmitStore<'a>>(
         None => geometry::pcurve(s.emitter(), &aligned)?,
     };
     let curve = if let Some([start, end]) = active_trim {
-        s.emitter().emit_entity("TRIMMED_CURVE", |out| {
-            out.push_str("'',");
-            push_ref(out, curve);
-            out.push_str(",(PARAMETER_VALUE(");
-            Emitter::push_real(out, start);
-            out.push_str(")),(PARAMETER_VALUE(");
-            Emitter::push_real(out, end);
-            out.push_str(")),.T.,.PARAMETER.");
-        })
+        geometry::trimmed_parameter_curve(s.emitter(), curve, start, end, true)
     } else {
         curve
     };
@@ -2263,6 +2354,19 @@ pub(super) fn emit_surface_with<'a, S: EmitStore<'a>>(
     s.set_depth(depth + 1);
     let mark = s.emitter().non_finite_mark();
     let result = (|| {
+        if let Some(lr) = s
+            .tables()
+            .locally_refined_by_carrier
+            .get(surface_id)
+            .copied()
+        {
+            if let Some(reference) = super::locally_refined::emit_record(s.emitter(), lr) {
+                return Some(WrittenSurface {
+                    reference,
+                    side: Side::default(),
+                });
+            }
+        }
         let surf = s.tables().surfaces.get(surface_id).copied()?;
         let procedural = s
             .tables()
@@ -2490,15 +2594,8 @@ pub(super) fn emit_procedural_surface_with<'a, S: EmitStore<'a>>(
             let range = s.tables().curves.get(directrix_id)?.parameter_range;
             if let Some(range) = range {
                 let [start, end] = range.endpoints();
-                directrix = s.emitter().emit_entity("TRIMMED_CURVE", |out| {
-                    out.push_str("'',");
-                    push_ref(out, directrix);
-                    out.push_str(",(PARAMETER_VALUE(");
-                    Emitter::push_real(out, start);
-                    out.push_str(")),(PARAMETER_VALUE(");
-                    Emitter::push_real(out, end);
-                    out.push_str(")),.T.,.PARAMETER.");
-                });
+                directrix =
+                    geometry::trimmed_parameter_curve(s.emitter(), directrix, start, end, true);
             }
             let origin = geometry::point(s.emitter(), definition_payload.axis_origin().get());
             let direction =
@@ -2737,6 +2834,11 @@ pub(super) fn emit_curve_with<'a, S: EmitStore<'a>>(s: &mut S, curve_id: &'a str
     s.set_depth(depth + 1);
     let mark = s.emitter().non_finite_mark();
     let result = (|| {
+        if let Some(lr) = s.tables().locally_refined_by_carrier.get(curve_id).copied() {
+            if let Some(reference) = super::locally_refined::emit_record(s.emitter(), lr) {
+                return Some(reference);
+            }
+        }
         let geometry = &s.tables().curves.get(curve_id).copied()?.geometry;
         let procedural = s
             .tables()
@@ -2803,18 +2905,13 @@ fn emit_procedural_curve_with<'a, S: EmitStore<'a>>(
             let sense = *definition_payload.sense();
             let source = emit_curve_with(s, source.as_str())?;
             let (start, end) = if sense { (start, end) } else { (end, start) };
-            let sense_str = if sense { ".T." } else { ".F." };
-            Some(s.emitter().emit_entity("TRIMMED_CURVE", |out| {
-                out.push_str("'',");
-                push_ref(out, source);
-                out.push_str(",(PARAMETER_VALUE(");
-                Emitter::push_real(out, start);
-                out.push_str(")),(PARAMETER_VALUE(");
-                Emitter::push_real(out, end);
-                out.push_str(")),");
-                out.push_str(sense_str);
-                out.push_str(",.PARAMETER.");
-            }))
+            Some(geometry::trimmed_parameter_curve(
+                s.emitter(),
+                source,
+                start,
+                end,
+                sense,
+            ))
         }
         ProceduralCurveDefinition::Replica { source, transform } => {
             let source = emit_curve_with(s, source.as_str())?;

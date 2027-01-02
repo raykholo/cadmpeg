@@ -1,7 +1,11 @@
-use crate::layout::{mesh_face_group_uuid as uuid, mesh_face_groups_scope_prefix as prefix};
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use crate::layout::mesh_face_group_uuid as uuid;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
-use cadmpeg_f3d_native::bytes::{lp_ascii_filtered_view, take_reference, Reference};
+use cadmpeg_f3d_native::bytes::{
+    empty_prologue_end, lp_ascii_filtered_view, take_reference, Reference,
+};
 use cadmpeg_f3d_native::records::feature::mesh_face_groups::{
     registered_kind, DesignMeshFaceGroups,
 };
@@ -34,12 +38,7 @@ pub(super) fn decode_prefix(
         let start = usize::try_from(scope.byte_offset()).ok()?;
         let end = usize::try_from(scope.reference_count_offset()).ok()?;
         let bytes = bytes.get(..end)?;
-        if bytes.get(start.checked_add(prefix::ZERO_RUN)?..start.checked_add(prefix::LEN)?)?
-            != [0; prefix::LEN - prefix::ZERO_RUN]
-        {
-            return None;
-        }
-        let mut at = start.checked_add(prefix::LEN)?;
+        let mut at = empty_prologue_end(bytes, start)?;
         if scope.kind() == DesignFeatureKind::GenerateFaceGroups {
             let mut owners = Vec::new();
             for _ in 0..3 {
@@ -97,13 +96,15 @@ pub(super) fn decode_prefix(
             },
             "mesh face-group selectors",
         )?;
-        let mut read = 0;
+        let mut read = 0_usize;
         while read < count {
             let Some(group) = group_token(bytes, &mut at) else {
                 break;
             };
             groups[read] = group;
-            read += 1;
+            read = read
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("mesh face-group count overflow"))?;
         }
         groups.truncate(read);
         decoded.groups = groups;
@@ -115,7 +116,7 @@ fn group_token(bytes: &[u8], at: &mut usize) -> Option<Located<String>> {
     let (value, end) = lp_ascii_filtered_view(
         bytes,
         *at,
-        (uuid::LEN - uuid::TEXT)..=(uuid::LEN - uuid::TEXT),
+        (const { uuid::LEN - uuid::TEXT })..=(const { uuid::LEN - uuid::TEXT }),
         |byte| byte.is_ascii_hexdigit() || *byte == b'-',
     )?;
     let offset = u64_from_index(at.checked_add(uuid::TEXT)?);

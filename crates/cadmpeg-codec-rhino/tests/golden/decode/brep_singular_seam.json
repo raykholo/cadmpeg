@@ -710,7 +710,7 @@
             "namespace": "rhino"
           }
         },
-        "message": "60b5dbc5-e660-11d3-bfe4-0010830122f0: Brep region wrapper checksum mismatch",
+        "message": "60b5dbc5-e660-11d3-bfe4-0010830122f0: Brep region wrapper CRC mismatch at offset 2204",
         "severity": "error"
       },
       {
@@ -740,36 +740,6 @@
   "source_fidelity": {
     "annotations": {
       "exactness": {
-        "rhino:object:body#record-000000-offset-177": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:coedge#record-000000-offset-177.slot-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:coedge#record-000000-offset-177.slot-1": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:coedge#record-000000-offset-177.slot-2": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:coedge#record-000000-offset-177.slot-3": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:curve#record-000000-offset-177.c3-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
         "rhino:object:edge#record-000000-offset-177.singular-0": {
           "entity": "derived",
           "fields": {},
@@ -780,67 +750,7 @@
           "fields": {},
           "kind": "entity"
         },
-        "rhino:object:edge#record-000000-offset-177.slot-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:face#record-000000-offset-177.slot-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:loop#record-000000-offset-177.slot-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:pcurve#record-000000-offset-177.trim-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:pcurve#record-000000-offset-177.trim-1": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:pcurve#record-000000-offset-177.trim-2": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:pcurve#record-000000-offset-177.trim-3": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:point#record-000000-offset-177.vertex-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:point#record-000000-offset-177.vertex-1": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:region#record-000000-offset-177.slot-1": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
         "rhino:object:shell#record-000000-offset-177.component-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:vertex#record-000000-offset-177.slot-0": {
-          "entity": "derived",
-          "fields": {},
-          "kind": "entity"
-        },
-        "rhino:object:vertex#record-000000-offset-177.slot-1": {
           "entity": "derived",
           "fields": {},
           "kind": "entity"

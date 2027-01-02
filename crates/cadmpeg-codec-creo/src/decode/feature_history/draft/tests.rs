@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::decode::operation::Operation;
+use crate::decode::operation::{HoleExtent, Operation};
 use crate::decode::tests::service_schema_operation;
 use crate::feature::schema::SchemaClass;
 use crate::test_support::{model_surface, plane_geometry};
@@ -55,6 +55,52 @@ fn datum_feature_rejects_conflicting_local_and_transferred_plane_carriers() {
         service_schema_operation(&scan, &ir, 5, Some(SchemaClass::DatumPlane), "Datum Plane"),
         Operation::DatumPlane(None)
     );
+}
+
+#[test]
+fn stored_chamfer_dimensions_decide_the_size() {
+    use crate::decode::operation::{ChamferSize, Faces};
+    use crate::feature::dimensions::ModelDimension;
+    let length = |value| cadmpeg_ir::scalar::PositiveLength::new(value).expect("length");
+    let mut scan = crate::test_support::empty_container_scan();
+    let row = |dim_type, value| ModelDimension {
+        offset: 0,
+        dim_type,
+        feature_id: Some(5),
+        value,
+    };
+    for (rows, expected) in [
+        (
+            vec![row(9, Some(2.5)), row(9, Some(2.5))],
+            Some(ChamferSize::Distance(length(2.5))),
+        ),
+        (
+            vec![row(9, Some(2.5)), row(9, Some(3.0))],
+            Some(ChamferSize::Distances(length(2.5), length(3.0))),
+        ),
+        (
+            vec![row(9, Some(2.5)), row(21, Some(90.0))],
+            Some(ChamferSize::DistanceAngle(
+                length(2.5),
+                cadmpeg_ir::scalar::InteriorAngle::new(std::f64::consts::FRAC_PI_2).expect("angle"),
+            )),
+        ),
+        (vec![row(21, Some(2.5))], None),
+        (Vec::new(), None),
+    ] {
+        scan.features.dimensions = rows;
+        let Operation::Chamfer(chamfer) = service_schema_operation(
+            &scan,
+            &CadIr::empty(),
+            5,
+            Some(SchemaClass::Chamfer),
+            "Chamfer",
+        ) else {
+            panic!("chamfer");
+        };
+        assert_eq!(chamfer.size, expected);
+        assert_eq!(chamfer.reference, Faces::Unread);
+    }
 }
 
 fn datum_operation(scan: &crate::container::ContainerScan<'_>, feature_id: u32) -> Operation {
@@ -289,4 +335,223 @@ fn thicken_operation_names_present_source_surface_as_generated() {
         "expected Generated faces, got {:?}",
         thicken.faces
     );
+}
+
+#[test]
+fn hole_plane_span_is_reported_only_when_it_supplies_the_depth() {
+    use crate::loss::CreoLossCode;
+    use crate::surface::SurfaceKind;
+    let mut scan = crate::test_support::empty_container_scan();
+    for (id, height) in [(20, 4.0), (21, -8.0)] {
+        scan.surfaces.rows.push(crate::test_support::surface_row(
+            id,
+            SurfaceKind::Plane,
+            7,
+            0,
+        ));
+        scan.planes
+            .outlines
+            .push(crate::test_support::z_outline_plane(id, height, 0));
+    }
+    let read = |scan: &crate::container::ContainerScan<'_>| {
+        let Operation::Hole(hole) =
+            service_schema_operation(scan, &CadIr::empty(), 7, Some(SchemaClass::Hole), "Hole")
+        else {
+            panic!("hole");
+        };
+        hole
+    };
+    let mut hole = read(&scan);
+    assert_eq!(
+        hole.depth.map(cadmpeg_ir::scalar::NonZeroLength::get),
+        Some(12.0)
+    );
+    assert_eq!(
+        hole.depth_loss(),
+        Some(CreoLossCode::FeatureHoleDepthComputed)
+    );
+    hole.extent = HoleExtent::SectionLength;
+    assert_eq!(
+        hole.depth_loss(),
+        Some(CreoLossCode::FeatureHoleLengthInferred)
+    );
+    for extent in [HoleExtent::ThroughAll, HoleExtent::Stored] {
+        hole.extent = extent;
+        assert_eq!(hole.depth_loss(), None);
+    }
+    scan.planes
+        .outlines
+        .push(crate::test_support::z_outline_plane(20, 4.0, 1));
+    let refused = read(&scan);
+    assert_eq!(refused.depth, None);
+    assert_eq!(refused.depth_loss(), None);
+}
+
+#[test]
+fn hole_extent_choices_stay_with_their_owner_and_require_agreement() {
+    let row = |id, choice| {
+        let mut row = crate::test_support::feature_row(id, Some(SchemaClass::Hole));
+        row.body = vec![
+            0x90, 0x01, 0xe3, 0xf6, 0x83, 0x8f, 0xe1, 0x01, 0x00, 0xc1, 0x00, 0x00, 0x00, 0xe4,
+            0x04, 0x00, 0xe5, 0x10, 0x00, 0x00, 0x83, 0xdf, 0xf6, 0xe3, 0x00, choice, 0x10, 0x00,
+            0x00,
+        ]
+        .try_into()
+        .expect("hole row");
+        row
+    };
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.ids = vec![7, 8];
+    scan.features.rows = vec![row(7, 0xd0), row(8, 0xc4)];
+    let extent = |scan: &crate::container::ContainerScan<'_>, id| {
+        let Operation::Hole(hole) =
+            service_schema_operation(scan, &CadIr::empty(), id, Some(SchemaClass::Hole), "Hole")
+        else {
+            panic!("hole");
+        };
+        hole.extent
+    };
+    assert_eq!(extent(&scan, 7), HoleExtent::ThroughAll);
+    assert_eq!(extent(&scan, 8), HoleExtent::Stored);
+    scan.features.rows.push(row(7, 0xd0));
+    assert_eq!(extent(&scan, 7), HoleExtent::ThroughAll);
+    scan.features.rows.push(row(7, 0xc4));
+    assert_eq!(extent(&scan, 7), HoleExtent::Stored);
+}
+
+#[test]
+fn only_reference_geometry_and_unplaced_records_make_no_body_before_a_sweep() {
+    use super::super::super::feature_record::FeatureRecord;
+    use super::preceding_features_establish_body;
+    use crate::decode::operation::{Effect, Extrude, Profile, Revolve, Travel};
+    use cadmpeg_ir::design::ids::FeatureId;
+    use cadmpeg_ir::design::options::BodyForm;
+
+    let record = |class: Option<u32>, operation| FeatureRecord {
+        class: class.map(SchemaClass::from),
+        ..FeatureRecord::new(
+            FeatureId::mint("creo:model:feature#1").expect("feature id"),
+            operation,
+        )
+    };
+    let native = || Operation::Native {
+        kind: "unknown".to_owned(),
+    };
+    for class in [923, 926, 931, 949, 979] {
+        assert!(
+            !preceding_features_establish_body(&[record(Some(class), native())]),
+            "class {class}"
+        );
+    }
+    for class in [None, Some(917), Some(932), Some(942)] {
+        assert!(
+            preceding_features_establish_body(&[
+                record(Some(949), native()),
+                record(class, native())
+            ]),
+            "class {class:?}"
+        );
+    }
+    for operation in [
+        Operation::ClassStep(super::super::class_steps::ClassStep::Import {
+            bodies: Vec::new(),
+            made: vec![6],
+        }),
+        Operation::Thicken(crate::decode::operation::Thicken {
+            faces: crate::decode::operation::Faces::Unread,
+            offset: None,
+        }),
+        Operation::Wall {
+            profile: Profile::Unread,
+            thickness: None,
+        },
+    ] {
+        assert!(preceding_features_establish_body(&[record(
+            None, operation
+        )]));
+    }
+    let extrude = |effect, solid| {
+        Operation::Extrude(Extrude {
+            profile: Profile::Unread,
+            travel: Travel::Unread,
+            extent: None,
+            measured_from_section: false,
+            effect,
+            solid,
+        })
+    };
+    let sweeps = |effect| {
+        [
+            extrude(effect, None),
+            Operation::Revolve(Revolve {
+                profile: Profile::Unread,
+                axis: None,
+                angle: None,
+                effect,
+                solid: None,
+            }),
+        ]
+    };
+    for (class, effect, expected) in [
+        (None, Effect::Unread, true),
+        (Some(917), Effect::Unread, true),
+        (Some(916), Effect::Unread, false),
+        (Some(916), Effect::Cut, false),
+        (Some(917), Effect::NewBody, true),
+    ] {
+        for sweep in sweeps(effect) {
+            assert_eq!(
+                preceding_features_establish_body(&[record(class, sweep)]),
+                expected,
+                "class {class:?} {effect:?}"
+            );
+        }
+    }
+    assert!(!preceding_features_establish_body(&[record(
+        Some(942),
+        extrude(Effect::Unread, None)
+    )]));
+    for (effect, solid, expected) in [
+        (Effect::Unread, None, true),
+        (Effect::NewBody, Some(BodyForm::Sheet), false),
+        (Effect::NewBody, Some(BodyForm::Solid), true),
+    ] {
+        let sheet = FeatureRecord {
+            outputs: vec![
+                cadmpeg_ir::ids::BodyId::mint("creo:feature:extrusion#1:body").expect("body id"),
+            ],
+            ..record(Some(942), extrude(effect, solid.clone()))
+        };
+        assert_eq!(
+            preceding_features_establish_body(&[sheet]),
+            expected,
+            "class 942 {effect:?} {solid:?}"
+        );
+    }
+    for operation in [Operation::DatumPlane(None), Operation::StoredGeometry] {
+        assert!(!preceding_features_establish_body(&[record(
+            None, operation
+        )]));
+    }
+}
+
+#[test]
+fn only_an_operation_name_makes_a_surface_feature_a_sheet_extrusion() {
+    let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x2d\xfb\xe3\xf7\x2e\
+\x14\x05\x05Extrude 1\0\x14\x14\x00"
+        .to_vec();
+    for (class, selects) in [(0x2d, false), (0x70, true)] {
+        *list.get_mut(6).expect("the array class") = class;
+        *list.get_mut(10).expect("the entry class") = class + 1;
+        let mut scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+            "names",
+            &[("MdlRefInfo", list.clone())],
+        ));
+        assert_eq!(scan.features.reference_names.len(), 1);
+        scan.features.rows.push(crate::test_support::feature_row(
+            5,
+            Some(SchemaClass::Surface),
+        ));
+        assert_eq!(super::feature_is_sheet_extrusion(&scan, 5), selects);
+    }
 }

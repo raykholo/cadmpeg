@@ -7,7 +7,7 @@ use cadmpeg_ir::design::names::{NameKind, TopoName};
 use cadmpeg_ir::design::ops::dressup::FilletSet;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
-use cadmpeg_ir::design::selection::{PickTarget, Picks};
+use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picks};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::{Angle, Length, NonZeroLength, PositiveLength, PositiveReal};
 use cadmpeg_ir::scalar::{FinitePoint3, NonzeroVector3, UnitVector3};
@@ -95,7 +95,7 @@ fn extrude(direction: [f64; 3], extent: ExtrudeExtent) -> Operation {
         travel: Travel::new(direction),
         extent: Some(extent),
         effect: Effect::Join,
-        solid: Some(true),
+        solid: Some(cadmpeg_ir::design::options::BodyForm::Solid),
     })
 }
 
@@ -173,24 +173,27 @@ fn a_second_side_is_measured_against_the_travel() {
 }
 
 #[test]
-fn a_travel_off_the_section_normal_is_unstated_and_marked() {
+fn a_travel_off_the_section_normal_is_along_its_vector() {
     let projected = project(extrude(
         [0.0, 1.0, 1.0],
         ExtrudeExtent::OneSided(depth(4.0)),
     ));
-    assert!(projected.partial);
+    assert!(!projected.partial);
     let FeatureOperation::Extrude(extrude) = projected.operation else {
         panic!("extrude");
     };
-    assert_eq!(extrude.direction, None);
+    assert!(matches!(
+        extrude.direction,
+        Some(ExtrudeDirection::Along { .. })
+    ));
 }
 
 #[test]
-fn a_round_with_edges_the_geometry_lacks_picks_each_edge_it_can() {
+fn stored_round_input_edges_keep_names_and_native_identifiers() {
     let projected = project(Operation::Round(Round {
         edges: Operand::Partial {
             ids: vec![9, 12],
-            native: NonBlankString::new("creo:allfeatur:edgs_affected#50:9,12".to_owned())
+            native: NonBlankString::new("creo:allfeatur:edge_refs#50:9,12".to_owned())
                 .expect("record"),
         },
         radius: Some(positive(2.0)),
@@ -211,6 +214,38 @@ fn a_round_with_edges_the_geometry_lacks_picks_each_edge_it_can() {
     assert_eq!(picks[1].target, PickTarget::Native { within: None });
     assert_eq!(picks[1].native, Some(super::super::names::native(12)));
     assert!(edges.native.is_some());
+}
+
+#[test]
+fn settled_input_edges_name_their_feature_and_leave_the_round_complete() {
+    let projected = project(Operation::Round(Round {
+        edges: Operand::Input {
+            entities: vec![(feature(10), 9), (feature(40), 12)],
+        },
+        radius: Some(positive(2.0)),
+    }));
+    assert!(!projected.partial);
+    let FeatureOperation::Fillet(fillet) = projected.operation else {
+        panic!("fillet");
+    };
+    let FilletSet::Edges { edges, .. } = &fillet.sets[0] else {
+        panic!("edge set");
+    };
+    let Picks::Named(picks) = &edges.picks else {
+        panic!("named edges");
+    };
+    let [named, native] = picks.as_slice() else {
+        panic!("two edges");
+    };
+    assert_eq!(named.target, from_feature_10(NameKind::Edge));
+    assert_eq!(named.native, Some(super::super::names::native(9)));
+    assert_eq!(
+        native.target,
+        PickTarget::Native {
+            within: Some(NativeOwner::Feature(feature(40)))
+        }
+    );
+    assert_eq!(native.native, Some(super::super::names::native(12)));
 }
 
 #[test]
@@ -286,6 +321,7 @@ fn hole_direction_requires_agreement_of_all_placements() {
             diameter: Some(positive(5.0)),
             depth: Some(depth(10.0)),
             flat_bottom: true,
+            extent: crate::decode::operation::HoleExtent::Stored,
         }));
         assert!(projected.partial);
         let FeatureOperation::Hole(hole) = projected.operation else {
@@ -303,3 +339,138 @@ fn hole_direction_requires_agreement_of_all_placements() {
         );
     }
 }
+
+#[test]
+fn round_and_chamfer_with_unread_or_native_edges_are_partial() {
+    use crate::decode::operation::{Chamfer, ChamferSize, Operand};
+    let round = project(Operation::Round(Round {
+        edges: Operand::Unread,
+        radius: Some(positive(2.0)),
+    }));
+    assert!(round.partial);
+    let chamfer = project(Operation::Chamfer(Chamfer {
+        edges: Operand::Native("creo:allfeatur:edgs#1".to_owned()),
+        size: Some(ChamferSize::Distance(positive(2.0))),
+        reference: Operand::Unread,
+    }));
+    assert!(chamfer.partial);
+}
+
+#[test]
+fn a_two_value_chamfer_is_complete_only_with_its_reference_face() {
+    use crate::decode::operation::{Chamfer, ChamferSize, Operand};
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::ops::dressup::ChamferSize as Stated;
+    let angle = cadmpeg_ir::scalar::InteriorAngle::new(0.5).expect("angle");
+    let literal = |value| Some(Dimension::Literal(positive(value)));
+    for (size, expected) in [
+        (
+            ChamferSize::Distances(positive(2.0), positive(3.0)),
+            Stated::Distances {
+                first: literal(2.0),
+                second: literal(3.0),
+            },
+        ),
+        (
+            ChamferSize::DistanceAngle(positive(2.0), angle),
+            Stated::DistanceAngle {
+                distance: literal(2.0),
+                angle: Some(Dimension::Literal(angle)),
+            },
+        ),
+    ] {
+        for (reference, known) in [(generated(7), true), (Operand::Unread, false)] {
+            let projected = project(Operation::Chamfer(Chamfer {
+                edges: Operand::Input {
+                    entities: vec![(
+                        cadmpeg_ir::design::ids::FeatureId::mint("creo:model:feature#4")
+                            .expect("feature"),
+                        12,
+                    )],
+                },
+                size: Some(size),
+                reference,
+            }));
+            assert_eq!(projected.partial, !known);
+            let FeatureOperation::Chamfer(chamfer) = projected.operation else {
+                panic!("chamfer");
+            };
+            assert_eq!(chamfer.sets[0].size.as_ref(), Some(&expected));
+            assert_eq!(chamfer.sets[0].reference.is_some(), known);
+        }
+    }
+}
+
+#[test]
+fn hole_direction_tolerates_tiny_normalization_drift() {
+    let placements = vec![
+        HolePlacement::Directed {
+            position: FinitePoint3::ZERO,
+            direction: along([0.0, 0.0, 1.0]),
+        },
+        HolePlacement::Directed {
+            position: FinitePoint3::ZERO,
+            direction: along([1e-15, 0.0, 1.0]),
+        },
+    ];
+    let projected = project(Operation::Hole(Hole {
+        entry: Some(generated(7)),
+        placements,
+        direction_from_axis: false,
+        form: HoleForm::Simple,
+        diameter: Some(positive(5.0)),
+        depth: Some(depth(10.0)),
+        flat_bottom: true,
+        extent: crate::decode::operation::HoleExtent::Stored,
+    }));
+    let FeatureOperation::Hole(hole) = projected.operation else {
+        panic!("hole");
+    };
+    assert!(
+        hole.direction
+            .as_ref()
+            .and_then(|value| value.resolved)
+            .is_some(),
+        "parallel hole axes differing by 1e-15 should keep their direction"
+    );
+}
+
+#[test]
+fn through_all_hole_has_no_blind_extent_or_bottom() {
+    for through_all in [true, false] {
+        let projected = project(Operation::Hole(Hole {
+            entry: None,
+            placements: Vec::new(),
+            direction_from_axis: false,
+            form: HoleForm::Simple,
+            diameter: Some(positive(5.0)),
+            depth: Some(depth(10.0)),
+            flat_bottom: true,
+            extent: if through_all {
+                crate::decode::operation::HoleExtent::ThroughAll
+            } else {
+                crate::decode::operation::HoleExtent::Stored
+            },
+        }));
+        let FeatureOperation::Hole(hole) = projected.operation else {
+            panic!("hole");
+        };
+        assert_eq!(
+            hole.extent,
+            Some(if through_all {
+                Limit::ThroughAll
+            } else {
+                Limit::Amount(Dimension::Literal(Length::new(10.0).expect("length")))
+            })
+        );
+        let cadmpeg_ir::design::ops::dressup::HoleShape::Bore(bore) = hole.shape else {
+            panic!("bore");
+        };
+        assert_eq!(
+            bore.bottom,
+            (!through_all).then_some(cadmpeg_ir::design::ops::dressup::HoleBottom::Flat)
+        );
+    }
+}
+
+mod class_steps;

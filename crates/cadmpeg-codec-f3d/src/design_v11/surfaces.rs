@@ -489,14 +489,7 @@ pub(super) fn trim(source: &mut Source<'_>) -> FeatureOperation {
     }
     let targets = source.members(target, "the trimmed bodies");
     let tools = source.members(tool, "the trimming tools");
-    let tools = match &tools.picks {
-        Picks::Named(picks) => body::plane_tool(picks.as_slice(), source, "the trimming tools"),
-        _ => None,
-    }
-    .unwrap_or(SplitTool::Geometry {
-        tools,
-        extend: None,
-    });
+    let tools = SplitTool::of(tools, None);
     let kept = removed(source);
     if kept.is_none() {
         source.unstated("the removed pieces");
@@ -643,6 +636,7 @@ pub(super) fn reverse_normal(
         return FeatureOperation::Native {
             kind: cadmpeg_ir::codec_name!("f3d:reverse_shape"),
             marker: None,
+            geometry: None,
             native_options: NativeOptions::from([(
                 cadmpeg_ir::codec_name!("f3d:bodies"),
                 NativeOption::Selection(bodies),

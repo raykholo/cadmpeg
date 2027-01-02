@@ -2,7 +2,7 @@
 
 `cadmpeg-measure` measures decoded models in model space (or occurrence space). This document specifies the output contract: value objects, body visibility, units, methods, exactness, categories, pinned reason/caveat/comparison vocabularies, region rules, work allowances, and reader obligations. Algorithm details are documented in the crate rustdoc.
 
-Measurement acts as an independent oracle on decoded output. Decoders and encoders never branch on measured geometry; outside `[dev-dependencies]`, only `cadmpeg`, `cadmpeg-registry`, and `cadmpeg-codec-f3d` (exclusively `body_boxes` in `crates/cadmpeg-codec-f3d/src/writer/`) may depend on `cadmpeg-measure`.
+Measurement acts as an independent oracle on decoded output. Decoders and encoders never branch on measured geometry; outside `[dev-dependencies]`, only `cadmpeg`, `cadmpeg-mechanism`, `cadmpeg-registry`, and `cadmpeg-codec-f3d` (exclusively `body_boxes` in `crates/cadmpeg-codec-f3d/src/writer/`) may depend on `cadmpeg-measure`.
 
 ## Selected state
 
@@ -49,7 +49,7 @@ warning: the current state of {scope} has status {status}; the measured geometry
 
 `body_boxes(ir)` gives the box of each body of the current model. `state_body_boxes(ir, records)` gives the box of each body of a resolved state, in the order of `records.bodies`, with the same readings and pass allowance. `state_document(ir, records)` gives the document that pass reads: the state's records under the tolerances of `ir`. `Measurer` measures the other body quantities of the state on it, such as volume.
 
-These boxes have the state's `Body.transform` applied and are in the space of the state's records. Occurrence placements and the state's poses are not applied. The state document holds no occurrences and no display state. `--evaluation` applies the poses to the occurrences of the document, which `--occurrence` and `--instances` read.
+These boxes have the state's `Body.transform` applied and are in the space of the state's records. Occurrence placements and the state's poses are not applied. The state document holds no occurrences and no display state. `--evaluation` makes the state the current state of its scope, with its poses, and `--occurrence` and `--instances` read the current state.
 
 ## Value object
 
@@ -318,13 +318,17 @@ Face `orientation` compares `declared_normal` against `loop_normal` (`consistent
 
 Rows include `placement`: `{"space": "model"}`, `{"space": "occurrence", "occurrence": ID}`, `{"space": "instance", "chain": [ID, ...]}`, or `{"space": "stored"}`.
 
-In occurrence space (`--occurrence [PARENT...] TARGET`), bodies are placed via `T(top) o ... o T(TARGET) o Body.transform` (respecting the nested transform overrides of every occurrence above, the outermost first) across the target and its subtree. Each instance shows its prototype's bodies, or the bodies that a definition above it lists for it in `instance_bodies`. The query measures the instance it names and its subtree whether or not they are suppressed or inactive. The report includes an `occurrence` block (`occurrence`, `prototype`, `chain`, `transform`, `bodies`, breadth-first `descendants`). Placement failures emit no rows and populate `occurrence.unavailable` (`placement.occurrence-chain-broken`, `placement.occurrence-scale`, `placement.prototype-unresolved`, `placement.non-finite`, `placement.occurrence-body-repeated`, `placement.occurrence-empty`).
+`--occurrence` and `--instances` measure the current state of the product (`cadir-v11.md` §6.7): the active configurations, the arrangements, the overrides of each instance, and the current poses replace the stored placement, prototype, suppression, and visibility of an occurrence. When a part of the current state does not resolve, a warning names it, and the values that do resolve hold.
 
-With `--instances`, measurement enumerates every active, non-suppressed instance from each root definition (plus unlisted and root-owned bodies), without the occurrences that a feature after the rollback creates (`cadir-v11.md` §6.7; `--evaluation` measures its state with every occurrence), places each body by `T(top) o ... o T(occurrence) o Body.transform` (respecting nested overrides and `instance_bodies`), emits one row per placed instance with `{"space": "instance", "chain": [ID, ...]}`, and totals `area`, `closed_volume`, and `bbox` across all instances. Enumeration failures emit no rows and report unavailable document totals with `placement.occurrence-chain-broken` (cycle), `placement.non-finite` (non-finite transform composition), or `evaluation.work-exhausted` (`> 2^20` instances). `diff --geometry` always runs in model space.
+An occurrence can state no placement. The measurement then takes the occurrence at the origin of its owner and names it: an instance row has `unstated_placement`, the ID of the first such occurrence of its chain, and the `occurrence` block has `unstated_placements`. The tab-separated tables have the column `unstated_placement`. The members are absent when each placement is stated.
+
+In occurrence space (`--occurrence [PARENT...] TARGET`), bodies are placed via `T(top) o ... o T(TARGET) o Body.transform` across the target and its subtree. Each instance shows its prototype's bodies, or the bodies that a definition above it lists for it in `instance_bodies`. The query measures the instance it names and its subtree whether or not they are suppressed or inactive. The report includes an `occurrence` block (`occurrence`, `prototype`, `chain`, `transform`, `bodies`, breadth-first `descendants`). Placement failures emit no rows and populate `occurrence.unavailable` (`placement.occurrence-chain-broken`, `placement.occurrence-scale`, `placement.prototype-unresolved`, `placement.non-finite`, `placement.occurrence-body-repeated`, `placement.occurrence-empty`).
+
+With `--instances`, measurement enumerates every active, non-suppressed instance from each root definition (plus unlisted and root-owned bodies), without the occurrences that a feature after the rollback creates (`cadir-v11.md` §6.7; `--evaluation` measures its state with every occurrence), places each body by `T(top) o ... o T(occurrence) o Body.transform` (with the bodies that `instance_bodies` lists for it), emits one row per placed instance with `{"space": "instance", "chain": [ID, ...]}`, and totals `area`, `closed_volume`, and `bbox` across all instances. Enumeration failures emit no rows and report unavailable document totals with `placement.occurrence-chain-broken` (cycle), `placement.non-finite` (non-finite transform composition), or `evaluation.work-exhausted` (`> 2^20` instances). `diff --geometry` always runs in model space.
 
 ## Shells, volume, centroid, and mass properties
 
-A shell is closed when every non-degenerate edge has two opposite coedge uses (seam coedges count as two) and no face reaches a natural domain edge (`whole_surface`, `domain_exterior`, or indicator-1 `declared_orientation`). Open shells list up to 16 open edges, total open edge count, and `natural_edge_faces`. Whole NURBS faces are closed when each axis is periodic, joins clamped opposite edges, or collapses to poles. A face on a closed mesh reaches no natural domain edge.
+A shell is closed when every non-degenerate edge has as many forward as reversed coedge uses (seam coedges count as two; an edge along which a solid touches itself has two or more of each). Around an edge with more than two uses, material and empty space alternate at a quarter, a half and three quarters of its range: the faces leave it in different directions, their coedge senses alternate, and their order is the same at all three. Such an edge is open where a face is stated twice, where parts of the shell overlap there, where two faces leave it on the same side of a common tangent plane, and where a direction has no closed form. A direction has one on a line, a circle or an ellipse, which can be the cache of a procedural curve, between planes, cylinders, cones, spheres and tori that are not procedural, also placed ones without distortion, away from an apex or a pole. The rule looks at the edge alone, at these three points. Parts of a shell that overlap elsewhere, or a solid stated twice without a shared edge, leave the shell closed, and their volumes add. In a closed shell no face reaches a natural domain edge (`whole_surface`, `domain_exterior`, or indicator-1 `declared_orientation`). Open shells list up to 16 open edges, total open edge count, and `natural_edge_faces`. Whole NURBS faces are closed when each axis is periodic, joins clamped opposite edges, or collapses to poles. A face on a closed mesh reaches no natural domain edge.
 
 Face fluxes (`N = S_u x S_v`, `d = P - P_ref`, with `P_ref` at the body edge/vertex box center or else at the center of the faces' whole carriers, including polygonal carrier vertices) compute:
 
@@ -349,6 +353,7 @@ Failing bodies include applicable `face_sense`, `loop_winding`, and `complement`
   - `second_moments`: `S - m m^T / V` (`mm5`).
   - `principal_moments` (sorted ascending via cyclic Jacobi) and unit `principal_axes` (largest-magnitude component positive; gaps within `1e-6 * max_moment + 2 * error_sum` return `mass.principal-axes-degenerate`).
   - With `--density VALUE` (positive `kg/m^3`): `mass = rho * V` (`kg`) and `inertia = rho * (tr(M) I - M)` (`kg.mm2`).
+  - `cadmpeg_measure::mass_properties` normalizes units (`kg`/`g`/`lb`, `mm`/`m`/`cm`/`in`, `mm3`/`m3`/`cm3`/`in3`, `kg/mm3`/`kg/m3`/`g/cm3`/`kg/in3`/`lb/in3`, `kg.mm2`/`kg.m2`/`kg.cm2`/`g.cm2`, `K`/`°C`), separates inertia reference points (centroid vs parent origin via explicit parallel-axis shift), rotates symmetric 3x3 tensors (`R T R^T`), attributes supplied assertions to their source, basis, and owner, reports stale/inconsistent values after density edits, and evaluates directional thermal-expansion tensors under temperature applicability intervals without treating missing units, conditions, or components as zero.
 
 ## Comparison
 
@@ -427,19 +432,23 @@ The findings pass resolves face boundaries, regions, and witnesses, integrates a
 
 Unsupported geometry alone does not count toward `measurement_incomplete`. For example, a ring on a doubly periodic NURBS surface or a periodic NURBS surface with an implicit outer boundary has no supported region rule: the pass can check ring and pcurve order, but the loop normal and face flux remain indeterminate. A lower count does not imply that more orientations or volumes were determined.
 
-### Declared geometry quantities
+### Declared geometry quantities and control counts
 
-The STEP reader compares supported assembly and PMI control counts after it
-decodes product structure and PMI. These source assertions add no declared
-measures. Differences emit codec warnings with both numbers; unresolved targets
-and invalid counts remain opaque. Saved-view counts remain opaque. See
+The STEP reader compares supported assembly, PMI, and saved-view control counts
+and records discrete count measures (`DeclaredQuantity::Count`) for assembly
+`number of children` and saved-view `number of views`. Unresolved targets and
+invalid counts remain opaque. See
 [STEP control counts](formats/step.md#product-structure-assemblies-and-validation-properties).
 
-`check` compares `model.declared_measures` (from STEP validation properties) against measured body quantities (visible solid/sheet bodies for part targets; listed bodies for geometry targets). Scalars agree within `numeric_error + model_uncertainty + precision`; centroids use Euclidean distance with `precision * sqrt(3)`.
+`check` compares `model.declared_measures` (from STEP validation properties) against measured body quantities (visible solid/sheet bodies for part targets; listed bodies for geometry targets), per-occurrence placements (`DeclaredTarget::Occurrence`), and discrete counts (`DeclaredQuantity::Count`). Scalars agree within `numeric_error + model_uncertainty + precision`; centroids use Euclidean distance with `precision * sqrt(3)` and report signed differences (`recovered - declared`) on each axis.
 
-- `validation` (or absent `basis`) disagreement -> `declared_measure` error (fails check).
-- `cache` disagreement -> `declared_measure` warning.
-- Unresolved target, empty class, assembly target, or unavailable measurement (including wetted area on voided bodies) -> `declared_measure` warning.
+- Assembly `number of children` mismatch (when `basis` is `validation` or absent) -> `declared_measure` **error** (fails `check`), naming the definition with both stated and recovered numbers.
+- PMI counts (annotations, dimensional locations, dimensional sizes, geometric tolerances, composite tolerances, datum features excluding datum targets, datum targets), saved-view counts, attribute counts, and ply counts -> `declared_measure` **warning** (does not fail `check`).
+- `validation` (or absent `basis`) geometric disagreement -> `declared_measure` **error** (fails `check`).
+- `cache` disagreement -> `declared_measure` **warning**.
+- Missing targets (`declared.target-unresolved`, `declared.no-members`, `declared.not-reported`) and incomparable scopes (`declared.target-state`, `declared.target-assembly`, `declared.void-shell`, `declared.aggregate-unavailable`, `declared.geometry-class`, `declared.per-path-unavailable`, `declared.subject-unavailable`) -> `declared_measure` **warning**.
+- When an assembly with repeated occurrences of a shared component carries only a root-level aggregate centroid and no per-occurrence declared measures, `check` reports `declared.per-path-unavailable` instead of inferring per-path agreement from the aggregate.
+- Structured comparison results (`cadmpeg_measure::compare_declared`) preserve source property, scope, units, declared value, computed value, tolerance, signed difference, and outcome class (`Matched`, `Mismatched`, `Missing`, `Incomparable`).
 
 ## Pass allowance and reader duties
 

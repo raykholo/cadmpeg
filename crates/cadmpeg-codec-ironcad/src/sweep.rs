@@ -2,6 +2,8 @@
 //! The boundary that a stored sweep definition implies, and its comparison
 //! with a kernel body (`ironcad.md` §6.3).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_ir::index::records::TopologyRecords;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
@@ -102,8 +104,9 @@ impl Loop {
             .collect::<Option<_>>()?;
         let first = arcs.first()?;
         let turn: f64 = arcs.iter().map(|arc| arc.turn).sum();
-        (arcs.iter().all(|arc| first.continues(arc)) && (turn.abs() - TAU).abs() <= TURN_SLACK)
-            .then_some((first.center, first.radius))
+        (arcs.iter().all(|arc| first.continues(arc))
+            && cadmpeg_ir::scalar::is_full_turn(turn, TURN_SLACK))
+        .then_some((first.center, first.radius))
     }
 
     /// The segments of a closed chain, with one segment for each run of them
@@ -324,7 +327,8 @@ impl Ring {
     fn holds(&self, point: Point3) -> bool {
         let from = point.vector_from(self.center);
         let height = from.dot(self.axis);
-        let across = (from - self.axis.scale(height)).norm();
+        let proj = self.axis.scale(height);
+        let across = Vector3::new(from.x - proj.x, from.y - proj.y, from.z - proj.z).norm();
         height.portable_hypot(across - self.radius) <= AGREEMENT_MM
     }
 }

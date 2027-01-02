@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Neutral projection of Protein texture assets and material property names.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,6 +27,9 @@ pub struct AppearanceCatalog {
     /// GUIDs of the assets that state a transparency outside the unit
     /// interval. Their base colour keeps the alpha of its colour member.
     pub invalid_transparencies: Vec<String>,
+    /// Records whose base colour has an alpha outside 0 to 1. The colour is
+    /// kept opaque.
+    pub refused_alphas: Vec<String>,
     /// Distances of textures whose unit has no length conversion. No
     /// appearance refers to these textures.
     pub untyped_distances: usize,
@@ -65,12 +69,21 @@ pub fn appearance_catalog<'r, K>(
         schemas.entry(&record.guid).or_insert(&record.schema);
         let texture = match texture_asset(record)? {
             TextureAssetResult::NotTexture => continue,
-            TextureAssetResult::UnknownDistanceUnit { count } => {
-                catalog.untyped_distances += count;
-                catalog.untyped_distance_textures.push(record.guid.clone());
-                continue;
+            TextureAssetResult::Usable {
+                texture,
+                untyped_distances,
+            } => {
+                if untyped_distances != 0 {
+                    catalog.untyped_distances = catalog
+                        .untyped_distances
+                        .checked_add(untyped_distances)
+                        .ok_or_else(|| {
+                            CodecError::malformed("Protein untyped distance count overflow")
+                        })?;
+                    catalog.untyped_distance_textures.push(record.guid.clone());
+                }
+                *texture
             }
-            TextureAssetResult::Usable(texture) => *texture,
         };
         insert_first(&mut textures, record.guid.as_str(), texture);
     }
@@ -95,12 +108,14 @@ pub fn appearance_catalog<'r, K>(
             for guid in property.connections() {
                 match textures.get(guid.as_str()) {
                     Some(texture) => connected.push(texture.value.to_ref(slot)?),
-                    None if catalog.untyped_distance_textures.contains(guid) => {}
                     None => {
                         let schema = schemas
                             .get(guid.as_str())
                             .map(|schema| (*schema).to_owned());
-                        *catalog.unresolved_textures.entry(schema).or_default() += 1;
+                        let unresolved = catalog.unresolved_textures.entry(schema).or_default();
+                        *unresolved = unresolved.checked_add(1).ok_or_else(|| {
+                            CodecError::malformed("Protein unresolved texture count overflow")
+                        })?;
                     }
                 }
             }
@@ -110,7 +125,14 @@ pub fn appearance_catalog<'r, K>(
                 .cmp(&right.slot)
                 .then_with(|| left.asset_guid.cmp(&right.asset_guid))
         });
-        let mut base_color = base_color_property(record).and_then(|id| color(record, id));
+        let mut base_color = base_color_property(record)
+            .and_then(|id| color(record, id))
+            .map(|(color, alpha_refused)| {
+                if alpha_refused {
+                    catalog.refused_alphas.push(record.guid.clone());
+                }
+                color
+            });
         match transparency(record) {
             Ok(None) => {}
             Ok(Some(transparency)) => {
@@ -173,11 +195,12 @@ fn value<'r>(record: &'r DecodedRecord, id: &str) -> Option<&'r PropertyValue> {
     record.properties.get(id)?.value()
 }
 
-fn color(record: &DecodedRecord, id: &str) -> Option<Color> {
+/// The colour, and whether its alpha is refused.
+fn color(record: &DecodedRecord, id: &str) -> Option<(Color, bool)> {
     let PropertyValue::Color([r, g, b, a]) = value(record, id)? else {
         return None;
     };
-    Color::new(r.get(), g.get(), b.get(), a.get())
+    Color::with_alpha_or_opaque(r.get(), g.get(), b.get(), a.get())
 }
 
 struct InvalidTransparency;
@@ -259,8 +282,11 @@ pub fn mark_mappings_inferred(
 
 enum TextureAssetResult {
     NotTexture,
-    Usable(Box<TextureAsset>),
-    UnknownDistanceUnit { count: usize },
+    Usable {
+        texture: Box<TextureAsset>,
+        /// The distances that the texture omits because their unit is unknown.
+        untyped_distances: usize,
+    },
 }
 
 fn texture_asset(record: &DecodedRecord) -> Result<TextureAssetResult, CodecError> {
@@ -268,7 +294,7 @@ fn texture_asset(record: &DecodedRecord) -> Result<TextureAssetResult, CodecErro
         return Ok(TextureAssetResult::NotTexture);
     }
     let mut distances = [None; 5];
-    let mut unknown_count = 0_usize;
+    let mut unknown_units = [false; 5];
     for (index, suffix) in [
         "RealWorldOffsetX",
         "RealWorldOffsetY",
@@ -285,7 +311,7 @@ fn texture_asset(record: &DecodedRecord) -> Result<TextureAssetResult, CodecErro
         match distance_property(record, suffix) {
             Ok(Some(value)) => distances[index] = Some(value),
             Ok(None) => {}
-            Err(DistanceError::UnknownUnit(_)) => unknown_count += 1,
+            Err(DistanceError::UnknownUnit(_)) => unknown_units[index] = true,
             Err(DistanceError::NonFinite) => {
                 return Err(CodecError::malformed(format_args!(
                     "Protein asset {} distance {suffix} is non-finite after millimetre conversion",
@@ -294,11 +320,7 @@ fn texture_asset(record: &DecodedRecord) -> Result<TextureAssetResult, CodecErro
             }
         }
     }
-    if unknown_count != 0 {
-        return Ok(TextureAssetResult::UnknownDistanceUnit {
-            count: unknown_count,
-        });
-    }
+    let untyped_distances = unknown_units.into_iter().filter(|&unknown| unknown).count();
     let source_paths = record.properties.iter().find_map(|(id, property)| {
         (id.ends_with("_Bitmap"))
             .then(|| property.value())
@@ -363,7 +385,10 @@ fn texture_asset(record: &DecodedRecord) -> Result<TextureAssetResult, CodecErro
         mapping,
         bump,
     };
-    Ok(TextureAssetResult::Usable(Box::new(texture)))
+    Ok(TextureAssetResult::Usable {
+        texture: Box::new(texture),
+        untyped_distances,
+    })
 }
 
 fn property_with_suffix<'a>(record: &'a DecodedRecord, suffix: &str) -> Option<&'a PropertyValue> {
@@ -424,9 +449,9 @@ fn distance_property(
         return Ok(None);
     };
     let factor = match *unit {
-        0x2016 => 25.4,
+        0x2016 => cadmpeg_ir::design::units::UnitSymbol::In.canonical().0,
         0x200e => 1.0,
-        0x200d => 10.0,
+        0x200d => cadmpeg_ir::design::units::UnitSymbol::Cm.canonical().0,
         unit => return Err(DistanceError::UnknownUnit(unit)),
     };
     Length::new(value.get() * factor)

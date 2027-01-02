@@ -15,7 +15,7 @@ use crate::design::{design_feature_family, DesignFeatureFamily};
 use crate::loss::F3dLossCode;
 use crate::record_ids::{neutral_feature_id, neutral_sketch_id, neutral_spatial_sketch_id};
 use cadmpeg_f3d_native::ids::native_stream;
-use cadmpeg_f3d_native::records::entity_header::DesignFeatureTimeline;
+use cadmpeg_f3d_native::records::feature::derived_base::OrderRecords;
 use cadmpeg_f3d_native::records::feature::item_name::DesignItemName;
 use cadmpeg_f3d_native::records::feature::scope::{
     DesignFeatureKind, DesignParameterScope, DesignScopeTailFlags,
@@ -37,7 +37,7 @@ pub(crate) struct Feature<'a> {
 
 pub(crate) fn ordinals<'a>(
     scopes: &'a [DesignParameterScope],
-    timelines: &[DesignFeatureTimeline],
+    records: OrderRecords<'_>,
 ) -> ScopeOrder<'a> {
     let mut streams = HashMap::<&str, Vec<&DesignParameterScope>>::new();
     for scope in scopes {
@@ -46,15 +46,42 @@ pub(crate) fn ordinals<'a>(
         }
     }
     let mut order = ScopeOrder::default();
-    for stream in streams.into_values() {
-        if let Ok(found) = authored_scope_ordinals_for_stream(&stream, timelines) {
-            order.positions.extend(found.positions);
-            order.datum_envelopes.extend(found.datum_envelopes);
-            order.leaders.extend(found.leaders);
-            order.items.extend(found.items);
+    for (stream_name, stream) in streams {
+        match authored_scope_ordinals_for_stream(&stream, records) {
+            Ok(found) => {
+                order.positions.extend(found.positions);
+                order.datum_envelopes.extend(found.datum_envelopes);
+                order.leaders.extend(found.leaders);
+                order.operations.extend(found.operations);
+                order.items.extend(found.items);
+            }
+            Err(error) => order.unread_streams.push((stream_name, error.to_string())),
         }
     }
+    order.unread_streams.sort_unstable();
     order
+}
+
+/// The linked scopes that state the operation of a timeline item, by the
+/// stream and the record of the item (f3d.md, Linked-scope table).
+pub(crate) type Operations<'a> = HashMap<(&'a str, u32), &'a DesignParameterScope>;
+
+pub(crate) fn operations<'a>(
+    scopes: &'a [DesignParameterScope],
+    records: OrderRecords<'_>,
+) -> Operations<'a> {
+    if scopes.iter().all(|scope| scope.linked_scopes.is_empty()) {
+        return Operations::new();
+    }
+    let items = ordinals(scopes, records).operations;
+    scopes
+        .iter()
+        .filter_map(|scope| {
+            let stream = native_stream(&scope.id)?;
+            let item = items.get(&(stream, scope.record_index))?;
+            Some(((stream, *item), scope))
+        })
+        .collect()
 }
 
 pub(crate) fn read<'a>(
@@ -63,7 +90,16 @@ pub(crate) fn read<'a>(
     placements: &[DesignSketchPlacement],
     losses: &mut Vec<LossNote>,
 ) -> Vec<Feature<'a>> {
-    let leaders = leaders(scopes, ordinals);
+    for (stream, reason) in &ordinals.unread_streams {
+        let note = F3dLossCode::FeatureOrderUnread.note(format!(
+            "Feature order in {stream} could not be read; its features are omitted: {reason}"
+        ));
+        if !losses.contains(&note) {
+            losses.push(note);
+        }
+    }
+    let leaders = item_scopes(scopes, &ordinals.leaders);
+    let operations = item_scopes(scopes, &ordinals.operations);
     scopes
         .iter()
         .filter_map(|scope| {
@@ -72,6 +108,26 @@ pub(crate) fn read<'a>(
             let placement = (scope.kind() == DesignFeatureKind::Sketch)
                 .then(|| exact_scope_placement(scope, placements))
                 .flatten();
+            if let Some(item) = operations.get(scope.id.as_str()) {
+                if let Some(flags) = item.tail_flags {
+                    losses.extend(tail_flag_assumption_notes(
+                        &DesignScopeTailFlags {
+                            no_result: false,
+                            ..flags
+                        },
+                        &format!("scope {}", item.id),
+                        false,
+                    ));
+                }
+                return Some(Feature {
+                    scope,
+                    id: neutral_feature_id(scope),
+                    ordinal,
+                    name: name(item, losses),
+                    suppressed: suppressed(item, &mut Vec::new()),
+                    sketch: None,
+                });
+            }
             if let Some(item) = leaders.get(scope.id.as_str()) {
                 return Some(Feature {
                     scope,
@@ -101,11 +157,12 @@ pub(crate) fn read<'a>(
         .collect()
 }
 
-fn leaders<'a>(
+/// The scope of the item that `items` names for each scope.
+fn item_scopes<'a>(
     scopes: &'a [DesignParameterScope],
-    ordinals: &ScopeOrder<'_>,
+    items: &HashMap<(&str, u32), u32>,
 ) -> HashMap<&'a str, &'a DesignParameterScope> {
-    if ordinals.leaders.is_empty() {
+    if items.is_empty() {
         return HashMap::new();
     }
     let by_record = scopes
@@ -116,7 +173,7 @@ fn leaders<'a>(
         .iter()
         .filter_map(|scope| {
             let stream = native_stream(&scope.id)?;
-            let item = ordinals.leaders.get(&(stream, scope.record_index))?;
+            let item = items.get(&(stream, scope.record_index))?;
             Some((scope.id.as_str(), *by_record.get(&(stream, *item))?))
         })
         .collect()
@@ -126,7 +183,7 @@ pub(crate) fn linked_features(
     scopes: &[DesignParameterScope],
     ordinals: &ScopeOrder<'_>,
 ) -> BTreeMap<FeatureId, BTreeSet<FeatureId>> {
-    let leaders = leaders(scopes, ordinals);
+    let leaders = item_scopes(scopes, &ordinals.leaders);
     let mut linked = BTreeMap::<_, BTreeSet<_>>::new();
     for scope in scopes {
         if let Some(item) = leaders.get(scope.id.as_str()) {
@@ -141,9 +198,9 @@ pub(crate) fn linked_features(
 
 pub(crate) fn scope_ids(
     scopes: &[DesignParameterScope],
-    timelines: &[DesignFeatureTimeline],
+    records: OrderRecords<'_>,
 ) -> HashSet<String> {
-    let ordinals = ordinals(scopes, timelines);
+    let ordinals = ordinals(scopes, records);
     scopes
         .iter()
         .filter(|scope| {
@@ -258,6 +315,39 @@ pub(crate) fn suppressed(scope: &DesignParameterScope, losses: &mut Vec<LossNote
                 && scope.history_state_id().is_none()
                 && scope.previous_history_state_id().is_none()
         })
+}
+
+/// The suppression that the item tail `tail` gives the feature of an item
+/// whose own scope is `item` and whose feature has the scope `feature`. A
+/// suppression that the item's scope stores, or that the active configuration
+/// gives either scope, stands. Clear state bytes state none beside a feature
+/// scope that stores its own, or for an `Assemble` feature, whose joint can
+/// store another suppression.
+pub(crate) fn tail_suppression(
+    tail: &DesignScopeTailFlags,
+    item: Option<&DesignParameterScope>,
+    feature: Option<&DesignParameterScope>,
+) -> Option<bool> {
+    let stored = |scope: &DesignParameterScope| scope.stored_suppression().is_some();
+    let configured = |scope: &DesignParameterScope| scope.configured_suppression.is_some();
+    if item.is_some_and(stored) || item.into_iter().chain(feature).any(configured) {
+        return None;
+    }
+    let suppressed = tail.suppressed();
+    let joint = |scope: &DesignParameterScope| scope.kind() == DesignFeatureKind::Assemble;
+    let kept = feature.is_some_and(|scope| stored(scope) || joint(scope));
+    (suppressed || !kept).then_some(suppressed)
+}
+
+/// Whether the timeline item whose tail is `tail` and whose scope is `scope`
+/// is suppressed, by the rule that its feature takes. An item that neither
+/// states a suppression for is active.
+pub(crate) fn item_suppressed(
+    tail: Option<&DesignScopeTailFlags>,
+    scope: Option<&DesignParameterScope>,
+) -> bool {
+    tail.and_then(|tail| tail_suppression(tail, scope, scope))
+        .unwrap_or_else(|| scope.is_some_and(|scope| suppressed(scope, &mut Vec::new())))
 }
 
 fn stateless_scope_is_suppressed(family: DesignFeatureFamily) -> bool {

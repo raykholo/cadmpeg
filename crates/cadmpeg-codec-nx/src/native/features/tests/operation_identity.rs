@@ -16,9 +16,9 @@ use crate::native::features::operation_record::FeatureOperationRecord;
 use crate::native::features::FeatureOperationBodyWrite;
 use crate::native::features::FeatureOperationLabel;
 use crate::native::features::FeatureOperationStateJournalUse;
-use crate::native::features::FeatureOperationTerminalFrame;
 use crate::native::om::journal_group::OmOperationStateJournalGroup;
 use crate::native::segments::SegmentBodyBinding;
+use crate::om::operation_chain::ObjectSaves;
 use crate::om::state_journal::JournalRow;
 use crate::test_support::test_om::composed_feature_history_payload;
 use crate::test_support::test_om::composed_feature_history_section;
@@ -244,8 +244,8 @@ fn operation_body_write_requires_the_complete_owning_class_registry() {
             )]))
         })
         .unwrap();
-        let writes = crate::test_support::with_decode_context(|_ctx| {
-            feature_operation_body_writes(&container)
+        let writes = crate::test_support::with_decode_context(|ctx| {
+            feature_operation_body_writes(ctx, &container)
         })
         .unwrap();
         assert_eq!(writes.len(), count, "class index {class_index}");
@@ -264,7 +264,10 @@ fn operation_body_write_retains_identity_group_and_image() {
     ];
     let payload = composed_feature_history_payload(&[(&[0xff; 4], "EXTRUDE", body_writes)], &[]);
     let container = ug_part_container(payload);
-    let writes = feature_operation_body_writes(&container).unwrap();
+    let writes = crate::test_support::with_decode_context(|ctx| {
+        feature_operation_body_writes(ctx, &container)
+    })
+    .unwrap();
     let [first, second] = writes.as_slice() else {
         panic!("two body-write frames");
     };
@@ -291,7 +294,10 @@ fn operation_body_write_resolves_one_unique_image_block() {
         composed_feature_history_payload(&[(&[0xff; 4], "EXTRUDE", body_write)], &store_records);
     let container = ug_part_container(payload);
 
-    let writes = feature_operation_body_writes(&container).unwrap();
+    let writes = crate::test_support::with_decode_context(|ctx| {
+        feature_operation_body_writes(ctx, &container)
+    })
+    .unwrap();
 
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].frame.body_image().value(), 65);
@@ -310,7 +316,10 @@ fn body_image_segment_use_requires_one_plain_alias() {
     let payload =
         composed_feature_history_payload(&[(&[0xff; 4], "EXTRUDE", body_write)], &store_records);
     let container = ug_part_container(payload);
-    let writes = feature_operation_body_writes(&container).unwrap();
+    let writes = crate::test_support::with_decode_context(|ctx| {
+        feature_operation_body_writes(ctx, &container)
+    })
+    .unwrap();
     let binding = |id: &str, stream_kind: crate::parasolid::StreamKind| SegmentBodyBinding {
         id: id.to_string(),
         stream_link: format!("{id}:link"),
@@ -407,7 +416,10 @@ fn body_partition_use_requires_a_complete_terminal_plain_run() {
     let payload =
         composed_feature_history_payload(&[(&[0xff; 4], "EXTRUDE", body_write)], &store_records);
     let container = ug_part_container(payload);
-    let writes = feature_operation_body_writes(&container).unwrap();
+    let writes = crate::test_support::with_decode_context(|ctx| {
+        feature_operation_body_writes(ctx, &container)
+    })
+    .unwrap();
     let binding =
         |id: &str, stream_ordinal, body_alias_object_index, stream_role| SegmentBodyBinding {
             id: id.to_string(),
@@ -636,12 +648,10 @@ fn body_segment_joins_resolve_many_writes_through_sole_plain_aliases() {
         })
         .collect::<Vec<_>>();
     let sole_plain = |write: &FeatureOperationBodyWrite| {
-        let mut matches = bindings.iter().filter(|binding| {
+        crate::om::unique_candidate(bindings.iter().filter(|binding| {
             binding.stream_kind == crate::parasolid::StreamKind::Plain
                 && binding.body_alias_object_index == u32::from(write.frame.body_identity())
-        });
-        let first = matches.next()?;
-        matches.next().is_none().then_some(first)
+        }))
     };
 
     let image_uses = image_segment_uses_for_test(&writes, &bindings);
@@ -785,10 +795,6 @@ fn pairwise_body_partition_uses(
 ) -> Vec<crate::native::features::FeatureOperationBodyPartitionUse> {
     use crate::parasolid::StreamKind;
 
-    fn sole<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
-        let first = matches.next()?;
-        matches.next().is_none().then_some(first)
-    }
     let partition_stream = |binding: &SegmentBodyBinding| {
         if binding.stream_kind != StreamKind::Plain {
             return None;
@@ -819,12 +825,11 @@ fn pairwise_body_partition_uses(
         }
         let mut terminal_role = None;
         for ordinal in run_start..partition_ordinal {
-            let mut matches = bindings.iter().filter(|candidate| {
+            let candidate = crate::om::unique_candidate(bindings.iter().filter(|candidate| {
                 candidate.stream_kind == StreamKind::Plain
                     && usize::try_from(candidate.stream_ordinal).ok() == Some(ordinal)
-            });
-            let candidate = matches.next()?;
-            if matches.next().is_some() || terminal_role == Some(16) {
+            }))?;
+            if terminal_role == Some(16) {
                 return None;
             }
             terminal_role = Some(candidate.stream_role);
@@ -834,14 +839,14 @@ fn pairwise_body_partition_uses(
     };
     let mut output = Vec::new();
     for image_use in image_uses {
-        let Some(write) = sole(
+        let Some(write) = crate::om::unique_candidate(
             writes
                 .iter()
                 .filter(|write| write.id == image_use.operation_body_write),
         ) else {
             continue;
         };
-        let Some(binding) = sole(
+        let Some(binding) = crate::om::unique_candidate(
             bindings
                 .iter()
                 .filter(|binding| binding.id == image_use.segment_body_binding),
@@ -1053,12 +1058,14 @@ fn journal_row(state_ordinal: u32, source_offset: u64) -> JournalRow {
             0,
         )
         .unwrap(),
-        crate::om::state_index::StateIndexToken::read_at(&[12], 0).unwrap(),
-        crate::om::state_index::StateIndexToken::read_at(
-            &[u8::try_from(state_ordinal).expect("fixture value fits u8")],
+        crate::om::state_index::NumberToken::read_at(&[12], 0).unwrap(),
+        // The one-byte token is one more than the number.
+        crate::om::state_index::ShortToken::read_at(
+            &[u8::try_from(state_ordinal + 1).expect("fixture value fits u8")],
             0,
         )
         .unwrap(),
+        crate::om::state_index::ShortToken::read_at(&[0x13], 0).unwrap(),
     )
     .unwrap()
 }
@@ -1093,39 +1100,32 @@ fn operation_record(id: &str, operation_label: &str) -> FeatureOperationRecord {
     }
 }
 
-fn terminal_frame(operation_record: &str, local_ordinal: u32) -> FeatureOperationTerminalFrame {
-    FeatureOperationTerminalFrame {
-        id: "nx:feature-history:operation-terminal-frame#0000000000-0000000000".to_string(),
-        operation_record: operation_record.to_string(),
-        immediate_common_frame: None,
-        frame: crate::om::common_frame::TerminalFrame::<u64, Option<String>>::new(
-            crate::om::common_frame::CommonFrameSuffix::from_wire(
-                local_ordinal,
-                &[u8::try_from(local_ordinal).expect("fixture value fits u8")],
-                None,
-                &[0xff],
-            )
-            .unwrap()
-            .with_target(None)
-            .unwrap(),
-            420,
-        )
-        .unwrap(),
-    }
+fn saves(
+    label: &FeatureOperationLabel,
+    introduced: u32,
+    modified: u32,
+) -> BTreeMap<String, ObjectSaves> {
+    let saves = ObjectSaves {
+        before_header: 3,
+        introduced,
+        modified,
+    };
+    BTreeMap::from([(label.id.clone(), saves)])
 }
 
 fn state_journal_uses_for_test(
     labels: &[FeatureOperationLabel],
     records: &[FeatureOperationRecord],
-    terminal_frames: &[FeatureOperationTerminalFrame],
+    saves: &BTreeMap<String, ObjectSaves>,
     groups: &[OmOperationStateJournalGroup],
 ) -> Vec<FeatureOperationStateJournalUse> {
-    feature_operation_state_journal_uses(labels, records, terminal_frames, groups)
+    feature_operation_state_journal_uses(labels, records, saves, groups)
 }
 
 #[test]
-fn operation_terminal_ordinal_joins_unique_section_journal_row() {
-    let label = label(0, [None; 4]);
+fn the_last_save_of_an_operation_joins_unique_section_journal_row() {
+    let mut label = label(0, [None; 4]);
+    label.source_offset = 430;
     let record = operation_record(
         "nx:feature-history:operation-record#0000000000-0000000000",
         &label.id,
@@ -1135,12 +1135,12 @@ fn operation_terminal_ordinal_joins_unique_section_journal_row() {
         &label.section_link,
         vec![journal_row(6, 507), journal_row(7, 520)],
     );
-    let frame = terminal_frame(&record.id, 7);
+    let saves = saves(&label, 6, 7);
 
     let uses = state_journal_uses_for_test(
         std::slice::from_ref(&label),
         std::slice::from_ref(&record),
-        std::slice::from_ref(&frame),
+        &saves,
         std::slice::from_ref(&group),
     );
 
@@ -1153,8 +1153,9 @@ fn operation_terminal_ordinal_joins_unique_section_journal_row() {
     );
     assert_eq!(relation.operation_record, record.id);
     assert_eq!(relation.journal_row_ordinal, 1);
+    assert_eq!(relation.introduced_state, 6);
     assert_eq!(relation.state_ordinal, 7);
-    assert_eq!(relation.operation_source_offset, 420);
+    assert_eq!(relation.operation_source_offset, 427);
     assert_eq!(relation.journal_source_offset, 520);
     let wire = json::to_value(relation).unwrap();
     assert_eq!(wire["state_ordinal"], 7);
@@ -1163,13 +1164,14 @@ fn operation_terminal_ordinal_joins_unique_section_journal_row() {
 }
 
 #[test]
-fn operation_terminal_ordinal_rejects_wrong_section_and_ambiguous_rows() {
-    let label = label(0, [None; 4]);
+fn the_last_save_of_an_operation_rejects_wrong_section_and_ambiguous_rows() {
+    let mut label = label(0, [None; 4]);
+    label.source_offset = 430;
     let record = operation_record(
         "nx:feature-history:operation-record#0000000000-0000000000",
         &label.id,
     );
-    let frame = terminal_frame(&record.id, 7);
+    let saves = saves(&label, 6, 7);
     let wrong_section = journal_group(
         "nx:feature-history:operation-state-journal-group#wrong",
         "history#1",
@@ -1189,7 +1191,7 @@ fn operation_terminal_ordinal_rejects_wrong_section_and_ambiguous_rows() {
     let section_scoped = state_journal_uses_for_test(
         std::slice::from_ref(&label),
         std::slice::from_ref(&record),
-        std::slice::from_ref(&frame),
+        &saves,
         &[wrong_section, matching.clone()],
     );
     assert_eq!(section_scoped.len(), 1);
@@ -1198,7 +1200,7 @@ fn operation_terminal_ordinal_rejects_wrong_section_and_ambiguous_rows() {
     let ambiguous = state_journal_uses_for_test(
         std::slice::from_ref(&label),
         std::slice::from_ref(&record),
-        std::slice::from_ref(&frame),
+        &saves,
         &[matching, duplicate],
     );
     assert!(ambiguous.is_empty());

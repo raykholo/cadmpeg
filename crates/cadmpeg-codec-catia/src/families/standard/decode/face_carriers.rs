@@ -2,7 +2,11 @@
 //! Faces whose record states no surface, and the binding of a candidate surface
 //! to them from the points of their boundary.
 
-use std::collections::{HashMap, HashSet};
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use cadmpeg_core::collections::insert_consistent;
+
+use std::collections::HashMap;
 
 use cadmpeg_core::decode::{DecodeContext, WorkBudget};
 use cadmpeg_core::CodecError;
@@ -14,8 +18,7 @@ use cadmpeg_ir::topology::Face;
 use cadmpeg_ir::{annotations::AnnotationStorage, AnnotationBuilder};
 
 use super::{
-    has_unknown_surface, invariant_face_carrier_bindings, point_on_nurbs_surface,
-    NURBS_SURFACE_MEMBERSHIP_TOLERANCE,
+    has_unknown_surface, invariant_face_carrier_bindings, NURBS_SURFACE_MEMBERSHIP_TOLERANCE,
 };
 use crate::face_family::FaceFamilies;
 use crate::families::a5a8::records::FreeformSurface;
@@ -106,12 +109,14 @@ pub(super) fn write_carriers(
     annotations: &mut AnnotationBuilder<impl AnnotationStorage>,
     bindings: impl IntoIterator<Item = (usize, SolvedSurfaceGeometry)>,
 ) -> Result<usize, CodecError> {
-    let mut count = 0;
+    let mut count = 0_usize;
     for (place, geometry) in bindings {
         let surface = &mut ir.geometry.surfaces[place];
         surface.geometry = SurfaceGeometry::Solved(geometry);
         annotations.derived(&surface.id, "geometry")?;
-        count += 1;
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("bound carrier count overflows usize"))?;
     }
     Ok(count)
 }
@@ -207,8 +212,9 @@ fn holds_all(
     points: &[Point3],
     carrier: &FreeformSurface,
 ) -> Result<bool, CodecError> {
+    let bounds = cadmpeg_ir::eval::pole_box::PoleBox::of_surface(&carrier.geometry);
     for point in points {
-        if !point_on_nurbs_surface(ctx, *point, &carrier.geometry)? {
+        if !super::point_on_nurbs_surface_in_box(ctx, *point, &carrier.geometry, bounds)? {
             return Ok(false);
         }
     }
@@ -219,14 +225,13 @@ pub(super) fn agreed<T: Copy + PartialEq>(
     votes: impl IntoIterator<Item = (usize, T)>,
 ) -> HashMap<usize, T> {
     let mut agreed = HashMap::new();
-    let mut conflicts = HashSet::new();
     for (surface, vote) in votes {
-        if *agreed.entry(surface).or_insert(vote) != vote {
-            conflicts.insert(surface);
-        }
+        insert_consistent(&mut agreed, surface, vote);
     }
-    agreed.retain(|surface, _| !conflicts.contains(surface));
     agreed
+        .into_iter()
+        .filter_map(|(surface, vote)| Some((surface, vote?)))
+        .collect()
 }
 
 #[cfg(test)]

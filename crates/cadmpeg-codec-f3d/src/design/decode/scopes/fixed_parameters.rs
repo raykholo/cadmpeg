@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exact fixed extrude, fillet and chamfer parameter scopes.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use super::extrude::reference_aware::target_field_at;
+use super::prologue_fields::nullable_slots;
 use super::shared_frames::exact_fixed_scalar;
 use super::shared_frames::marked_record_reference;
 use super::shared_frames::FixedScalarFrame;
 use crate::design::design_feature_family;
 use crate::design::DesignFeatureFamily;
+use crate::layout::current_extrude_face_target_payload as target_payload;
 use crate::layout::current_extrude_operation_fields as extrude_fields;
 use crate::metastream::IndexedRecordOffsets;
 use cadmpeg_core::decode::View;
-use cadmpeg_f3d_native::bytes::lp_ascii_filtered_view;
+use cadmpeg_f3d_native::bytes::{local_reference_target, lp_ascii_filtered_view};
 use cadmpeg_f3d_native::ids::native_stream;
 use cadmpeg_f3d_native::records::feature::chamfer_set::DesignChamferSetSpec;
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeExtent;
@@ -44,7 +49,11 @@ pub(super) fn exact_fixed_extrude_parameters(
     }
     exact_ordered_fixed_extrude_lanes(bytes, records, scope, parameters, parameter_owners).or_else(
         || {
-            let owners = reference_aware_lane_owners(bytes, scope.extrude_prologue()?)?;
+            let owners = reference_aware_lane_owners(
+                bytes,
+                scope.extrude_prologue()?,
+                scope.has_typed_references(),
+            )?;
             exact_named_fixed_extrude_lanes(
                 bytes,
                 records,
@@ -72,7 +81,7 @@ fn exact_ordered_fixed_extrude_lanes(
         _ => return None,
     };
     let mut fixed_lanes = [None; 4];
-    let mut fixed_count = 0;
+    let mut fixed_count = 0_usize;
     let mut embedded_distance = None;
     for record_index in scope.reference_members().values() {
         if let Some(scalar) = exact_fixed_scalar(bytes, records, *record_index)
@@ -80,7 +89,7 @@ fn exact_ordered_fixed_extrude_lanes(
         {
             let slot = fixed_lanes[..lane_count].get_mut(fixed_count)?;
             *slot = Some((*record_index, scalar));
-            fixed_count += 1;
+            fixed_count = fixed_count.checked_add(1)?;
         }
         if let Some(scalar) =
             exact_embedded_extrude_distance(bytes, records, *record_index, scope.record_index)
@@ -177,19 +186,20 @@ fn exact_ordered_fixed_extrude_lanes(
     })
 }
 
-struct ReferenceAwareLaneOwners {
-    profile_offset: Option<u32>,
-    along_distance: Option<u32>,
-    taper_angle: Option<u32>,
-    side_one_offset: Option<u32>,
-    side_two_offset: Option<u32>,
-    against_distance: Option<u32>,
-    side_two_taper_angle: Option<u32>,
+pub(super) struct ReferenceAwareLaneOwners {
+    pub(super) profile_offset: Option<u32>,
+    pub(super) along_distance: Option<u32>,
+    pub(super) taper_angle: Option<u32>,
+    pub(super) side_one_offset: Option<u32>,
+    pub(super) side_two_offset: Option<u32>,
+    pub(super) against_distance: Option<u32>,
+    pub(super) side_two_taper_angle: Option<u32>,
 }
 
-fn reference_aware_lane_owners(
+pub(super) fn reference_aware_lane_owners(
     bytes: &[u8],
     prologue: DesignExtrudePrologue,
+    typed: bool,
 ) -> Option<ReferenceAwareLaneOwners> {
     let DesignExtrudePrologue::ReferenceAware {
         common,
@@ -213,51 +223,51 @@ fn reference_aware_lane_owners(
     ) {
         return None;
     }
-    let mut at = usize::try_from(operation_offset)
-        .ok()?
-        .checked_add(extrude_fields::PROFILE_NORMAL + 3 * 8)?;
-    let mut slots = [None; 7];
-    for slot in &mut slots {
-        match bytes.get(at)? {
-            0 => at += 1,
-            1 => {
-                *slot = Some(marked_record_reference(bytes, at)?);
-                at += 11;
-            }
-            _ => return None,
-        }
-    }
+    let (slots, at) = nullable_slots(
+        bytes,
+        usize::try_from(operation_offset)
+            .ok()?
+            .checked_add(extrude_fields::LEN)?,
+        typed,
+    )?;
+    let reference = |at: usize| local_reference_target(bytes, at, typed);
     if u64::try_from(at).ok()? != side_extent_discriminator_offsets[0] {
         return None;
     }
     let side_one_offset = match side_extent_discriminators[0] {
-        2 => Some(marked_record_reference(bytes, at.checked_add(4)?)?),
+        2 => Some(reference(
+            at.checked_add(target_payload::FIRST_SIDE_OFFSET_REFERENCE)?,
+        )?),
         _ => None,
     };
     let (side_two_offset, side_two_taper_angle) = if extent == DesignExtrudeExtent::TwoSidedToFaces
     {
-        let second =
-            at.checked_add(crate::layout::current_extrude_face_target_payload::SECOND_SIDE_EXTENT)?;
-        if View::u32_le_at(bytes, second)? != 2 {
+        let field = |field| target_field_at(at, field, typed);
+        if View::u32_le_at(bytes, field(target_payload::SECOND_SIDE_EXTENT)?)? != 2 {
             return None;
         }
-        (Some(marked_record_reference(bytes, at.checked_add(crate::layout::current_extrude_face_target_payload::SECOND_SIDE_OFFSET_REFERENCE)?)?),
-            Some(marked_record_reference(bytes, at.checked_add(crate::layout::current_extrude_face_target_payload::SECOND_SIDE_TAPER_REFERENCE)?)?))
+        let taper = field(target_payload::SECOND_SIDE_TAPER_REFERENCE)?;
+        (
+            Some(reference(field(
+                target_payload::SECOND_SIDE_OFFSET_REFERENCE,
+            )?)?),
+            if typed && bytes.get(taper) == Some(&0) {
+                None
+            } else {
+                Some(reference(taper)?)
+            },
+        )
     } else if super::extrude::is_tapered_through_all(prologue) {
         (
             None,
-            marked_record_reference(
-                bytes,
-                at.checked_add(
-                    crate::layout::current_extrude_tapered_through_all_tail::SECOND_TAPER_REFERENCE,
-                )?,
-            ),
+            reference(at.checked_add(
+                crate::layout::current_extrude_tapered_through_all_tail::SECOND_TAPER_REFERENCE,
+            )?),
         )
     } else if extent == DesignExtrudeExtent::TwoSidedDistance {
         (
             None,
-            marked_record_reference(
-                bytes,
+            reference(
                 usize::try_from(side_extent_discriminator_offsets[1])
                     .ok()?
                     .checked_add(4)?,
@@ -314,14 +324,14 @@ fn exact_named_fixed_extrude_lanes(
         side_one_offset: None,
         side_two_offset: None,
     };
-    let mut lane_count = 0;
+    let mut lane_count = 0_usize;
     for record_index in scope.reference_members().values() {
         let Some(lane) = exact_fixed_scalar(bytes, records, *record_index)
             .filter(|scalar| scalar.owner_record_index == Some(scope.record_index))
         else {
             continue;
         };
-        lane_count += 1;
+        lane_count = lane_count.checked_add(1)?;
         let scalar = DesignFixedExtrudeScalar {
             value: lane.value,
             record_index: *record_index,
@@ -400,42 +410,55 @@ fn exact_embedded_extrude_distance(
     record_index: u32,
     scope_record_index: u32,
 ) -> Option<FixedScalarFrame<PositiveReal>> {
-    let mut candidates = records.frames(record_index).filter_map(|(start, end)| {
-        (end.checked_sub(start)? == 100).then_some(())?;
-        let (_, after_tag) = lp_ascii_filtered_view(bytes, start, 3..=3, u8::is_ascii_digit)?;
-        let first_auxiliary = record_index.checked_add(1)?;
-        let second_auxiliary = record_index.checked_add(2)?;
-        if after_tag != start + 7
-            || bytes.get(start + 11..start + 21) != Some(&[0; 10])
-            || marked_record_reference(bytes, start + 21)? != scope_record_index
-            || bytes.get(start + 26..start + 32) != Some(&[0; 6])
-            || View::u32_le_at(bytes, start + 32)? != 1
-            || marked_record_reference(bytes, start + 36).is_none()
-            || bytes.get(start + 41..start + 47) != Some(&[0; 6])
-            || View::u32_le_at(bytes, start + 47)? != 210
-            || View::u32_le_at(bytes, start + 59)? != 210
-            || marked_record_reference(bytes, start + 63)? != second_auxiliary
-            || bytes.get(start + 68..start + 74) != Some(&[0; 6])
-            || bytes.get(start + 74..start + 77) != Some(&[1, 0, 0])
-            || marked_record_reference(bytes, start + 77)? != first_auxiliary
-            || bytes.get(start + 82..start + 89) != Some(&[0; 7])
-            || marked_record_reference(bytes, start + 89)? != scope_record_index
-            || bytes.get(start + 94..start + 100) != Some(&[0; 6])
-        {
-            return None;
+    let first_auxiliary = record_index.checked_add(1)?;
+    let second_auxiliary = record_index.checked_add(2)?;
+    let mut candidate = None;
+    for (start, end) in records.frames(record_index) {
+        let expected_end = start.checked_add(100)?;
+        if end != expected_end {
+            continue;
         }
-        let value = PositiveReal::new(View::f64_le_at(bytes, start + 51)?)?;
-        Some(FixedScalarFrame {
+        let Some((_, after_tag)) = lp_ascii_filtered_view(bytes, start, 3..=3, u8::is_ascii_digit)
+        else {
+            continue;
+        };
+        let at = |delta: usize| start.checked_add(delta);
+        let value_at = at(51)?;
+        if after_tag != at(7)?
+            || bytes.get(at(11)?..at(21)?) != Some(&[0; 10])
+            || marked_record_reference(bytes, at(21)?) != Some(scope_record_index)
+            || bytes.get(at(26)?..at(32)?) != Some(&[0; 6])
+            || View::u32_le_at(bytes, at(32)?) != Some(1)
+            || marked_record_reference(bytes, at(36)?).is_none()
+            || bytes.get(at(41)?..at(47)?) != Some(&[0; 6])
+            || View::u32_le_at(bytes, at(47)?) != Some(210)
+            || View::u32_le_at(bytes, at(59)?) != Some(210)
+            || marked_record_reference(bytes, at(63)?) != Some(second_auxiliary)
+            || bytes.get(at(68)?..at(74)?) != Some(&[0; 6])
+            || bytes.get(at(74)?..at(77)?) != Some(&[1, 0, 0])
+            || marked_record_reference(bytes, at(77)?) != Some(first_auxiliary)
+            || bytes.get(at(82)?..at(89)?) != Some(&[0; 7])
+            || marked_record_reference(bytes, at(89)?) != Some(scope_record_index)
+            || bytes.get(at(94)?..expected_end) != Some(&[0; 6])
+        {
+            continue;
+        }
+        let Some(value) = View::f64_le_at(bytes, value_at).and_then(PositiveReal::new) else {
+            continue;
+        };
+        let next = FixedScalarFrame {
             start: u64::try_from(start).ok()?,
             end: u64::try_from(end).ok()?,
             owner_record_index: Some(scope_record_index),
             ordinal: 0,
             value,
-            value_offset: u64::try_from(start + 51).ok()?,
-        })
-    });
-    let candidate = candidates.next()?;
-    candidates.next().is_none().then_some(candidate)
+            value_offset: u64::try_from(value_at).ok()?,
+        };
+        if candidate.replace(next).is_some() {
+            return None;
+        }
+    }
+    candidate
 }
 
 pub(super) fn exact_fixed_fillet_parameters(
@@ -480,7 +503,7 @@ pub(super) fn exact_fixed_fillet_parameters(
     if lanes.len() == 1 {
         let value = group(None, DesignFixedFilletLaw::Constant(scalar(&lanes[0])))?;
         groups.push(value);
-    } else if lanes.len() % 2 == 0 {
+    } else if lanes.len().checked_rem(2) == Some(0) {
         let scope_stream = native_stream(&scope.id);
         let lane_kind = |lane: u32| -> Option<Option<&str>> {
             let mut matching_owners = scope.owners_at(lane, parameter_owners);
@@ -553,7 +576,7 @@ pub(super) fn exact_fixed_chamfer_parameters(
         return None;
     }
     let mut lanes = [None; 2];
-    let mut lane_count = 0;
+    let mut lane_count = 0_usize;
     for record_index in scope.reference_members().values() {
         if let Some(scalar) = exact_fixed_scalar(bytes, records, *record_index)
             .filter(|scalar| scalar.owner_record_index == Some(scope.record_index))
@@ -563,7 +586,7 @@ pub(super) fn exact_fixed_chamfer_parameters(
             }
             let slot = lanes.get_mut(lane_count)?;
             *slot = Some((*record_index, scalar));
-            lane_count += 1;
+            lane_count = lane_count.checked_add(1)?;
         }
     }
     let mut distances = lanes.into_iter().flatten().map(|(record_index, scalar)| {

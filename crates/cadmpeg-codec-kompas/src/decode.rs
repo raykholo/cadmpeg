@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ASCON KOMPAS-3D L0 CADIR v11 decode: metadata projection, external
 //! assembly/drawing references, drawing sheet stubs, and explicit typed losses.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::BTreeMap;
 
+use cadmpeg_container::compound::ledger::StreamLedger;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
@@ -14,6 +16,7 @@ use cadmpeg_ir::products::{ProductDefinition, Storage};
 use cadmpeg_ir::report::decode::DecodeTransfer;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::topology::Unstated;
+use cadmpeg_ir::unknown::part::GivenUpPart;
 use cadmpeg_ir::{CadIr, ExternalDocument, SourceFidelity, SourceMeta};
 
 use crate::container::{self, OpenedSource, StreamInventory};
@@ -27,8 +30,9 @@ const MAX_LISTED_REFS: usize = 32;
 
 /// Decodes a modern ZIP or legacy OLE2 ASCON KOMPAS-3D container into
 /// validated CADIR v11 metadata, external references, and explicit typed losses.
-pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded, CodecError> {
+pub(crate) fn decode<'a>(ctx: &DecodeContext<'a>, root: View<'a>) -> Result<Decoded, CodecError> {
     let mut opened = container::open(ctx, root)?;
+    let mut ledger = StreamLedger::default();
     let mut attributes = BTreeMap::new();
     let mut declared = Vec::new();
     let mut meta = KompasMetadata::default();
@@ -70,8 +74,11 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             );
             let inv = container::inventory_ole2(ctx, snapshot, !ctx.container_only())?;
             if !ctx.container_only() {
-                meta = ole2::extract_ole2_metadata(ctx, snapshot, &mut opened.losses)?;
+                meta = ole2::extract_ole2_metadata(ctx, snapshot, &mut ledger, &mut opened.losses)?;
             }
+            opened
+                .losses
+                .extend(container::deviation_losses(snapshot, &ledger));
             let effective_kind = meta.doc_kind;
             if let Some(kind) = effective_kind {
                 declared.push((
@@ -120,10 +127,18 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
 
     let mut body = DecodeBody::new(DecodeTransfer::at(ctx.depth(), false));
     body.losses = opened.losses;
+    let mut source_fidelity = SourceFidelity::for_root(root);
+    GivenUpPart::commit_all(
+        ledger.give_ups(ctx, false)?,
+        ctx,
+        &mut ir,
+        &mut source_fidelity,
+        &mut body.losses,
+    )?;
 
     Ok(Decoded {
         ir,
-        source_fidelity: SourceFidelity::for_root(root),
+        source_fidelity,
         body,
     })
 }
@@ -452,8 +467,11 @@ fn emit_drawings(
         drawing.name = Some(name.clone());
         drawing.unstated = Some(Unstated::Members);
         ir.model.drawings.push(drawing);
+        let number = idx
+            .checked_add(1)
+            .ok_or_else(|| CodecError::malformed("KOMPAS drawing sheet index overflow"))?;
         sheet_refs.push(SetSheet {
-            number: NonBlankString::new((idx + 1).to_string()),
+            number: NonBlankString::new(number.to_string()),
             ..SetSheet::new(id)
         });
     }

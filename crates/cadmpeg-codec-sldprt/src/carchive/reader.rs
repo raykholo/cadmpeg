@@ -5,27 +5,30 @@
 //! ...), which take an absolute offset: a range past the end compares unequal
 //! rather than failing, while an index past the end fails.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use super::references::{Named, WRAPPER_SUFFIX};
 use super::surface_words::CLOSED_CLASSES;
-use crate::word::{
-    self, word_at, Word, CLASS_TAG_BIT, LONG_CLASS_TAG_BIT, LONG_TAG_LEN, LONG_TAG_WORD, TAG_LEN,
-};
+use crate::stored::ScaleCenter;
+use crate::word::{self, short_class_index, tag_at, word_at, Word, LONG_TAG_WORD, TAG_LEN};
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_core::text::lower_hex;
+use cadmpeg_ir::scalar::Angle;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
 use cadmpeg_container::compression::inflate_zlib_exact_owned;
-use cadmpeg_core::decode::{
-    u64_from_index, utf16le_lossy, DecodeContext, ExpandSpec, ResourceLimit, View,
-};
+use cadmpeg_core::decode::{u64_from_index, DecodeContext, ExpandSpec, ResourceLimit, View};
 
 use super::layered_map::LayeredMap;
 use crate::archive::clipped;
 use crate::axis_tail::AxisTail;
-use crate::declaration::declaration_at;
-use crate::framed_string::{text_range, MARKER as STRING_MARKER};
+use crate::declaration::{declaration_at, declaration_head};
+use crate::layout::mfc_new_class_header as header;
 use crate::layout::stream_end_trailer;
 use crate::sole::sole;
+use cadmpeg_core::mfc_string::{text_range, MARKER as STRING_MARKER};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Stop {
@@ -132,6 +135,22 @@ pub(crate) enum V {
     Ptr(Box<Ptr>),
 }
 
+/// Decodes the `(first, second)` reverse flags from a linear pattern's
+/// four-byte flag word (`layout::linear_pattern_reverse_flags`).
+pub(crate) fn pattern_reverse_flags(word: [u8; 4]) -> Option<[bool; 2]> {
+    use crate::layout::linear_pattern_reverse_flags as flags;
+    const ZERO_END: usize = flags::ZERO + flags::ZERO_VALUE.len();
+    if word[flags::ZERO..ZERO_END] != flags::ZERO_VALUE {
+        return None;
+    }
+    let flag = |offset: usize| match word[offset] {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    Some([flag(flags::FIRST)?, flag(flags::SECOND)?])
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ScaleTail {
     pub(crate) name: Option<String>,
@@ -150,31 +169,6 @@ impl Scale {
     /// zero, a subnormal number and a number that is not finite are no factor.
     pub(crate) fn is_stated(factors: [f64; 3]) -> bool {
         factors.into_iter().all(f64::is_normal)
-    }
-}
-
-/// The point a `moScale_c` object scales about, by its center word
-/// (sldprt.md §2.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScaleCenter {
-    Centroid,
-    Origin,
-}
-
-impl ScaleCenter {
-    pub(crate) fn from_word(word: u32) -> Option<Self> {
-        match word {
-            0 => Some(Self::Centroid),
-            1 => Some(Self::Origin),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn property(self) -> &'static str {
-        match self {
-            Self::Centroid => "Centroid",
-            Self::Origin => "Origin",
-        }
     }
 }
 
@@ -332,6 +326,8 @@ pub(crate) struct Trace {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParameterRecord {
     pub(crate) class: Arc<str>,
+    /// The class of the object that writes the parameter in place; `None` where it stands alone.
+    pub(crate) holder: Option<Arc<str>>,
     pub(crate) name: V,
     pub(crate) value: f64,
     pub(crate) at: usize,
@@ -339,6 +335,23 @@ pub(crate) struct ParameterRecord {
     /// The object identifier after the trailer's zero byte and tolerance
     /// pointer (§2.3); `None` where the rule reads no identifier.
     pub(crate) object_id: Option<u32>,
+}
+
+/// The class of the second size of a circle that another dimension of the sketch sizes.
+const SAME_CIRCLE_CLASS: &str = "sgSameCircleDim";
+
+/// The object identifier of a parameter that has none.
+const NO_OBJECT_ID: u32 = u32::MAX;
+
+impl ParameterRecord {
+    /// Whether the parameter is the second size of a circle that another dimension sizes
+    /// (`docs/formats/sldprt.md` §2): its name pointer is null and it has no object identifier,
+    /// so it is no dimension of a feature.
+    pub(crate) fn is_same_circle_size(&self) -> bool {
+        self.holder.as_deref() == Some(SAME_CIRCLE_CLASS)
+            && self.object_id == Some(NO_OBJECT_ID)
+            && matches!(&self.name, V::Ptr(name) if name.is_null())
+    }
 }
 
 /// The class of the projection of a split line, whose end the reader keeps.
@@ -417,8 +430,6 @@ enum PassedIndices {
     Unread,
 }
 
-const HOP_CLASS_SUFFIX: &str = "IdRep_c";
-
 const HOP_IDENTITY_CLASS: &str = "moFR_c";
 
 /// The object pointer that ends an `sgSketch` tail and names the sketch's
@@ -460,8 +471,7 @@ impl GlyphOutline {
                 if count < 2 {
                     return None;
                 }
-                let end = point.checked_add(count)?;
-                let points = self.points.get(point..end)?;
+                let points = take_at(&self.points, &mut point, count)?;
                 if points.iter().flatten().any(|value| !value.is_finite()) {
                     return None;
                 }
@@ -471,10 +481,9 @@ impl GlyphOutline {
                 }
                 first.get_or_insert(start);
                 previous = points.last().copied();
-                point = end;
-                segment += 1;
+                segment = segment.checked_add(1_usize)?;
             }
-            closed += usize::from(connected && first == previous);
+            closed = closed.checked_add(usize::from(connected && first == previous))?;
         }
         (segment == self.segment_kinds.len()
             && segment == self.segment_point_counts.len()
@@ -544,7 +553,6 @@ fn only_in<'a, T>(kept: &'a [(usize, T)], span: &std::ops::Range<usize>) -> Opti
     sole(kept[first..].iter().take_while(|(at, _)| *at < span.end)).map(|(_, entry)| entry)
 }
 
-const FACE_IDENTITY_SUFFIX: &str = "SurfIdRep_c";
 const EDGE_IDENTITY_SUFFIX: &str = "EdgeIdRep_c";
 const PROJECTED_LINE_IDENTITY: &str = "moPLineProjIdRep_c";
 const EXTENSION_NEIGHBOR_IDENTITY: &str = "moSurfExtNeighborIdRep_c";
@@ -568,13 +576,23 @@ pub(crate) struct WalkedFaceReference {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkedSweep {
     pub(crate) name: String,
-    pub(crate) section: Option<u32>,
+    pub(crate) section: WalkedSweepSection,
     pub(crate) path: Option<u32>,
     pub(crate) chain: Option<Vec<u32>>,
     /// Whether the path has a contour chooser or a chain, so that it can be a part of its sketch.
     pub(crate) partial: bool,
     pub(crate) options: Option<WalkedSweepOptions>,
     pub(crate) curve: WalkedSweepCurve,
+}
+
+/// What a sweep moves along its path.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WalkedSweepSection {
+    Unread,
+    /// The sketch or the curve whose feature has this number.
+    Source(u32),
+    /// A face, where its component names one.
+    Face(Option<WalkedEntity>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -584,16 +602,35 @@ pub(crate) enum WalkedSweepCurve {
     Class(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct WalkedSweepOptions {
     pub(crate) thin: Option<u32>,
     pub(crate) diameter_m: Option<f64>,
+    pub(crate) twist: SweepTwist,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// What the options of a sweep state about the turn of its section along the path.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) enum SweepTwist {
+    /// The options do not have the form that holds a twist.
+    #[default]
+    Unstated,
+    /// The whole turn, right-handed about the direction of the path.
+    Angle(Angle),
+    /// The options have the form that holds a twist, and their values differ or are negative.
+    Conflicting,
+}
+
+/// The values of a cosmetic thread (`moCThreadData_c`).
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ThreadValues {
     pub(crate) at: usize,
-    pub(crate) per_mm: f64,
+    /// The threads on one millimetre.
+    pub(crate) per_mm: Option<f64>,
+    /// The pitch in metres.
+    pub(crate) pitch: Option<f64>,
+    /// Its standard, its type and its size designation. An empty text states none.
+    pub(crate) names: [String; 3],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -601,10 +638,19 @@ pub(crate) struct WalkedThread {
     pub(crate) name: String,
     pub(crate) size: String,
     pub(crate) profile: String,
+    pub(crate) pitch: Option<f64>,
     pub(crate) axis: [f64; 6],
     pub(crate) start: Option<Vec<Vec<u32>>>,
     pub(crate) end: WalkedThreadEnd,
+    pub(crate) method: Option<WalkedThreadMethod>,
     pub(crate) face: Option<Vec<u32>>,
+}
+
+/// How a modeled thread changes the body with its profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WalkedThreadMethod {
+    Cut,
+    Add,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -735,6 +781,8 @@ pub(crate) struct WalkedDraft {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum WalkedEntity {
     Datum(u32),
+    /// The whole surface that the feature of this number makes.
+    Surface(u32),
     Face(Vec<u32>),
     Edge(Vec<Vec<u32>>),
     Identity(Box<WalkedFaceHop>),
@@ -757,6 +805,9 @@ pub(crate) enum WalkedEntity {
     Axis(u32),
     /// A body, by the identity of the face that its component names, which has no list.
     BodyBy(Box<WalkedFaceHop>),
+    /// A body with no face reference, by the identifiers after its component: its own, and then
+    /// those that it had before, the oldest last. With none, the component names no body.
+    BodyIds(Vec<u32>),
     /// A point of the sketch whose feature has the number `sketch`, its position in the list of
     /// the sketch's points, and the model position, in metres, that the reference stores after its
     /// handle block.
@@ -765,7 +816,191 @@ pub(crate) enum WalkedEntity {
         slot: Option<u16>,
         held: Option<[f64; 3]>,
     },
-    Sketch(u32),
+    /// The sketch or the curve whose feature has this number.
+    Curve(u32),
+    /// One contour of a sketch.
+    Contour(GuideContour),
+    /// The members of an entity group.
+    Group(Vec<WalkedEntity>),
+    /// A silhouette edge of `face`, or a vertex at an end of one, by the class of its component.
+    Silhouette {
+        class: String,
+        face: Box<WalkedEntity>,
+    },
+    /// A vertex of a facet of the mesh that a feature holds: the number of the feature, and the
+    /// words that name the vertex there.
+    FacetVertex {
+        feature: u32,
+        words: Vec<u32>,
+    },
+}
+
+/// What a record of an `sgSketch` object states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WalkedRecordKind {
+    Point,
+    Line,
+    /// An arc or a circle.
+    Arc,
+    Ellipse,
+    Spline,
+    Parabola,
+    /// A text, or a face, a plane or a cylinder projected into the sketch.
+    Other,
+}
+
+/// The records and the relation entries of an `sgSketch` object, in stream order.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct WalkedSketch {
+    /// Whether the object is that of the origin feature, which is no sketch of the design.
+    pub(crate) origin: bool,
+
+    /// Where the object starts, and its index in the object map.
+    pub(crate) at: usize,
+    pub(crate) index: Option<u32>,
+    /// Where each record starts.
+    pub(crate) records: Vec<(usize, WalkedRecordKind)>,
+    /// The relations outside the groups.
+    pub(crate) rows: Vec<WalkedRow>,
+    pub(crate) groups: Vec<WalkedGroup>,
+    pub(crate) offsets: Vec<WalkedOffset>,
+    pub(crate) dimensions: Vec<WalkedDimension>,
+}
+
+impl WalkedSketch {
+    /// The bytes from the start of the object to its last record, relation or dimension.
+    pub(crate) fn span(&self) -> std::ops::RangeInclusive<usize> {
+        let records = self.records.iter().map(|(at, _)| *at);
+        let members = self.groups.iter().flat_map(|group| &group.members);
+        let rows = self.rows.iter().chain(members.map(|member| &member.row));
+        let dimensions = self.dimensions.iter().map(|dimension| dimension.end);
+        let ends = records.chain(rows.map(|row| row.at)).chain(dimensions);
+        self.at..=ends.max().unwrap_or(self.at)
+    }
+}
+
+/// A dimension of a sketch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedDimension {
+    /// Where the object starts and ends.
+    pub(crate) at: usize,
+    pub(crate) end: usize,
+    pub(crate) class: String,
+    /// The name of its parameter.
+    pub(crate) name: String,
+    /// The relation code of what the parameter measures.
+    pub(crate) measure: Option<u32>,
+    /// Whether the sketch applies the dimension.
+    pub(crate) applied: bool,
+    /// The class of each operand handle and the slot that it names.
+    pub(crate) operands: Vec<(String, Option<u16>)>,
+}
+
+/// An offset dimension of a sketch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedOffset {
+    /// The name of its parameter.
+    pub(crate) name: String,
+    /// Whether it sizes the relations of type 47 (`sgSkOffsetDim`), and not one of type 16.
+    pub(crate) sketch: bool,
+    /// Whether the sketch applies the dimension.
+    pub(crate) applied: bool,
+    pub(crate) operand: Option<u16>,
+}
+
+/// Whether the sketch applies the dimension of `parameter`: bit 0 of the word after its operand
+/// count is clear.
+pub(crate) fn applied(parameter: &V) -> bool {
+    let word = parameter.get("role").as_int();
+    word.is_some_and(|word| word & 1 == 0)
+}
+
+/// A relation of a sketch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedRow {
+    /// Where the relation type stands.
+    pub(crate) at: usize,
+    /// Where the first operand handle stands.
+    pub(crate) cells: usize,
+    /// The relation group that lists it, and its position there.
+    pub(crate) place: Option<(usize, usize)>,
+    /// Whether the sketch applies the relation.
+    pub(crate) applied: bool,
+    /// The last word of its head.
+    pub(crate) index: u32,
+    /// The class of each operand handle and the slot that it names.
+    pub(crate) operands: Vec<(String, Option<u16>)>,
+}
+
+/// The polygons or the patterns of one relation group, with the relations that bind their members.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WalkedGroup {
+    pub(crate) entries: Vec<WalkedEntry>,
+    pub(crate) members: Vec<WalkedMember>,
+}
+
+/// An entry of a relation group.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WalkedEntry {
+    /// The identifier; `None` for a placeholder.
+    pub(crate) id: Option<u32>,
+    /// The name of the count parameter.
+    pub(crate) count: Option<String>,
+    pub(crate) form: WalkedForm,
+}
+
+/// What an entry of a relation group makes. A slot is the position of a record among the sketch's
+/// records of its kind.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WalkedForm {
+    /// A polygon, or a circular pattern whose count no dimension states.
+    Polygon {
+        ordinal: u16,
+        /// The sides, or the instances.
+        sides: u16,
+        circle: Option<u16>,
+        center: Option<u16>,
+        /// Where the center stands in the sketch, in metres.
+        at: [f64; 2],
+    },
+    Circular {
+        ordinal: u16,
+        instances: u16,
+        center: Option<u16>,
+        /// Where the center stands in the sketch, in metres.
+        at: [f64; 2],
+    },
+    /// One direction of a linear pattern.
+    Linear {
+        /// The entries of the two directions; one entry twice for a pattern of one direction.
+        ordinals: [u16; 2],
+        instances: [u16; 2],
+        direction: [f64; 2],
+        /// The line that gives the direction.
+        line: Option<u16>,
+        /// The distance between neighbours, in metres.
+        pitch: f64,
+    },
+}
+
+impl WalkedForm {
+    /// The slot of the center point.
+    pub(crate) fn center(&self) -> Option<u16> {
+        match self {
+            Self::Polygon { center, .. } | Self::Circular { center, .. } => *center,
+            Self::Linear { .. } => None,
+        }
+    }
+}
+
+/// A relation that binds a member of a polygon or a pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedMember {
+    pub(crate) row: WalkedRow,
+    /// The entry of the group that it belongs to.
+    pub(crate) entry: u16,
+    /// The steps of the copy from the seed in each direction.
+    pub(crate) steps: [u16; 2],
 }
 
 /// What a sketch record projected from outside its sketch names.
@@ -776,7 +1011,47 @@ pub(crate) struct WalkedProjection {
     /// Whether the record names the temporary axis of the entity.
     pub(crate) axis: bool,
     pub(crate) entity: Option<WalkedEntity>,
+    /// The entity of another document that the record names: the class of the component, and the
+    /// identities that it holds.
+    pub(crate) foreign: Option<Box<ForeignVertex>>,
+    /// The copy of the geometry of the entity that the reference keeps.
+    pub(crate) held: Option<HeldCopy>,
+    /// The place of a silhouette on its face.
+    pub(crate) place: Option<SilhouettePlace>,
+    /// Where the record names an entity of a sketch block instance, the numbers of the features of
+    /// the instances that place an entity with its identifier. Each is in another host sketch.
+    pub(crate) blocks: Option<Vec<u32>>,
 }
+
+/// The place of a silhouette on its face: the parameters of the surface of the face in the middle
+/// of the silhouette, and for a vertex the number of the end that it is at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SilhouettePlace {
+    pub(crate) parameters: [f64; 2],
+    pub(crate) end: Option<u32>,
+}
+
+/// The copy of an entity, in metres. A point, a line and an arc are in the frame of the sketch
+/// that refers to them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum HeldCopy {
+    Point([f64; 3]),
+    Line([[f64; 3]; 2]),
+    /// An arc that runs counter-clockwise about the sketch normal from the first end to the
+    /// second, or a circle where the ends are one point.
+    Arc {
+        ends: [[f64; 3]; 2],
+        center: [f64; 3],
+    },
+    /// A temporary axis, in the frame of the part.
+    Axis {
+        point: [f64; 3],
+        direction: [f64; 3],
+    },
+}
+
+/// The most identifiers of one body.
+const BODY_IDENTIFIERS: usize = 256;
 
 impl WalkedEntity {
     pub(crate) fn is_edge(&self) -> bool {
@@ -799,6 +1074,59 @@ pub(crate) struct SketchChain {
     pub(crate) curves: Vec<u32>,
 }
 
+/// One curve of a contour (`moOneContour_c`), by the chain identifiers that its edge names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContourCurve {
+    pub(crate) curve: u32,
+    /// The curves that meet it at its ends, each where the end names one.
+    pub(crate) beside: [Option<u32>; 2],
+}
+
+/// A `moOneContour_c` object: one region of a sketch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedContour {
+    /// Where the object, or the back-reference to it, stands.
+    pub(crate) at: usize,
+    /// Its curves, without the edges that name no curve of the sketch.
+    pub(crate) curves: Vec<ContourCurve>,
+}
+
+/// The bounding box of a contour (`moBBoxCenterData_c`), in the space of the model in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ContourBox {
+    pub(crate) center: [f64; 3],
+    pub(crate) diagonal: f64,
+}
+
+/// A region of a sketch that a profile feature takes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WalkedRegion {
+    /// Its curves, without the edges that name no curve of the sketch.
+    pub(crate) curves: Vec<ContourCurve>,
+    pub(crate) around: Option<ContourBox>,
+}
+
+/// An object that holds contours or chains of a sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ContourHolder {
+    /// `moContourChooser_c`.
+    Chooser,
+    /// `moSketchRegion_c`.
+    Region,
+}
+
+/// The parts of its sketch that a profile feature takes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WalkedSelection {
+    /// The name of the profile feature.
+    pub(crate) name: String,
+    pub(crate) regions: Vec<WalkedRegion>,
+    /// The chain identifiers of the curves of each chain, in order.
+    pub(crate) chains: Vec<Vec<u32>>,
+    /// Whether a contour chooser holds the parts.
+    pub(crate) chosen: bool,
+}
+
 /// The guide curves of a loft.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkedGuides {
@@ -817,10 +1145,38 @@ pub(crate) struct GuideContour {
     pub(crate) curves: Vec<u32>,
 }
 
+/// The fixed face of an object of a flat pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FixedFace {
+    pub(crate) list: Vec<u32>,
+    /// Whether the second component of the object names another face.
+    pub(crate) differs: bool,
+}
+
+impl FixedFace {
+    /// The face that the two components of the object name: that of the first one.
+    pub(crate) fn of(first: Option<WalkedEntity>, second: Option<&WalkedEntity>) -> Option<Self> {
+        let Some(WalkedEntity::Face(list)) = first else {
+            return None;
+        };
+        let differs = match second {
+            None => false,
+            Some(WalkedEntity::Face(other)) => *other != list,
+            Some(_) => return None,
+        };
+        Some(Self { list, differs })
+    }
+}
+
 impl WalkedEntity {
     /// Whether the entity is a body of this part.
     pub(crate) fn is_body(&self) -> bool {
-        matches!(self, Self::Body(Some(_)) | Self::BodyBy(_))
+        match self {
+            Self::Body(face) => face.is_some(),
+            Self::BodyBy(_) => true,
+            Self::BodyIds(ids) => !ids.is_empty(),
+            _ => false,
+        }
     }
 }
 
@@ -891,6 +1247,20 @@ impl WalkedEntity {
             _ => false,
         }
     }
+
+    /// Whether it names an edge with a reference that has no list.
+    pub(crate) fn is_unlisted_edge(&self) -> bool {
+        self.is_edge() && !matches!(self, Self::Edge(_))
+    }
+
+    /// Whether it names an edge.
+    pub(crate) fn names_edge(&self) -> bool {
+        match self {
+            Self::Edge(_) | Self::Beside(_) => true,
+            Self::Identity(hop) => hop.names_edge(),
+            _ => false,
+        }
+    }
 }
 
 const ENTITY_CLASSES: &[&str] = &[
@@ -902,22 +1272,46 @@ const ENTITY_CLASSES: &[&str] = &[
     SKETCH_ENTITY_CLASS,
     "moCompSolidBody_c",
     "moCompSurfaceBody_c",
+    REFERENCE_SURFACE_CLASS,
 ];
+/// The class of a component that names the surface that a feature makes.
+const REFERENCE_SURFACE_CLASS: &str = "moCompRefSurface_c";
 /// The three i32 `-12345` of a handle block.
 const HANDLE_RUN: [u8; 12] = [
     0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
 ];
 const HELD_LINE_REACH: usize = 64;
+const SILHOUETTE_CLASSES: [&str; 2] = ["moCompSilhEdge_c", "moCompSilhVertex_c"];
+/// The words of a facet vertex from its time stamp to the last one that differs between vertices.
+const FACET_VERTEX_WORDS: usize = 7;
+const POINT_CLASS: &str = "moCompRefPoint_c";
+/// The class of a component that names the axis that a feature turns about.
+const TURNED_CLASS: &str = "moCompBodyFeature_c";
+/// The end of the names of the classes that hold a copy of the geometry of an entity.
+const COPY_SUFFIX: &str = "BackedUpData_c";
+const POINT_COPY_CLASS: &str = "moPointBackedUpData_c";
 
 const REFERENCE_CLASSES: &[&str] = &["moFaceRef_c", "moEdgeRef_c", "moVertexRef_c"];
+/// The identities of a curve of a sketch that others trim; the first word is its chain
+/// identifier.
+const TRIMMED_CURVE_IDENTITIES: &[&str] =
+    &["moSegmLeftTrimEdgeIdRep_c", "moSegmRightTrimEdgeIdRep_c"];
 const CONTACT_CLASSES: &[&str] = &[
     "moCompEdge_c",
-    PROFILE_CLASS,
+    "moCompProfile_c",
     "moCompRefCurve_c",
     "moCompReferenceCurve_c",
 ];
 const BODY_CLASSES: &[&str] = &["moCompSolidBody_c", "moCompSurfaceBody_c"];
-const PROFILE_CLASS: &str = "moCompProfile_c";
+const SKETCH_CLASS: &str = "sgSketch";
+/// The classes of a component that names a sketch or another curve feature.
+const CURVE_CLASSES: &[&str] = &[
+    "moCompProfile_c",
+    "moCompRefCurve_c",
+    "moCompReferenceCurve_c",
+];
+/// The class of a component that names a group of entities.
+pub(super) const GROUP_CLASS: &str = "moCompEntGroup_c";
 const SKETCH_ENTITY_CLASS: &str = "moCompSketchEntHandle_c";
 
 /// The tables of the mesh of a macro feature: the offset of the first record of each and the
@@ -926,6 +1320,28 @@ const SKETCH_ENTITY_CLASS: &str = "moCompSketchEntHandle_c";
 pub(crate) struct MacroMesh {
     pub(crate) vertices: (usize, u32),
     pub(crate) faces: (usize, u32),
+}
+
+/// What a reference of a macro feature names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MacroReference {
+    Entity(WalkedEntity),
+    /// The point or curve at `slot` of the sketch `sketch`.
+    InSketch {
+        sketch: u32,
+        slot: u16,
+    },
+}
+
+/// What a part of a macro feature (`moMacroFeature_c`) holds.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct WalkedMacro {
+    /// What each reference that the user selected names, in stream order.
+    pub(crate) references: Vec<Option<MacroReference>>,
+    /// The selection mark of each reference.
+    pub(crate) marks: Vec<u32>,
+    /// The name, the type word and the text of each setting.
+    pub(crate) settings: Vec<(String, u32, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -943,6 +1359,8 @@ pub(crate) enum PlaneRelation {
     Tangent,
     /// At this angle, in radians.
     Angle(f64),
+    /// At the angle that the dimension of the plane holds.
+    DimensionAngle,
     /// Midway between this reference and another one.
     Midway,
 }
@@ -954,6 +1372,8 @@ pub(crate) struct WalkedPlaneReference {
     pub(crate) relation: Option<PlaneRelation>,
     /// What the reference names, where it names one entity.
     pub(crate) entity: Option<WalkedEntity>,
+    /// The sketch line that the reference names, where it names one.
+    pub(crate) line: Option<WalkedLine>,
 }
 
 /// The references of a plane that constraints place (`moConstraintRefplaneInterfaceData_c`).
@@ -1022,6 +1442,24 @@ pub(crate) struct WalkedMirror {
     pub(crate) stored_plane: Option<([f64; 3], [f64; 3])>,
 }
 
+/// A part of the object of a structural member.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MemberPart {
+    /// The sketch lines that place the profile in a group of segments (`moContourOrientation_c`).
+    Alignment(Vec<WalkedLine>),
+    /// The line of a segment (`moWeldSegment_c`), and its u32 kind and the u32 of each end.
+    Segment(Option<(WalkedLine, [u32; 3])>),
+    /// The point of a trim (`moXPointRef_w`) in model coordinates, in metres, the f64 after it and
+    /// the line of the segment that trims.
+    Trim(Option<([f64; 3], f64, Option<WalkedLine>)>),
+}
+
+const ORIENTATION_CLASS: &str = "moContourOrientation_c";
+const SEGMENT_CLASS: &str = "moWeldSegment_c";
+const TRIM_POINT_CLASS: &str = "moXPointRef_w";
+/// The bytes of the seven f64 of a held line.
+const LINE_VALUES: usize = 7 * size_of::<f64>();
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WalkedLine {
     pub(crate) at: usize,
@@ -1055,7 +1493,13 @@ pub(crate) struct WalkedRadius {
 
 /// The size of a variable fillet on one of its edges.
 const EDGE_DIMENSION: &str = "moEdgeDim_c";
-const LIST_OWNERS: &[&str] = &["Chamfer_c", "Fillet_c", "VarFillet_c", "moShell_c"];
+const LIST_OWNERS: &[&str] = &[
+    "Chamfer_c",
+    "Fillet_c",
+    "VarFillet_c",
+    "moShell_c",
+    "moDome_c",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkedChamfer {
@@ -1133,8 +1577,9 @@ pub(crate) struct Reader<'b> {
     pub(crate) favflag: Option<usize>,
     pub(crate) open: Vec<(Arc<str>, usize)>,
     pub(crate) checkpoints: Vec<Checkpoint>,
-    /// Where each profile-family object and each object of [`CLOSED_CLASSES`] ends, by its tag
-    /// position.
+    /// Where each profile-family object and each object of [`CLOSED_CLASSES`], each
+    /// component, each wrapper of a component and each element of a hem edge chain ends, by its
+    /// tag position.
     pub(crate) ends: LayeredMap<usize, usize>,
     pub(crate) profile_bodies: Vec<ProfileBody>,
     pub(crate) sketch_planes: Vec<SketchPlanePointer>,
@@ -1147,15 +1592,34 @@ pub(crate) struct Reader<'b> {
     pub(crate) contours: Vec<(usize, u32)>,
     /// The lofts read whose guide curves are contours of sketches, in stream order.
     pub(crate) guides: Vec<WalkedGuides>,
+    /// The contours read, in stream order.
+    pub(crate) region_contours: Vec<WalkedContour>,
+    /// The boxes of contours read, with where each starts, in stream order.
+    pub(crate) contour_boxes: Vec<(usize, ContourBox)>,
+    /// The span of each object read that holds contours or chains.
+    pub(crate) contour_holders: Vec<(ContourHolder, std::ops::Range<usize>)>,
+    pub(crate) selections: Vec<WalkedSelection>,
     pub(crate) face_refs: Vec<WalkedFaceReference>,
     pub(crate) edge_refs: Vec<(usize, Vec<Vec<u32>>)>,
     edge_identities: Vec<(usize, WalkedFaceHop)>,
     edge_sides: Vec<(usize, Vec<WalkedFaceHop>)>,
+    /// The edges with a reference that has no list, such as an identity of the edge itself, each
+    /// with the lists of the two faces that bound it.
+    pub(crate) unlisted_edges: Vec<(WalkedEntity, [Vec<u32>; 2])>,
     pub(crate) end_specs: Vec<WalkedEndSpec>,
     pub(crate) end_direction: Option<[f64; 3]>,
     pub(crate) threads: Vec<WalkedThread>,
-    pub(crate) flat_faces: Vec<(String, Vec<u32>)>,
+    /// The fixed face of each flat pattern object read, with its name, in stream order.
+    pub(crate) flat_faces: Vec<(String, Option<FixedFace>)>,
+    /// The edge of each edge record of an edge flange, with the name of the flange, in stream order.
+    pub(crate) flange_edges: Vec<(String, Option<WalkedEntity>)>,
+    /// What each element of a hem edge chain names, with where the chain starts, in stream order.
+    pub(crate) hem_chains: Vec<(usize, Named)>,
     pub(crate) lines: Vec<WalkedLine>,
+    /// The parts of structural members, each with the place of its object, in stream order.
+    pub(crate) member_parts: Vec<(usize, MemberPart)>,
+    /// Where the next reference of the last of these starts.
+    member_next: Option<usize>,
     pub(crate) thread_values: Vec<ThreadValues>,
     pub(crate) thin_walls: Vec<(usize, u32)>,
     /// The motions of the moves and copies of bodies read, in stream order.
@@ -1169,6 +1633,10 @@ pub(crate) struct Reader<'b> {
     pub(crate) surface_turns: Vec<(usize, u32)>,
     pub(crate) chamfers: Vec<WalkedChamfer>,
     pub(crate) mesh_sources: Vec<(u32, MeshSource)>,
+    pub(crate) macros: Vec<(u32, WalkedMacro)>,
+    /// The sketch and the slot that each sketch entity component names, with the place of the
+    /// component.
+    pub(crate) sketch_slots: Vec<(usize, u32, u16)>,
     pub(crate) displayed: Vec<(usize, Option<f64>)>,
     pub(crate) handle_value: Option<f64>,
     pub(crate) feature_children: Vec<(u32, Vec<u32>)>,
@@ -1189,6 +1657,8 @@ pub(crate) struct Reader<'b> {
     /// The turn words of each helix read, in stream order.
     pub(crate) helices: Vec<HelixWords>,
     pub(crate) point_references: Vec<WalkedPoint>,
+    /// The number of the feature of each dome read whose closing option bytes are zero.
+    pub(crate) plain_domes: Vec<u32>,
     pub(crate) mirrors: Vec<WalkedMirror>,
     /// The fill patterns, in stream order.
     pub(crate) fills: Vec<WalkedFill>,
@@ -1198,8 +1668,19 @@ pub(crate) struct Reader<'b> {
     references: LayeredMap<usize, usize>,
     pub(crate) entity_reads: Vec<(usize, Option<WalkedEntity>)>,
     pub(crate) projections: Vec<WalkedProjection>,
+    pub(crate) sketches: Vec<WalkedSketch>,
+    /// Where the record head of each `sgSlot_c` object stands.
+    pub(crate) slots: Vec<usize>,
+    /// The profile features whose sketch object an earlier stream holds, by name, each with the
+    /// index of that object in the object map.
+    pub(crate) shared_sketches: Vec<(String, u32)>,
+    /// Where each profile feature starts, with its name.
+    profile_names: Vec<(usize, String)>,
+    pub(crate) reused_profiles: Vec<(String, String)>,
     /// The curves of sketches that components name, by where each component starts.
-    sketch_curves: HashMap<usize, WalkedEntity>,
+    sketch_references: LayeredMap<usize, WalkedEntity>,
+    /// The end and the members of each group of entities, without members where one is unread.
+    pub(crate) group_reads: Vec<(usize, Vec<WalkedEntity>)>,
     pub(crate) fillet_lists: Vec<WalkedList>,
     pub(crate) edge_radii: Vec<WalkedRadius>,
     pub(crate) starts: Vec<WalkedStart>,
@@ -1213,6 +1694,16 @@ pub(crate) struct Reader<'b> {
     component_paths: LayeredMap<usize, Arc<ComponentPath>>,
     external_features: LayeredMap<usize, [Option<String>; 2]>,
     pub(crate) contexts: Vec<WalkedContext>,
+    /// Where the seven values of each temporary axis start.
+    axes: Vec<usize>,
+    /// Where the place of each silhouette on its face starts.
+    silhouettes: Vec<(usize, Option<u32>)>,
+    /// The entities that the sketch blocks place: the number of the feature of the block instance,
+    /// and the identifier of the entity in the host sketch.
+    block_entities: Vec<(u32, u32)>,
+    /// The identifier in the host sketch of each sketch entity component that names an entity of a
+    /// block instance, by where the component starts.
+    block_references: LayeredMap<usize, u32>,
     pub(crate) names: LayeredMap<usize, String>,
     pub(crate) marks: Vec<MarkOwner>,
     /// Whether a jump took map indices for objects that no rule read.
@@ -1349,104 +1840,176 @@ pub(crate) struct Checkpoint {
     pub(crate) counter: u32,
 }
 
-pub(crate) struct Snapshot {
-    p: usize,
-    counter: u32,
-    positions: LayeredMap<u32, usize>,
-    objs: ClassTable,
-    known: ClassTable,
-    declared_openings: LayeredMap<u32, [u8; OPENING_BYTES]>,
-    trace: usize,
-    parameters: usize,
-    mates: usize,
-    ver: Option<u32>,
-    compact_base_body: bool,
-    st: super::rules::State,
-    favflag: Option<usize>,
-    depth: usize,
-    open: Vec<(Arc<str>, usize)>,
-    ends: LayeredMap<usize, usize>,
-    profile_bodies: usize,
-    sketch_planes: usize,
-    plane_objects: LayeredMap<usize, PlaneObject>,
-    sweeps: usize,
-    sketch_chains: usize,
-    contours: usize,
-    guides: usize,
-    face_refs: usize,
-    end_specs: usize,
-    edge_refs: usize,
-    edge_identities: usize,
-    edge_sides: usize,
-    threads: usize,
-    flat_faces: usize,
-    lines: usize,
-    thread_values: usize,
-    thin_walls: usize,
-    body_moves: usize,
-    turn_ends: usize,
-    turn_faces: usize,
-    surface_turns: usize,
-    chamfers: usize,
-    mesh_sources: usize,
-    displayed: usize,
-    handle_value: Option<f64>,
-    feature_children: usize,
-    feature_numbers: LayeredMap<usize, u32>,
-    nested_features: usize,
-    extensions: usize,
-    curve_contacts: usize,
-    loft_merges: usize,
-    split_lines: usize,
-    wraps: usize,
-    drafts: usize,
-    plane_references: usize,
-    helices: usize,
-    point_references: usize,
-    mirrors: usize,
-    fills: usize,
-    combine_words: usize,
-    hop_reads: usize,
-    entities: LayeredMap<usize, Option<WalkedEntity>>,
-    references: LayeredMap<usize, usize>,
-    entity_reads: usize,
-    projections: usize,
-    fillet_lists: usize,
-    edge_radii: usize,
-    starts: usize,
-    plane_face_refs: LayeredMap<usize, Vec<usize>>,
-    scoped_face_refs: LayeredMap<usize, Vec<usize>>,
-    strings: LayeredMap<usize, String>,
-    component_paths: LayeredMap<usize, Arc<ComponentPath>>,
-    external_features: LayeredMap<usize, [Option<String>; 2]>,
-    start_types: usize,
-    contexts: usize,
-    id_reps: LayeredMap<usize, Arc<WalkedFaceHop>>,
-    fr_ids: LayeredMap<usize, (u32, u32)>,
-    active_face_refs: Vec<(usize, usize, Vec<Arc<WalkedFaceHop>>)>,
-    names: LayeredMap<usize, String>,
-    marks: usize,
-    jumped: bool,
-    native_body_lists: Arc<Vec<V>>,
-    hole_scopes: usize,
-    made_bodies: usize,
-    hole_targets: usize,
-    cabinet_tails: usize,
-    block_flags: usize,
-    scale_tails: usize,
-    macro_meshes: usize,
-    texts: usize,
-    char_formats: usize,
-    layout_assumptions: usize,
-    chamfer_identity_tails: usize,
-    bend_tables: usize,
-    helix_ranges: usize,
-    fillet_zero_blocks: usize,
-    profile_inputs: usize,
-    pattern_seeds: usize,
-    base_bodies: usize,
-    sheet_allowances: usize,
-    fillet_end: Option<FilletEnd>,
+macro_rules! snapshot_fields {
+    (
+        fixed: [ $( $fixed:ident ),* $(,)? ],
+        copy: [ $( $copy:ident : $copy_ty:ty ),* $(,)? ],
+        clone: [ $( $clone:ident : $clone_ty:ty ),* $(,)? ],
+        vec: [ $( $vec:ident ),* $(,)? ] $(,)?
+    ) => {
+        pub(crate) struct Snapshot {
+            $( $copy: $copy_ty, )*
+            $( $clone: $clone_ty, )*
+            $( $vec: usize, )*
+        }
+
+        impl Reader<'_> {
+            pub(crate) fn snapshot(&self) -> Snapshot {
+                let Self {
+                    $( $fixed: _, )*
+                    $( $copy, )*
+                    $( $clone, )*
+                    $( $vec, )*
+                } = self;
+                Snapshot {
+                    $( $copy: *$copy, )*
+                    $( $clone: $clone.clone(), )*
+                    $( $vec: $vec.len(), )*
+                }
+            }
+
+            pub(crate) fn restore(&mut self, snapshot: Snapshot) {
+                $( self.$copy = snapshot.$copy; )*
+                $( self.$clone = snapshot.$clone; )*
+                $( self.$vec.truncate(snapshot.$vec); )*
+                self.stop_site = None;
+                self.stop_chamfer = None;
+            }
+        }
+    };
+}
+
+snapshot_fields! {
+    fixed: [b, ctx, depth_stopped, passed_indices, stop_site, stop_open, stop_chamfer],
+    copy: [
+        p: usize,
+        counter: u32,
+        ver: Option<u32>,
+        compact_base_body: bool,
+        favflag: Option<usize>,
+        depth: usize,
+        handle_value: Option<f64>,
+        jumped: bool,
+        fillet_end: Option<FilletEnd>,
+        end_direction: Option<[f64; 3]>,
+        last_tag: Option<(usize, u16)>,
+        member_next: Option<usize>,
+    ],
+    clone: [
+        positions: LayeredMap<u32, usize>,
+        objs: ClassTable,
+        known: ClassTable,
+        declared_openings: LayeredMap<u32, [u8; OPENING_BYTES]>,
+        st: super::rules::State,
+        open: Vec<(Arc<str>, usize)>,
+        ends: LayeredMap<usize, usize>,
+        plane_objects: LayeredMap<usize, PlaneObject>,
+        feature_numbers: LayeredMap<usize, u32>,
+        entities: LayeredMap<usize, Option<WalkedEntity>>,
+        references: LayeredMap<usize, usize>,
+        sketch_references: LayeredMap<usize, WalkedEntity>,
+        block_references: LayeredMap<usize, u32>,
+        plane_face_refs: LayeredMap<usize, Vec<usize>>,
+        scoped_face_refs: LayeredMap<usize, Vec<usize>>,
+        strings: LayeredMap<usize, String>,
+        component_paths: LayeredMap<usize, Arc<ComponentPath>>,
+        external_features: LayeredMap<usize, [Option<String>; 2]>,
+        id_reps: LayeredMap<usize, Arc<WalkedFaceHop>>,
+        fr_ids: LayeredMap<usize, (u32, u32)>,
+        active_face_refs: Vec<(usize, usize, Vec<Arc<WalkedFaceHop>>)>,
+        names: LayeredMap<usize, String>,
+        native_body_lists: Arc<Vec<V>>,
+        checkpoints: Vec<Checkpoint>,
+    ],
+    vec: [
+        group_reads,
+        reused_profiles,
+        profile_names,
+        member_parts,
+        plain_domes,
+        sketch_slots,
+        macros,
+        slots,
+        selections,
+        contour_holders,
+        contour_boxes,
+        region_contours,
+        trace,
+        parameters,
+        mates,
+        profile_bodies,
+        sketch_planes,
+        sweeps,
+        sketch_chains,
+        contours,
+        guides,
+        face_refs,
+        end_specs,
+        edge_refs,
+        edge_identities,
+        edge_sides,
+        unlisted_edges,
+        threads,
+        flat_faces,
+        flange_edges,
+        hem_chains,
+        lines,
+        thread_values,
+        thin_walls,
+        body_moves,
+        turn_ends,
+        turn_faces,
+        surface_turns,
+        chamfers,
+        mesh_sources,
+        displayed,
+        feature_children,
+        nested_features,
+        extensions,
+        curve_contacts,
+        loft_merges,
+        split_lines,
+        wraps,
+        drafts,
+        plane_references,
+        helices,
+        point_references,
+        mirrors,
+        fills,
+        combine_words,
+        hop_reads,
+        entity_reads,
+        projections,
+        sketches,
+        shared_sketches,
+        fillet_lists,
+        edge_radii,
+        starts,
+        start_types,
+        contexts,
+        axes,
+        silhouettes,
+        block_entities,
+        marks,
+        hole_scopes,
+        made_bodies,
+        hole_targets,
+        cabinet_tails,
+        block_flags,
+        scale_tails,
+        macro_meshes,
+        texts,
+        char_formats,
+        layout_assumptions,
+        chamfer_identity_tails,
+        bend_tables,
+        helix_ranges,
+        fillet_zero_blocks,
+        profile_inputs,
+        pattern_seeds,
+        base_bodies,
+        sheet_allowances,
+    ],
 }
 
 impl<'b> Reader<'b> {
@@ -1483,15 +2046,24 @@ impl<'b> Reader<'b> {
             sketch_chains: Vec::new(),
             contours: Vec::new(),
             guides: Vec::new(),
+            region_contours: Vec::new(),
+            contour_boxes: Vec::new(),
+            contour_holders: Vec::new(),
+            selections: Vec::new(),
             face_refs: Vec::new(),
             end_specs: Vec::new(),
             end_direction: None,
             edge_refs: Vec::new(),
             edge_identities: Vec::new(),
             edge_sides: Vec::new(),
+            unlisted_edges: Vec::new(),
             threads: Vec::new(),
             flat_faces: Vec::new(),
+            flange_edges: Vec::new(),
+            hem_chains: Vec::new(),
             lines: Vec::new(),
+            member_parts: Vec::new(),
+            member_next: None,
             thread_values: Vec::new(),
             thin_walls: Vec::new(),
             body_moves: Vec::new(),
@@ -1500,6 +2072,8 @@ impl<'b> Reader<'b> {
             surface_turns: Vec::new(),
             chamfers: Vec::new(),
             mesh_sources: Vec::new(),
+            macros: Vec::new(),
+            sketch_slots: Vec::new(),
             displayed: Vec::new(),
             handle_value: None,
             feature_children: Vec::new(),
@@ -1514,6 +2088,7 @@ impl<'b> Reader<'b> {
             plane_references: Vec::new(),
             helices: Vec::new(),
             point_references: Vec::new(),
+            plain_domes: Vec::new(),
             mirrors: Vec::new(),
             fills: Vec::new(),
             combine_words: Vec::new(),
@@ -1522,7 +2097,13 @@ impl<'b> Reader<'b> {
             references: LayeredMap::default(),
             entity_reads: Vec::new(),
             projections: Vec::new(),
-            sketch_curves: HashMap::new(),
+            sketches: Vec::new(),
+            slots: Vec::new(),
+            shared_sketches: Vec::new(),
+            profile_names: Vec::new(),
+            reused_profiles: Vec::new(),
+            sketch_references: LayeredMap::default(),
+            group_reads: Vec::new(),
             fillet_lists: Vec::new(),
             edge_radii: Vec::new(),
             starts: Vec::new(),
@@ -1534,6 +2115,10 @@ impl<'b> Reader<'b> {
             external_features: LayeredMap::default(),
             start_types: Vec::new(),
             contexts: Vec::new(),
+            axes: Vec::new(),
+            silhouettes: Vec::new(),
+            block_entities: Vec::new(),
+            block_references: LayeredMap::default(),
             fr_ids: LayeredMap::default(),
             active_face_refs: Vec::new(),
             names: LayeredMap::default(),
@@ -1612,213 +2197,6 @@ impl<'b> Reader<'b> {
         });
     }
 
-    pub(crate) fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            p: self.p,
-            counter: self.counter,
-            positions: self.positions.clone(),
-            objs: self.objs.clone(),
-            known: self.known.clone(),
-            declared_openings: self.declared_openings.clone(),
-            trace: self.trace.len(),
-            parameters: self.parameters.len(),
-            mates: self.mates.len(),
-            ver: self.ver,
-            compact_base_body: self.compact_base_body,
-            st: self.st.clone(),
-            favflag: self.favflag,
-            depth: self.depth,
-            open: self.open.clone(),
-            ends: self.ends.clone(),
-            profile_bodies: self.profile_bodies.len(),
-            sketch_planes: self.sketch_planes.len(),
-            plane_objects: self.plane_objects.clone(),
-            sweeps: self.sweeps.len(),
-            sketch_chains: self.sketch_chains.len(),
-            contours: self.contours.len(),
-            guides: self.guides.len(),
-            face_refs: self.face_refs.len(),
-            end_specs: self.end_specs.len(),
-            edge_refs: self.edge_refs.len(),
-            edge_identities: self.edge_identities.len(),
-            edge_sides: self.edge_sides.len(),
-            threads: self.threads.len(),
-            flat_faces: self.flat_faces.len(),
-            lines: self.lines.len(),
-            thread_values: self.thread_values.len(),
-            thin_walls: self.thin_walls.len(),
-            body_moves: self.body_moves.len(),
-            turn_ends: self.turn_ends.len(),
-            turn_faces: self.turn_faces.len(),
-            surface_turns: self.surface_turns.len(),
-            chamfers: self.chamfers.len(),
-            mesh_sources: self.mesh_sources.len(),
-            displayed: self.displayed.len(),
-            handle_value: self.handle_value,
-            feature_children: self.feature_children.len(),
-            feature_numbers: self.feature_numbers.clone(),
-            nested_features: self.nested_features.len(),
-            extensions: self.extensions.len(),
-            curve_contacts: self.curve_contacts.len(),
-            loft_merges: self.loft_merges.len(),
-            split_lines: self.split_lines.len(),
-            wraps: self.wraps.len(),
-            drafts: self.drafts.len(),
-            plane_references: self.plane_references.len(),
-            helices: self.helices.len(),
-            point_references: self.point_references.len(),
-            mirrors: self.mirrors.len(),
-            fills: self.fills.len(),
-            combine_words: self.combine_words.len(),
-            hop_reads: self.hop_reads.len(),
-            entities: self.entities.clone(),
-            references: self.references.clone(),
-            entity_reads: self.entity_reads.len(),
-            projections: self.projections.len(),
-            fillet_lists: self.fillet_lists.len(),
-            edge_radii: self.edge_radii.len(),
-            starts: self.starts.len(),
-            start_types: self.start_types.len(),
-            plane_face_refs: self.plane_face_refs.clone(),
-            scoped_face_refs: self.scoped_face_refs.clone(),
-            id_reps: self.id_reps.clone(),
-            strings: self.strings.clone(),
-            component_paths: self.component_paths.clone(),
-            external_features: self.external_features.clone(),
-            contexts: self.contexts.len(),
-            fr_ids: self.fr_ids.clone(),
-            active_face_refs: self.active_face_refs.clone(),
-            names: self.names.clone(),
-            marks: self.marks.len(),
-            jumped: self.jumped,
-            native_body_lists: self.native_body_lists.clone(),
-            hole_scopes: self.hole_scopes.len(),
-            made_bodies: self.made_bodies.len(),
-            hole_targets: self.hole_targets.len(),
-            cabinet_tails: self.cabinet_tails.len(),
-            block_flags: self.block_flags.len(),
-            scale_tails: self.scale_tails.len(),
-            macro_meshes: self.macro_meshes.len(),
-            texts: self.texts.len(),
-            char_formats: self.char_formats.len(),
-            layout_assumptions: self.layout_assumptions.len(),
-            chamfer_identity_tails: self.chamfer_identity_tails.len(),
-            bend_tables: self.bend_tables.len(),
-            helix_ranges: self.helix_ranges.len(),
-            fillet_zero_blocks: self.fillet_zero_blocks.len(),
-            profile_inputs: self.profile_inputs.len(),
-            pattern_seeds: self.pattern_seeds.len(),
-            base_bodies: self.base_bodies.len(),
-            sheet_allowances: self.sheet_allowances.len(),
-            fillet_end: self.fillet_end,
-        }
-    }
-
-    pub(crate) fn restore(&mut self, snapshot: Snapshot) {
-        self.p = snapshot.p;
-        self.counter = snapshot.counter;
-        self.objs = snapshot.objs;
-        self.known = snapshot.known;
-        self.declared_openings = snapshot.declared_openings;
-        self.trace.truncate(snapshot.trace);
-        self.parameters.truncate(snapshot.parameters);
-        self.mates.truncate(snapshot.mates);
-        self.ver = snapshot.ver;
-        self.compact_base_body = snapshot.compact_base_body;
-        self.st = snapshot.st;
-        self.favflag = snapshot.favflag;
-        self.depth = snapshot.depth;
-        self.open = snapshot.open;
-        self.ends = snapshot.ends;
-        self.profile_bodies.truncate(snapshot.profile_bodies);
-        self.sketch_planes.truncate(snapshot.sketch_planes);
-        self.plane_objects = snapshot.plane_objects;
-        self.sweeps.truncate(snapshot.sweeps);
-        self.sketch_chains.truncate(snapshot.sketch_chains);
-        self.contours.truncate(snapshot.contours);
-        self.guides.truncate(snapshot.guides);
-        self.face_refs.truncate(snapshot.face_refs);
-        self.end_specs.truncate(snapshot.end_specs);
-        self.edge_refs.truncate(snapshot.edge_refs);
-        self.edge_identities.truncate(snapshot.edge_identities);
-        self.edge_sides.truncate(snapshot.edge_sides);
-        self.threads.truncate(snapshot.threads);
-        self.flat_faces.truncate(snapshot.flat_faces);
-        self.lines.truncate(snapshot.lines);
-        self.thread_values.truncate(snapshot.thread_values);
-        self.thin_walls.truncate(snapshot.thin_walls);
-        self.body_moves.truncate(snapshot.body_moves);
-        self.turn_ends.truncate(snapshot.turn_ends);
-        self.turn_faces.truncate(snapshot.turn_faces);
-        self.surface_turns.truncate(snapshot.surface_turns);
-        self.chamfers.truncate(snapshot.chamfers);
-        self.mesh_sources.truncate(snapshot.mesh_sources);
-        self.displayed.truncate(snapshot.displayed);
-        self.handle_value = snapshot.handle_value;
-        self.feature_children.truncate(snapshot.feature_children);
-        self.feature_numbers = snapshot.feature_numbers;
-        self.nested_features.truncate(snapshot.nested_features);
-        self.extensions.truncate(snapshot.extensions);
-        self.curve_contacts.truncate(snapshot.curve_contacts);
-        self.loft_merges.truncate(snapshot.loft_merges);
-        self.split_lines.truncate(snapshot.split_lines);
-        self.wraps.truncate(snapshot.wraps);
-        self.drafts.truncate(snapshot.drafts);
-        self.plane_references.truncate(snapshot.plane_references);
-        self.helices.truncate(snapshot.helices);
-        self.point_references.truncate(snapshot.point_references);
-        self.mirrors.truncate(snapshot.mirrors);
-        self.fills.truncate(snapshot.fills);
-        self.combine_words.truncate(snapshot.combine_words);
-        self.hop_reads.truncate(snapshot.hop_reads);
-        self.entities = snapshot.entities;
-        self.references = snapshot.references;
-        self.entity_reads.truncate(snapshot.entity_reads);
-        self.projections.truncate(snapshot.projections);
-        self.fillet_lists.truncate(snapshot.fillet_lists);
-        self.edge_radii.truncate(snapshot.edge_radii);
-        self.starts.truncate(snapshot.starts);
-        self.start_types.truncate(snapshot.start_types);
-        self.plane_face_refs = snapshot.plane_face_refs;
-        self.scoped_face_refs = snapshot.scoped_face_refs;
-        self.id_reps = snapshot.id_reps;
-        self.strings = snapshot.strings;
-        self.component_paths = snapshot.component_paths;
-        self.external_features = snapshot.external_features;
-        self.contexts.truncate(snapshot.contexts);
-        self.fr_ids = snapshot.fr_ids;
-        self.active_face_refs = snapshot.active_face_refs;
-        self.names = snapshot.names;
-        self.marks.truncate(snapshot.marks);
-        self.jumped = snapshot.jumped;
-        self.native_body_lists = snapshot.native_body_lists;
-        self.hole_scopes.truncate(snapshot.hole_scopes);
-        self.made_bodies.truncate(snapshot.made_bodies);
-        self.hole_targets.truncate(snapshot.hole_targets);
-        self.positions = snapshot.positions;
-        self.profile_inputs.truncate(snapshot.profile_inputs);
-        self.pattern_seeds.truncate(snapshot.pattern_seeds);
-        self.base_bodies.truncate(snapshot.base_bodies);
-        self.cabinet_tails.truncate(snapshot.cabinet_tails);
-        self.block_flags.truncate(snapshot.block_flags);
-        self.scale_tails.truncate(snapshot.scale_tails);
-        self.macro_meshes.truncate(snapshot.macro_meshes);
-        self.texts.truncate(snapshot.texts);
-        self.char_formats.truncate(snapshot.char_formats);
-        self.layout_assumptions
-            .truncate(snapshot.layout_assumptions);
-        self.chamfer_identity_tails
-            .truncate(snapshot.chamfer_identity_tails);
-        self.bend_tables.truncate(snapshot.bend_tables);
-        self.helix_ranges.truncate(snapshot.helix_ranges);
-        self.fillet_zero_blocks
-            .truncate(snapshot.fillet_zero_blocks);
-        self.sheet_allowances.truncate(snapshot.sheet_allowances);
-        self.fillet_end = snapshot.fillet_end;
-        self.stop_site = None;
-        self.stop_chamfer = None;
-    }
-
     pub(crate) fn attempt<T>(
         &mut self,
         read: impl FnOnce(&mut Self) -> Res<T>,
@@ -1833,6 +2211,20 @@ impl<'b> Reader<'b> {
             Stop::Refused(_) | Stop::DepthLimit => Err(stop),
             _ => Ok(Err(stop)),
         }
+    }
+
+    /// Reads a form that the bytes can fail to have: `Ok(None)` puts the reader back where the form
+    /// started. An error passes on.
+    pub(crate) fn form<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Res<Option<T>>,
+    ) -> Res<Option<T>> {
+        let snapshot = self.snapshot();
+        let found = read(self)?;
+        if found.is_none() {
+            self.restore(snapshot);
+        }
+        Ok(found)
     }
 
     pub(crate) fn look_ahead<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
@@ -1888,21 +2280,18 @@ impl<'b> Reader<'b> {
         Ok(text)
     }
 
-    pub(crate) fn u32_list_storage(&self, count: u32) -> Res<Vec<V>> {
+    pub(crate) fn list_storage(
+        &self,
+        count: u32,
+        min_item_bytes: usize,
+        what: &'static str,
+    ) -> Res<Vec<V>> {
         let remaining = self.len().checked_sub(self.p).ok_or(Stop::End(self.p))?;
-        let count = cadmpeg_core::decode::bounded_count(u64::from(count), 4, remaining)
-            .ok_or(Stop::End(self.p))?;
+        let count =
+            cadmpeg_core::decode::bounded_count(u64::from(count), min_item_bytes, remaining)
+                .ok_or(Stop::End(self.p))?;
         self.ctx
-            .alloc_filled_bounded(count, V::None, "read SLDPRT archive u32 list")
-            .map_err(stopped)
-    }
-
-    pub(crate) fn object_list_storage(&self, count: u32) -> Res<Vec<V>> {
-        let remaining = self.len().checked_sub(self.p).ok_or(Stop::End(self.p))?;
-        let count = cadmpeg_core::decode::bounded_count(u64::from(count), 2, remaining)
-            .ok_or(Stop::End(self.p))?;
-        self.ctx
-            .alloc_filled_bounded(count, V::None, "read SLDPRT archive object list")
+            .alloc_filled_bounded(count, V::None, what)
             .map_err(stopped)
     }
 
@@ -2075,28 +2464,18 @@ impl<'b> Reader<'b> {
     /// Give the seed list of the linear pattern being read the reverse flags
     /// of its flag word (sldprt.md §2.3).
     pub(crate) fn note_pattern_reverse(&mut self, word: u32) {
-        use crate::layout::linear_pattern_reverse_flags as flags;
-        let bytes = word.to_le_bytes();
-        let flag = |at: usize| match bytes[at] {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        };
-        let (Some(first), Some(second), Some(&(_, at))) =
-            (flag(flags::FIRST), flag(flags::SECOND), self.open.last())
+        let (Some(flags), Some(&(_, at))) =
+            (pattern_reverse_flags(word.to_le_bytes()), self.open.last())
         else {
             return;
         };
-        if bytes[flags::ZERO..flags::ZERO + flags::ZERO_VALUE.len()] != flags::ZERO_VALUE {
-            return;
-        }
         if let Some(list) = self
             .pattern_seeds
             .iter_mut()
             .rev()
             .find(|list| list.at == at)
         {
-            list.reverse = Some([first, second]);
+            list.reverse = Some(flags);
         }
     }
 
@@ -2142,14 +2521,10 @@ impl<'b> Reader<'b> {
 
     fn take<const N: usize>(&mut self) -> Res<[u8; N]> {
         self.check_depth_stop()?;
-        let bytes = self
-            .p
-            .checked_add(N)
-            .and_then(|end| self.b.get(self.p..end))
-            .ok_or(Stop::End(self.p))?;
+        let start = self.p;
+        let bytes = cadmpeg_core::bytes::take_at(self.b, &mut self.p, N).ok_or(Stop::End(start))?;
         let mut out = [0; N];
         out.copy_from_slice(bytes);
-        self.p += N;
         Ok(out)
     }
 
@@ -2157,36 +2532,38 @@ impl<'b> Reader<'b> {
         Ok(self.take::<1>()?[0])
     }
 
-    pub(crate) fn u16(&mut self) -> Res<u16> {
+    fn scalar<T, const N: usize>(
+        &mut self,
+        read: impl FnOnce(&[u8], usize) -> Option<T>,
+    ) -> Res<T> {
         self.check_depth_stop()?;
-        let value = View::u16_le_at(self.b, self.p).ok_or(Stop::End(self.p))?;
-        self.p += 2;
+        let value = read(self.b, self.p).ok_or(Stop::End(self.p))?;
+        self.p = self.p.checked_add(N).ok_or(Stop::End(self.p))?;
         Ok(value)
+    }
+
+    pub(crate) fn u16(&mut self) -> Res<u16> {
+        self.scalar::<_, 2>(View::u16_le_at)
     }
 
     pub(crate) fn u32(&mut self) -> Res<u32> {
-        self.check_depth_stop()?;
-        let value = View::u32_le_at(self.b, self.p).ok_or(Stop::End(self.p))?;
-        self.p += 4;
-        Ok(value)
+        self.scalar::<_, 4>(View::u32_le_at)
     }
 
     pub(crate) fn u64(&mut self) -> Res<u64> {
-        self.check_depth_stop()?;
-        let value = View::u64_le_at(self.b, self.p).ok_or(Stop::End(self.p))?;
-        self.p += 8;
-        Ok(value)
+        self.scalar::<_, 8>(View::u64_le_at)
     }
 
     pub(crate) fn f64(&mut self) -> Res<f64> {
-        self.check_depth_stop()?;
-        let value = View::f64_le_at(self.b, self.p).ok_or(Stop::End(self.p))?;
-        self.p += 8;
-        Ok(value)
+        self.scalar::<_, 8>(View::f64_le_at)
     }
 
     pub(crate) fn skip(&mut self, n: usize) {
-        self.p = self.p.checked_add(n).unwrap_or(self.b.len());
+        if let Some(next) = self.p.checked_add(n) {
+            self.p = next;
+        } else {
+            self.p = self.b.len();
+        }
     }
 
     pub(crate) fn jump(&mut self, to: usize) -> Res<()> {
@@ -2202,16 +2579,20 @@ impl<'b> Reader<'b> {
     }
 
     fn count_skipped(&mut self, from: usize, to: usize) -> Res<()> {
+        const TWO_TAGS: usize = 2 * TAG_LEN;
         self.check_depth_stop()?;
         let bytes = self.b;
         let mut at = from;
-        while at + TAG_LEN <= to {
+        while at.checked_add(TAG_LEN).is_some_and(|end| end <= to) {
             let word = View::u16_le_at(bytes, at).ok_or(Stop::End(at))?;
             if word == NEW_CLASS_WORD {
-                let declaration = declaration_at(bytes, at)
-                    .filter(|found| found.is_distinct() && found.body() <= to);
+                let declaration = declaration_at(bytes, at).filter(|found| {
+                    found.is_distinct() && found.body().is_some_and(|end| end <= to)
+                });
                 if let Some(declaration) = declaration {
-                    let end = declaration.body();
+                    let end = declaration
+                        .body()
+                        .ok_or_else(|| bad("class declaration overflow"))?;
                     let class: Arc<str> = declaration.name.into();
                     self.ctx
                         .retain_bytes(
@@ -2226,29 +2607,32 @@ impl<'b> Reader<'b> {
                     at = end;
                     continue;
                 }
-            } else if word == LONG_TAG_WORD && at + LONG_TAG_LEN <= to {
-                let index = View::u32_le_at(bytes, at + TAG_LEN).ok_or(Stop::End(at))?;
-                if index & LONG_CLASS_TAG_BIT == 0 {
-                    if (1..self.counter).contains(&index) {
-                        at += LONG_TAG_LEN;
+            } else if word == LONG_TAG_WORD {
+                if let Some(tag) = tag_at(bytes, at).filter(|tag| tag.end <= to) {
+                    if !tag.class {
+                        if (1..self.counter).contains(&tag.index) {
+                            at = tag.end;
+                            continue;
+                        }
+                    } else if let Some(class) = self.known.get(&tag.index).cloned() {
+                        self.count_skipped_object(class, at)?;
+                        at = tag.end;
                         continue;
                     }
-                } else if let Some(class) = self.known.get(&(index & !LONG_CLASS_TAG_BIT)).cloned()
-                {
-                    self.count_skipped_object(class, at)?;
-                    at += LONG_TAG_LEN;
-                    continue;
                 }
-            } else if word & CLASS_TAG_BIT != 0 && at + 2 * TAG_LEN <= to {
-                let class = self.known.get(&u32::from(word & !CLASS_TAG_BIT)).cloned();
-                let next = View::u16_le_at(bytes, at + TAG_LEN).ok_or(Stop::End(at))?;
+            } else if let Some(index) = short_class_index(word)
+                .filter(|_| at.checked_add(TWO_TAGS).is_some_and(|end| end <= to))
+            {
+                let class = self.known.get(&u32::from(index)).cloned();
+                let next_at = at.checked_add(TAG_LEN).ok_or(Stop::End(at))?;
+                let next = View::u16_le_at(bytes, next_at).ok_or(Stop::End(at))?;
                 if let Some(class) = class.filter(|class| self.opens_object(at, class, next)) {
                     self.count_skipped_object(class, at)?;
-                    at += TAG_LEN;
+                    at = next_at;
                     continue;
                 }
             }
-            at += 1;
+            at = at.checked_add(1_usize).ok_or(Stop::End(at))?;
         }
         Ok(())
     }
@@ -2264,18 +2648,25 @@ impl<'b> Reader<'b> {
     /// so a word with bit 15 set that names none, or a number that no object index can hold, cannot follow an
     /// object's tag.
     fn opens_object(&self, at: usize, class: &str, next: u16) -> bool {
+        const TWO_TAGS: usize = 2 * TAG_LEN;
+        let Some(after_tag) = at.checked_add(TAG_LEN) else {
+            return false;
+        };
+        let Some(after_tag_byte) = after_tag.checked_add(1_usize) else {
+            return false;
+        };
         let counted = u32::from(next) < self.counter;
         if in_stored_values(self.b, at) {
             return false;
         }
-        match word_at(self.b, at + TAG_LEN) {
-            Word::Small | Word::Data if ends_stored_value(self.b, at + TAG_LEN + 1) => false,
+        match word_at(self.b, after_tag) {
+            Word::Small | Word::Data if ends_stored_value(self.b, after_tag_byte) => false,
             Word::End => false,
             Word::Declaration => {
-                declaration_at(self.b, at + TAG_LEN).is_some_and(|found| found.is_distinct())
+                declaration_at(self.b, after_tag).is_some_and(|found| found.is_distinct())
             }
             Word::String => true,
-            Word::Tag => self.known.contains_key(&u32::from(next & !CLASS_TAG_BIT)),
+            Word::Tag => self.tagged_class_at(after_tag).is_some(),
             Word::Small | Word::Data if next != 0 && class.ends_with(REFERENCE_CLASS_SUFFIX) => {
                 let named = self.objs.get(&u32::from(next));
                 named.is_some_and(|named| named.starts_with(COMPONENT_CLASS_PREFIX))
@@ -2284,9 +2675,10 @@ impl<'b> Reader<'b> {
                 next < FIELD_WORD_CEILING
                     || (word == Word::Small && (class == MARK_RECORD_CLASS || counted))
                     || (counted
-                        && class.ends_with(HOP_CLASS_SUFFIX)
-                        && self
-                            .tagged_class_at(at + 2 * TAG_LEN)
+                        && crate::word::is_id_rep_class(class)
+                        && at
+                            .checked_add(TWO_TAGS)
+                            .and_then(|pos| self.tagged_class_at(pos))
                             .is_some_and(|inner| &**inner == HOP_IDENTITY_CLASS))
             }
         }
@@ -2299,7 +2691,10 @@ impl<'b> Reader<'b> {
     }
 
     fn note_declared_opening(&mut self, index: u32, body: usize) {
-        let Some(bytes) = self.b.get(body..body + OPENING_BYTES) else {
+        let Some(bytes) = body
+            .checked_add(OPENING_BYTES)
+            .and_then(|end| self.b.get(body..end))
+        else {
             return;
         };
         let mut opening = [0_u8; OPENING_BYTES];
@@ -2317,7 +2712,9 @@ impl<'b> Reader<'b> {
         if self.passed_indices == PassedIndices::Unread {
             return None;
         }
-        let bytes = self.b.get(at + TAG_LEN..at + TAG_LEN + OPENING_BYTES)?;
+        let opening_start = at.checked_add(TAG_LEN)?;
+        let opening_end = opening_start.checked_add(OPENING_BYTES)?;
+        let bytes = self.b.get(opening_start..opening_end)?;
         let mut opening = [0_u8; OPENING_BYTES];
         opening.copy_from_slice(bytes);
         let mut found = None;
@@ -2334,15 +2731,15 @@ impl<'b> Reader<'b> {
             found = Some(below);
         }
         let below = found?;
+        let shift = index.checked_sub(below)?;
         let class = self.known.get(&below).cloned()?;
         if !self.shift_passed(below, index) {
             return None;
         }
         self.layout_assumptions.push(format!(
             "the class tag at +{at} names the class that its declaration placed at map index \
-             {below}, so the walk passed {} object(s) whose bytes no rule of the enclosing classes \
+             {below}, so the walk passed {shift} object(s) whose bytes no rule of the enclosing classes \
              counts",
-            index - below
         ));
         Some(class)
     }
@@ -2354,7 +2751,17 @@ impl<'b> Reader<'b> {
         let Some(counter) = self.counter.checked_add(shift) else {
             return false;
         };
-        let raise = |kept: u32| if kept >= below { kept + shift } else { kept };
+        let raise = |kept: u32| {
+            if kept >= below {
+                if let Some(next) = kept.checked_add(shift) {
+                    next
+                } else {
+                    kept
+                }
+            } else {
+                kept
+            }
+        };
         self.known.rekey(raise);
         self.objs.rekey(raise);
         self.positions.rekey(raise);
@@ -2366,15 +2773,12 @@ impl<'b> Reader<'b> {
     pub(crate) fn take_tagged_object(&mut self) -> Res<()> {
         self.check_depth_stop()?;
         let at = self.p;
-        let word = self.pu16(at)?;
         let class = self
-            .known
-            .get(&u32::from(word & !CLASS_TAG_BIT))
-            .filter(|_| word & CLASS_TAG_BIT != 0 && word != NEW_CLASS_WORD)
+            .tagged_class_at(at)
             .cloned()
             .ok_or_else(|| bad(format!("no class tag at {at}")))?;
         self.count_skipped_object(class, at)?;
-        self.skip(TAG_LEN);
+        self.p = self.tag_end(at);
         Ok(())
     }
 
@@ -2409,29 +2813,31 @@ impl<'b> Reader<'b> {
         Ok(())
     }
 
-    pub(crate) fn expect_bytes(&mut self, bytes: &[u8], what: &str) -> Res<()> {
+    fn expect_span(
+        &mut self,
+        len: usize,
+        matches: impl FnOnce(&Self) -> bool,
+        expected: impl FnOnce() -> String,
+        what: &str,
+    ) -> Res<()> {
         self.check_depth_stop()?;
-        if !self.eq(self.p, bytes) {
+        if !matches(self) {
             return Err(bad(format!(
                 "expected {} {what} at +{}",
-                lower_hex(bytes),
+                expected(),
                 self.p
             )));
         }
-        self.p += bytes.len();
+        self.p = self.p.checked_add(len).ok_or(Stop::End(self.p))?;
         Ok(())
     }
 
+    pub(crate) fn expect_bytes(&mut self, bytes: &[u8], what: &str) -> Res<()> {
+        self.expect_span(bytes.len(), |r| r.eq(r.p, bytes), || lower_hex(bytes), what)
+    }
+
     pub(crate) fn expect_zeros(&mut self, n: usize, what: &str) -> Res<()> {
-        self.check_depth_stop()?;
-        if !self.zeros(self.p, n) {
-            return Err(bad(format!(
-                "expected {n} zero bytes {what} at +{}",
-                self.p
-            )));
-        }
-        self.p += n;
-        Ok(())
+        self.expect_span(n, |r| r.zeros(r.p, n), || format!("{n} zero bytes"), what)
     }
 
     /// `r.cstring()`: an MFC `CString` (`ff fe ff`, a u8 or `ff` and a u16
@@ -2439,11 +2845,8 @@ impl<'b> Reader<'b> {
     pub(crate) fn cstring(&mut self) -> Res<String> {
         let text = self.cstring_text()?;
         let end = text.end;
-        let value = utf16le_lossy(self.b.get(text).ok_or(Stop::End(end))?);
+        let value = self.retained_utf16(text, "retain SLDPRT archive CString")?;
         self.p = end;
-        self.ctx
-            .retain_bytes(u64_from_index(value.len()), "retain SLDPRT archive CString")
-            .map_err(stopped)?;
         Ok(value)
     }
 
@@ -2467,13 +2870,28 @@ impl<'b> Reader<'b> {
         text_range(self.b, self.p).ok_or(Stop::End(self.p))
     }
 
+    /// The class that the declaration at `at` names, leaving the reader at the object's body. The
+    /// name is taken as written: a name of no known class stops the walk where it opens.
+    pub(crate) fn declared_class(&mut self, at: usize) -> Res<Arc<str>> {
+        let (_, name) = declaration_head(self.b, at).ok_or(Stop::End(at))?;
+        self.p = at
+            .checked_add(header::LEN)
+            .and_then(|start| start.checked_add(name.len()))
+            .ok_or(Stop::End(at))?;
+        Ok(name
+            .iter()
+            .map(|&byte| char::from(byte))
+            .collect::<String>()
+            .into())
+    }
+
     pub(crate) fn ptr(&mut self, want: Option<&[&str]>) -> Res<Ptr> {
         self.check_depth_stop()?;
         let w = self.u16()?;
         if w == 0 {
             return Ok(Ptr::Null);
         }
-        let at = self.p - 2;
+        let at = self.p.checked_sub(2_usize).ok_or(Stop::End(self.p))?;
         if w == 0xffff && self.at_stream_trailer(at) {
             // The eight bytes that end the stream are no object: the pointer is null and the stream is read.
             // Their owner is open item EV-24, so the reading is reported as an assumption.
@@ -2483,55 +2901,35 @@ impl<'b> Reader<'b> {
             return Ok(Ptr::Null);
         }
         self.last_tag = Some((at, w));
-        let opens_object = if w == LONG_TAG_WORD {
-            self.pu32(self.p)? & LONG_CLASS_TAG_BIT != 0
-        } else {
-            w & CLASS_TAG_BIT != 0
-        };
-        if opens_object {
+        if tag_at(self.b, at).is_some_and(|tag| tag.class) {
             self.check_object_depth()?;
         }
         let class: Arc<str> = if w == 0xffff {
-            self.u16()?;
-            let n = usize::from(self.u16()?);
-            let start = self.p;
-            let end = start.checked_add(n).ok_or(Stop::End(start))?;
-            let bytes = &self.b[start.min(self.b.len())..end.min(self.b.len())];
-            let class: Arc<str> = bytes
-                .iter()
-                .map(|&byte| char::from(byte))
-                .collect::<String>()
-                .into();
-            self.p = end;
-            self.note_declared_opening(self.counter, end);
+            let class = self.declared_class(at)?;
+            self.note_declared_opening(self.counter, self.p);
             self.known.insert(self.counter, class.clone());
             self.bump_counter()?;
             class
         } else if w == LONG_TAG_WORD {
-            let v = self.u32()?;
-            if v & LONG_CLASS_TAG_BIT == 0 {
-                self.note_ref_pointer(v)?;
+            self.u32()?;
+            let tag = tag_at(self.b, at).ok_or(Stop::End(at))?;
+            if !tag.class {
+                self.note_ref_pointer(tag.index)?;
                 return Ok(Ptr::Ref {
-                    index: v,
-                    class: self.objs.get(&v).cloned(),
+                    index: tag.index,
+                    class: self.objs.get(&tag.index).cloned(),
                 });
             }
             self.known
-                .get(&(v & !LONG_CLASS_TAG_BIT))
+                .get(&tag.index)
                 .cloned()
-                .ok_or_else(|| {
-                    bad(format!(
-                        "unknown long class index {}",
-                        v & !LONG_CLASS_TAG_BIT
-                    ))
-                })?
-        } else if w & CLASS_TAG_BIT != 0 {
-            let index = u32::from(w & !CLASS_TAG_BIT);
+                .ok_or_else(|| bad(format!("unknown long class index {}", tag.index)))?
+        } else if let Some(index) = short_class_index(w).map(u32::from) {
             match self.known.get(&index).cloned() {
                 Some(class) => class,
-                None => self.passed_class(index, at).ok_or_else(|| {
-                    bad(format!("unknown class index {} at {}", index, self.p - 2))
-                })?,
+                None => self
+                    .passed_class(index, at)
+                    .ok_or_else(|| bad(format!("unknown class index {index} at {at}")))?,
             }
         } else {
             let index = u32::from(w);
@@ -2651,17 +3049,26 @@ impl<'b> Reader<'b> {
         let value = rule(self);
         self.open.pop();
         drop(guard);
-        self.depth -= 1;
+        self.depth = self
+            .depth
+            .checked_sub(1_usize)
+            .ok_or_else(|| bad("archive object depth underflows"))?;
         self.check_depth_stop()?;
         let value = value?;
         if PROFILE_FAMILY.contains(&&*class)
             || CLOSED_CLASSES.contains(&&*class)
             || &*class == SPLIT_PROJECTION_CLASS
+            || ENTITY_CLASSES.contains(&&*class)
+            || CURVE_CLASSES.contains(&&*class)
+            || &*class == GROUP_CLASS
+            || &*class == crate::sheet_classes::HEM_EDGE_CLASS
+            || class.ends_with(WRAPPER_SUFFIX)
         {
             self.ends.insert(at, self.p);
         }
         self.note_nested(&class, at);
         self.extend_datum(datum);
+        self.note_member_part(&class, at);
         if &*class == PLANE_CLASS {
             let feature = value
                 .get("fid")
@@ -2677,25 +3084,50 @@ impl<'b> Reader<'b> {
                 },
             );
         }
-        if BODY_CLASSES.contains(&&*class) {
+        if BODY_CLASSES.contains(&&*class) || &*class == SKETCH_CLASS {
             self.ends.insert(at, self.p);
         }
         if ENTITY_CLASSES.contains(&&*class) {
             let entity = self.entity(&class, at, &value).or_else(|| {
                 BODY_CLASSES
                     .contains(&&*class)
-                    .then_some(WalkedEntity::Body(None))
+                    .then(|| self.numbered_body())
             });
+            let unlisted = entity.as_ref().filter(|entity| entity.is_unlisted_edge());
+            if let Some((edge, faces)) = unlisted.zip(self.edge_faces_in(at..self.p)) {
+                self.unlisted_edges.push((edge.clone(), faces));
+            }
             self.entities.insert(at, entity.clone());
             self.entity_reads.push((self.p, entity));
+        } else if let Some(entity) = self.sketch_reference(&class, at, &value) {
+            self.sketch_references.insert(at, entity);
         }
         if REFERENCE_CLASSES.contains(&&*class) {
             self.references.insert(at, self.p);
         }
-        if &*class == PROFILE_CLASS {
-            let feature = value.get("fid").as_int();
-            let feature = feature.and_then(|feature| u32::try_from(feature).ok());
-            self.entities.insert(at, feature.map(WalkedEntity::Sketch));
+        let holder = match &*class {
+            "moContourChooser_c" => Some(ContourHolder::Chooser),
+            "moSketchRegion_c" => Some(ContourHolder::Region),
+            _ => None,
+        };
+        if let Some(holder) = holder {
+            self.contour_holders.push((holder, at..self.p));
+        }
+        if &*class == "moProfileFeature_c" {
+            self.note_selection(at, &value);
+        }
+        if CURVE_CLASSES.contains(&&*class) {
+            let curve = self.curve_feature(at, &value);
+            self.entities.insert(at, curve);
+        }
+        if &*class == GROUP_CLASS {
+            let group = self.group(at);
+            let members = match &group {
+                Some(WalkedEntity::Group(members)) => members.clone(),
+                _ => Vec::new(),
+            };
+            self.group_reads.push((self.p, members));
+            self.entities.insert(at, group);
         }
         let retained = retained_value_bytes(&value)?;
         self.ctx
@@ -2704,13 +3136,55 @@ impl<'b> Reader<'b> {
         Ok(Ptr::Obj { class, value })
     }
 
-    fn entity(&self, class: &str, at: usize, value: &V) -> Option<WalkedEntity> {
-        let read = self.trace.iter().rev().take_while(|object| object.at > at);
-        if read
-            .into_iter()
-            .any(|object| &*object.class == "moContextChainComponent_c")
-        {
+    /// Whether the object read from `at` on names an entity of another part, through a context
+    /// component. Its feature number is then none of this part.
+    fn in_context(&self, at: usize) -> bool {
+        let mut read = self.trace.iter().rev().take_while(|object| object.at > at);
+        read.any(|object| &*object.class == "moContextChainComponent_c")
+    }
+
+    /// The sketch or the curve feature that the component `value`, read from `at` on, names.
+    fn curve_feature(&self, at: usize, value: &V) -> Option<WalkedEntity> {
+        let feature = u32::try_from(value.get("fid").as_int()?).ok()?;
+        if self.in_context(at) {
             return None;
+        }
+        self.curve(at, feature)
+    }
+
+    /// What a component of `class`, read from `at` on, names, where only a reference of a sketch
+    /// reads it.
+    fn sketch_reference(&self, class: &str, at: usize, value: &V) -> Option<WalkedEntity> {
+        let named = [SILHOUETTE_CLASSES.as_slice(), &[POINT_CLASS, TURNED_CLASS]];
+        if !named.iter().any(|classes| classes.contains(&class)) || self.in_context(at) {
+            return None;
+        }
+        let feature = || u32::try_from(value.get("fid").as_int()?).ok();
+        match class {
+            POINT_CLASS => feature().map(WalkedEntity::Datum),
+            TURNED_CLASS => feature().map(WalkedEntity::Axis),
+            _ => {
+                // The first identity is that of the face, and those after it are of the faces at
+                // the ends of the silhouette.
+                let mut hops = self.face_hops(at..self.p);
+                let hop = hops.next()?;
+                let listed = hop.list().map(WalkedEntity::Face);
+                let face = listed.unwrap_or_else(|| WalkedEntity::Identity(Box::new(hop.clone())));
+                Some(WalkedEntity::Silhouette {
+                    class: class.to_owned(),
+                    face: Box::new(face),
+                })
+            }
+        }
+    }
+
+    fn entity(&self, class: &str, at: usize, value: &V) -> Option<WalkedEntity> {
+        if self.in_context(at) {
+            return None;
+        }
+        if class == REFERENCE_SURFACE_CLASS {
+            let feature = u32::try_from(value.get("fid").as_int()?).ok()?;
+            return Some(WalkedEntity::Surface(feature));
         }
         if matches!(class, PLANE_CLASS | "moCompRefAxis_c") {
             let feature = value.get("fid").as_int()?;
@@ -2737,7 +3211,7 @@ impl<'b> Reader<'b> {
         if class == "moCompFace_c" {
             let hop = hops.next()?;
             let identity = || {
-                let own = hop.class.ends_with(FACE_IDENTITY_SUFFIX) && hop.unlisted();
+                let own = crate::word::is_surf_id_rep_class(&hop.class) && hop.unlisted();
                 own.then(|| WalkedEntity::Identity(Box::new(hop.clone())))
             };
             return hop.list().map(WalkedEntity::Face).or_else(identity);
@@ -2795,10 +3269,58 @@ impl<'b> Reader<'b> {
         });
     }
 
+    /// Where the body of the object read at `at` starts.
+    pub(crate) fn body_of(&self, at: usize) -> Option<usize> {
+        let mut read = self.trace.iter().rev().take_while(|object| object.at >= at);
+        read.find(|object| object.at == at)
+            .map(|object| object.body)
+    }
+
+    /// Where the object with the map index `index` stands.
+    pub(crate) fn object_at(&self, index: u32) -> Option<usize> {
+        self.positions.get(&index).copied()
+    }
+
     /// What the component of the reference object at `at` names.
     pub(crate) fn referred(&self, at: usize) -> Option<WalkedEntity> {
         let mut read = self.trace.iter().rev();
         self.component(read.find(|object| object.at == at)?.body)
+    }
+
+    /// What the component of the sketch or the curve `feature`, whose tag stands at `at`, names:
+    /// one contour where it holds a contour chooser.
+    fn curve(&self, at: usize, feature: u32) -> Option<WalkedEntity> {
+        let mut contours = self.contours.iter().rev();
+        let Some((_, contour)) = contours.next().filter(|(end, _)| *end > at) else {
+            return Some(WalkedEntity::Curve(feature));
+        };
+        let chains = self.sketch_chains.iter().filter(|chain| chain.end > at);
+        let chain = crate::sole::sole(chains.filter(|chain| chain.contour == *contour))?;
+        (!chain.curves.is_empty()).then(|| {
+            WalkedEntity::Contour(GuideContour {
+                sketch: feature,
+                curves: chain.curves.clone(),
+            })
+        })
+    }
+
+    /// The members of the entity group whose tag stands at `at`: what each component in it names
+    /// that stands in no other one.
+    fn group(&self, at: usize) -> Option<WalkedEntity> {
+        let first = self.trace.partition_point(|object| object.at <= at);
+        let mut members = Vec::new();
+        let mut inside = at;
+        for object in self.trace.get(first..)? {
+            let class = &&*object.class;
+            if object.at < inside
+                || !(ENTITY_CLASSES.contains(class) || CURVE_CLASSES.contains(class))
+            {
+                continue;
+            }
+            inside = *self.ends.get(&object.at)?;
+            members.push(self.component(object.at)?);
+        }
+        (!members.is_empty()).then_some(WalkedEntity::Group(members))
     }
 
     pub(super) fn component(&self, at: usize) -> Option<WalkedEntity> {
@@ -2815,7 +3337,7 @@ impl<'b> Reader<'b> {
         owners.find(|class| *class != "moPMarkRecord_c")
     }
 
-    /// Whether the object list being read belongs to a fillet, a chamfer or a shell. Its
+    /// Whether the object list being read belongs to a fillet, a chamfer, a shell or a dome. Its
     /// members are then kept.
     pub(crate) fn starts_fillet_list(&mut self) -> bool {
         let fillet = self
@@ -2825,6 +3347,118 @@ impl<'b> Reader<'b> {
             self.note_empty_list(at);
         }
         fillet
+    }
+
+    /// Whether the object being read stands in one of class `class`.
+    pub(crate) fn stands_in(&self, class: &str) -> bool {
+        let mut around = self.open.iter().rev().skip(1);
+        around.next().is_some_and(|(outer, _)| &**outer == class)
+    }
+
+    /// The class of the handle `handle`, or of the earlier one that it points to, and the slot that
+    /// the handle names.
+    fn handle(&self, handle: &Ptr) -> Option<(String, Option<u16>)> {
+        let slot = |slot: i64| u16::try_from(slot).ok();
+        match handle {
+            Ptr::Obj { class, value } if class.ends_with("Handle") => {
+                Some((class.to_string(), value.as_int().and_then(slot)))
+            }
+            Ptr::Ref { index, .. } => {
+                let at = *self.positions.get(index)?;
+                let mut read = self.trace.iter().rev();
+                let object = read.find(|object| object.at == at)?;
+                let class = object.class.to_string();
+                let named = class.ends_with("Handle");
+                named.then(|| (class, self.pu16(object.body).ok()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The dimension that `dimension`, read from `start` on, is.
+    pub(crate) fn dimension(&self, start: usize, dimension: &Ptr) -> Option<WalkedDimension> {
+        let class = dimension.obj_class()?;
+        let Some(V::Ptr(parameter)) = dimension.value() else {
+            return None;
+        };
+        let parameter = parameter.value()?;
+        let V::Str(name) = parameter.get("name") else {
+            return None;
+        };
+        let stored = parameter.get("ops").as_list().unwrap_or_default().iter();
+        let stored = stored.filter_map(|operand| match operand {
+            V::Ptr(operand) => self.handle(operand),
+            _ => None,
+        });
+        let mut operands = stored.collect::<Vec<_>>();
+        if operands.is_empty() {
+            let read = self.trace.iter().rev();
+            let read = read.take_while(|object| object.at >= start);
+            let handles = read.filter(|object| object.class.ends_with("Handle"));
+            operands = handles
+                .map(|object| (object.class.to_string(), self.pu16(object.body).ok()))
+                .collect();
+            operands.reverse();
+        }
+        let word = |key| {
+            parameter
+                .get(key)
+                .as_int()
+                .and_then(|word| u32::try_from(word).ok())
+        };
+        Some(WalkedDimension {
+            at: start,
+            end: self.p,
+            class: class.to_owned(),
+            name: name.clone(),
+            measure: word("measure"),
+            applied: applied(parameter),
+            operands,
+        })
+    }
+
+    /// Keep where the open object, the profile feature `name`, starts.
+    pub(crate) fn note_profile(&mut self, name: &V) {
+        if let V::Str(name) = name {
+            self.profile_names.push((self.object_start(), name.clone()));
+        }
+    }
+
+    /// Keep that the profile feature `name` reuses the sketch of the one that `base` points to.
+    pub(crate) fn note_reused_profile(&mut self, name: &V, base: &Ptr) {
+        let (V::Str(name), Ptr::Ref { index, .. }) = (name, base) else {
+            return;
+        };
+        let at = self.positions.get(index).copied();
+        let mut profiles = self.profile_names.iter();
+        if let Some((_, base)) = profiles.find(|(start, _)| Some(*start) == at) {
+            self.reused_profiles.push((name.clone(), base.clone()));
+        }
+    }
+
+    /// Keep that the profile feature `name` has the sketch object that `sketch` points to, where an
+    /// earlier stream or another object of this one holds it.
+    pub(crate) fn note_shared_sketch(&mut self, name: &V, sketch: &Ptr) {
+        if let (V::Str(name), Ptr::Ref { index, .. }) = (name, sketch) {
+            let class = self.objs.get(index);
+            let here = class.is_some_and(|class| &**class == SKETCH_CLASS);
+            if here || !self.positions.contains_key(index) {
+                self.shared_sketches.push((name.clone(), *index));
+            }
+        }
+    }
+
+    /// Where the object being read starts.
+    pub(crate) fn object_start(&self) -> usize {
+        self.open.last().map_or(self.p, |(_, at)| *at)
+    }
+
+    /// The name of the parameter of class `class` that the object read from `start` on holds.
+    pub(crate) fn parameter_name(&self, start: usize, class: &str) -> Option<String> {
+        let read = self.trace.iter().rev();
+        let inside = read.take_while(|object| object.at >= start);
+        let parameter = sole(inside.filter(|object| &*object.class == class))?;
+        self.names.get(&parameter.at).cloned()
     }
 
     /// Keep the size object of `form` being read: the name of its length parameter, and what its
@@ -2850,6 +3484,117 @@ impl<'b> Reader<'b> {
             name,
             edge,
         });
+    }
+
+    /// Keep the box of a contour, by the coordinates of its center and its diagonal.
+    pub(crate) fn note_contour_box(&mut self, values: &[V]) {
+        let values = values.iter().map(V::as_f64).collect::<Option<Vec<_>>>();
+        if let Some([x, y, z, diagonal]) = values.as_deref() {
+            let around = ContourBox {
+                center: [*x, *y, *z],
+                diagonal: *diagonal,
+            };
+            self.contour_boxes.push((self.object_start(), around));
+        }
+    }
+
+    /// The curve that the edge reference read since the identity hop `from` names, with the
+    /// curves at its ends.
+    pub(crate) fn contour_curve(&self, from: usize) -> Option<ContourCurve> {
+        let curve = |hop: &WalkedFaceHop| {
+            let trimmed = TRIMMED_CURVE_IDENTITIES.contains(&hop.class.as_str());
+            let identifier = View::over_retained(&hop.own).req_u32_le().ok()?;
+            trimmed.then_some(identifier)
+        };
+        let [(_, _face), (_, first), (_, second), (_, own)] = self.hop_reads.get(from..)? else {
+            return None;
+        };
+        Some(ContourCurve {
+            curve: curve(own)?,
+            beside: [curve(first), curve(second)],
+        })
+    }
+
+    /// The span of the earlier sketch object in this stream that the profile feature `name` names.
+    fn named_sketch(&self, name: &str) -> Option<std::ops::Range<usize>> {
+        let mut shared = self.shared_sketches.iter().rev();
+        let (_, index) = shared.find(|(feature, _)| feature == name)?;
+        let start = *self.positions.get(index)?;
+        Some(start..*self.ends.get(&start)?)
+    }
+
+    /// Keep the contours and the chains that the profile feature read from `at` takes of its
+    /// sketch: those that it holds, or those of the sketch object before it that it names.
+    fn note_selection(&mut self, at: usize, value: &V) {
+        let V::Str(name) = value.get("name") else {
+            return;
+        };
+        let own = at..self.p;
+        let mut holders = self.contour_holders.iter();
+        let chosen = holders
+            .any(|(holder, span)| *holder == ContourHolder::Chooser && own.contains(&span.start));
+        // A feature without a chooser and parts takes those of the sketch before it that it names.
+        let selection = self.selection_in(name, &own).or_else(|| {
+            let sketch = self.named_sketch(name).filter(|_| !chosen)?;
+            self.selection_in(name, &sketch)
+        });
+        self.selections.extend(selection);
+    }
+
+    /// The contours and the chains in the bytes `within` that the profile feature `name` takes:
+    /// those of a contour chooser there, or else all outside the regions.
+    fn selection_in(&self, name: &str, within: &std::ops::Range<usize>) -> Option<WalkedSelection> {
+        let held = self.contour_holders.iter();
+        let held = held.filter(|(_, span)| within.contains(&span.start));
+        let (choosers, regions): (Vec<_>, Vec<_>) =
+            held.partition(|(holder, _)| *holder == ContourHolder::Chooser);
+        let taken = |position: usize| {
+            within.contains(&position)
+                && !regions.iter().any(|(_, span)| span.contains(&position))
+                && (choosers.is_empty()
+                    || choosers.iter().any(|(_, span)| span.contains(&position)))
+        };
+        let contours = self
+            .region_contours
+            .iter()
+            .filter(|contour| taken(contour.at));
+        let contours = contours.collect::<Vec<_>>();
+        let boxes = self.contour_boxes.iter().filter(|(at, _)| taken(*at));
+        let boxes = boxes.map(|(_, around)| *around).collect::<Vec<_>>();
+        let paired = boxes.len() == contours.len();
+        let regions = contours
+            .iter()
+            .enumerate()
+            .map(|(index, contour)| WalkedRegion {
+                curves: contour.curves.clone(),
+                around: boxes.get(index).copied().filter(|_| paired),
+            });
+        let chains = self
+            .sketch_chains
+            .iter()
+            .filter(|chain| chain.end.checked_sub(1_usize).is_some_and(&taken));
+        let selection = WalkedSelection {
+            name: name.to_owned(),
+            regions: regions.collect(),
+            chains: chains.map(|chain| chain.curves.clone()).collect(),
+            chosen: !choosers.is_empty(),
+        };
+        let empty = selection.regions.is_empty() && selection.chains.is_empty();
+        (!empty).then_some(selection)
+    }
+
+    /// The body of the component that ends here and has no face reference: a u32 count of
+    /// identifiers, the identifiers and i32 `-1` follow it.
+    fn numbered_body(&self) -> WalkedEntity {
+        let read = || {
+            let count = usize::try_from(self.pu32(self.p).ok()?).ok()?;
+            let first = self.p.checked_add(size_of::<u32>())?;
+            let end = first.checked_add(count.checked_mul(size_of::<u32>())?)?;
+            let closed = count <= BODY_IDENTIFIERS && self.eq(end, &[0xff; 4]);
+            let ids = (first..end).step_by(size_of::<u32>());
+            closed.then(|| ids.map(|at| self.pu32(at).ok()).collect::<Option<Vec<_>>>())?
+        };
+        read().map_or(WalkedEntity::Body(None), WalkedEntity::BodyIds)
     }
 
     /// Keep the number of the contour that the component profile being read takes.
@@ -2887,7 +3632,24 @@ impl<'b> Reader<'b> {
                 slot,
                 held: None,
             };
+            self.sketch_references.insert(at, point.clone());
             self.entities.insert(at, Some(point));
+        }
+    }
+
+    /// Keep the words from here on that name the facet vertex whose component is being read.
+    pub(crate) fn note_facet_vertex(&mut self) {
+        let Some(&(_, at)) = self.open.last() else {
+            return;
+        };
+        let word = |index: usize| {
+            let offset = index.checked_mul(size_of::<u32>())?;
+            self.pu32(self.p.checked_add(offset)?).ok()
+        };
+        let words = (1..=FACET_VERTEX_WORDS).map(word).collect();
+        if let (Some(feature), Some(words), false) = (word(0), words, self.in_context(at)) {
+            let vertex = WalkedEntity::FacetVertex { feature, words };
+            self.sketch_references.insert(at, vertex);
         }
     }
 
@@ -2900,7 +3662,7 @@ impl<'b> Reader<'b> {
                 handle: handle.to_owned(),
                 slot,
             };
-            self.sketch_curves.insert(at, curve);
+            self.sketch_references.insert(at, curve);
         }
     }
 
@@ -2914,11 +3676,152 @@ impl<'b> Reader<'b> {
             .pointed_at(reference_at, pointer)
             .and_then(|at| self.trace.iter().rev().find(|object| object.at == at));
         let axis = reference.is_some_and(|object| &*object.class == "moTempAxisRef_w");
-        let entity = reference.map(|object| object.body).and_then(|at| {
-            let curve = || self.sketch_curves.get(&at).cloned();
-            self.component(at).or_else(curve)
+        let foreign = reference.and_then(|reference| self.foreign(reference));
+        let foreign = foreign.map(Box::new);
+        let span = reference.and_then(|reference| {
+            let end = *self.ends.get(&reference.at)?;
+            Some(reference.at..end)
         });
-        self.projections.push(WalkedProjection { at, axis, entity });
+        let held = span.clone().and_then(|span| self.held_copy(span));
+        let place = span.and_then(|span| self.silhouette_place(&span));
+        let entity = reference
+            .filter(|_| foreign.is_none())
+            .map(|object| object.body)
+            .and_then(|at| {
+                let curve = || self.sketch_references.get(&at).cloned();
+                self.component(at).or_else(curve)
+            });
+        let blocks = reference.and_then(|reference| {
+            let entity = *self.block_references.get(&reference.body)?;
+            let placed = self
+                .block_entities
+                .iter()
+                .filter(|(_, host)| *host == entity);
+            Some(placed.map(|(instance, _)| *instance).collect())
+        });
+        self.projections.push(WalkedProjection {
+            at,
+            axis,
+            entity,
+            foreign,
+            held,
+            place,
+            blocks,
+        });
+    }
+
+    /// Keep that the block instance of the feature `instance` places the entity `entity` of its
+    /// host sketch.
+    pub(crate) fn note_block_entity(&mut self, instance: u32, entity: u32) {
+        self.block_entities.push((instance, entity));
+    }
+
+    /// Keep the identifier that stands here, where the handle `handle`, read at `handle_at`, of
+    /// the sketch entity component being read names an entity of a block instance.
+    pub(crate) fn note_block_reference(&mut self, handle_at: usize, handle: &Ptr) {
+        let named = self.pointed_at(handle_at, handle).and_then(|at| {
+            let object = self.trace.iter().rev().find(|object| object.at == at)?;
+            let instance = object.body.checked_add(size_of::<u16>())?;
+            i32::try_from(self.pu32(instance).ok()?).ok()?;
+            self.pu32(self.p).ok()
+        });
+        if let (Some(entity), Some(&(_, at))) = (named, self.open.last()) {
+            self.block_references.insert(at, entity);
+        }
+    }
+
+    /// Keep that the place of a silhouette on its face starts at `at`.
+    pub(crate) fn note_silhouette(&mut self, at: usize, end: Option<u32>) {
+        self.silhouettes.push((at, end));
+    }
+
+    fn silhouette_place(&self, span: &std::ops::Range<usize>) -> Option<SilhouettePlace> {
+        let mut noted = self.silhouettes.iter().rev();
+        let &(at, end) = noted.find(|(at, _)| span.contains(at))?;
+        let first = at.checked_add(size_of::<u32>())?;
+        let second = first.checked_add(size_of::<f64>())?;
+        Some(SilhouettePlace {
+            parameters: [self.pf64(first).ok()?, self.pf64(second).ok()?],
+            end,
+        })
+    }
+
+    /// Keep that the values of a temporary axis start here.
+    pub(crate) fn note_axis(&mut self) {
+        self.axes.push(self.p);
+    }
+
+    /// The entity of another document that `reference` names through a context component.
+    fn foreign(&self, reference: &Trace) -> Option<ForeignVertex> {
+        let span = reference.at..*self.ends.get(&reference.at)?;
+        let place = |own| {
+            let mut contexts = self.contexts.iter();
+            contexts
+                .find(|context| span.contains(&context.at) && context.own == own)
+                .map(|context| context.path.clone())
+        };
+        let target = Some(place(false)?);
+        let component = self.trace.iter().rev();
+        let component = component
+            .take_while(|object| object.at >= reference.at)
+            .find(|object| object.at == reference.body)?;
+        let lists = match self.sketch_references.get(&component.at) {
+            Some(WalkedEntity::SketchCurve { sketch, slot, .. }) => {
+                vec![vec![*sketch, u32::from(*slot)]]
+            }
+            Some(WalkedEntity::SketchPoint { sketch, slot, .. }) => {
+                let slot = slot.map(u32::from);
+                vec![std::iter::once(*sketch).chain(slot).collect()]
+            }
+            _ => self.lists_in(span.clone()).unwrap_or_default(),
+        };
+        Some(ForeignVertex {
+            class: component.class.to_string(),
+            lists,
+            place: ForeignEntity {
+                target,
+                own: place(true),
+            },
+        })
+    }
+
+    /// The copy of the geometry of an entity that the reference in `span` keeps.
+    fn held_copy(&self, span: std::ops::Range<usize>) -> Option<HeldCopy> {
+        let triple = |at: usize| {
+            let second = at.checked_add(size_of::<f64>())?;
+            let third = second.checked_add(size_of::<f64>())?;
+            let value = |at| self.pf64(at).ok().filter(|value| value.is_finite());
+            Some([value(at)?, value(second)?, value(third)?])
+        };
+        if let Some(at) = self.axes.iter().rev().find(|at| span.contains(at)) {
+            // One f64 stands before the point.
+            let point = at.checked_add(size_of::<f64>())?;
+            let direction = point.checked_add(size_of::<[f64; 3]>())?;
+            return Some(HeldCopy::Axis {
+                point: triple(point)?,
+                direction: triple(direction)?,
+            });
+        }
+        let first = self
+            .trace
+            .iter()
+            .rposition(|object| object.at == span.start)?;
+        let mut objects = self.trace.get(first..)?.iter();
+        let copy = objects.find(|object| object.class.ends_with(COPY_SUFFIX))?;
+        let position = |object: &Trace| triple(object.body);
+        let mut points = objects
+            .filter(|object| &*object.class == POINT_COPY_CLASS)
+            .map(position);
+        let mut point = || points.next().flatten();
+        match &*copy.class {
+            POINT_COPY_CLASS => position(copy).map(HeldCopy::Point),
+            "moLineBackedUpData_c" => Some(HeldCopy::Line([point()?, point()?])),
+            "moArcBackedUpData_c" => Some(HeldCopy::Arc {
+                ends: [point()?, point()?],
+                center: point()?,
+            }),
+            _ => None,
+        }
     }
 
     /// Keep the line `slot` of the sketch `sketch` that the component being read names, where its
@@ -2930,31 +3833,140 @@ impl<'b> Reader<'b> {
             return;
         };
         if let Some(held) = self.held_line(self.p) {
-            self.lines.push(WalkedLine {
+            let line = WalkedLine {
                 at,
                 sketch,
                 slot,
                 held,
-            });
+            };
+            self.lines.push(line);
+            self.note_member_line(line);
+        } else {
+            // The place of a trim names the line of its segment and holds a point of it.
+            self.note_member_point(at);
         }
     }
 
+    /// Keep that the weldment object of `class` at `at` was read. Its references follow it.
+    fn note_member_part(&mut self, class: &str, at: usize) {
+        let part = match class {
+            SEGMENT_CLASS => MemberPart::Segment(None),
+            ORIENTATION_CLASS => MemberPart::Alignment(Vec::new()),
+            TRIM_POINT_CLASS => MemberPart::Trim(None),
+            _ => return,
+        };
+        self.member_parts.push((at, part));
+        self.member_next = Some(self.p);
+    }
+
+    /// Add `line`, whose reference stands where the values of the last weldment object end, to
+    /// this object.
+    fn note_member_line(&mut self, line: WalkedLine) {
+        let reference = self.open.iter().rev().nth(1).map(|(_, at)| *at);
+        if reference.is_none() || reference != self.member_next {
+            return;
+        }
+        let Some(values) = self.held_values(self.p) else {
+            return;
+        };
+        self.member_next = None;
+        let Some(after) = values.checked_add(const { LINE_VALUES + 1 }) else {
+            return;
+        };
+        let word = |index: usize| {
+            let offset = index.checked_mul(size_of::<u32>())?;
+            self.pu32(after.checked_add(offset)?).ok()
+        };
+        let words = || Some([word(0)?, word(1)?, word(2)?]);
+        let words = words();
+        match self.member_parts.last_mut() {
+            Some((_, MemberPart::Alignment(lines))) => {
+                lines.push(line);
+                self.member_next = Some(after);
+            }
+            Some((_, MemberPart::Segment(segment))) => *segment = words.map(|words| (line, words)),
+            Some((_, MemberPart::Trim(Some((_, _, by))))) => *by = Some(line),
+            _ => {}
+        }
+    }
+
+    /// Set the point that the reference being read holds, where it stands right after the object of
+    /// a trim.
+    fn note_member_point(&mut self, at: usize) {
+        if self.member_next != Some(at) {
+            return;
+        }
+        self.member_next = None;
+        let values = self.held_point_at(self.p);
+        let value = |index: usize| {
+            let offset = index.checked_mul(size_of::<f64>())?;
+            let value = self.pf64(values?.checked_add(offset)?).ok()?;
+            value.is_finite().then_some(value)
+        };
+        let point = || Some(([value(0)?, value(1)?, value(2)?], value(3)?, None));
+        let point = point();
+        if let Some((_, MemberPart::Trim(trim))) = self.member_parts.last_mut() {
+            *trim = point;
+            // The f64 and a u32 stand before the reference to the line.
+            self.member_next =
+                values.and_then(|values| values.checked_add(const { 4 * size_of::<f64>() + 4 }));
+        }
+    }
+
+    /// Where the point starts that a reference holds after the handle block of its component.
+    fn held_point_at(&self, from: usize) -> Option<usize> {
+        use crate::layout::{held_point, held_point_old};
+
+        let reach = from.checked_add(HELD_LINE_REACH)?;
+        let zeros = |run: usize, start: usize, end: usize| {
+            run.checked_add(start)
+                .zip(end.checked_sub(start))
+                .is_some_and(|(at, len)| self.zeros(at, len))
+        };
+        if let Some(run) = self.find(&held_point::RUN_VALUE, from, reach) {
+            let holds = zeros(run, held_point::ZERO, held_point::VERSION)
+                && zeros(run, held_point::ZEROS, held_point::MINUS_ONE)
+                && run
+                    .checked_add(held_point::MINUS_ONE)
+                    .is_some_and(|at| self.eq(at, &held_point::MINUS_ONE_VALUE));
+            return holds.then(|| run.checked_add(held_point::POINT)).flatten();
+        }
+        let run = self.find(&held_point_old::RUN_VALUE, from, reach)?;
+        let holds = zeros(run, held_point_old::ZERO, held_point_old::VERSION)
+            && zeros(run, held_point_old::ZEROS, held_point_old::POINT);
+        holds
+            .then(|| run.checked_add(held_point_old::POINT))
+            .flatten()
+    }
+
     fn held_line(&self, from: usize) -> Option<AxisTail> {
+        AxisTail::at(self.b, self.held_values(from)?)
+    }
+
+    /// Where the values start that a reference holds after the handle block of its component.
+    fn held_values(&self, from: usize) -> Option<usize> {
         use crate::layout::{held_line, held_line_old, held_line_short};
 
-        let reach = from + HELD_LINE_REACH;
-        let zeros = |run: usize, start: usize, end: usize| self.zeros(run + start, end - start);
+        let reach = from.checked_add(HELD_LINE_REACH)?;
+        let zeros = |run: usize, start: usize, end: usize| {
+            run.checked_add(start)
+                .zip(end.checked_sub(start))
+                .is_some_and(|(at, len)| self.zeros(at, len))
+        };
         let line = if let Some(run) = self.find(&HANDLE_RUN, from, reach) {
             if !zeros(run, held_line::ZERO, held_line::VERSION) {
                 return None;
             }
             if zeros(run, held_line_short::ZEROS, held_line_short::LINE) {
-                run + held_line_short::LINE
+                run.checked_add(held_line_short::LINE)?
             } else if zeros(run, held_line::ZEROS, held_line::MINUS_ONE)
-                && self.eq(run + held_line::MINUS_ONE, &held_line::MINUS_ONE_VALUE)
+                && self.eq(
+                    run.checked_add(held_line::MINUS_ONE)?,
+                    &held_line::MINUS_ONE_VALUE,
+                )
                 && zeros(run, held_line::TAIL_ZEROS, held_line::LINE)
             {
-                run + held_line::LINE
+                run.checked_add(held_line::LINE)?
             } else {
                 return None;
             }
@@ -2965,10 +3977,10 @@ impl<'b> Reader<'b> {
             {
                 return None;
             }
-            run + held_line_old::LINE
+            run.checked_add(held_line_old::LINE)?
         };
         self.check_depth_stop().ok()?;
-        AxisTail::at(self.b, line)
+        Some(line)
     }
 
     pub(crate) fn entities_from(&self, start: usize) -> Vec<Option<WalkedEntity>> {
@@ -3012,6 +4024,36 @@ impl<'b> Reader<'b> {
             [(_, entity)] => entity.clone(),
             _ => None,
         }
+    }
+
+    /// Keeps the edge that the bytes of `span` name for the edge flange that is being read. The
+    /// flange is the innermost named object.
+    pub(crate) fn note_flange_edge(&mut self, span: std::ops::Range<usize>) {
+        let named = self.open.iter().rev().filter_map(|(class, at)| {
+            let name = self.names.get(at)?;
+            Some((&**class, name))
+        });
+        // A bend child is written inside its flange and can hold the edge record.
+        let mut owners = named.skip_while(|(class, _)| *class == crate::sheet_classes::BEND_CLASS);
+        let owner = owners
+            .next()
+            .filter(|(class, _)| *class == crate::sheet_classes::EDGE_FLANGE_CLASS)
+            .map(|(_, name)| name.clone());
+        if let Some(flange) = owner {
+            let edge = self.entity_in(span);
+            self.flange_edges.push((flange, edge));
+        }
+    }
+
+    /// The edge that the element of a hem edge chain names to which `pointer`, read at `at`,
+    /// points.
+    pub(crate) fn hem_edge(&self, at: usize, pointer: &Ptr) -> Option<WalkedEntity> {
+        if pointer.class() != Some(crate::sheet_classes::HEM_EDGE_CLASS) {
+            return None;
+        }
+        let start = self.pointed_at(at, pointer)?;
+        let end = self.ends.get(&start).copied()?;
+        self.entity_in(start..end).filter(WalkedEntity::is_edge)
     }
 
     pub(crate) fn obj(&mut self, want: Option<&[&str]>) -> Res<Ptr> {
@@ -3214,11 +4256,22 @@ impl<'b> Reader<'b> {
 
     /// The lists of the hops read in `span` that name a face and have a list, in stream order.
     pub(crate) fn faces_in(&self, span: std::ops::Range<usize>) -> Vec<Vec<u32>> {
+        self.face_hops(span)
+            .filter_map(WalkedFaceHop::list)
+            .collect()
+    }
+
+    /// The hops read in `span` that name a face and have no list, in stream order.
+    pub(crate) fn unlisted_faces_in(&self, span: std::ops::Range<usize>) -> Vec<WalkedFaceHop> {
+        let hops = self.face_hops(span).filter(|hop| hop.list().is_none());
+        hops.cloned().collect()
+    }
+
+    fn face_hops(&self, span: std::ops::Range<usize>) -> impl Iterator<Item = &WalkedFaceHop> {
         let [first, last] =
             [span.start, span.end].map(|at| self.hop_reads.partition_point(|(end, _)| *end <= at));
         let hops = self.hop_reads.get(first..last).unwrap_or_default().iter();
-        let faces = hops.filter(|(_, hop)| !hop.names_edge());
-        faces.filter_map(|(_, hop)| hop.list()).collect()
+        hops.map(|(_, hop)| &**hop).filter(|hop| !hop.names_edge())
     }
 
     pub(crate) fn note_edge_ref(&mut self, marker: usize, entries: u32, from: usize) {
@@ -3238,6 +4291,17 @@ impl<'b> Reader<'b> {
 
     pub(crate) fn edge_ref_in(&self, span: std::ops::Range<usize>) -> Option<Vec<Vec<u32>>> {
         only_in(&self.edge_refs, &span).cloned()
+    }
+
+    /// The lists of the two faces that bound the one edge that the bytes `span` refer to.
+    pub(crate) fn edge_faces_in(&self, span: std::ops::Range<usize>) -> Option<[Vec<u32>; 2]> {
+        if let Some([first, second, ..]) = only_in(&self.edge_refs, &span).map(Vec::as_slice) {
+            return Some([first.clone(), second.clone()]);
+        }
+        let [first, second, ..] = only_in(&self.edge_sides, &span)?.as_slice() else {
+            return None;
+        };
+        Some([first.list()?, second.list()?])
     }
 
     pub(crate) fn note_edge_identity(&mut self, marker: usize, before: usize) {
@@ -3302,6 +4366,15 @@ impl<'b> Reader<'b> {
         if let Some(entity) = self.entities.get(&target_at).cloned() {
             self.entity_reads.push((self.p, entity));
         }
+        let contours = &self.region_contours;
+        if let Ok(held) = contours.binary_search_by_key(&target_at, |contour| contour.at) {
+            let curves = contours[held].curves.clone();
+            let at = self
+                .p
+                .checked_sub(size_of::<u16>())
+                .ok_or(Stop::End(self.p))?;
+            self.region_contours.push(WalkedContour { at, curves });
+        }
         if let Some(end) = self.references.get(&target_at).copied() {
             self.repeat_reference(target_at..end)?;
         }
@@ -3312,12 +4385,18 @@ impl<'b> Reader<'b> {
     }
 
     fn repeat_reference(&mut self, span: std::ops::Range<usize>) -> Res<()> {
-        let pointer = self.p - size_of::<u16>();
+        let pointer = self
+            .p
+            .checked_sub(size_of::<u16>())
+            .ok_or(Stop::End(self.p))?;
         let [first, last] =
             [span.start, span.end].map(|at| self.hop_reads.partition_point(|(end, _)| *end <= at));
+        let count = last
+            .checked_sub(first)
+            .ok_or_else(|| bad("reference span underflows"))?;
         self.ctx
             .charge_entities(
-                cadmpeg_core::decode::u64_from_index(last - first),
+                cadmpeg_core::decode::u64_from_index(count),
                 "repeat SLDPRT CArchive reference",
             )
             .map_err(stopped)?;
@@ -3376,10 +4455,9 @@ impl<'b> Reader<'b> {
 
     fn at_stream_trailer(&self, at: usize) -> bool {
         at.checked_add(stream_end_trailer::LEN) == Some(self.b.len())
-            && self.eq(
-                at + stream_end_trailer::MARKER,
-                &stream_end_trailer::MARKER_VALUE,
-            )
+            && at
+                .checked_add(stream_end_trailer::MARKER)
+                .is_some_and(|marker_at| self.eq(marker_at, &stream_end_trailer::MARKER_VALUE))
     }
 
     pub(crate) fn eq(&self, at: usize, bytes: &[u8]) -> bool {
@@ -3395,11 +4473,7 @@ impl<'b> Reader<'b> {
     }
 
     pub(crate) fn zeros(&self, at: usize, n: usize) -> bool {
-        n == 0
-            || at
-                .checked_add(n)
-                .and_then(|end| self.b.get(at..end))
-                .is_some_and(|window| window.iter().all(|&byte| byte == 0))
+        n == 0 || crate::word::zeros_at(self.b, at, n)
     }
 
     /// The length of the run of zero bytes at `at`, at most `most`. The end of the stream ends the
@@ -3414,7 +4488,7 @@ impl<'b> Reader<'b> {
 
     /// Where a string stands behind at most `most` zero bytes at `at`.
     pub(crate) fn string_after_zeros(&self, at: usize, most: usize) -> Option<usize> {
-        let string = at + self.zero_run(at, most);
+        let string = at.checked_add(self.zero_run(at, most))?;
         self.eq(string, &STRING_MARKER).then_some(string)
     }
 
@@ -3478,9 +4552,32 @@ impl<'b> Reader<'b> {
     /// class declaration or its class tag.
     pub(crate) fn body_at(&self, at: usize) -> Res<usize> {
         if self.eq(at, &[0xff; 2]) {
-            return Ok(at + DECLARATION_HEAD + usize::from(self.pu16(at + 4)?));
+            return declaration_at(self.b, at)
+                .and_then(|found| found.body())
+                .ok_or_else(|| {
+                    if at
+                        .checked_add(DECLARATION_HEAD)
+                        .is_none_or(|end| end > self.b.len())
+                    {
+                        Stop::End(at)
+                    } else {
+                        bad(format!("class declaration at +{at}"))
+                    }
+                });
         }
         Ok(self.tag_end(at))
+    }
+
+    pub(crate) fn retained_utf16(&self, range: Range<usize>, label: &'static str) -> Res<String> {
+        self.check_depth_stop()?;
+        let end = range.end;
+        let value = self
+            .ctx
+            .utf16le_kept(self.b.get(range).ok_or(Stop::End(end))?);
+        self.ctx
+            .retain_bytes(u64_from_index(value.len()), label)
+            .map_err(stopped)?;
+        Ok(value)
     }
 
     /// The little-endian f64 at `at`.
@@ -3491,17 +4588,17 @@ impl<'b> Reader<'b> {
 
     pub(crate) fn find(&self, pattern: &[u8], start: usize, end: usize) -> Option<usize> {
         let end = end.min(self.b.len());
-        if start > end || pattern.len() > end - start {
-            return if pattern.is_empty() && start <= end {
-                Some(start)
-            } else {
-                None
-            };
+        let available = end.checked_sub(start)?;
+        if pattern.len() > available {
+            return None;
+        }
+        if pattern.is_empty() {
+            return Some(start);
         }
         self.b[start..end]
-            .windows(pattern.len().max(1))
-            .position(|window| pattern.is_empty() || window == pattern)
-            .map(|index| start + index)
+            .windows(pattern.len())
+            .position(|window| window == pattern)
+            .and_then(|index| start.checked_add(index))
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -3606,5 +4703,51 @@ mod glyph_outline_tests {
         let mut disconnected = outline;
         disconnected.points[2] = a;
         assert_eq!(disconnected.closed_loop_count(), Some(0));
+    }
+
+    #[test]
+    fn attempt_restores_checkpoints_last_tag_and_end_direction() {
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let bytes = [0x01, 0x80, 0x00, 0x00];
+        let known = std::collections::HashMap::from([(1_u32, std::sync::Arc::from("moAlpha_c"))]);
+        let mut r = super::Reader::new(&ctx, &bytes, 0, known, 2, None);
+        let res = r.attempt(|r| {
+            r.mark();
+            r.end_direction = Some([1.0, 0.0, 0.0]);
+            r.sketch_references.insert(
+                0,
+                super::WalkedEntity::SketchCurve {
+                    sketch: 1,
+                    handle: "moLine".to_owned(),
+                    slot: 2,
+                },
+            );
+            drop(r.ptr(None));
+            Err::<(), _>(super::bad("rollback"))
+        });
+        assert!(matches!(res.unwrap(), Err(super::Stop::Bad(_))));
+        assert!(r.checkpoints.is_empty());
+        assert!(r.sketch_references.is_empty());
+        assert_eq!(r.last_tag, None);
+        assert_eq!(r.end_direction, None);
+    }
+
+    #[test]
+    fn unlisted_surf_id_rep2_is_read_as_an_identity() {
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let bytes = [0u8; 4];
+        let mut r = super::Reader::new(&ctx, &bytes, 0, std::collections::HashMap::new(), 2, None);
+        let hop = super::WalkedFaceHop {
+            class: "moIndirectSurfIdRep2_c".into(),
+            fid: 11,
+            ts: 0,
+            own: Vec::new(),
+            wraps: None,
+        };
+        r.hop_reads.push((2, std::sync::Arc::new(hop.clone())));
+        assert_eq!(
+            r.entity("moCompFace_c", 0, &super::V::None),
+            Some(super::WalkedEntity::Identity(Box::new(hop)))
+        );
     }
 }

@@ -3,7 +3,7 @@
 use crate::design::scope_members::{Operands, ScopeGroups};
 use crate::test_support::history::referencing_history_scope;
 use cadmpeg_core::serde_erase::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -315,6 +315,14 @@ fn deleted_faces_prove_nothing_off_the_plane_without_a_resolved_face_or_by_count
     assert_eq!(deleted(&preceding, &[1, 2], 2, &[3]), None);
     assert_eq!(deleted(&preceding, &[1, 1], 2, &[1]), None);
     assert_eq!(deleted(&preceding, &[1, 1, 2], 2, &[1]), None);
+}
+
+#[test]
+fn a_deleted_face_off_the_plane_is_no_face_of_the_profile() {
+    let preceding = preceding();
+    assert_eq!(deleted(&preceding, &[1, 2, 4], 2, &[1]), Some(vec![1, 2]));
+    assert_eq!(deleted(&preceding, &[1, 2, 4], 3, &[1]), None);
+    assert_eq!(deleted(&preceding, &[1, 2, 4], 2, &[4]), None);
 }
 
 #[test]
@@ -801,7 +809,8 @@ fn bind_noting(
     operands: &[DesignFaceOperand],
     contradicted: &mut HashSet<String>,
 ) -> Vec<LossNote> {
-    let scope_histories = HashMap::from([(scope.id.clone(), history.id.clone())]);
+    let scope_histories =
+        crate::test_support::history::settled_histories([(scope.id.clone(), history.id.clone())]);
     let mut extrusions = features
         .iter()
         .map(|extrude| extrusion(scope, extrude.profile.clone(), extrude.travel.clone()))
@@ -957,6 +966,34 @@ fn without_a_cap_the_deleted_faces_on_the_resolved_plane_are_the_inferred_profil
 }
 
 #[test]
+fn the_deleted_faces_beside_the_profile_leave_the_profile_and_contradict_no_cap() {
+    let operands = [operand(110, 0, vec![]), operand(111, 1, vec![1])];
+    let history = history_to(AsmHistoricalTopology {
+        faces: vec![3].into(),
+        ..AsmHistoricalTopology::default()
+    });
+    let mut features = [extrude(blind())];
+    let losses = bind_in(&history, &mut features, &operands);
+    assert_eq!(profile_faces(&features[0]), Some(vec![2, 1]));
+    assert_eq!(
+        loss_codes(&losses),
+        [F3dLossCode::FeatureExtrudeProfileDeletedFacesInferred.kind()]
+    );
+    assert!(losses[0].message.contains("deleted faces [4] on other"));
+
+    let mut current = capped(2.0);
+    current.faces.push(2);
+    current.faces.sort_unstable();
+    let mut features = [extrude(blind())];
+    let losses = bind_in(&history_to(current), &mut features, &operands);
+    assert_eq!(profile_faces(&features[0]), Some(vec![2, 1]));
+    assert_eq!(
+        loss_codes(&losses),
+        [F3dLossCode::FeatureExtrudeProfileCapFacesInferred.kind()]
+    );
+}
+
+#[test]
 fn only_the_transition_from_the_previous_state_proves_a_profile() {
     let mut current = capped(2.0);
     current.faces.extend([3, 4]);
@@ -1043,7 +1080,8 @@ fn a_disputed_cap_keeps_the_deleted_faces_from_proving_with_a_loss() {
 fn a_capped_search_keeps_the_profile_native_with_a_loss() {
     let scope = scope();
     let history = cut_history();
-    let scope_histories = HashMap::from([(scope.id.clone(), history.id.clone())]);
+    let scope_histories =
+        crate::test_support::history::settled_histories([(scope.id.clone(), history.id.clone())]);
     let operands = [operand(110, 0, vec![]), operand(111, 1, vec![])];
     let mut feature = extrude(blind());
     let mut extrusion = extrusion(&scope, feature.profile, feature.travel.clone());

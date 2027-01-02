@@ -2,6 +2,8 @@
 //! Binding of `Public Access` records to `Shape Contents` objects and to the
 //! `Brep Data` tree (`ironcad.md` §§5, 6).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::HashMap;
 
 use cadmpeg_core::decode::u64_from_index;
@@ -89,7 +91,9 @@ pub(crate) fn bind(
         );
         bucket.push(at);
     }
-    if let Some(structural) = bind_structural(records, &scene, results, assemblies, &ending, &ids) {
+    if let Some(structural) =
+        bind_structural(records, &scene, &index, results, assemblies, &ending, &ids)
+    {
         return structural;
     }
     let mut taken = HashMap::new();
@@ -138,10 +142,10 @@ pub(crate) fn bind(
                         .map(Place::Assembly)
                 } else {
                     let rank = taken.entry(object.end).or_insert(0usize);
-                    trees.get(*rank).map(|&tree| {
-                        *rank += 1;
+                    trees.get(*rank).and_then(|&tree| {
+                        *rank = rank.checked_add(1)?;
                         bound.entry(key).or_insert(tree);
-                        Place::Assembly(tree)
+                        Some(Place::Assembly(tree))
                     })
                 }
             }
@@ -154,6 +158,7 @@ pub(crate) fn bind(
 fn bind_structural(
     records: &[SceneRecord],
     scene: &[&SceneObject],
+    index: &Index<'_>,
     results: &[ResultSpan],
     assemblies: &[Assembly],
     ending: &HashMap<u64, Vec<usize>>,
@@ -177,12 +182,9 @@ fn bind_structural(
             Role::Assembly => ObjectKind::Assembly,
         };
         let mut matched: Option<(usize, Place)> = None;
-        for (at, object) in scene.iter().enumerate() {
-            if used_scene[at]
-                || object.kind != expected_kind
-                || object.id != id
-                || object.name != record.name
-            {
+        for &at in index.by_id.get(&id).map_or(&[][..], Vec::as_slice) {
+            let object = scene[at];
+            if used_scene[at] || object.kind != expected_kind || object.name != record.name {
                 continue;
             }
             let place = match expected_kind {

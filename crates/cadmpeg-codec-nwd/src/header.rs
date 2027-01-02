@@ -2,6 +2,9 @@
 //! Autodesk Navisworks (`.nwd`, `.nwc`) header detection, framing parsing,
 //! and Compound File Binary (OLE2) wrapper disambiguation.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use cadmpeg_container::compound::ledger::StreamLedger;
 use cadmpeg_container::compound::{
     CompoundEntry, CompoundPrefixProbe, CompoundSnapshot, CompoundStreamEntry,
 };
@@ -9,6 +12,7 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Confidence;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::unknown::part::GivenUpPart;
 
 use crate::loss::NwdLossCode;
 
@@ -110,6 +114,8 @@ pub(crate) struct OpenedContainer<'a> {
     pub(crate) summary_info_bytes: Option<Vec<u8>>,
     pub(crate) publish_info_bytes: Option<Vec<u8>>,
     pub(crate) losses: Vec<LossNote>,
+    /// The compound streams whose sector chain does not read.
+    pub(crate) given_up: Vec<GivenUpPart>,
 }
 
 fn has_navisworks_cfb_evidence(has: impl Fn(&str) -> bool) -> bool {
@@ -205,6 +211,7 @@ pub(crate) fn open<'a>(
                 summary_info_bytes: None,
                 publish_info_bytes: None,
                 losses,
+                given_up: Vec::new(),
             });
         }
     }
@@ -240,6 +247,7 @@ pub(crate) fn open<'a>(
             summary_info_bytes: None,
             publish_info_bytes: None,
             losses,
+            given_up: Vec::new(),
         });
     }
 
@@ -263,6 +271,7 @@ pub(crate) fn open<'a>(
                 summary_info_bytes: None,
                 publish_info_bytes: None,
                 losses,
+                given_up: Vec::new(),
             });
         }
     }
@@ -284,6 +293,8 @@ fn open_cfb<'a>(
         ));
     }
 
+    let mut ledger = StreamLedger::default();
+    ledger.inventory_damaged(&snapshot, "nwd", &cadmpeg_ir::stream_name!("nwd:"))?;
     let mut losses = Vec::new();
     let mut cfb_streams = Vec::new();
     for entry in snapshot.entries() {
@@ -384,6 +395,7 @@ fn open_cfb<'a>(
         summary_info_bytes,
         publish_info_bytes,
         losses,
+        given_up: ledger.give_ups(ctx, false)?,
     })
 }
 
@@ -517,29 +529,30 @@ pub(crate) fn parse_labeled_binary_header(bytes: &[u8]) -> Option<ParsedHeader> 
     // NUL-framed binary header: e.g. `NavisWorks\0NWD\0V1.0\0<payload>`
     if sep == b'\0' {
         let scan_end = bytes.len().min(MAX_HEADER_LINE_BYTES);
-        let rest = bytes.get(prefix_len + 1..scan_end)?;
+        let rest_start = prefix_len.checked_add(1)?;
+        let rest = bytes.get(rest_start..scan_end)?;
         let kind_end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
         let kind_bytes = rest.get(..kind_end)?;
         let kind_str = std::str::from_utf8(kind_bytes).ok()?;
         let explicit_kind = parse_kind_token(kind_str)?;
 
-        let mut cursor = prefix_len + 1 + kind_end;
+        let mut cursor = rest_start.checked_add(kind_end)?;
         let mut version = None;
         let mut has_lizlib = false;
         let mut canonical = false;
 
         if cursor < scan_end && bytes.get(cursor) == Some(&0) {
-            cursor += 1;
+            cursor = cursor.checked_add(1)?;
             canonical = true;
             if let Some(after_kind) = bytes.get(cursor..scan_end) {
                 if let Some(ver_end) = after_kind.iter().position(|&b| b == 0) {
                     if let Ok(ver_str) = std::str::from_utf8(&after_kind[..ver_end]) {
                         if let Some(v) = parse_version_token(ver_str) {
                             version = Some(v);
-                            cursor += ver_end + 1;
+                            cursor = cursor.checked_add(ver_end)?.checked_add(1)?;
                         } else if ver_str.eq_ignore_ascii_case("lizlib") {
                             has_lizlib = true;
-                            cursor += ver_end + 1;
+                            cursor = cursor.checked_add(ver_end)?.checked_add(1)?;
                         }
                     }
                 }
@@ -566,7 +579,7 @@ pub(crate) fn parse_labeled_binary_header(bytes: &[u8]) -> Option<ParsedHeader> 
 
     let (raw_line, body_offset) = extract_header_line(bytes);
     let line = std::str::from_utf8(raw_line).ok()?;
-    let after_sep = line.get(prefix_len + 1..)?;
+    let after_sep = line.get(prefix_len.checked_add(1)?..)?;
 
     let mut raw_tokens = after_sep
         .split(|c: char| c.is_ascii_whitespace() || c == ':' || c == '-' || c == '/')
@@ -660,15 +673,16 @@ fn extract_header_line(bytes: &[u8]) -> (&[u8], usize) {
     let window = &bytes[..limit];
     for (idx, &b) in window.iter().enumerate() {
         if b == b'\n' {
-            let line_end = if idx > 0 && window[idx - 1] == b'\r' {
-                idx - 1
-            } else {
-                idx
+            let line_end = match idx.checked_sub(1) {
+                Some(prev) if window.get(prev) == Some(&b'\r') => prev,
+                _ => idx,
             };
-            return (&window[..line_end], idx + 1);
+            let next = idx.checked_add(1).unwrap_or(window.len());
+            return (&window[..line_end], next);
         }
         if b == 0 {
-            return (&window[..idx], idx + 1);
+            let next = idx.checked_add(1).unwrap_or(window.len());
+            return (&window[..idx], next);
         }
     }
     (window, limit)

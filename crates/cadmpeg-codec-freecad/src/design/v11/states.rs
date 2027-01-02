@@ -23,6 +23,7 @@
 //! Each stays in its shape property's native record and the side entry
 //! that property names, whose entry record holds the B-rep bytes.
 
+use cadmpeg_core::collections::insert_agreeing;
 use std::collections::HashMap as SelectionMap;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::OnceLock;
@@ -39,15 +40,14 @@ use cadmpeg_ir::design::evaluation::{BaseChain, Evaluation, StateBase, StateCont
 use cadmpeg_ir::design::feature::{builds_tool_body, FeatureOperation};
 use cadmpeg_ir::design::ids::EvaluationId;
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::names::{NameEntry, NameTable, NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{NameEntry, NameTable};
 use cadmpeg_ir::design::refs::{
     EntityRef, Evaluated, InState, Member, Position, RecordRef, StateRef,
 };
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::pcurve::Pcurve;
 use cadmpeg_ir::geometry::{
-    Curve, CurveGeometry, ProceduralCurve, ProceduralSurface, SolvedCurveGeometry,
-    SolvedSurfaceGeometry, Surface, SurfaceGeometry,
+    Curve, CurveGeometry, ProceduralCurve, ProceduralSurface, Surface, SurfaceGeometry,
 };
 use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::{
@@ -131,15 +131,27 @@ impl Design {
         let scope = ir.design.scopes.first()?;
         let mut current_by_feature = HashMap::default();
         let mut current_by_container = HashMap::default();
+        // Of two current states of one feature or container, neither is read.
+        let (mut features_twice, mut containers_twice) = (Vec::new(), Vec::new());
         for (index, state) in scope.current.iter().enumerate() {
             match &state.at {
                 Position::After(Member::Feature(feature)) => {
-                    current_by_feature.entry(feature).or_insert(index);
+                    if current_by_feature.insert(feature, index).is_some() {
+                        features_twice.push(feature);
+                    }
                 }
                 Position::Start(container) | Position::After(Member::Container(container)) => {
-                    current_by_container.entry(container).or_insert(index);
+                    if current_by_container.insert(container, index).is_some() {
+                        containers_twice.push(container);
+                    }
                 }
             }
+        }
+        for feature in features_twice {
+            current_by_feature.remove(feature);
+        }
+        for container in containers_twice {
+            current_by_container.remove(container);
         }
         let mut bodies = Vec::new();
         let mut member_of = HashMap::default();
@@ -733,12 +745,11 @@ fn name_occurrence(
     let Some(text) = NonBlankString::new(mapped) else {
         return Ok(());
     };
+    let native =
+        crate::facts::native_name_from(cadmpeg_ir::design::names::NativeNameValue::Text(text));
     let entity = mint_entity(occurrence.indexed_name, id)?;
     entries.entry(entity).or_insert(NameEntry {
-        native: Some(NativeName {
-            codec: cadmpeg_ir::codec_id!("fcstd"),
-            value: NativeNameValue::Text(text),
-        }),
+        native: Some(native),
         ..NameEntry::new()
     });
     Ok(())
@@ -849,7 +860,12 @@ fn home(
     let Some(&(body, member)) = design.member_of.get(feature) else {
         return Home::Native;
     };
-    let stateless = ir.is_stateless(feature, None).unwrap_or(true);
+    let configuration = ir
+        .design
+        .scopes
+        .first()
+        .and_then(|scope| scope.active_configuration.as_ref());
+    let stateless = ir.is_stateless(feature, configuration).unwrap_or(true);
     match payload.property {
         "Shape" if design.bodies[body].tip == Some(member) => {
             let empty = design.bodies[body]
@@ -888,6 +904,13 @@ fn evaluation_id(payload: &str) -> Result<EvaluationId, CodecError> {
 
 fn drain<'a>(geometry: &mut Topology, keys: &HashSet<&'a str>) -> HashMap<&'a str, Topology> {
     let mut out = HashMap::<&str, Topology>::default();
+    // The arena list of this module names every arena, or this does not compile.
+    macro_rules! listed {
+        ($($arena:ident: $ty:ty => $variant:ident),*) => {
+            let Topology { $($arena: _),* } = geometry;
+        };
+    }
+    with_arenas!(listed);
     macro_rules! split {
         ($($arena:ident: $ty:ty => $variant:ident),*) => {$(
             for record in std::mem::take(&mut geometry.$arena) {
@@ -902,27 +925,8 @@ fn drain<'a>(geometry: &mut Topology, keys: &HashSet<&'a str>) -> HashMap<&'a st
     out
 }
 
-fn record_count(topology: &Topology) -> usize {
-    let mut count = 0;
-    macro_rules! count {
-        ($($arena:ident: $ty:ty => $variant:ident),*) => {$(
-            count += topology.$arena.len();
-        )*};
-    }
-    with_arenas!(count);
-    count
-}
-
 pub(crate) fn record_ids(topology: &Topology) -> RecordIds<'_> {
-    let mut ids =
-        HashSet::with_capacity_and_hasher(record_count(topology), FastBuildHasher::default());
-    macro_rules! collect {
-        ($($arena:ident: $ty:ty => $variant:ident),*) => {$(
-            ids.extend(topology.$arena.iter().map(|record| record.id.as_str()));
-        )*};
-    }
-    with_arenas!(collect);
-    ids
+    topology.identities().collect()
 }
 
 /// A record of an arena of a `Topology`.
@@ -980,12 +984,13 @@ share_but_source_object!(Point, SubdSurface);
 
 impl Share for Surface {
     fn share(&mut self, base: &Self, _: &[Owners; 2]) -> bool {
-        let Self {
-            id,
-            geometry,
-            source_object: _,
-        } = self;
-        let shared = *id == base.id && shown(geometry) == shown(&base.geometry);
+        let shared = share_solved(
+            self.id == base.id,
+            &self.geometry,
+            &base.geometry,
+            true,
+            SurfaceGeometry::solved,
+        );
         if shared {
             self.source_object.clone_from(&base.source_object);
         }
@@ -995,15 +1000,13 @@ impl Share for Surface {
 
 impl Share for Curve {
     fn share(&mut self, base: &Self, _: &[Owners; 2]) -> bool {
-        let Self {
-            id,
-            geometry,
-            parameter_range,
-            source_object: _,
-        } = self;
-        let shared = *id == base.id
-            && *parameter_range == base.parameter_range
-            && shown_curve(geometry) == shown_curve(&base.geometry);
+        let shared = share_solved(
+            self.id == base.id,
+            &self.geometry,
+            &base.geometry,
+            self.parameter_range == base.parameter_range,
+            CurveGeometry::solved,
+        );
         if shared {
             self.source_object.clone_from(&base.source_object);
         }
@@ -1023,12 +1026,28 @@ impl Share for ProceduralCurve {
     }
 }
 
-fn shown(geometry: &SurfaceGeometry) -> Result<&SolvedSurfaceGeometry, &SurfaceGeometry> {
-    geometry.solved().ok_or(geometry)
-}
-
-fn shown_curve(geometry: &CurveGeometry) -> Result<&SolvedCurveGeometry, &CurveGeometry> {
-    geometry.solved().ok_or(geometry)
+/// Ids match, `extra` holds (a curve's parameter range; true for a surface),
+/// and the solved geometry matches. A carrier with no solved geometry is
+/// compared as itself, so a solved carrier and an unsolved one do not share.
+fn share_solved<G, S>(
+    ids_match: bool,
+    geometry: &G,
+    base: &G,
+    extra: bool,
+    solved: impl for<'a> Fn(&'a G) -> Option<&'a S>,
+) -> bool
+where
+    G: PartialEq,
+    S: PartialEq,
+{
+    if !(ids_match && extra) {
+        return false;
+    }
+    match (solved(geometry), solved(base)) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => geometry == base,
+        _ => false,
+    }
 }
 
 #[derive(Default)]
@@ -1191,7 +1210,7 @@ fn missing_carriers(
             .copied()
             .filter(|other| !std::ptr::eq(*other, topology))
     };
-    let mut records: Vec<&(dyn Names + Sync)> = Vec::with_capacity(record_count(topology));
+    let mut records: Vec<&(dyn Names + Sync)> = Vec::with_capacity(topology.entity_count());
     macro_rules! records {
         ($($arena:ident: $ty:ty => $variant:ident),*) => {$(
             for record in &topology.$arena {
@@ -1269,7 +1288,7 @@ impl<T: RewriteIdentities> Names for T {
 }
 
 fn append_carriers(topology: &mut Topology, mut extra: Topology) {
-    if record_count(&extra) == 0 {
+    if extra.entity_count() == 0 {
         return;
     }
     macro_rules! extend {
@@ -1580,6 +1599,37 @@ trait Carrier: Record + Sized {
     }
 }
 
+/// Solved value, then the construction that produces it in parentheses, or `n`.
+fn produced<V: Serialize, P: Serialize>(
+    key: &mut Key<'_>,
+    value: &V,
+    producer: Option<&P>,
+) -> Result<(), CodecError> {
+    key.value(value, &[])?;
+    match producer {
+        Some(construction) => {
+            key.tag(b'(');
+            key.value(construction, &["id"])?;
+            key.tag(b')');
+        }
+        None => key.tag(b'n'),
+    }
+    Ok(())
+}
+
+/// The owning carrier's id, or `n`, then this construction without its own id.
+fn owned<V: Serialize>(
+    key: &mut Key<'_>,
+    owner: Option<&str>,
+    value: &V,
+) -> Result<(), CodecError> {
+    match owner {
+        Some(owner) => key.string(owner),
+        None => key.tag(b'n'),
+    }
+    key.value(value, &["id"])
+}
+
 impl Carrier for Point {}
 impl Carrier for Pcurve {}
 impl Carrier for SubdSurface {}
@@ -1588,16 +1638,11 @@ impl Carrier for Edge {}
 
 impl Carrier for Surface {
     fn content(&self, side: &Side<'_>, key: &mut Key<'_>) -> Result<(), CodecError> {
-        key.value(&self.geometry.solved(), &[])?;
-        match side.surface_producers.get(self.id.as_str()) {
-            Some(construction) => {
-                key.tag(b'(');
-                key.value(*construction, &["id"])?;
-                key.tag(b')');
-            }
-            None => key.tag(b'n'),
-        }
-        Ok(())
+        produced(
+            key,
+            &self.geometry.solved(),
+            side.surface_producers.get(self.id.as_str()).copied(),
+        )
     }
 
     fn hidden(&self) -> Option<&str> {
@@ -1610,16 +1655,11 @@ impl Carrier for Surface {
 
 impl Carrier for Curve {
     fn content(&self, side: &Side<'_>, key: &mut Key<'_>) -> Result<(), CodecError> {
-        key.value(&(self.geometry.solved(), &self.parameter_range), &[])?;
-        match side.curve_producers.get(self.id.as_str()) {
-            Some(construction) => {
-                key.tag(b'(');
-                key.value(*construction, &["id"])?;
-                key.tag(b')');
-            }
-            None => key.tag(b'n'),
-        }
-        Ok(())
+        produced(
+            key,
+            &(self.geometry.solved(), &self.parameter_range),
+            side.curve_producers.get(self.id.as_str()).copied(),
+        )
     }
 
     fn hidden(&self) -> Option<&str> {
@@ -1632,11 +1672,11 @@ impl Carrier for Curve {
 
 impl Carrier for ProceduralSurface {
     fn content(&self, side: &Side<'_>, key: &mut Key<'_>) -> Result<(), CodecError> {
-        match side.surface_owners.get(self.id.as_str()) {
-            Some(owner) => key.string(owner),
-            None => key.tag(b'n'),
-        }
-        key.value(self, &["id"])
+        owned(
+            key,
+            side.surface_owners.get(self.id.as_str()).copied(),
+            self,
+        )
     }
 
     fn owner<'o>(&self, owners: &'o Owners) -> Option<&'o str> {
@@ -1646,11 +1686,7 @@ impl Carrier for ProceduralSurface {
 
 impl Carrier for ProceduralCurve {
     fn content(&self, side: &Side<'_>, key: &mut Key<'_>) -> Result<(), CodecError> {
-        match side.curve_owners.get(self.id.as_str()) {
-            Some(owner) => key.string(owner),
-            None => key.tag(b'n'),
-        }
-        key.value(self, &["id"])
+        owned(key, side.curve_owners.get(self.id.as_str()).copied(), self)
     }
 
     fn owner<'o>(&self, owners: &'o Owners) -> Option<&'o str> {
@@ -1884,7 +1920,7 @@ fn matches(topology: &Topology, base: &mut Resolved) -> Result<IdMap, CodecError
         }
     }
 
-    let records = record_count(topology);
+    let records = topology.entity_count();
     let mut map = IdMap::with_capacity_and_hasher(records, FastBuildHasher::default());
     let mut used = RecordIds::with_capacity_and_hasher(records, FastBuildHasher::default());
 
@@ -2326,14 +2362,9 @@ fn uniform_current_appearances<'a>(
             continue;
         };
         let state = state_by_payload[key];
-        uniform
-            .entry((state, kind))
-            .and_modify(|existing| {
-                if existing.is_some_and(|first| !same_appearance_value(first, appearance)) {
-                    *existing = None;
-                }
-            })
-            .or_insert(Some(appearance));
+        insert_agreeing(&mut uniform, (state, kind), appearance, |&first, &next| {
+            same_appearance_value(first, next)
+        });
     }
     uniform
 }

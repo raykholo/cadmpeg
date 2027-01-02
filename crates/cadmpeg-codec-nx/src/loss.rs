@@ -38,6 +38,7 @@ cadmpeg_ir::loss_codes! {
     PrimaryEdgeUnresolved => ("topology.primary-edge-unresolved", Warning, TopologyNotTransferred),
     PrimaryNodeUnresolved => ("topology.primary-node-unresolved", Warning, TopologyNotTransferred),
     PrimaryFamilyUnread => ("topology.primary-family-unread", Warning, TopologyNotTransferred),
+    PrimaryUserFieldsUnread => ("topology.primary-user-fields-unread", Warning, GeometryNotTransferred),
     FinPcurveIncidenceAssumed => ("topology.fin-pcurve-incidence-assumed", Warning, TopologyNotTransferred),
     FinPcurveRejected => ("topology.fin-pcurve-rejected", Warning, PcurveOmitted),
     EdgeIntervalReanchored => ("topology.edge-interval-reanchored", Warning, TopologyNotTransferred),
@@ -51,6 +52,8 @@ cadmpeg_ir::loss_codes! {
     /// A swept surface with a stated scale transferred as the sweep at unit
     /// parameter speed.
     CarrierSweptScaleAssumed => ("carrier.swept-scale-assumed", Warning, ObjectRecordsUntransferred),
+    CarrierSurfaceProfileUnresolved => ("carrier.surface-profile-unresolved", Warning, ObjectRecordsUntransferred),
+    CarrierReferenceNull => ("carrier.reference-null", Warning, ObjectRecordsUntransferred),
     CarrierSpunFrameAssumed => ("carrier.spun-frame-assumed", Warning, ObjectRecordsUntransferred),
     CarrierMeshReceiveAssumed => ("carrier.mesh-receive-assumed", Warning, ObjectRecordsUntransferred),
     CarrierPolylineParameterAssumed => ("carrier.polyline-parameter-assumed", Warning, ObjectRecordsUntransferred),
@@ -80,6 +83,7 @@ cadmpeg_ir::loss_codes! {
     DisplayColorUnresolved => ("attribute.display-color-unresolved", Warning, AttributesNotTransferred),
     AttributeListUnresolved => ("attribute.list-unresolved", Warning, AttributesNotTransferred),
     AttributeRecordUnresolved => ("attribute.record-unresolved", Warning, AttributesNotTransferred),
+    PartAttributesSchemaAssumed => ("attribute.part-schema-assumed", Warning, NoncanonicalSourceSyntax),
     FeatureSuppressionUnresolved => ("feature.suppression-unresolved", Warning, FeatureHistoryRetained),
     FeatureStateOmitted => ("feature.state-omitted", Warning, FeatureHistoryRetained),
     ConfigurationStateUnresolved => ("configuration.state-unresolved", Warning, FeatureHistoryRetained),
@@ -91,11 +95,13 @@ cadmpeg_ir::loss_codes! {
     FeatureConstructionIncomplete => ("feature.construction-incomplete", Warning, FeatureHistoryRetained),
     CombineToolDispositionUnresolved => ("feature.combine-tool-disposition-unresolved", Warning, FeatureHistoryRetained),
     SketchNativeSemantics => ("sketch.native-semantics", Warning, FeatureHistoryRetained),
+    SketchConstraintsUnread => ("sketch.constraints-unread", Warning, FeatureHistoryRetained),
     OffsetStoreControlUntyped => ("container.offset-store-control-untyped", Warning, RecordNotTyped),
     ContainerStreamOpaque => ("container.stream-opaque", Info, RecordNotTyped),
     ContainerNoncanonical => ("container.noncanonical", Warning, NoncanonicalSourceSyntax),
     NonParasolidStreamOmitted => ("stream.non-parasolid-omitted", Info, PassthroughRecordOmitted),
     AssemblyComponentsExternal => ("assembly.components-external", Blocking, AssemblyComponentsExternal),
+    AssemblyExternalComponentsNotOpened => ("assembly.external-components-not-opened", Warning, AssemblyComponentsExternal),
     AssemblyOccurrencesUnresolved => ("assembly.occurrences-unresolved", Blocking, AssemblyPlacementsNotTransferred),
     AssemblyPlacementFrameUnresolved => ("assembly.placement-frame-unresolved", Blocking, AssemblyPlacementsNotTransferred),
     AssemblyPlacementUnitFromExpressions => ("assembly.placement-unit-from-expressions", Warning, DecodeDiagnostic),
@@ -108,6 +114,8 @@ cadmpeg_ir::loss_codes! {
     CarrierMeshNotTransferred => ("carrier.mesh-not-transferred", Warning, ObjectRecordsUntransferred),
     CarrierPolylineNotTransferred => ("carrier.polyline-not-transferred", Warning, ObjectRecordsUntransferred),
     GeometryNotTransferred => ("geometry.not-transferred", Blocking, GeometryNotTransferred),
+    GeometryCarrierNotTransferred => ("geometry.carrier-not-transferred", Warning, GeometryNotTransferred),
+    PartBodyless => ("part.bodyless", Info, DecodeDiagnostic),
     TopologyLoopRingUnresolved => ("topology.loop-ring-unresolved", Warning, TopologyNotTransferred),
     TopologyFinLinkUnpairedAssumed => ("topology.fin-link-unpaired-assumed", Warning, TopologyGaugeSubstituted),
     TopologyFaceLoopUnresolved => ("topology.face-loop-unresolved", Warning, TopologyNotTransferred),
@@ -124,6 +132,8 @@ cadmpeg_ir::loss_codes! {
     TopologyWireNotTransferred => ("topology.wire-not-transferred", Warning, TopologyNotTransferred),
     TopologyCoedgeCurveUnresolved => ("topology.coedge-curve-unresolved", Warning, TopologyNotTransferred),
     GeometryPcurveNotTransferred => ("geometry.pcurve-not-transferred", Warning, PcurveOmitted),
+    SurfaceTorusSheetUnresolved => ("surface.torus-sheet-unresolved", Warning, GeometryNotTransferred),
+    SurfaceTorusSheetAssumed => ("surface.torus-sheet-assumed", Warning, DecodeDiagnostic),
     SourceScanBounded => ("source.scan-bounded", Warning, ObjectRecordsUntransferred),
     ObjectRecordIdentityBounded => ("native.record-identity-bounded", Warning, MetadataNotTransferred),
     DisplayJtArithmeticLaneBounded => ("container.display-jt-arithmetic-lane-bounded", Warning, ObjectRecordsUntransferred),
@@ -137,6 +147,18 @@ cadmpeg_ir::loss_codes! {
     BodyResolutionUnread => ("body.resolution-unread", Warning, DecodeDiagnostic),
     FeatureRecognitionToleranceFloor => ("feature.recognition-tolerance-floor", Warning, DecodeDiagnostic),
     NameMergedFromGroups => ("history.name-merged-from-groups", Warning, FeatureHistoryRetained),
+    /// A view record of a `model` section does not read, or the view belongs to
+    /// a drawing sheet.
+    ViewNotTransferred => ("view.not-transferred", Warning, ObjectRecordsUntransferred),
+    /// The camera of a section view transferred without its cutting plane.
+    ViewSectionNotTransferred => ("view.section-not-transferred", Warning, ObjectRecordsUntransferred),
+    /// A view has a parallel camera, because the field that states a perspective
+    /// projection is not known.
+    ViewProjectionAssumed => ("view.projection-assumed", Warning, DecodeDiagnostic),
+    /// A view of subtype 7 has no cutting plane, because the field that states
+    /// one is not known.
+    ViewSectionAbsentAssumed => ("view.section-absent-assumed", Warning, DecodeDiagnostic),
+    ViewLengthUnitAssumed => ("view.length-unit-assumed", Warning, DecodeDiagnostic),
     StoredStateUnread => ("history.stored-state-unread", Warning, FeatureHistoryRetained),
     }
 }
@@ -205,6 +227,7 @@ pub(crate) fn xt_loss(fact: &cadmpeg_parasolid::xt::issue::XtLoss) -> LossNote {
         }
         XtLoss::PrimaryNodeUnresolved { .. } => NxLossCode::PrimaryNodeUnresolved,
         XtLoss::PrimaryFamilyUnread { .. } => NxLossCode::PrimaryFamilyUnread,
+        XtLoss::PrimaryUserFieldsUnread { .. } => NxLossCode::PrimaryUserFieldsUnread,
         XtLoss::IntersectionRecordUnresolved { .. } => NxLossCode::IntersectionRecordUnresolved,
         XtLoss::IntersectionIdentityDuplicated { .. } => NxLossCode::IntersectionIdentityDuplicated,
         XtLoss::BodyResolutionInvalid { .. } => NxLossCode::BodyResolutionInvalid,
@@ -215,6 +238,10 @@ pub(crate) fn xt_loss(fact: &cadmpeg_parasolid::xt::issue::XtLoss) -> LossNote {
         XtLoss::SchemaFieldListsAssumed { .. } => NxLossCode::KernelSchemaFieldsAssumed,
         XtLoss::CarrierBlendSubtypeAssumed { .. } => NxLossCode::CarrierBlendSubtypeAssumed,
         XtLoss::CarrierSweptScaleAssumed { .. } => NxLossCode::CarrierSweptScaleAssumed,
+        XtLoss::CarrierSurfaceProfileUnresolved { .. } => {
+            NxLossCode::CarrierSurfaceProfileUnresolved
+        }
+        XtLoss::CarrierReferenceNull { .. } => NxLossCode::CarrierReferenceNull,
         XtLoss::CarrierSpunFrameAssumed { .. } => NxLossCode::CarrierSpunFrameAssumed,
         XtLoss::CarrierMeshReceiveAssumed { .. } => NxLossCode::CarrierMeshReceiveAssumed,
         XtLoss::CarrierMeshNotTransferred { .. } => NxLossCode::CarrierMeshNotTransferred,
@@ -269,10 +296,12 @@ pub(crate) fn attribute_fact_losses(
     let mut values = 0_usize;
     let mut lists = 0_usize;
     let mut records = 0_usize;
+    let mut alphas = 0_usize;
     for (_, fact) in facts {
         match fact {
             AttributeUnresolved::ValueUnresolved { .. } => values += 1,
             AttributeUnresolved::ListUnresolved { .. } => lists += 1,
+            AttributeUnresolved::ColourAlphaRefused { .. } => alphas += 1,
             AttributeUnresolved::DefinitionRefused { .. }
             | AttributeUnresolved::InstanceRefused { .. }
             | AttributeUnresolved::ClassUnresolved { .. }
@@ -289,6 +318,11 @@ pub(crate) fn attribute_fact_losses(
     if lists > 0 {
         losses.push(NxLossCode::AttributeListUnresolved.note(format!(
             "{lists} Parasolid topology attribute list(s) reach a type-81 record that did not decode or a type-81 record without a resolved type-80 definition; their attributes were not transferred."
+        )));
+    }
+    if alphas > 0 {
+        losses.push(NxLossCode::AttributeValueUnresolved.note(format!(
+            "{alphas} Parasolid system colour record(s) state an alpha outside 0 to 1; the colour is kept opaque."
         )));
     }
     if records > 0 {
@@ -321,6 +355,7 @@ mod tests {
                 "topology.primary-edge-unresolved",
                 "topology.primary-node-unresolved",
                 "topology.primary-family-unread",
+                "topology.primary-user-fields-unread",
                 "topology.fin-pcurve-incidence-assumed",
                 "topology.fin-pcurve-rejected",
                 "topology.edge-interval-reanchored",
@@ -332,6 +367,8 @@ mod tests {
                 "carrier.blend-section-order-assumed",
                 "carrier.linear-pcurve-extension-assumed",
                 "carrier.swept-scale-assumed",
+                "carrier.surface-profile-unresolved",
+                "carrier.reference-null",
                 "carrier.spun-frame-assumed",
                 "carrier.mesh-receive-assumed",
                 "carrier.polyline-parameter-assumed",
@@ -358,6 +395,7 @@ mod tests {
                 "attribute.display-color-unresolved",
                 "attribute.list-unresolved",
                 "attribute.record-unresolved",
+                "attribute.part-schema-assumed",
                 "feature.suppression-unresolved",
                 "feature.state-omitted",
                 "configuration.state-unresolved",
@@ -369,11 +407,13 @@ mod tests {
                 "feature.construction-incomplete",
                 "feature.combine-tool-disposition-unresolved",
                 "sketch.native-semantics",
+                "sketch.constraints-unread",
                 "container.offset-store-control-untyped",
                 "container.stream-opaque",
                 "container.noncanonical",
                 "stream.non-parasolid-omitted",
                 "assembly.components-external",
+                "assembly.external-components-not-opened",
                 "assembly.occurrences-unresolved",
                 "assembly.placement-frame-unresolved",
                 "assembly.placement-unit-from-expressions",
@@ -386,6 +426,8 @@ mod tests {
                 "carrier.mesh-not-transferred",
                 "carrier.polyline-not-transferred",
                 "geometry.not-transferred",
+                "geometry.carrier-not-transferred",
+                "part.bodyless",
                 "topology.loop-ring-unresolved",
                 "topology.fin-link-unpaired-assumed",
                 "topology.face-loop-unresolved",
@@ -401,6 +443,8 @@ mod tests {
                 "topology.wire-not-transferred",
                 "topology.coedge-curve-unresolved",
                 "geometry.pcurve-not-transferred",
+                "surface.torus-sheet-unresolved",
+                "surface.torus-sheet-assumed",
                 "source.scan-bounded",
                 "native.record-identity-bounded",
                 "container.display-jt-arithmetic-lane-bounded",
@@ -412,6 +456,11 @@ mod tests {
                 "body.resolution-unread",
                 "feature.recognition-tolerance-floor",
                 "history.name-merged-from-groups",
+                "view.not-transferred",
+                "view.section-not-transferred",
+                "view.projection-assumed",
+                "view.section-absent-assumed",
+                "view.length-unit-assumed",
                 "history.stored-state-unread",
             ]
         );
@@ -446,6 +495,13 @@ mod tests {
                     count: 2,
                 },
                 NxLossCode::PrimaryFamilyUnread,
+            ),
+            (
+                XtLoss::PrimaryUserFieldsUnread {
+                    stream: 1,
+                    words: 2,
+                },
+                NxLossCode::PrimaryUserFieldsUnread,
             ),
             (
                 XtLoss::FinPcurveIncidenceAssumed {

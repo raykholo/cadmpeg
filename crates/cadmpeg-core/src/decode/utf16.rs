@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! UTF-16LE text decoding.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use crate::CodecError;
 
@@ -38,10 +39,62 @@ pub fn utf16le_lossy(bytes: &[u8]) -> String {
     lossy(utf16le_units(bytes))
 }
 
+/// The UTF-16LE text of `bytes`, and whether decoding replaced an odd trailing
+/// byte or an unpaired surrogate with U+FFFD.
+#[must_use]
+pub fn utf16le_checked(bytes: &[u8]) -> (String, bool) {
+    match utf16le(bytes) {
+        Some(text) => (text, false),
+        None => (utf16le_lossy(bytes), true),
+    }
+}
+
+impl super::DecodeContext<'_> {
+    /// Whether a text that [`Self::utf16le_kept`] or
+    /// [`Self::utf16le_kept_text`] returned holds a replacement.
+    #[must_use]
+    pub fn replaced_text(&self) -> bool {
+        self.replaced_text.get()
+    }
+
+    /// [`utf16le_checked`], with a replacement recorded in the session.
+    pub fn utf16le_kept(&self, bytes: &[u8]) -> String {
+        let (text, replaced) = utf16le_checked(bytes);
+        self.replaced_text.set(self.replaced_text.get() || replaced);
+        text
+    }
+
+    /// [`utf16le_lossy_text`], with a replacement recorded in the session.
+    pub fn utf16le_kept_text(
+        &self,
+        bytes: &[u8],
+        units: usize,
+        trim_nul: bool,
+    ) -> Result<String, CodecError> {
+        let units: Vec<u16> = counted_units(bytes, units, trim_nul)?.collect();
+        Ok(strict(units.iter().copied()).unwrap_or_else(|| {
+            self.replaced_text.set(true);
+            lossy(units.into_iter())
+        }))
+    }
+}
+
 /// Decodes `units` UTF-16LE code units, rejecting unpaired surrogates.
 pub fn utf16le_text(bytes: &[u8], units: usize, trim_nul: bool) -> Result<String, CodecError> {
     strict(counted_units(bytes, units, trim_nul)?)
         .ok_or_else(|| CodecError::malformed("invalid UTF-16LE surrogate sequence"))
+}
+
+/// Reads a `u32` code-unit count followed by that many UTF-16LE code units,
+/// rejecting unpaired surrogates and keeping any trailing NUL unit.
+pub fn utf16le_counted(view: &mut View<'_>) -> Result<String, CodecError> {
+    let count = view
+        .u32_le()
+        .ok_or_else(|| CodecError::malformed("truncated UTF-16LE unit count"))?;
+    let (units, bytes) = view
+        .take_counted(u64::from(count), 2)
+        .ok_or_else(|| CodecError::malformed("UTF-16LE unit count exceeds its payload"))?;
+    utf16le_text(bytes, units, false)
 }
 
 /// Decodes `units` UTF-16LE code units, replacing unpaired surrogates with
@@ -70,6 +123,27 @@ fn counted_units(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_unpaired_surrogate_is_kept_and_recorded() {
+        let arena = crate::decode::DecodeArena::new();
+        let ctx = crate::decode::DecodeContext::from_root_bytes(
+            &[],
+            &arena,
+            &crate::decode::DecodePolicy::default(),
+        )
+        .expect("empty input")
+        .0;
+
+        assert_eq!(ctx.utf16le_kept(&[b'a', 0]), "a");
+        assert!(!ctx.replaced_text());
+        assert_eq!(
+            ctx.utf16le_kept_text(&[0x00, 0xd8], 1, false)
+                .expect("counted units"),
+            "\u{fffd}"
+        );
+        assert!(ctx.replaced_text());
+    }
+
     use super::{utf16le_lossy_text, utf16le_text};
     use crate::CodecError;
 
@@ -81,6 +155,18 @@ mod tests {
         assert_eq!(super::utf16le(&text[..5]), None);
         assert_eq!(super::utf16le(&text[..4]), None);
         assert_eq!(super::utf16le_lossy(&text[..5]), "A\u{fffd}");
+        assert_eq!(
+            super::utf16le_checked(&text),
+            ("A\u{1f600}".to_owned(), false)
+        );
+        assert_eq!(
+            super::utf16le_checked(&text[..5]),
+            ("A\u{fffd}".to_owned(), true)
+        );
+        assert_eq!(
+            super::utf16le_checked(&text[..4]),
+            ("A\u{fffd}".to_owned(), true)
+        );
     }
 
     #[test]

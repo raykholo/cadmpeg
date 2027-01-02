@@ -8,15 +8,19 @@ use cadmpeg_ir::codec::DecodeResult;
 use cadmpeg_ir::eval::admission::EvaluationAdmission;
 use cadmpeg_ir::eval::decode::curve_point;
 use cadmpeg_ir::examples::unit_cube;
-use cadmpeg_ir::geometry::analytic::ConeSurface;
+use cadmpeg_ir::geometry::analytic::{ConeSurface, DegenerateCurve};
 use cadmpeg_ir::geometry::{
-    CompositeCurveSegments, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry,
+    CompositeCurveSegments, Curve, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry,
     SurfaceGeometry,
 };
+use cadmpeg_ir::ids::{CoedgeId, CurveId, EdgeId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FinitePoint3;
-use cadmpeg_ir::topology::{BodyKind, FaceBoundary, FaceLoops, LoopBoundary, Point};
+use cadmpeg_ir::topology::{
+    BodyKind, Coedge, Edge, EdgeCarrier, EdgeEnds, FaceBoundary, FaceLoops, LoopBoundary, LoopRing,
+    Point, Sense,
+};
 use cadmpeg_ir::CadIr;
 use cadmpeg_measure::test_support::round_trip::measures_agree;
 use cadmpeg_test_support::golden::Harness;
@@ -30,7 +34,7 @@ use crate::test_support::test_solids_and_structure::{
 };
 use crate::test_support::test_surface_fixtures::{bounded_plane_file, trimmed_plane_file};
 use crate::test_support::{
-    assert_valid_model, beside, decode, first_nurbs_surface, nurbs_surface_at, plan_at,
+    assert_valid_model, beside, decode, first_nurbs_surface, nurbs_surface_at, write_at,
 };
 use crate::IgesVersion;
 
@@ -43,11 +47,7 @@ const LEGACY: [IgesVersion; 2] = [IgesVersion::V4_0, IgesVersion::V5_0];
 /// The file written from `ir` at `version`, read back, and the write losses.
 #[track_caller]
 fn written_and_read(ir: &CadIr, version: IgesVersion) -> (Vec<LossNote>, DecodeResult) {
-    let plan = plan_at(version, ir, None).unwrap_or_else(|error| panic!("{version:?}: {error}"));
-    let mut bytes = Vec::new();
-    let report = plan
-        .write_to(&mut bytes)
-        .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+    let (report, bytes) = write_at(ir, version);
     (report.losses, decode(bytes))
 }
 
@@ -371,6 +371,69 @@ fn every_target_reads_a_sphere_with_a_vertex_loop_back() {
         } else {
             assert_eq!(omitted.len(), 1, "{version:?}: {losses:#?}");
             assert!(omitted[0].contains(&face), "{version:?}: {omitted:?}");
+        }
+    }
+}
+
+/// `ir` with its vertex loop as a ring over one edge on a point curve.
+fn with_a_point_edge(ir: &CadIr) -> CadIr {
+    let mut ir = ir.clone();
+    let geometry = &mut ir.geometry;
+    let LoopBoundary::Vertex { vertex, pcurves } = geometry.loops[0].boundary.clone() else {
+        panic!("the loop is one vertex");
+    };
+    let point = (geometry.vertices.iter())
+        .find(|stated| stated.id == vertex)
+        .and_then(|stated| (geometry.points.iter()).find(|point| point.id == stated.point))
+        .expect("the vertex has a point")
+        .position();
+    let curve = CurveId::mint("test:pole:curve#0").expect("identity");
+    let edge = EdgeId::mint("test:pole:edge#0").expect("identity");
+    let coedge = CoedgeId::mint("test:pole:coedge#0").expect("identity");
+    geometry.curves.push(Curve::new(
+        curve.clone(),
+        CurveGeometry::Solved(SolvedCurveGeometry::Degenerate(DegenerateCurve::new(point))),
+    ));
+    geometry.edges.push(Edge {
+        ends: Some(EdgeEnds::new(vertex.clone(), vertex)),
+        ..Edge::new(edge.clone(), EdgeCarrier::unbounded(Some(curve)))
+    });
+    geometry.coedges.push(Coedge {
+        pcurves,
+        ..Coedge::new(
+            coedge.clone(),
+            geometry.loops[0].id.clone(),
+            edge,
+            coedge.clone(),
+            Sense::Forward,
+        )
+    });
+    geometry.loops[0].boundary = LoopBoundary::Ring(LoopRing::single(coedge));
+    ir
+}
+
+/// An edge on a point curve at the pole of a sphere states what the vertex
+/// loop there states, so both give the same faces, loops and body kinds.
+#[test]
+fn every_target_writes_a_point_edge_as_the_vertex_loop_it_states() {
+    for kind in [BodyKind::Sheet, BodyKind::Solid] {
+        let mut stated = decode(explicit_vertex_loop_file()).ir().clone();
+        for body in &mut stated.geometry.bodies {
+            body.kind = kind;
+        }
+        let ring = with_a_point_edge(&stated);
+        for version in IgesVersion::ALL {
+            let (_, expected) = written_and_read(&stated, version);
+            let (losses, read) = written_and_read(&ring, version);
+            for code in ["solid-open", "face-omitted", "body-omitted"] {
+                let charges = charged(&losses, &format!("iges/writer.{code}"));
+                assert!(charges.is_empty(), "{version:?}: {charges:?}");
+            }
+            let (read, expected) = (&read.ir().geometry, &expected.ir().geometry);
+            assert_eq!(read.faces, expected.faces, "{version:?}");
+            assert_eq!(read.loops, expected.loops, "{version:?}");
+            assert_eq!(read.bodies, expected.bodies, "{version:?}");
+            assert_eq!(read.curves, expected.curves, "{version:?}");
         }
     }
 }

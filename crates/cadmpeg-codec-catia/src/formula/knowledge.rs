@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Parameter sets and the relations other than formulas (`catia.md` §7.3.5).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::expr::{Expression, ExpressionDialect, ExpressionToken, Neutral, Node};
+use cadmpeg_ir::design::expr_eval::Value;
 use cadmpeg_ir::design::ids::{ParameterId, ParameterProgramId};
 use cadmpeg_ir::design::parameter::ParameterDefinition;
 use cadmpeg_ir::design::program::ProgramBody;
@@ -16,8 +19,8 @@ use super::expression::Operand;
 use super::program::Program as Statements;
 use super::record::Program;
 use super::{
-    charge_text, is_false, native_text, parameter_target, placed_references, read_text, Candidates,
-    Definition, FormulaTransfer,
+    add_count, charge_text, is_false, native_text, parameter_target, placed_references, read_text,
+    Candidates, Definition, FormulaTransfer,
 };
 use crate::native::entity_record::CatiaEntityRecord;
 use crate::native::named_records::{NamedRecord, NamedRecords};
@@ -40,7 +43,8 @@ const PROGRAM_TEXT_OPERATION: &str = "retain CATIA rule text";
 pub(super) const OPTION_TEXT_OPERATION: &str = "retain CATIA parameter option text";
 
 pub(super) struct Drivers<'a> {
-    pub(super) definitions: BTreeMap<ParameterId, Definition<'a>>,
+    /// Each definition with whether its computed value was compared with the stored value.
+    pub(super) definitions: BTreeMap<ParameterId, (Definition<'a>, bool)>,
     pub(super) outputs: HashMap<&'a str, Option<()>>,
     pub(super) relations: HashSet<&'a str>,
 }
@@ -48,6 +52,23 @@ pub(super) struct Drivers<'a> {
 impl<'a> Drivers<'a> {
     pub(super) fn drive(&mut self, output: &'a CatiaEntityRecord) {
         cadmpeg_core::decode::insert_unique(&mut self.outputs, output.id.as_str(), ());
+    }
+
+    /// Stores `definition` for `output` unless `result` disagrees with the stored value.
+    pub(super) fn bind(
+        &mut self,
+        candidates: &Candidates,
+        output: &ParameterId,
+        result: Option<&Value>,
+        definition: Definition<'a>,
+    ) -> bool {
+        let Some(checked) = candidates.confirmed(output, result) else {
+            return false;
+        };
+        self.relations.insert(definition.relation.id.as_str());
+        self.definitions
+            .insert(output.clone(), (definition, checked));
+        true
     }
 }
 
@@ -83,15 +104,12 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
         record: &NamedRecord<'_>,
         field: &str,
     ) -> Result<Vec<Option<&'n NamedRecord<'a>>>, CodecError> {
-        let members = record.fields().members(field);
-        self.ctx.charge_entities(
-            u64_from_index(members.len()),
+        self.named.resolve_member_ids(
+            self.ctx,
+            &record.entity.object_graph,
+            record.fields().members(field).into_iter(),
             "resolve CATIA relation member list",
-        )?;
-        Ok(members
-            .into_iter()
-            .map(|id| self.named.record(&record.entity.object_graph, id?))
-            .collect())
+        )
     }
 
     pub(super) fn expressions(&self) -> HashSet<String> {
@@ -111,7 +129,7 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
     }
 
     pub(super) fn admit_sets(&self, candidates: &mut Candidates) -> Result<usize, CodecError> {
-        let mut unread = 0;
+        let mut unread = 0_usize;
         let of_part = |set: &NamedRecord<'_>| self.scope.contains(&set.entity.object_graph);
         for set in self
             .records()
@@ -125,7 +143,7 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
                 }
                 let Some(candidate) = candidates.user(self.ctx, member.entity, member.catalog)?
                 else {
-                    unread += 1;
+                    add_count(&mut unread, 1, "CATIA unread set member count overflow")?;
                     continue;
                 };
                 candidate.parameter.user = true;
@@ -155,17 +173,39 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
             match class {
                 EQUIVALENCE => self.equivalence(record, candidates, drivers, transfer)?,
                 CHECK => self.check(record, candidates, drivers, transfer)?,
-                RULE | LAW if !self.is_active(record) => transfer.inactive_rule_count += 1,
+                RULE | LAW if !self.is_active(record) => {
+                    add_count(
+                        &mut transfer.inactive_rule_count,
+                        1,
+                        "CATIA inactive rule count overflow",
+                    )?;
+                }
                 RULE | LAW => {
-                    count_external(record, transfer);
+                    count_external(record, transfer)?;
                     match self.rule(record, class == LAW, candidates, drivers)? {
                         Some(rule) => rules.push(rule),
-                        None => transfer.untransferred_rule_count += 1,
+                        None => add_count(
+                            &mut transfer.untransferred_rule_count,
+                            1,
+                            "CATIA untransferred rule count overflow",
+                        )?,
                     }
                 }
-                REACTION => transfer.reaction_count += 1,
-                OPTIMIZATION => transfer.optimization_count += 1,
-                class if RULE_BASES.contains(&class) => transfer.rule_base_count += 1,
+                REACTION => add_count(
+                    &mut transfer.reaction_count,
+                    1,
+                    "CATIA reaction count overflow",
+                )?,
+                OPTIMIZATION => add_count(
+                    &mut transfer.optimization_count,
+                    1,
+                    "CATIA optimization count overflow",
+                )?,
+                class if RULE_BASES.contains(&class) => add_count(
+                    &mut transfer.rule_base_count,
+                    1,
+                    "CATIA rule base count overflow",
+                )?,
                 _ => {}
             }
         }
@@ -185,16 +225,38 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
         };
         let outputs = self.members(record, "paramout")?;
         if !self.is_active(record) {
-            transfer.inactive_formula_count += outputs.len();
+            add_count(
+                &mut transfer.inactive_formula_count,
+                outputs.len(),
+                "CATIA inactive formula count overflow",
+            )?;
             return Ok(());
         }
-        let external = if record.fields().links("value") == 0 {
-            record.fields().links("paramout")
+        let value_links = record
+            .fields()
+            .links("value")
+            .ok_or_else(|| CodecError::malformed("CATIA value link count overflow"))?;
+        let external = if value_links == 0 {
+            record
+                .fields()
+                .links("paramout")
+                .ok_or_else(|| CodecError::malformed("CATIA paramout link count overflow"))?
         } else {
             outputs.len()
         };
-        transfer.external_formula_count += external;
-        transfer.untransferred_formula_count += outputs.len() - external;
+        add_count(
+            &mut transfer.external_formula_count,
+            external,
+            "CATIA external formula count overflow",
+        )?;
+        let untransferred = outputs.len().checked_sub(external).ok_or_else(|| {
+            CodecError::malformed("CATIA equivalence external count exceeds outputs")
+        })?;
+        add_count(
+            &mut transfer.untransferred_formula_count,
+            untransferred,
+            "CATIA untransferred formula count overflow",
+        )?;
         for output in outputs.into_iter().flatten() {
             drivers.drive(output.entity);
             let operand = candidates.operand(self.ctx, output.entity, output.catalog, None)?;
@@ -213,18 +275,16 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
                 continue;
             }
             let result = candidates.stored(input);
-            let Some(checked) = candidates.confirmed(output, result.as_ref()) else {
-                continue;
-            };
-            drivers.relations.insert(record.entity.id.as_str());
-            drivers.definitions.insert(
-                output.clone(),
+            drivers.bind(
+                candidates,
+                output,
+                result.as_ref(),
                 Definition {
                     expression: Expression::Neutral(Neutral(Node::Reference(value.clone()))),
                     inputs: vec![input.clone()],
-                    checked,
                     is_check: false,
-                    records: [Some(record.entity), None, None],
+                    relation: record.entity,
+                    companions: [None, None],
                 },
             );
         }
@@ -239,11 +299,19 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
         transfer: &mut FormulaTransfer,
     ) -> Result<(), CodecError> {
         if !self.is_active(record) {
-            transfer.inactive_formula_count += 1;
+            add_count(
+                &mut transfer.inactive_formula_count,
+                1,
+                "CATIA inactive formula count overflow",
+            )?;
             return Ok(());
         }
-        transfer.untransferred_formula_count += 1;
-        count_external(record, transfer);
+        add_count(
+            &mut transfer.untransferred_formula_count,
+            1,
+            "CATIA untransferred formula count overflow",
+        )?;
+        count_external(record, transfer)?;
         let result = self.named.target(record, "result");
         if let Some(result) = result {
             drivers.drive(result.entity);
@@ -273,9 +341,20 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
         let Some(reading) = read_text(source, &occurrences, &symbols, &kind, candidates) else {
             return Ok(());
         };
-        let Some(checked) = candidates.confirmed(output, reading.result.as_ref()) else {
+        if !drivers.bind(
+            candidates,
+            output,
+            reading.result.as_ref(),
+            Definition {
+                expression: reading.expression,
+                inputs: reading.inputs,
+                is_check: true,
+                relation: record.entity,
+                companions: [Some(expression), None],
+            },
+        ) {
             return Ok(());
-        };
+        }
         if let Some(candidate) = candidates.0.get_mut(output) {
             let options = &mut candidate.parameter.options;
             if let Some(name) = record.relation_alias() {
@@ -297,17 +376,6 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
                 options.extend(native_text("check_message", message));
             }
         }
-        drivers.relations.insert(record.entity.id.as_str());
-        drivers.definitions.insert(
-            output.clone(),
-            Definition {
-                expression: reading.expression,
-                inputs: reading.inputs,
-                checked,
-                is_check: true,
-                records: [Some(record.entity), Some(expression), None],
-            },
-        );
         Ok(())
     }
 
@@ -326,7 +394,10 @@ impl<'n, 'a> Knowledge<'_, '_, 'n, 'a> {
             return Ok(None);
         };
         charge_text(self.ctx, text, PROGRAM_TEXT_OPERATION)?;
-        let Some(signature) = text.signature() else {
+        let Some(signature) = text
+            .signature()
+            .filter(|signature| signature.result_type == "VoidType")
+        else {
             return Ok(None);
         };
         let inputs = self.operands(record, "paramin", &signature.inputs, candidates)?;
@@ -442,7 +513,7 @@ impl Rule<'_> {
         driven: &HashMap<&str, Option<()>>,
         candidates: &mut Candidates,
         transfer: &mut FormulaTransfer,
-    ) {
+    ) -> Result<(), CodecError> {
         let Self {
             mut program,
             source,
@@ -465,18 +536,38 @@ impl Rule<'_> {
                 candidate.parameter.definition = ParameterDefinition::Assigned(program.id.clone());
             }
         }
-        transfer.unchecked_rule_count += usize::from(!checked);
-        transfer.law_count += usize::from(law);
+        add_count(
+            &mut transfer.unchecked_rule_count,
+            usize::from(!checked),
+            "CATIA unchecked rule count overflow",
+        )?;
+        add_count(
+            &mut transfer.law_count,
+            usize::from(law),
+            "CATIA law count overflow",
+        )?;
         transfer.programs.push(program);
+        Ok(())
     }
 }
 
-pub(super) fn count_external(record: &NamedRecord<'_>, transfer: &mut FormulaTransfer) {
+pub(super) fn count_external(
+    record: &NamedRecord<'_>,
+    transfer: &mut FormulaTransfer,
+) -> Result<(), CodecError> {
     let fields = record.fields();
-    let external = ["paramin", "paramout", "result"]
-        .into_iter()
-        .any(|field| fields.links(field) != 0);
-    transfer.external_relation_count += usize::from(external);
+    let mut external = false;
+    for field in ["paramin", "paramout", "result"] {
+        let count = fields
+            .links(field)
+            .ok_or_else(|| CodecError::malformed("CATIA relation link count overflow"))?;
+        external |= count != 0;
+    }
+    add_count(
+        &mut transfer.external_relation_count,
+        usize::from(external),
+        "CATIA external relation count overflow",
+    )
 }
 
 fn symbols<'c>(

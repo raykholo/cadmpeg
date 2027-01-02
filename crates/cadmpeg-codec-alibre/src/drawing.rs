@@ -10,6 +10,7 @@
 //! identity metadata, sheet/template structure, and external 3D model
 //! references, and reports explicit typed losses for unmodeled 2D drawing
 //! sheets, views, dimensions, and annotations.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +38,7 @@ use crate::container::{
 use crate::dialect::classify_drawing;
 use crate::loss::AlibreLossCode;
 use crate::part21::{Instance, Part21, Value};
-use crate::properties::{self, unique_profile_pair};
+use crate::properties::{self, first_profile_text, unique_profile_pair};
 use crate::references::{self, Record as ReferenceRecord, Reference};
 use crate::units::{display_units, DisplayUnits, CM_TO_MM};
 
@@ -123,6 +124,7 @@ struct StepDrawingMeta {
     description: Option<String>,
     part_number: Option<String>,
     revision: Option<String>,
+    disagreeing: BTreeSet<&'static str>,
     display_units: DisplayUnits,
     templates: Vec<TemplateMeta>,
     sheets: Vec<SheetMeta>,
@@ -160,7 +162,7 @@ fn positive_sheet_size((width_mm, height_mm): (f64, f64)) -> Option<SheetSize> {
     Some(SheetSize { width, height })
 }
 
-fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
+fn extract_step_meta(part: &Part21) -> Result<StepDrawingMeta, CodecError> {
     let product_version = part
         .instances
         .values()
@@ -194,32 +196,29 @@ fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
         })
         .map(str::to_owned);
 
+    let mut disagreeing = BTreeSet::new();
     let source_name = product_name.or_else(|| {
-        unique_profile_pair(part, "STRINGVALUEPAIR", "name")
-            .or_else(|| unique_profile_pair(part, "STRINGVALUEPAIR", "title"))
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
+        first_profile_text(part, "name", "source_name", &mut disagreeing)
+            .or_else(|| first_profile_text(part, "title", "source_name", &mut disagreeing))
     });
-    let description = unique_profile_pair(part, "STRINGVALUEPAIR", "description")
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned);
-    let part_number = unique_profile_pair(part, "STRINGVALUEPAIR", "number")
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned);
-    let revision = unique_profile_pair(part, "STRINGVALUEPAIR", "revision")
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned);
+    let description = first_profile_text(part, "description", "description", &mut disagreeing);
+    let part_number = first_profile_text(part, "number", "part_number", &mut disagreeing);
+    let revision = first_profile_text(part, "revision", "revision", &mut disagreeing);
 
     let mut templates = Vec::new();
     let mut template_step_ids = BTreeSet::new();
     for instance in part.instances.values() {
         if TEMPLATE_ENTITIES.contains(&instance.name.as_str()) {
-            let name = first_non_empty_string(instance)
-                .map_or_else(|| format!("Template{}", templates.len() + 1), str::to_owned);
+            let name = match first_non_empty_string(instance) {
+                Some(name) => name.to_owned(),
+                None => format!(
+                    "Template{}",
+                    templates
+                        .len()
+                        .checked_add(1)
+                        .ok_or_else(|| CodecError::malformed("drawing template count overflows"))?
+                ),
+            };
             let size_mm = first_two_positive_cm_as_mm(instance);
             template_step_ids.insert(instance.id);
             templates.push(TemplateMeta {
@@ -240,8 +239,16 @@ fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
     for instance in part.instances.values() {
         let name = instance.name.as_str();
         if SHEET_ENTITIES.contains(&name) {
-            let sheet_name = first_non_empty_string(instance)
-                .map_or_else(|| format!("Sheet{}", sheets.len() + 1), str::to_owned);
+            let sheet_name = match first_non_empty_string(instance) {
+                Some(name) => name.to_owned(),
+                None => format!(
+                    "Sheet{}",
+                    sheets
+                        .len()
+                        .checked_add(1)
+                        .ok_or_else(|| CodecError::malformed("drawing sheet count overflows"))?
+                ),
+            };
             let size_mm = first_two_positive_cm_as_mm(instance);
             let template_step_id = instance.args.iter().find_map(|arg| {
                 let id = arg.as_ref()?;
@@ -253,14 +260,20 @@ fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
                 template_step_id,
             });
         } else if VIEW_ENTITIES.contains(&name) {
-            view_count += 1;
+            view_count = view_count
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("drawing view count overflows"))?;
             if let Some(label) = first_non_empty_string(instance) {
                 view_names.push(label.to_owned());
             }
         } else if DIMENSION_ENTITIES.contains(&name) {
-            dimension_count += 1;
+            dimension_count = dimension_count
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("drawing dimension count overflows"))?;
         } else if ANNOTATION_ENTITIES.contains(&name) {
-            annotation_count += 1;
+            annotation_count = annotation_count
+                .checked_add(1)
+                .ok_or_else(|| CodecError::malformed("drawing annotation count overflows"))?;
         } else if name == "REPOSITORYVERSIONREFERENCE" {
             if let Some(reference) = references::stated(instance) {
                 refs.push(reference);
@@ -268,12 +281,13 @@ fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
         }
     }
 
-    StepDrawingMeta {
+    Ok(StepDrawingMeta {
         product_version,
         source_name,
         description,
         part_number,
         revision,
+        disagreeing,
         display_units: display_units(part),
         templates,
         sheets,
@@ -282,7 +296,7 @@ fn extract_step_meta(part: &Part21) -> StepDrawingMeta {
         dimension_count,
         annotation_count,
         references: refs,
-    }
+    })
 }
 
 fn collect_referenced_models(
@@ -361,14 +375,14 @@ pub(crate) fn inspect_notes(
 ) -> Result<Vec<String>, CodecError> {
     let step_meta = match readable(container.optional_stream(ctx, STEP_STREAM))? {
         Some(Some(stream)) => match crate::part21::parse(ctx, stream.window()) {
-            Ok(part) => Some(extract_step_meta(&part)),
+            Ok(part) => Some(extract_step_meta(&part)?),
             Err(CodecError::Malformed(_)) => None,
             Err(error) => return Err(error),
         },
         _ => None,
     };
     let constituents = match readable(container.optional_stream(ctx, CONSTITUENTS_STREAM))? {
-        Some(Some(stream)) => references::constituents(stream),
+        Some(Some(stream)) => Some(references::constituents(stream).records),
         _ => None,
     };
     let referenced = collect_referenced_models(
@@ -445,7 +459,12 @@ pub(crate) fn decode_drawing<'a>(
                 if let Some(message) = part.unread.message() {
                     losses.push(AlibreLossCode::DrawingStreamUnread.note(message));
                 }
-                Some(extract_step_meta(&part))
+                if let Some(message) = part.rounded_message() {
+                    losses.push(AlibreLossCode::HistoryIntegerRounded.note(message));
+                }
+                let meta = extract_step_meta(&part)?;
+                losses.extend(properties::disagreement_loss(&meta.disagreeing));
+                Some(meta)
             }
             Err(CodecError::Malformed(reason)) => {
                 losses.push(AlibreLossCode::DrawingStreamUnread.note(format!(
@@ -460,10 +479,17 @@ pub(crate) fn decode_drawing<'a>(
 
     let constituents = readable(container.optional_stream(ctx, CONSTITUENTS_STREAM))?
         .flatten()
-        .and_then(references::constituents);
-    let constituents_carried = constituents
-        .as_deref()
-        .is_some_and(|records| references::repeats(records, own_version.as_ref()));
+        .map(references::constituents);
+    losses.extend(
+        constituents
+            .as_ref()
+            .and_then(references::Constituents::note)
+            .map(|message| AlibreLossCode::DrawingStreamUnread.note(message)),
+    );
+    let constituents_carried = constituents.as_ref().is_some_and(|read| {
+        read.damaged == 0 && references::repeats(&read.records, own_version.as_ref())
+    });
+    let constituents = constituents.map(|read| read.records);
 
     let referenced_models = collect_referenced_models(
         constituents.as_deref(),
@@ -590,7 +616,11 @@ pub(crate) fn decode_drawing<'a>(
             drawing.unstated = Some(Unstated::Members);
             ir.model.drawings.push(drawing);
             set_sheets.push(SetSheet {
-                number: NonBlankString::new((idx + 1).to_string()),
+                number: NonBlankString::new(
+                    idx.checked_add(1)
+                        .ok_or_else(|| CodecError::malformed("drawing sheet index overflows"))?
+                        .to_string(),
+                ),
                 ..SetSheet::new(id)
             });
         }

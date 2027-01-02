@@ -176,7 +176,10 @@ fn a_listed_datum_envelope_owns_parameters_of_its_joint_origin_feature() {
         parameters: &parameters,
         owners: &owners,
         scopes: &scopes,
-        ordinals: crate::design::features::ordinals(&scopes, &timelines),
+        ordinals: crate::design::features::ordinals(
+            &scopes,
+            crate::design::test_support::order_of(&timelines),
+        ),
         ..Inputs::default()
     };
     assert_eq!(
@@ -185,7 +188,10 @@ fn a_listed_datum_envelope_owns_parameters_of_its_joint_origin_feature() {
     );
 
     let unlisted = Inputs {
-        ordinals: crate::design::features::ordinals(&scopes, &[]),
+        ordinals: crate::design::features::ordinals(
+            &scopes,
+            crate::design::test_support::order_of(&[]),
+        ),
         ..inputs
     };
     assert_eq!(
@@ -267,7 +273,10 @@ fn a_parameter_of_the_thread_of_a_hole_records_the_hole() {
             parameters: &parameters,
             owners: &owners,
             scopes,
-            ordinals: crate::design::features::ordinals(scopes, &timelines),
+            ordinals: crate::design::features::ordinals(
+                scopes,
+                crate::design::test_support::order_of(&timelines),
+            ),
             ..Inputs::default()
         };
         let stated = read(&inputs, &mut vec![]);
@@ -357,7 +366,10 @@ fn an_axis_parameter_with_an_ambiguous_owner_is_a_loss_and_keeps_its_definition(
             parameters: &parameters,
             owners: &owners,
             scopes: &scopes,
-            ordinals: crate::design::features::ordinals(&scopes, &timelines),
+            ordinals: crate::design::features::ordinals(
+                &scopes,
+                crate::design::test_support::order_of(&timelines),
+            ),
             ..Inputs::default()
         };
         let mut losses = Vec::new();
@@ -519,7 +531,10 @@ mod joint_origins {
                 owners: &owners,
                 companions: &companions,
                 scopes: &scopes,
-                ordinals: crate::design::features::ordinals(&scopes, &timelines),
+                ordinals: crate::design::features::ordinals(
+                    &scopes,
+                    crate::design::test_support::order_of(&timelines),
+                ),
                 ..Inputs::default()
             },
             &mut Vec::new(),
@@ -601,7 +616,10 @@ mod joint_origins {
                 parameters,
                 owners,
                 scopes,
-                ordinals: crate::design::features::ordinals(scopes, &timelines),
+                ordinals: crate::design::features::ordinals(
+                    scopes,
+                    crate::design::test_support::order_of(&timelines),
+                ),
                 ..Inputs::default()
             },
             &mut Vec::new(),
@@ -930,4 +948,56 @@ mod joint_origins {
         };
         assert_eq!(of(&scopes[3]).dependencies, [of(&scopes[0]).id.clone()]);
     }
+}
+
+#[test]
+fn a_parameter_with_no_units_token_has_real_quantity() {
+    use cadmpeg_ir::design::units::Quantity;
+    use cadmpeg_ir::scalar::FiniteReal;
+
+    let value = FiniteReal::new(4.0).unwrap();
+    let parameter = super::Parameter {
+        id: cadmpeg_ir::design::ids::ParameterId::mint("f3d:Design:param#1").unwrap(),
+        record: "f3d:Design/BulkStream.dat:design-parameter#1".into(),
+        owner: Owner::Document,
+        ordinal: 1,
+        name: "steps".into(),
+        expression: "4".into(),
+        value: super::Value::Number {
+            value,
+            unit: Some("No Units".into()),
+        },
+        display: None,
+        dependencies: Vec::new(),
+        role: None,
+        host: None,
+        comment: None,
+        driven: None,
+    };
+    assert_eq!(parameter.quantity(), Some((Quantity::REAL, value)));
+}
+
+#[test]
+fn breaking_a_parameter_dependency_cycle_emits_a_loss_note() {
+    let records = [parameter(1, "A", "B", None), parameter(2, "B", "A", None)];
+    let mut losses = Vec::new();
+    let stated = read(
+        &Inputs {
+            parameters: &records,
+            ..Inputs::default()
+        },
+        &mut losses,
+    );
+    assert!(
+        stated
+            .iter()
+            .any(|parameter| parameter.dependencies.is_empty()),
+        "expected cycle-closing edge to be dropped: {stated:?}"
+    );
+    assert!(
+        losses.iter().any(|loss| {
+            loss.code == crate::loss::F3dLossCode::ParameterDependencyCycleBroken.kind()
+        }),
+        "expected ParameterDependencyCycleBroken loss note when a cyclic parameter dependency is dropped: {losses:?}"
+    );
 }

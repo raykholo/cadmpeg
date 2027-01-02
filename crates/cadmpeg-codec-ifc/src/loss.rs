@@ -10,11 +10,21 @@ cadmpeg_ir::loss_codes! {
 pub(crate) enum IfcLossCode {
     HeaderNoncanonical,
     SyntaxSkipped,
+    EntityRepeated,
     SchemaUnknown,
     DataScanCapped,
     GeometryPending,
     PropertiesPending,
     SpatialPending,
+    UnitsUnrecognized,
+    PlacementCycle,
+    HierarchyCycle,
+    GeometryUnsupported,
+    GeometryInvalid,
+    PropertyUnsupported,
+    MaterialUnsupported,
+    StyleUnsupported,
+    MaterialValueClamped,
 }
 }
 
@@ -26,6 +36,7 @@ impl IfcLossCode {
                 LossTaxonomy::NoncanonicalSourceSyntax,
             ),
             Self::SyntaxSkipped => ("syntax.skipped", LossTaxonomy::DecodeDiagnostic),
+            Self::EntityRepeated => ("entity.repeated", LossTaxonomy::DecodeDiagnostic),
             Self::SchemaUnknown => ("schema.unknown", LossTaxonomy::DecodeDiagnostic),
             Self::DataScanCapped => ("data.scan-capped", LossTaxonomy::DecodeDiagnostic),
             Self::GeometryPending => (
@@ -39,6 +50,24 @@ impl IfcLossCode {
             Self::SpatialPending => (
                 "spatial.decode-pending",
                 LossTaxonomy::ObjectRecordsUntransferred,
+            ),
+            Self::UnitsUnrecognized => ("units.unrecognized", LossTaxonomy::DecodeDiagnostic),
+            Self::PlacementCycle => ("placement.cycle", LossTaxonomy::DecodeDiagnostic),
+            Self::HierarchyCycle => ("hierarchy.cycle", LossTaxonomy::DecodeDiagnostic),
+            Self::GeometryUnsupported => {
+                ("geometry.unsupported", LossTaxonomy::GeometryNotTransferred)
+            }
+            Self::GeometryInvalid => ("geometry.invalid", LossTaxonomy::GeometryNotTransferred),
+            Self::PropertyUnsupported => {
+                ("property.unsupported", LossTaxonomy::MetadataNotTransferred)
+            }
+            Self::MaterialUnsupported => {
+                ("material.unsupported", LossTaxonomy::MetadataNotTransferred)
+            }
+            Self::StyleUnsupported => ("style.unsupported", LossTaxonomy::MetadataNotTransferred),
+            Self::MaterialValueClamped => (
+                "material.value-clamped",
+                LossTaxonomy::MaterialNotTransferred,
             ),
         }
     }
@@ -66,11 +95,21 @@ mod tests {
         let expected = [
             (IfcLossCode::HeaderNoncanonical, "header.noncanonical"),
             (IfcLossCode::SyntaxSkipped, "syntax.skipped"),
+            (IfcLossCode::EntityRepeated, "entity.repeated"),
             (IfcLossCode::SchemaUnknown, "schema.unknown"),
             (IfcLossCode::DataScanCapped, "data.scan-capped"),
             (IfcLossCode::GeometryPending, "geometry.decode-pending"),
             (IfcLossCode::PropertiesPending, "properties.decode-pending"),
             (IfcLossCode::SpatialPending, "spatial.decode-pending"),
+            (IfcLossCode::UnitsUnrecognized, "units.unrecognized"),
+            (IfcLossCode::PlacementCycle, "placement.cycle"),
+            (IfcLossCode::HierarchyCycle, "hierarchy.cycle"),
+            (IfcLossCode::GeometryUnsupported, "geometry.unsupported"),
+            (IfcLossCode::GeometryInvalid, "geometry.invalid"),
+            (IfcLossCode::PropertyUnsupported, "property.unsupported"),
+            (IfcLossCode::MaterialUnsupported, "material.unsupported"),
+            (IfcLossCode::StyleUnsupported, "style.unsupported"),
+            (IfcLossCode::MaterialValueClamped, "material.value-clamped"),
         ];
         assert_eq!(IfcLossCode::ALL.len(), expected.len());
         let mut seen = BTreeSet::new();

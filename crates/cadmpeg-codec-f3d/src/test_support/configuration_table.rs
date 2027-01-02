@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Synthetic configuration-table documents and Design configuration root records.
 
+use crate::design::scope_histories::ScopeHistories;
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::codec::write::{EncodeInput, Encoder};
@@ -13,10 +14,11 @@ use serde_json::{Map, Value};
 use crate::design::configurations::{
     CellValue, ColumnRecords, ConfigurationTargets, OwnFeature, OwnParameter, ParameterCell,
 };
-use crate::test_support::{indexed_header, lp_ascii, lp_utf16};
+use crate::test_support::{indexed_header, lp_utf16};
 use crate::F3dCodec;
 use cadmpeg_f3d_native::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use cadmpeg_f3d_native::records::parameters::{DesignParameter, DesignParameterOwner};
+use cadmpeg_test_support::bytes::push_lp;
 
 pub(crate) fn unsourced(ir: &CadIr) -> CadIr {
     let mut ir = ir.clone();
@@ -214,7 +216,7 @@ pub(crate) fn root_record(
     let mut record = Vec::new();
     indexed_header(&mut record, class_tag, record_index);
     record.extend_from_slice(&0u32.to_le_bytes());
-    lp_ascii(&mut record, "DesignConfigurationRoot");
+    push_lp(&mut record, "DesignConfigurationRoot");
     record.extend_from_slice(&[0; 11]);
     record.extend_from_slice(&1u32.to_le_bytes());
     lp_utf16(&mut record, table_id);
@@ -261,8 +263,7 @@ pub(crate) fn rows(ir: &cadmpeg_ir::CadIr) -> Vec<crate::design::configurations:
     use crate::design::configurations::StatedTargets;
     let native = crate::test_support::native_fixture::f3d_native(ir);
     let scopes = &native.design_parameter_scopes;
-    let timelines = &native.design_feature_timelines;
-    let ordinals = crate::design::features::ordinals(scopes, timelines);
+    let ordinals = crate::design::features::ordinals(scopes, native.order_records());
     let parameters = crate::design::parameters::read(
         &crate::design::parameters::Inputs {
             parameters: &native.design_parameters,
@@ -292,6 +293,7 @@ pub(crate) fn rows(ir: &cadmpeg_ir::CadIr) -> Vec<crate::design::configurations:
                 parameters: &native.design_parameters,
                 owners: &native.design_parameter_owners,
                 scopes,
+                operations: crate::design::features::Operations::new(),
                 document: None,
             },
             parameters: &by_id,
@@ -420,6 +422,7 @@ impl Natives {
     pub(crate) fn attach(
         &mut self,
         documents: &[cadmpeg_f3d_native::records::configuration::DesignConfiguration],
+        changed: &std::collections::HashMap<String, Vec<cadmpeg_ir::ids::BodyId>>,
     ) {
         let mut native = cadmpeg_f3d_native::native::F3dNative {
             design_configurations: documents.to_vec(),
@@ -439,35 +442,35 @@ impl Natives {
                 scopes: &native.design_parameter_scopes,
                 ordinals: crate::design::features::ordinals(
                     &native.design_parameter_scopes,
-                    &native.design_feature_timelines,
+                    native.order_records(),
                 ),
                 annotation_frames: &native.design_dimension_annotation_frames,
                 presentation_frames: &native.design_dimension_presentation_frames,
             },
             &mut Vec::new(),
         );
-        let mut ir = cadmpeg_ir::CadIr::empty();
         let archive = super::zip_fixture::f3d_with_configurations(
             &super::smbh_geometry_fixture::synthetic_geometry_smbh(),
             &[],
         );
+        let outputs = crate::design::made::ScopeOutputs {
+            made: super::producers::made_bodies(&native, changed),
+            ..Default::default()
+        };
         super::zip_fixture::with_scan(&archive, |scan| {
-            super::with_decode_context(|ctx| {
-                crate::decode::attach_design(
-                    ctx,
-                    scan,
-                    &mut native,
-                    &crate::history::owners::AttachInputs {
-                        sketches: &crate::design::sketches::Sketches::default(),
-                        parameters: &parameters,
-                        scope_histories: &std::collections::HashMap::new(),
-                        inactive_outputs: &std::collections::BTreeSet::new(),
-                        history_owners: &std::collections::HashMap::new(),
-                    },
-                    &mut ir,
-                    &mut Vec::new(),
-                )
-            })
+            crate::decode::attach_design(
+                scan,
+                &mut native,
+                &crate::history::owners::AttachInputs {
+                    sketches: &crate::design::sketches::Sketches::default(),
+                    parameters: &parameters,
+                    scope_histories: &ScopeHistories::default(),
+                    outputs: &outputs,
+                    history_owners: &std::collections::HashMap::new(),
+                },
+                &cadmpeg_ir::CadIr::empty(),
+                &mut Vec::new(),
+            )
         })
         .unwrap();
         self.scopes = native.design_parameter_scopes;
@@ -478,6 +481,7 @@ impl Natives {
             parameters: &self.parameters,
             owners: &self.owners,
             scopes: &self.scopes,
+            operations: crate::design::features::Operations::new(),
             document: None,
         }
     }

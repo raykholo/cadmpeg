@@ -14,6 +14,7 @@ use crate::loss::IronCadLossCode;
 use crate::test_support::{corpus, scene_cfb};
 use crate::IronCadCodec;
 
+mod legacy_damage;
 mod spare_streams;
 mod step_twins;
 
@@ -215,10 +216,40 @@ fn undecoded_scene_streams_are_named() {
     assert!(pending
         .iter()
         .any(|message| message.contains("`Shape Data`")));
+    assert!(pending
+        .iter()
+        .any(|message| message.contains("`HSF`") && message.contains("decoded in part")));
+    assert!(!pending.iter().any(|message| message.contains("`View`")));
+    assert!(!pending.iter().any(|message| message.contains("`MetaInfo`")));
     assert!(!pending
         .iter()
         .any(|message| message.contains("`Brep Data`")));
     assert!(!pending.iter().any(|message| message.contains("`HSF_LIB`")));
+
+    let attrs = &result.ir().source.as_ref().expect("source").attributes;
+    for key in [
+        "view_version",
+        "view_header_words",
+        "view_display_flags",
+        "view_parameters",
+        "view_trailer",
+        "metainfo_version",
+        "metainfo_word_1",
+        "metainfo_format",
+        "metainfo_flag",
+        "metainfo_word_4",
+        "hsf_version",
+        "hsf_bounds_min_m",
+        "hsf_bounds_max_m",
+    ] {
+        assert!(attrs.contains_key(key), "missing source attribute `{key}`");
+    }
+    assert_eq!(
+        attrs.get("metainfo_version").map(String::as_str),
+        Some("46")
+    );
+    assert_eq!(attrs.get("metainfo_format").map(String::as_str), Some("2"));
+    assert_eq!(attrs.get("hsf_version").map(String::as_str), Some("V21.00"));
 }
 
 #[test]
@@ -433,21 +464,7 @@ fn a_brep_data_frame_that_does_not_read_is_one_unreadable_give_up() {
 
 fn box_with_broken_chain(stream: &str) -> Vec<u8> {
     let mut bytes = corpus(BOX);
-    let name = stream
-        .encode_utf16()
-        .chain([0])
-        .flat_map(u16::to_le_bytes)
-        .collect::<Vec<_>>();
-    let name_length = u16::try_from(name.len()).unwrap().to_le_bytes();
-    let entries = (0..bytes.len().saturating_sub(128))
-        .filter(|&at| {
-            bytes[at..at + name.len()] == name[..] && bytes[at + 64..at + 66] == name_length
-        })
-        .collect::<Vec<_>>();
-    let [entry] = entries.as_slice() else {
-        panic!("one `{stream}` directory entry: {entries:?}");
-    };
-    bytes[entry + 116..entry + 120].copy_from_slice(&0x00ff_fff0_u32.to_le_bytes());
+    cadmpeg_test_support::compound::break_stream_chain(&mut bytes, stream);
     bytes
 }
 
@@ -879,7 +896,9 @@ fn parasolid_records_rewrite_into_framed_neutral_transmits() {
             .iter()
             .filter(|record| record.kernel == crate::tree::Kernel::Parasolid)
         {
-            let neutral = cadmpeg_parasolid::native::to_neutral(record.bytes.window()).unwrap();
+            let native = cadmpeg_parasolid::native::read(record.bytes.window()).unwrap();
+            assert_eq!(native.stop, None, "{name}");
+            let neutral = native.binary;
             let framed = cadmpeg_parasolid::records::PrimaryRecords::read(&neutral)
                 .unwrap()
                 .unwrap();
@@ -1639,11 +1658,9 @@ fn legacy_scene_decodes_smartpaint_item_seven_appearance() {
         .is_ok());
 }
 
-#[test]
-fn legacy_scene_decodes_display_facet_mesh_item_ten() {
-    let sat = minimal_sat_plane();
-    let mut sd = vec![0u8; 32];
-    let facet_start = u64::try_from(sd.len()).unwrap();
+/// Decodes a legacy scene whose part has one display facet polygon through
+/// `corners`.
+fn decode_legacy_facet(corners: &[[f32; 2]]) -> cadmpeg_ir::codec::DecodeResult {
     let mut facet = Vec::new();
     facet.extend_from_slice(&(-3_i32).to_le_bytes());
     for word in [7_u32, 10, 0, 0, 1, 1, 1, 1, 1, 0, 0] {
@@ -1653,32 +1670,49 @@ fn legacy_scene_decodes_display_facet_mesh_item_ten() {
         0x47, 0x8f, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x46,
     ]);
-    for word in [1_u32, 0x0500, 3, 3, 1, 4, 3, 0] {
-        facet.extend_from_slice(&word.to_le_bytes());
-    }
-    for (p, n) in [
-        ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 1.0]),
-        ([0.01, 0.0, 0.0], [0.0, 0.0, 1.0]),
-        ([0.0, 0.01, 0.0], [0.0, 0.0, 1.0]),
+    let arity = u16::try_from(corners.len()).unwrap();
+    let words = arity + 1;
+    for word in [
+        1_u32,
+        0x0500,
+        3,
+        u32::from(arity),
+        1,
+        u32::from(words),
+        3,
+        0,
     ] {
-        for c in p {
-            facet.extend_from_slice(&c.to_le_bytes());
-        }
-        for c in n {
-            facet.extend_from_slice(&c.to_le_bytes());
-        }
-    }
-    for word in [0xc003_u16, 0x8000, 0x8001, 0x8002] {
         facet.extend_from_slice(&word.to_le_bytes());
     }
-    facet.extend_from_slice(&[0_u8; 4]);
-    for triple in [[0_u16, 0, 0], [4, 4, 0]] {
+    for [x, y] in corners {
+        for c in [*x, *y, 0.0, 0.0, 0.0, 1.0] {
+            facet.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    for word in std::iter::once(0xc000 | arity).chain((0..arity).map(|at| 0x8000 | at)) {
+        facet.extend_from_slice(&word.to_le_bytes());
+    }
+    facet.extend_from_slice(&vec![0_u8; usize::from(words)]);
+    for triple in [[0_u16, 0, 0], [words, words, 0]] {
         for word in triple {
             facet.extend_from_slice(&word.to_le_bytes());
         }
     }
     facet.extend_from_slice(&0_u32.to_le_bytes());
-    sd.extend_from_slice(&facet);
+    IronCadCodec
+        .decode(
+            &mut Cursor::new(legacy_facet_scene(&facet)),
+            &DecodeOptions::default(),
+        )
+        .unwrap()
+}
+
+/// A version `0x11` scene whose one part has `facet` as its `kind = 10` record.
+fn legacy_facet_scene(facet: &[u8]) -> Vec<u8> {
+    let sat = minimal_sat_plane();
+    let mut sd = vec![0u8; 32];
+    let facet_start = u64::try_from(sd.len()).unwrap();
+    sd.extend_from_slice(facet);
 
     let brep_start = u64::try_from(sd.len()).unwrap();
     sd.extend_from_slice(&[0u8; 16]);
@@ -1725,15 +1759,29 @@ fn legacy_scene_decodes_display_facet_mesh_item_ten() {
     let mut dd = legacy_doc_data(0x11, 0.1, "Millimeters", "mm");
     dd.resize(dd.len().max(4096), 0);
 
-    let bytes = scene_cfb(&[
+    scene_cfb(&[
         (crate::container::DOCUMENT_DATA, &dd),
         (crate::container::PUBLIC_ACCESS, &pa),
         (crate::container::SHAPE_CONTENTS, &sc),
         (crate::container::SHAPE_DATA, &sd),
-    ]);
-    let result = IronCadCodec
-        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap();
+    ])
+}
+
+#[test]
+fn a_self_crossing_display_facet_keeps_its_triangles_and_is_reported() {
+    let result = decode_legacy_facet(&[[0.0, 0.0], [0.04, 0.04], [0.04, 0.0], [0.0, 0.02]]);
+    let cadmpeg_ir::tessellation::TessellationMesh::ShadedList { triangles, .. } =
+        result.ir().model.tessellations[0].mesh()
+    else {
+        panic!("expected ShadedList mesh");
+    };
+    assert_eq!(triangles.len(), 2);
+    assert_eq!(count(&result, IronCadLossCode::FaceCutApproximated), 1);
+}
+
+#[test]
+fn legacy_scene_decodes_display_facet_mesh_item_ten() {
+    let result = decode_legacy_facet(&[[0.0, 0.0], [0.01, 0.0], [0.0, 0.01]]);
     let model = &result.ir().model;
     assert_eq!(model.tessellations.len(), 1);
     match model.tessellations[0].mesh() {
@@ -1749,4 +1797,24 @@ fn legacy_scene_decodes_display_facet_mesh_item_ten() {
     assert!(cadmpeg_check::validate::validate_neutral(result.ir())
         .unwrap()
         .is_ok());
+}
+
+#[test]
+fn a_legacy_face_table_without_facets_costs_no_loss() {
+    let mut table = (-2_i32).to_le_bytes().to_vec();
+    for word in [7_u32, 10, 0, 0, 1, 0, 2, 9, 9, 8] {
+        table.extend_from_slice(&word.to_le_bytes());
+    }
+    let unread = |record: &[u8]| {
+        let result = IronCadCodec
+            .decode(
+                &mut Cursor::new(legacy_facet_scene(record)),
+                &DecodeOptions::default(),
+            )
+            .unwrap();
+        assert!(result.ir().model.tessellations.is_empty());
+        count(&result, IronCadLossCode::FrameUnreadable)
+    };
+    assert_eq!(unread(&table), 0);
+    assert_eq!(unread(&table[..table.len() - 4]), 1);
 }

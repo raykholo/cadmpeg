@@ -5,6 +5,7 @@ use super::super::uniqueness::unique_feature_definition_for_transform;
 use crate::container::ContainerScan;
 use crate::feature::schema::SchemaClass;
 use crate::uniqueness::{all_equal, UniqueById};
+use cadmpeg_core::collections::insert_consistent;
 use cadmpeg_ir::scalar::PositiveAngle;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -166,17 +167,14 @@ pub(in super::super) fn feature_is_first_material_operation(
         {
             continue;
         }
-        let mut transforms = scan
+        let transforms = scan
             .features
             .section_transforms
             .iter()
             .filter(|transform| transform.feature_id == Some(candidate));
-        let Some(transform) = transforms.next() else {
+        let Some(transform) = cadmpeg_core::decode::exactly_one(transforms) else {
             continue;
         };
-        if transforms.next().is_some() {
-            continue;
-        }
         let Some(definition) =
             unique_feature_definition_for_transform(&scan.features.definitions, transform)
         else {
@@ -216,11 +214,10 @@ pub(in super::super) fn current_feature_operation(
     operations: &[crate::feature::operations::FeatureOperation],
     feature_id: u32,
 ) -> Option<&crate::feature::operations::FeatureOperation> {
-    let mut matches = operations
+    let matches = operations
         .iter()
         .filter(|operation| operation.feature_id == feature_id);
-    let operation = matches.next()?;
-    matches.next().is_none().then_some(operation)
+    cadmpeg_core::decode::exactly_one(matches)
 }
 
 pub(in super::super) struct FeatureSchemaClasses<'a> {
@@ -241,16 +238,7 @@ impl<'a> FeatureSchemaClasses<'a> {
             let Some(schema_class) = row.root_schema_class else {
                 continue;
             };
-            match row_classes.entry(row.feature_id) {
-                std::collections::btree_map::Entry::Occupied(mut entry) => {
-                    if *entry.get() != Some(schema_class) {
-                        entry.insert(None);
-                    }
-                }
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(Some(schema_class));
-                }
-            }
+            insert_consistent(&mut row_classes, row.feature_id, schema_class);
         }
         Self {
             operations: UniqueById::new(&scan.features.operations, |operation| {
@@ -319,9 +307,11 @@ pub(in super::super) fn unique_feature_revolution_extent(
     records: &[crate::feature::rows::FeatureRevolutionExtent],
     feature_id: u32,
 ) -> Option<&crate::feature::rows::FeatureRevolutionExtent> {
-    records
-        .iter()
-        .find(|record| record.feature_id == feature_id)
+    cadmpeg_core::decode::exactly_one(
+        records
+            .iter()
+            .filter(|record| record.feature_id == feature_id),
+    )
 }
 
 #[cfg(test)]

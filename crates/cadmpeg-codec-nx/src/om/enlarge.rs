@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exact ENLARGE construction prefix, independent of authored surface roles.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::operation_record::OperationPayload;
 use super::reference_index::{FeatureReferenceToken, PayloadIndexToken};
 use super::scalar::{PayloadScalarAtom, PayloadScalarEncoding};
+use cadmpeg_core::bytes::take_at;
 use std::num::NonZeroU8;
 
 pub(crate) const PARAMETER_CLASS: &str = "UGS::MODIFYSRF_isotrim_parms";
@@ -23,12 +26,17 @@ pub(crate) struct EnlargeEnvelope {
 
 impl EnlargeEnvelope {
     pub(crate) fn byte_len(&self) -> usize {
-        5 + self.references.iter().map(|r| r.raw().len()).sum::<usize>()
-            + self.middle.raw().len()
-            + SCALAR_PREFIX.len()
-            + self.scalars.iter().map(|s| s.raw().len()).sum::<usize>()
-            + REFERENCE_PREFIX.len()
-            + SUFFIX.len()
+        [
+            5_usize,
+            self.references.iter().map(|r| r.raw().len()).sum::<usize>(),
+            self.middle.raw().len(),
+            SCALAR_PREFIX.len(),
+            self.scalars.iter().map(|s| s.raw().len()).sum::<usize>(),
+            REFERENCE_PREFIX.len(),
+            SUFFIX.len(),
+        ]
+        .into_iter()
+        .sum()
     }
 
     pub(crate) fn read(record: OperationPayload<'_>) -> Option<Self> {
@@ -40,37 +48,36 @@ impl EnlargeEnvelope {
         if bytes.get(1..5) != Some(&[0, 0, 1, 0]) {
             return None;
         }
-        let mut at = 5;
+        let mut at = 5_usize;
         let first = PayloadIndexToken::read(bytes.get(at..)?)?;
         let mut references = [first; 6];
-        at += first.raw().len();
+        at = at.checked_add(first.raw().len())?;
         for reference in &mut references[1..2] {
             *reference = PayloadIndexToken::read(bytes.get(at..)?)?;
-            at += reference.raw().len();
+            at = at.checked_add(reference.raw().len())?;
         }
         let middle = FeatureReferenceToken::read(bytes.get(at..)?)?;
-        at += middle.raw().len();
-        if bytes.get(at..at + SCALAR_PREFIX.len()) != Some(&SCALAR_PREFIX) {
+        at = at.checked_add(middle.raw().len())?;
+        if take_at(bytes, &mut at, SCALAR_PREFIX.len())? != SCALAR_PREFIX {
             return None;
         }
-        at += SCALAR_PREFIX.len();
-        let mut scalars = [PayloadScalarAtom::Zero; 4];
-        for scalar in &mut scalars {
-            *scalar = PayloadScalarAtom::read(bytes.get(at..)?)?;
-            if scalar.encoding() == PayloadScalarEncoding::Binary32 {
-                return None;
-            }
-            at += scalar.raw().len();
-        }
-        if bytes.get(at..at + REFERENCE_PREFIX.len()) != Some(&REFERENCE_PREFIX) {
+        let scalars: [PayloadScalarAtom; 4] =
+            super::read_fixed_array(bytes, &mut at, |bytes, offset| {
+                let scalar = PayloadScalarAtom::read(bytes.get(offset..)?)?;
+                if scalar.encoding() == PayloadScalarEncoding::Binary32 {
+                    return None;
+                }
+                Some((scalar, scalar.raw().len()))
+            })?;
+        if take_at(bytes, &mut at, REFERENCE_PREFIX.len())? != REFERENCE_PREFIX {
             return None;
         }
-        at += REFERENCE_PREFIX.len();
         for reference in &mut references[2..] {
             *reference = PayloadIndexToken::read(bytes.get(at..)?)?;
-            at += reference.raw().len();
+            at = at.checked_add(reference.raw().len())?;
         }
-        if bytes.get(at..at + SUFFIX.len()) != Some(&SUFFIX) {
+        let suffix_end = at.checked_add(SUFFIX.len())?;
+        if bytes.get(at..suffix_end) != Some(&SUFFIX) {
             return None;
         }
         Some(Self {

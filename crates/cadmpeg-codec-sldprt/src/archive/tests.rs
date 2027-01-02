@@ -328,3 +328,73 @@ fn the_index_of_a_stream_is_charged_when_it_is_built() {
     assert!(charge() > 0);
     assert_eq!(charge(), 0);
 }
+
+#[test]
+fn coverage_does_not_overwrite_conflicting_duplicate_stream_names() {
+    let mut cfg = named_part();
+    cfg.extend(declaration("moAlpha_c"));
+    let mut features = 9_u32.to_le_bytes().to_vec();
+    features.extend([0, 0]);
+    features.extend(declaration("moBeta_c"));
+    let mut bad_cfg = named_part();
+    bad_cfg.extend(declaration("moGamma_c"));
+    let mut source = outer_header();
+    source.extend(make_block(0x41, "Contents/Config-0", &cfg));
+    source.extend(make_block(0x42, "Contents\\config-0", &bad_cfg));
+    source.extend(make_block(
+        0x43,
+        "Contents/Config-0-ResolvedFeatures",
+        &features,
+    ));
+    let scan = scan(&source);
+    let coverage = super::coverage(&scan, &test_context()).unwrap();
+    assert_eq!(
+        coverage.get(super::WALKED_CONFIGURATION_COUNT.as_str()),
+        None,
+        "conflicting duplicate Config-0 streams must not silently pick one"
+    );
+}
+
+#[test]
+fn a_long_class_tag_opens_an_object_in_a_map_past_the_short_indices() {
+    let mut stream = named_part();
+    stream.extend(declaration("moContainer_c"));
+    stream.extend_from_slice(&[0; 8]);
+    let container = 7;
+    for _ in 0..0x8000_u32 {
+        stream.extend_from_slice(&tag(container));
+        stream.extend_from_slice(&[0x01, 0x00]);
+    }
+    stream.extend(declaration("moHigh_c"));
+    stream.extend_from_slice(&[0; 8]);
+    let without = end_count(&stream, None);
+    let high = u32::try_from(without - 2).unwrap();
+    assert!(high >= 0x7fff);
+    stream.extend_from_slice(&[0xff, 0x7f]);
+    stream.extend_from_slice(&(0x8000_0000 | high).to_le_bytes());
+    stream.extend_from_slice(&[0x01, 0x00]);
+    assert_eq!(end_count(&stream, None), without + 1);
+}
+
+/// The body of the last object opens with a nested object whose class tag is long.
+#[test]
+fn an_object_whose_body_opens_with_a_long_class_tag_is_counted() {
+    let mut stream = named_part();
+    stream.extend(declaration("moContainer_c"));
+    stream.extend_from_slice(&[0; 8]);
+    let container = 7;
+    for _ in 0..0x8000_u32 {
+        stream.extend_from_slice(&tag(container));
+        stream.extend_from_slice(&[0x01, 0x00]);
+    }
+    stream.extend(declaration("moHigh_c"));
+    stream.extend_from_slice(&[0; 8]);
+    let without = end_count(&stream, None);
+    let high = u32::try_from(without - 2).unwrap();
+    assert!(high >= 0x7fff);
+    stream.extend_from_slice(&tag(container));
+    stream.extend_from_slice(&[0xff, 0x7f]);
+    stream.extend_from_slice(&(0x8000_0000 | high).to_le_bytes());
+    stream.extend_from_slice(&[0x01, 0x00]);
+    assert_eq!(end_count(&stream, None), without + 2);
+}

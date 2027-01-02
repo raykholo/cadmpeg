@@ -109,6 +109,18 @@ pub(crate) fn plan_at(
     )
 }
 
+/// The file that `version` states for `ir`, and the report of the write.
+#[track_caller]
+pub(crate) fn write_at(
+    ir: &cadmpeg_ir::CadIr,
+    version: crate::IgesVersion,
+) -> (cadmpeg_ir::report::export::ExportReport, Vec<u8>) {
+    let plan = plan_at(version, ir, None).expect("the document is writable");
+    let mut written = Vec::new();
+    let report = plan.write_to(&mut written).expect("the file is written");
+    (report, written)
+}
+
 pub(crate) fn strict_options() -> cadmpeg_ir::codec::DecodeOptions {
     let mut options = cadmpeg_ir::codec::DecodeOptions::default();
     options.strictness.pinned = true;
@@ -349,15 +361,21 @@ pub(crate) fn reported_count(
         .count()
 }
 
+pub(crate) fn loss_count(
+    losses: &[cadmpeg_ir::report::loss::LossNote],
+    code: crate::loss::IgesLossCode,
+) -> usize {
+    losses
+        .iter()
+        .filter(|loss| loss.code == code.kind())
+        .count()
+}
+
 pub(crate) fn code_count(
     report: &cadmpeg_ir::report::decode::DecodeReport,
     code: crate::loss::IgesLossCode,
 ) -> usize {
-    report
-        .losses
-        .iter()
-        .filter(|loss| loss.code == code.kind())
-        .count()
+    loss_count(&report.losses, code)
 }
 
 pub(crate) fn reports_text(

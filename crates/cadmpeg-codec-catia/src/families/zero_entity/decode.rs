@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Zero-entity decode route for independently complete geometry carriers.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_core::decode::u64_from_index;
 
 use std::collections::HashMap;
@@ -347,8 +349,12 @@ fn transfer_closed_wire_loops(
                     ..Vertex::new(vertex_id.clone(), point_id)
                 });
                 vertex_ids.push(vertex_id);
-                counts.points += 1;
-                counts.vertices += 1;
+                counts.points = counts.points.checked_add(1_usize).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire point count overflow")
+                })?;
+                counts.vertices = counts.vertices.checked_add(1_usize).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire vertex count overflow")
+                })?;
             }
 
             let mut edge_ids = Vec::new();
@@ -593,10 +599,27 @@ fn transfer_closed_wire_loops(
                 annotations.derived(&edge_id, "ends.start")?;
                 annotations.derived(&edge_id, "ends.end")?;
                 admission.charge()?;
+                let next_index = index
+                    .checked_add(1_usize)
+                    .ok_or_else(|| {
+                        cadmpeg_core::CodecError::malformed(
+                            "zero-entity wire vertex index overflow",
+                        )
+                    })?
+                    .checked_rem(member_count)
+                    .ok_or_else(|| {
+                        cadmpeg_core::CodecError::malformed("zero-entity wire loop is empty")
+                    })?;
+                let start_vertex = vertex_ids.get(index).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire start vertex missing")
+                })?;
+                let end_vertex = vertex_ids.get(next_index).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire end vertex missing")
+                })?;
                 ir.geometry.edges.push(Edge {
                     ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
-                        vertex_ids[index].clone(),
-                        vertex_ids[(index + 1) % member_count].clone(),
+                        start_vertex.clone(),
+                        end_vertex.clone(),
                     )),
                     tolerance: Some(ZERO_ENTITY_WIRE_TOLERANCE),
                     ..Edge::new(
@@ -609,7 +632,9 @@ fn transfer_closed_wire_loops(
                     annotations.derived(&edge_id, "carrier.param_range")?;
                 }
                 edge_ids.push(edge_id);
-                counts.edges += 1;
+                counts.edges = counts.edges.checked_add(1_usize).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire edge count overflow")
+                })?;
             }
 
             if root_owns_support_runs {
@@ -630,9 +655,13 @@ fn transfer_closed_wire_loops(
                 {
                     return Ok(counts);
                 }
-                counts.bodies += 1;
+                counts.bodies = counts.bodies.checked_add(1_usize).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("zero-entity wire body count overflow")
+                })?;
             }
-            counts.loops += 1;
+            counts.loops = counts.loops.checked_add(1_usize).ok_or_else(|| {
+                cadmpeg_core::CodecError::malformed("zero-entity wire loop count overflow")
+            })?;
         }
     }
 
@@ -695,8 +724,12 @@ fn transfer_closed_wire_loops(
         {
             return Ok(counts);
         }
-        counts.bodies += 1;
-        counts.owned_bodies += 1;
+        counts.bodies = counts.bodies.checked_add(1_usize).ok_or_else(|| {
+            cadmpeg_core::CodecError::malformed("zero-entity owned wire body count overflow")
+        })?;
+        counts.owned_bodies = counts.owned_bodies.checked_add(1_usize).ok_or_else(|| {
+            cadmpeg_core::CodecError::malformed("zero-entity owned wire body count overflow")
+        })?;
     }
 
     Ok(counts)
@@ -807,7 +840,12 @@ pub(in crate::families) fn try_decode_zero_entity(
         crate::families::zero_entity::records::zero_entity_records_in_range_checked(
             &scan.data, preamble,
         );
-    let surfaces = crate::families::zero_entity::records::zero_entity_surfaces_from_records(&scan.data, &records, refusal);
+    let surfaces = match crate::families::zero_entity::records::zero_entity_surfaces_from_records(
+        ctx, &scan.data, &records, refusal,
+    ) {
+        Ok(surfaces) => surfaces,
+        Err(error) => return Some(Err(error)),
+    };
     if surfaces.is_empty() {
         return None;
     }
@@ -840,12 +878,14 @@ pub(in crate::families) fn try_decode_zero_entity(
     };
 
     let mut surface_ids_by_position = HashMap::new();
+    let mut surface_index_by_position = HashMap::new();
     for (index, surface) in surfaces.into_iter().enumerate() {
         let id = admitted!(crate::resource::compose_index_id(&cadmpeg_ir::identity_namespace!("catia", "zero-entity", "surf"), index, SurfaceId::mint));
         admitted!(annotate(&mut annotations, &id, "zero_entity_a9_03", u64_from_index(surface.pos), "analytic_surface", Exactness::ByteExact));
         if let Err(error) = admission.charge() {
             return Some(Err(error));
         }
+        surface_index_by_position.insert(surface.pos, ir.geometry.surfaces.len());
         ir.geometry.surfaces.push(Surface::new(id.clone(), surface.geometry));
         surface_ids_by_position.insert(surface.pos, id);
     }
@@ -854,7 +894,10 @@ pub(in crate::families) fn try_decode_zero_entity(
     let mut transferred_parametric_surface_curves = 0usize;
     let mut support_curve_ids = HashMap::new();
     for run in &support_runs {
-        let Some(surface) = surface_ids_by_position.get(&run.carrier_pos) else {
+        let (Some(surface), Some(&surface_index)) = (
+            surface_ids_by_position.get(&run.carrier_pos),
+            surface_index_by_position.get(&run.carrier_pos),
+        ) else {
             continue;
         };
         let surface = surface.clone();
@@ -872,7 +915,14 @@ pub(in crate::families) fn try_decode_zero_entity(
                 }
                 ir.geometry.curves.push(Curve::new(curve_id.clone(), geometry));
                 support_curve_ids.insert(support.record_ordinal, curve_id);
-                transferred_support_curves += 1;
+                transferred_support_curves = match transferred_support_curves.checked_add(1_usize) {
+                    Some(next) => next,
+                    None => {
+                        return Some(Err(cadmpeg_core::CodecError::malformed(
+                            "zero-entity support curve count overflow",
+                        )));
+                    }
+                };
                 continue;
             }
 
@@ -883,15 +933,7 @@ pub(in crate::families) fn try_decode_zero_entity(
                     let Some(pcurve) = support.pcurve.as_ref() else {
                         continue;
                     };
-                    let Some(surface_geometry) = ir
-                        .geometry
-                        .surfaces
-                        .iter()
-                        .find(|candidate| candidate.id == surface)
-                        .map(|candidate| &candidate.geometry)
-                    else {
-                        continue;
-                    };
+                    let surface_geometry = &ir.geometry.surfaces[surface_index].geometry;
                     let Some(pcurve) =
                         crate::families::zero_entity::records::zero_entity_neutral_pcurve(
                             surface_geometry,
@@ -911,7 +953,15 @@ pub(in crate::families) fn try_decode_zero_entity(
                     let Some(parameter_range) = nurbs_pcurve_parameter_range(nurbs) else {
                         continue;
                     };
-                    transferred_parametric_surface_curves += 1;
+                    transferred_parametric_surface_curves =
+                        match transferred_parametric_surface_curves.checked_add(1_usize) {
+                            Some(next) => next,
+                            None => {
+                                return Some(Err(cadmpeg_core::CodecError::malformed(
+                                    "zero-entity parametric surface curve count overflow",
+                                )));
+                            }
+                        };
                     (
                         ProceduralCurveDefinition::SurfaceCurve {
                             family: SurfaceCurveFamily::Parametric {
@@ -947,7 +997,14 @@ pub(in crate::families) fn try_decode_zero_entity(
                 .procedural_curves
                 .push(ProceduralCurve::new(construction_id, definition));
             support_curve_ids.insert(support.record_ordinal, curve_id);
-            transferred_support_curves += 1;
+            transferred_support_curves = match transferred_support_curves.checked_add(1_usize) {
+                Some(next) => next,
+                None => {
+                    return Some(Err(cadmpeg_core::CodecError::malformed(
+                        "zero-entity support curve count overflow",
+                    )));
+                }
+            };
         }
     }
 
@@ -978,15 +1035,19 @@ pub(in crate::families) fn try_decode_zero_entity(
     let wire_counts = if topology_counts.is_some() {
         WireTransferCounts::default()
     } else {
-        match crate::families::pass_or_limit(transfer_closed_wire_loops(
-            &mut admission,
-            &mut ir,
-            &mut annotations,
-            &support_runs,
-            &support_curve_ids,
-            ownership_root.as_ref(),
+        match crate::families::pass_or_limit(
+            transfer_closed_wire_loops(
+                &mut admission,
+                &mut ir,
+                &mut annotations,
+                &support_runs,
+                &support_curve_ids,
+                ownership_root.as_ref(),
+                refusal,
+            ),
             refusal,
-        ))? {
+            "zero_entity transfer_closed_wire_loops",
+        )? {
             Ok(counts) => counts,
             Err(error) => return Some(Err(error)),
         }

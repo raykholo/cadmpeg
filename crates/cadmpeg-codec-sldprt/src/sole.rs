@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The one value that a set of candidates gives.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 pub(crate) use cadmpeg_core::agreement::{unanimous, unanimous_by};
 
 pub(crate) fn sole<T>(items: impl IntoIterator<Item = T>) -> Option<T> {
@@ -26,7 +28,16 @@ pub(crate) fn only_pair<K: Copy + PartialEq, V: Copy>(
     items: &[(K, V)],
     fits: impl Fn(V, V) -> bool,
 ) -> Option<[K; 2]> {
-    only_pairs_with(items, |index| &items[index + 1..], fits)
+    only_pairs_with(
+        items,
+        |index| {
+            index
+                .checked_add(1)
+                .and_then(|start| items.get(start..))
+                .unwrap_or(&[])
+        },
+        fits,
+    )
 }
 
 fn only_pairs_with<'a, K: Copy + PartialEq, A: Copy, B: Copy + 'a>(
@@ -62,7 +73,14 @@ pub(crate) fn same_ends<A: Copy, B: Copy>(
 
 #[cfg(test)]
 mod tests {
-    use super::{only_match, only_pair};
+    use super::{only_match, only_pair, sole};
+
+    #[test]
+    fn the_one_item_is_kept_only_when_it_is_alone() {
+        assert_eq!(sole(0..0), None);
+        assert_eq!(sole(0..1), Some(0));
+        assert_eq!(sole(0..2), None);
+    }
 
     #[test]
     fn a_second_pair_of_other_items_leaves_no_answer() {

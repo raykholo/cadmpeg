@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The operations of patterns and mirrors.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::f64::consts::TAU;
 
 use cadmpeg_core::convert::truncate_f64_to_u32;
@@ -41,9 +43,11 @@ use crate::classification::FeatureClass;
 use crate::history::project::pattern::{pattern_form, NativePatternClass};
 use crate::records;
 use crate::records::classify;
+use crate::records::source_list;
 use crate::resolved_features::datums::PlaneFrame;
 use crate::resolved_features::hops;
 use crate::resolved_features::patterns::{PatternDirection, PatternOperands};
+use crate::resolved_features::profiles::ExactProfiles;
 use crate::resolved_features::walked_patterns::{walked_circular, EPS_FULL_TURN_RAD};
 use crate::sole::sole;
 use crate::stored::millimetres;
@@ -60,13 +64,6 @@ fn wrapped_seed(list: &[u32], source: u32, copies: Copies) -> Option<u32> {
     (producer != source).then_some(producer)
 }
 
-fn one<T: Clone>(values: &[T]) -> Option<T> {
-    match values {
-        [value] => Some(value.clone()),
-        _ => None,
-    }
-}
-
 fn length(value: f64) -> Option<Length> {
     PositiveLength::new(value).map(Length::from)
 }
@@ -75,7 +72,7 @@ const CIRCULAR_STEP: &str = "D2";
 const CIRCULAR_ARMS: [[&str; 2]; 2] = [["D1", CIRCULAR_STEP], ["D4", "D5"]];
 const CIRCULAR_TURNS: [&str; 2] = ["D3", "D6"];
 
-fn count(value: f64) -> Option<u32> {
+pub(super) fn count(value: f64) -> Option<u32> {
     truncate_f64_to_u32(value).filter(|count| *count > 0 && f64::from(*count) == value)
 }
 
@@ -146,9 +143,7 @@ impl Reader<'_> {
             .filter(|(_, list)| !list.seeds.is_empty());
         let seeds = if let Some((lane, list)) = lane_seeds {
             if let Some(sources) = self.record.properties.get("Seeds") {
-                let stated = sources
-                    .split(',')
-                    .map(str::trim)
+                let stated = source_list(sources)
                     .map(str::parse::<u32>)
                     .collect::<Result<Vec<_>, _>>()
                     .ok();
@@ -175,7 +170,7 @@ impl Reader<'_> {
             });
             picks::named(seeds)
         } else if let Some(sources) = self.record.properties.get("Seeds") {
-            let seeds = sources.split(',').map(str::trim).map(|source| {
+            let seeds = source_list(sources).map(|source| {
                 let id = source.parse().ok();
                 if let Some(record) = id.and_then(|id| context.read.record_beside(self.record, id))
                 {
@@ -251,7 +246,7 @@ impl Reader<'_> {
         let edge = match stored.filter(|stored| stored.edges.len() == directions) {
             Some(stored) => self.bounded(stored.edges.get(index)?)?,
             None => {
-                let lines = self.context.read.walked_lines(self.record);
+                let lines = self.context.read.listed(self.record, ExactProfiles::lines);
                 if lines.len() != directions {
                     return None;
                 }
@@ -362,13 +357,13 @@ impl Reader<'_> {
             || parameters.contains_key("D4")
             || operands.directions.len() == 2;
         let lines = if operands.directions.is_empty() {
-            self.context.read.walked_lines(self.record)
+            self.context.read.listed(self.record, ExactProfiles::lines)
         } else {
             &[]
         };
         let held = lines.iter().map(PatternDirection::of_line).collect();
         let directions = match held {
-            Some(held) if lines.len() == 1 + usize::from(second) => held,
+            Some(held) if lines.len() == if second { 2 } else { 1 } => held,
             _ => operands.directions.clone(),
         };
         let first = self.linear_run(&directions, 0, count, pitch);
@@ -406,7 +401,7 @@ impl Reader<'_> {
             .as_ref()
             .and_then(|walked| walked.axis)
             .map(|(origin, direction)| AxisValue { origin, direction })
-            .or_else(|| one(&operands.axes));
+            .or_else(|| sole(&operands.axes).cloned());
         let unstated = axis.is_none();
         let (axis, segment) = match axis {
             Some(stored) if self.copies_contradict(&stored) => {
@@ -436,7 +431,7 @@ impl Reader<'_> {
                 list.axis?;
                 let entity = list.axis_entity.as_ref();
                 let named = entity.and_then(|entity| self.entity(entity)).or_else(|| {
-                    match self.context.read.walked_lines(self.record) {
+                    match self.context.read.listed(self.record, ExactProfiles::lines) {
                         [line] => self.sketch_line(line),
                         _ => None,
                     }
@@ -486,8 +481,7 @@ impl Reader<'_> {
         }
         let dimensions = self.dimensions();
         let held = |holds: &dyn Fn(&str) -> bool| {
-            let names = dimensions.iter().copied();
-            one(&names.filter(|name| holds(name)).collect::<Vec<_>>())
+            sole(dimensions.iter().copied().filter(|name| holds(name)))
         };
         let angle = held(&|name| self.holds(name, &ANGLE));
         let count = held(&|name| {
@@ -636,7 +630,8 @@ impl Reader<'_> {
     }
 
     fn along(&mut self, operands: &PatternOperands<'_>) -> PatternLayout {
-        let path = one(&operands.paths)
+        let path = sole(&operands.paths)
+            .copied()
             .and_then(|path| self.sketch(&path.id))
             .unwrap_or_else(|| self.unread_picks("the path of a pattern"));
         PatternLayout::Path {
@@ -664,12 +659,13 @@ impl Reader<'_> {
     }
 
     fn mirror(&mut self, operands: &PatternOperands<'_>) -> PatternLayout {
-        let frame = one(&operands.planes);
-        let walked = self.context.read.mirror(self.record);
+        let frame = sole(&operands.planes).copied();
+        let walked = self.context.read.named(self.record, ExactProfiles::mirror);
         let resolved = frame
             .or_else(|| stored_plane_frame(walked?.stored_plane?))
             .and_then(|frame| datum::plane_value(frame, &self.context.read.tolerances));
-        let datum = one(&operands.plane_sources)
+        let datum = sole(&operands.plane_sources)
+            .copied()
             .or_else(|| self.walked_mirror_plane())
             .and_then(|record| self.context.features.get(&record.id))
             .filter(|feature| self.context.precedes(feature, &self.feature.id))
@@ -1023,9 +1019,8 @@ fn filled(mut reader: Reader<'_>, fill: &WalkedFill) -> FeatureOperation {
         reader.unread("the direction of a fill pattern");
     }
     keep("direction", direction);
-    let boundary = fill.boundary.iter();
-    let boundary = boundary.map(|bound| reader.entity(bound.as_ref()?));
-    let boundary = picks::named(boundary).filter(|_| !fill.boundary.is_empty());
+    let bounds = fill.boundary.iter().map(Option::as_ref);
+    let boundary = reader.joined(bounds).filter(|_| !fill.boundary.is_empty());
     if boundary.is_none() {
         reader.unread("the boundary of a fill pattern");
     }

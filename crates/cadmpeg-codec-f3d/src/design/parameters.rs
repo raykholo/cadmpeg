@@ -31,15 +31,38 @@ use cadmpeg_f3d_native::records::parameters::{
     DesignParameter, DesignParameterCompanion, DesignParameterKind, DesignParameterOwner,
 };
 
-pub(crate) const DESIGN_LENGTH_TO_MILLIMETRE: f64 = 10.0;
+pub(crate) use cadmpeg_f3d_native::records::DESIGN_LENGTH_TO_MILLIMETRE;
 
-pub(super) fn design_length(parameter: &DesignParameter) -> Option<cadmpeg_ir::scalar::Length> {
-    let value = parameter.evaluated_value().get() * 10.0;
+fn design_scalar<T>(
+    parameter: &DesignParameter,
+    unit_ok: fn(&str) -> bool,
+    scale: f64,
+    wrap: fn(f64) -> Option<T>,
+) -> Option<T> {
     (parameter
         .unit()
         .map(|field| field.value.as_str())
-        .is_some_and(design_length_unit))
-    .then_some(cadmpeg_ir::scalar::Length::new(value)?)
+        .is_some_and(unit_ok))
+    .then(|| wrap(parameter.evaluated_value().get() * scale))
+    .flatten()
+}
+
+pub(super) fn design_length(parameter: &DesignParameter) -> Option<cadmpeg_ir::scalar::Length> {
+    design_scalar(
+        parameter,
+        design_length_unit,
+        DESIGN_LENGTH_TO_MILLIMETRE,
+        cadmpeg_ir::scalar::Length::new,
+    )
+}
+
+pub(super) fn design_angle(parameter: &DesignParameter) -> Option<cadmpeg_ir::scalar::Angle> {
+    design_scalar(
+        parameter,
+        design_angle_unit,
+        1.0,
+        cadmpeg_ir::scalar::Angle::new,
+    )
 }
 
 pub(crate) fn design_length_unit(unit: &str) -> bool {
@@ -151,6 +174,7 @@ impl Owner {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Host {
     Hole(FeatureId),
+    Item(FeatureId),
     Joint {
         feature: FeatureId,
         created_together: bool,
@@ -160,7 +184,7 @@ pub(crate) enum Host {
 impl Host {
     pub(crate) fn feature(&self) -> &FeatureId {
         match self {
-            Self::Hole(feature) | Self::Joint { feature, .. } => feature,
+            Self::Hole(feature) | Self::Item(feature) | Self::Joint { feature, .. } => feature,
         }
     }
 }
@@ -209,6 +233,7 @@ impl Parameter {
         };
         match unit.as_deref() {
             None => Some((Quantity::REAL, *value)),
+            Some(unit) if design_no_unit(unit) => Some((Quantity::REAL, *value)),
             Some(unit) if design_length_unit(unit) => Some((
                 Quantity::LENGTH,
                 FiniteReal::new(value.get() * DESIGN_LENGTH_TO_MILLIMETRE)?,
@@ -237,6 +262,13 @@ pub(crate) fn read(inputs: &Inputs<'_>, losses: &mut Vec<LossNote>) -> Vec<Param
     for (&(stream, envelope), &origin) in &inputs.ordinals.datum_envelopes {
         if let Some(feature) = features.get(&(stream, origin)).cloned() {
             features.entry((stream, envelope)).or_insert(feature);
+        }
+    }
+    let mut item_hosts = HashMap::new();
+    for (&(stream, operation), &item) in &inputs.ordinals.operations {
+        if let Some(feature) = features.get(&(stream, operation)).cloned() {
+            item_hosts.insert((stream, item), Host::Item(feature.clone()));
+            features.insert((stream, item), feature);
         }
     }
     let hole_threads = hole_threads(inputs.scopes);
@@ -337,6 +369,12 @@ pub(crate) fn read(inputs: &Inputs<'_>, losses: &mut Vec<LossNote>) -> Vec<Param
                         feature: joint.clone(),
                         created_together: created_together.contains(joint_key),
                     })
+                })
+                .or_else(|| {
+                    let owner = owner_record?;
+                    item_hosts
+                        .get(&(stream, owner.scope_record_index()))
+                        .cloned()
                 });
             let scopeless = owner_record.is_some_and(DesignParameterOwner::is_unscoped);
             let owner = match (record.owner_record_index(), bound) {
@@ -383,12 +421,12 @@ pub(crate) fn read(inputs: &Inputs<'_>, losses: &mut Vec<LossNote>) -> Vec<Param
         })
         .collect::<Vec<_>>();
     bind_names(&mut parameters, &feature_order);
-    open_cycles(&mut parameters);
+    open_cycles(&mut parameters, losses);
     parameters.sort_by(|left, right| left.id.cmp(&right.id));
     parameters
 }
 
-fn open_cycles(parameters: &mut [Parameter]) {
+fn open_cycles(parameters: &mut [Parameter], losses: &mut Vec<LossNote>) {
     let by_id = parameters
         .iter()
         .enumerate()
@@ -414,6 +452,10 @@ fn open_cycles(parameters: &mut [Parameter]) {
         .collect::<Vec<_>>();
     for (index, needed) in closing {
         parameters[index].dependencies.retain(|id| *id != needed);
+        losses.push(F3dLossCode::ParameterDependencyCycleBroken.note(format!(
+            "Parameter {} dropped cyclic dependency on {} to break a same-owner expression cycle.",
+            parameters[index].id, needed
+        )));
     }
 }
 

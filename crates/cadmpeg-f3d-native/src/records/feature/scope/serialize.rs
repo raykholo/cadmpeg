@@ -101,6 +101,7 @@ impl Serialize for DesignParameterScope {
         emit_some!("profile_regions", self.profile_regions);
         emit_some!("group_profiles", self.group_profiles);
         emit_some!("operand_places", self.operand_places);
+        emit_some!("combine_tool_entities", self.combine_tool_entities);
         emit!("id", &self.id);
         emit!("byte_offset", self.byte_offset);
         emit!("class_tag", self.class_tag.as_str());
@@ -120,6 +121,12 @@ impl Serialize for DesignParameterScope {
                 "extrude_target_words",
                 extrude.extrude_target_words.as_ref()
             );
+            if extrude.extrude_first_target_absent {
+                emit!(
+                    "extrude_first_target_absent",
+                    extrude.extrude_first_target_absent
+                );
+            }
             emit_opt!("extrude_walls", extrude.extrude_walls.as_ref());
             emit_opt!(
                 "fixed_extrude_parameters",
@@ -377,6 +384,10 @@ impl Serialize for DesignParameterScope {
                 frame.input_selections.as_ref()
             );
             emit_opt!("work_plane_entity", frame.work_plane_entity);
+            emit_opt!(
+                "work_plane_component_transform",
+                frame.work_plane_component_transform.as_ref()
+            );
         }
         emit_opt!("work_axis_construction", self.work_axis_construction());
         if let Some(frame) = self.joint_origin_frame() {
@@ -409,6 +420,12 @@ impl Serialize for DesignParameterScope {
         }
         emit_opt!("derived_base_source", self.derived_base_source.as_ref());
         emit_opt!("derived_base_run", self.derived_base_run.as_ref());
+        if self.derived_base_without_bodies {
+            emit!(
+                "derived_base_without_bodies",
+                self.derived_base_without_bodies
+            );
+        }
         emit_opt!("component_item", self.component_item.as_ref());
         if self.component_unread {
             emit!("component_unread", self.component_unread);

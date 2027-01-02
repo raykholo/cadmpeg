@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The hasher of identity tables.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::hash::{BuildHasherDefault, Hasher};
 
 /// Fast deterministic hasher for bounded internal document identity tables.
@@ -69,3 +71,17 @@ impl Hasher for IdentityHasher {
 
 /// Builds the fast deterministic hasher of identity tables.
 pub type FastBuildHasher = BuildHasherDefault<IdentityHasher>;
+
+/// Indexes `records` by the first occurrence of each key returned by `id`,
+/// mapping each entry with `value`.
+pub fn first_by<'a, K: Eq + std::hash::Hash, T, V>(
+    records: &'a [T],
+    id: impl Fn(&'a T) -> K,
+    value: impl Fn(usize, &'a T) -> V,
+) -> std::collections::HashMap<K, V> {
+    let mut found = std::collections::HashMap::with_capacity(records.len());
+    for (at, record) in records.iter().enumerate() {
+        found.entry(id(record)).or_insert_with(|| value(at, record));
+    }
+    found
+}

@@ -12,6 +12,8 @@
 //! line is the one the pcurve stores, so nothing is assumed, approximated or
 //! left out, as with the choice between the two signs of an edge interval.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -22,7 +24,7 @@ use cadmpeg_ir::eval::EvaluationFailure;
 use cadmpeg_ir::geometry::legacy_cache::FitTolerance;
 use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry, PcurveNurbs};
 use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
-use cadmpeg_ir::ids::CoedgeId;
+use cadmpeg_ir::ids::{CoedgeId, PcurveId};
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::scalar::DirectedParameterRange;
 use cadmpeg_ir::scalar::PositiveLength;
@@ -30,7 +32,7 @@ use cadmpeg_ir::topology::Sense;
 use cadmpeg_ir::units::{binding_allowance, COINCIDENCE_TOLERANCE};
 
 use super::AsmBrep;
-use crate::fast_hash::FastMap;
+use crate::fast_hash::{FastMap, FastSet};
 
 pub(super) const EPS_KNOT_SPAN: f64 = 1.0e-9;
 /// Share of the largest coordinate that binary64 evaluation can leave on a
@@ -105,18 +107,21 @@ pub(super) fn verify_restated_pcurve_range(
     )
 }
 
+/// Extend each line pcurve whose stated interval passes its knot span, and
+/// return the pcurves that it extends.
 pub(super) fn restate_line_pcurves(
     ctx: &DecodeContext<'_>,
     out: &mut AsmBrep,
     stated: &[(CoedgeId, [f64; 2])],
     resabs: Option<PositiveLength>,
-) -> Result<(), CodecError> {
+) -> Result<FastSet<PcurveId>, CodecError> {
+    let mut extended = FastSet::default();
     let candidates = candidates(out, stated);
     if candidates.is_empty() {
-        return Ok(());
+        return Ok(extended);
     }
     let Some(floor) = PositiveLength::new(COINCIDENCE_TOLERANCE) else {
-        return Ok(());
+        return Ok(extended);
     };
     let linear = resabs
         .filter(|linear| linear.get() > COINCIDENCE_TOLERANCE)
@@ -152,10 +157,7 @@ pub(super) fn restate_line_pcurves(
             let Some(ends) = &edge.ends else {
                 continue;
             };
-            let [start, end] = match coedge.sense {
-                Sense::Forward => [&ends.start, &ends.end],
-                Sense::Reversed => [&ends.end, &ends.start],
-            };
+            let (start, end) = ends.along(coedge.sense);
             let (Some(start), Some(end)) =
                 (vertices.get(start.as_str()), vertices.get(end.as_str()))
             else {
@@ -245,8 +247,9 @@ pub(super) fn restate_line_pcurves(
             false,
         )
         .map_err(CodecError::malformed)?;
+        extended.insert(out.pcurves[pcurve].id.clone());
     }
-    Ok(())
+    Ok(extended)
 }
 
 fn candidates(out: &AsmBrep, stated: &[(CoedgeId, [f64; 2])]) -> Vec<Candidate> {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `Brep Data` kernel record tree.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::ops::Range;
 
 use cadmpeg_core::decode::{u64_from_index, ParseError, View};
@@ -61,6 +63,8 @@ pub(crate) struct KernelRecord<'a> {
 pub(crate) struct Tree<'a> {
     pub(crate) records: Vec<KernelRecord<'a>>,
     pub(crate) assemblies: Vec<Assembly>,
+    /// Why each record that is given up does not read.
+    pub(crate) unread: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +107,7 @@ pub(crate) fn read(payload: View<'_>) -> Result<Tree<'_>, TreeError> {
     let mut nodes: Vec<Node> = Vec::new();
     let mut closed_nodes = Vec::new();
     let mut child_nodes = Vec::new();
+    let mut unread = Vec::new();
     loop {
         while levels
             .last()
@@ -133,12 +138,29 @@ pub(crate) fn read(payload: View<'_>) -> Result<Tree<'_>, TreeError> {
             let whole = payload
                 .child(at, cursor.position())
                 .ok_or_else(|| malformed("kernel record escapes the payload"))?;
-            let mut record = kernel_record(whole)?;
-            record.end = whole.end() - payload.start();
+            // Its stated length is sound, so the walk goes on behind it.
+            let mut record = match kernel_record(whole) {
+                Ok(record) => record,
+                Err(error) => {
+                    unread.push(CodecError::from(error).to_string());
+                    if let Some(level) = levels.last_mut() {
+                        level.holds_record = true;
+                        level.after_node = None;
+                    }
+                    continue;
+                }
+            };
+            record.end = whole
+                .end()
+                .checked_sub(payload.start())
+                .ok_or_else(|| malformed("kernel record ends before payload start"))?;
             if let Some(level) = levels.last_mut() {
                 if let Some(child) = level.after_node {
                     record.follows_node = true;
-                    record.child_start = Some(child - payload.start());
+                    let child_rel = child
+                        .checked_sub(payload.start())
+                        .ok_or_else(|| malformed("child node precedes payload start"))?;
+                    record.child_start = Some(child_rel);
                     child_nodes.push(child..at);
                     if let Some(node) = level.node {
                         nodes[node].holds_pair = true;
@@ -163,20 +185,29 @@ pub(crate) fn read(payload: View<'_>) -> Result<Tree<'_>, TreeError> {
                 level.after_node = None;
                 level.node
             });
-            let node = (levels.len() > 1).then(|| {
+            let node = if levels.len() > 1 {
+                let rel_end = node_end
+                    .checked_sub(payload.start())
+                    .ok_or_else(|| malformed("tree node ends before payload start"))?;
+                let index = nodes.len();
                 nodes.push(Node {
                     start: at,
-                    end: node_end - payload.start(),
+                    end: rel_end,
                     parent,
                     holds_pair: false,
                 });
-                nodes.len() - 1
-            });
+                Some(index)
+            } else {
+                None
+            };
             levels.push(Level::new(at, node_end, node));
         }
     }
     within_parts(&mut records, &mut nodes, child_nodes);
-    Ok(assemble(records, &mut nodes, &closed_nodes))
+    Ok(Tree {
+        unread,
+        ..assemble(records, &mut nodes, &closed_nodes)
+    })
 }
 
 fn within_parts(
@@ -193,7 +224,10 @@ fn within_parts(
     }
     let inside = |at: usize| {
         let index = outer.partition_point(|span| span.start <= at);
-        index > 0 && at < outer[index - 1].end
+        index
+            .checked_sub(1)
+            .and_then(|prev| outer.get(prev))
+            .is_some_and(|span| at < span.end)
     };
     for record in records
         .iter_mut()
@@ -253,6 +287,7 @@ fn assemble<'a>(
     Tree {
         records,
         assemblies,
+        unread: Vec::new(),
     }
 }
 
@@ -269,12 +304,23 @@ fn kernel_record(whole: View<'_>) -> Result<KernelRecord<'_>, TreeError> {
     let tag = field(record::KERNEL)?;
     let words = [
         field(record::WORDS)?,
-        field(record::WORDS + 4)?,
-        field(record::WORDS + 8)?,
+        field(
+            record::WORDS
+                .checked_add(4)
+                .ok_or_else(|| malformed("kernel record header offset overflows"))?,
+        )?,
+        field(
+            record::WORDS
+                .checked_add(8)
+                .ok_or_else(|| malformed("kernel record header offset overflows"))?,
+        )?,
         field(record::RESERVED)?,
     ];
+    let body_start = at
+        .checked_add(record::LEN)
+        .ok_or_else(|| malformed("kernel record body offset overflows"))?;
     let bytes = whole
-        .child(at + record::LEN, whole.end())
+        .child(body_start, whole.end())
         .ok_or_else(|| malformed(format!("kernel record at {at} is shorter than its header")))?;
     Ok(KernelRecord {
         kernel: Kernel::from_tag(tag),

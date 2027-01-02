@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Exact thread construction scopes and thread payloads.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use crate::layout::marked_thread_hole_companion_flags as marked_flags;
 use crate::layout::thread_compact_construction_tail as thread_compact_tail;
 use crate::layout::thread_compact_hole_owners_prefix as hole_owners;
@@ -16,11 +18,13 @@ use crate::layout::thread_standard_construction_tail as thread_tail;
 use crate::layout::thread_standard_legacy_construction_tail as thread_standard_legacy_tail;
 use crate::layout::thread_standard_scope_prefix as thread_standard;
 use crate::layout::thread_standard_typed_owners_trailer as typed_owners_trailer;
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_core::decode::View;
 use cadmpeg_f3d_native::bytes::empty_prologue_end;
 use cadmpeg_f3d_native::bytes::zeros_in;
 use cadmpeg_f3d_native::bytes::{
-    lp_utf16_bounded, typed_local_reference, TYPED_LOCAL_REFERENCE_LEN,
+    local_reference_len, local_reference_target, lp_utf16_bounded, typed_local_reference,
+    TYPED_LOCAL_REFERENCE_LEN,
 };
 use cadmpeg_f3d_native::records::feature::scope;
 use cadmpeg_f3d_native::records::feature::scope::DesignParameterScope;
@@ -138,7 +142,7 @@ pub(super) fn thread_construction_loss(
         "Thread scope {} has no admitted Thread construction because {refusal}; its prefix bytes at offsets {} through {} are [{form}]; it stays an unresolved Thread.",
         scope.id,
         PREFIX_FORM_BYTES.start,
-        PREFIX_FORM_BYTES.end - 1,
+        const { PREFIX_FORM_BYTES.end - 1 },
     )))
 }
 
@@ -163,13 +167,7 @@ pub(super) fn exact_thread_construction(
         .checked_add(designation_delta)
         .ok_or(ThreadRefusal::Payload)?;
     let face_group_record_indices = match &prefix_form {
-        ThreadPrefix::Standard(_) => scope
-            .reference_members()
-            .values()
-            .take(1)
-            .copied()
-            .collect(),
-        ThreadPrefix::Compact(_) => scope
+        ThreadPrefix::Standard(_) | ThreadPrefix::Compact(_) => scope
             .reference_members()
             .values()
             .step_by(2)
@@ -211,6 +209,9 @@ fn thread_references_hold(
     construction: &mut DesignThreadConstruction,
 ) -> Option<()> {
     let reference_count = scope.reference_members().len();
+    if construction.form == DesignThreadForm::StandardOwnersLeading {
+        construction.form = typed_owners_form(bytes, scope, owners, designation_at)?;
+    }
     if construction.form == DesignThreadForm::Standard {
         construction.face_group_record_indices =
             construction.form.scoped_face_groups(scope, owners);
@@ -221,6 +222,7 @@ fn thread_references_hold(
             | DesignThreadForm::CompactOwnersLeading
             | DesignThreadForm::CompactOwnersTrailing
             | DesignThreadForm::StandardOwnersLeading
+            | DesignThreadForm::StandardOwnersTrailing
     ) {
         let references = scope
             .reference_members()
@@ -248,56 +250,44 @@ fn thread_references_hold(
         DesignThreadForm::CompactExtended(_)
             | DesignThreadForm::CompactOwnersLeading
             | DesignThreadForm::CompactOwnersTrailing
-            | DesignThreadForm::StandardOwnersLeading
     ) {
         let (_, after_profile) = thread_texts(bytes, designation_at)?;
         let trailer = after_profile.checked_add(thread_tail::STANDARD_TRAILER)?;
-        if construction.form == DesignThreadForm::StandardOwnersLeading {
-            let (length_owner, offset_owner, groups) =
-                typed_standard_owners_trailer(bytes, trailer)?;
-            if Some(offset_owner) != scope.reference_members().values().next().copied()
-                || Some(length_owner) != scope.reference_members().values().nth(1).copied()
-                || groups != construction.face_group_record_indices
-            {
-                return None;
-            }
-        } else {
-            let (length_at, offset_at, length_ordinal, offset_ordinal) = match construction.form {
-                DesignThreadForm::CompactOwnersTrailing => (
-                    extended_standard::LENGTH_REFERENCE,
-                    extended_standard::OFFSET_REFERENCE,
-                    reference_count.checked_sub(1)?,
-                    reference_count.checked_sub(2)?,
-                ),
-                DesignThreadForm::CompactOwnersLeading => (
-                    extended_standard::LENGTH_REFERENCE,
-                    extended_standard::OFFSET_REFERENCE,
-                    1,
-                    0,
-                ),
-                DesignThreadForm::CompactExtended(_) => (
-                    extended_compact::LENGTH_REFERENCE,
-                    extended_compact::OFFSET_REFERENCE,
-                    1,
-                    0,
-                ),
-                _ => return None,
-            };
-            if super::shared_frames::marked_record_reference(bytes, trailer + length_at)
+        let (length_at, offset_at, length_ordinal, offset_ordinal) = match construction.form {
+            DesignThreadForm::CompactOwnersTrailing => (
+                extended_standard::LENGTH_REFERENCE,
+                extended_standard::OFFSET_REFERENCE,
+                reference_count.checked_sub(1)?,
+                reference_count.checked_sub(2)?,
+            ),
+            DesignThreadForm::CompactOwnersLeading => (
+                extended_standard::LENGTH_REFERENCE,
+                extended_standard::OFFSET_REFERENCE,
+                1,
+                0,
+            ),
+            DesignThreadForm::CompactExtended(_) => (
+                extended_compact::LENGTH_REFERENCE,
+                extended_compact::OFFSET_REFERENCE,
+                1,
+                0,
+            ),
+            _ => return None,
+        };
+        if super::shared_frames::marked_record_reference(bytes, trailer.checked_add(length_at)?)
+            != scope
+                .reference_members()
+                .values()
+                .nth(length_ordinal)
+                .copied()
+            || super::shared_frames::marked_record_reference(bytes, trailer.checked_add(offset_at)?)
                 != scope
                     .reference_members()
                     .values()
-                    .nth(length_ordinal)
+                    .nth(offset_ordinal)
                     .copied()
-                || super::shared_frames::marked_record_reference(bytes, trailer + offset_at)
-                    != scope
-                        .reference_members()
-                        .values()
-                        .nth(offset_ordinal)
-                        .copied()
-            {
-                return None;
-            }
+        {
+            return None;
         }
     }
     (construction
@@ -310,6 +300,37 @@ fn thread_references_hold(
         )
         && construction.form.reference_count_holds(reference_count))
     .then_some(())
+}
+
+/// The typed owners form whose owner and group positions in the scope reference
+/// table hold the records that the trailer names.
+fn typed_owners_form(
+    bytes: &[u8],
+    scope: &DesignParameterScope,
+    owners: &[cadmpeg_f3d_native::records::parameters::DesignParameterOwner],
+    designation_at: usize,
+) -> Option<DesignThreadForm> {
+    let (_, after_profile) = thread_texts(bytes, designation_at)?;
+    let trailer = after_profile.checked_add(thread_tail::STANDARD_TRAILER)?;
+    let (length_owner, offset_owner, groups) = typed_standard_owners_trailer(bytes, trailer)?;
+    let references = scope
+        .reference_members()
+        .values()
+        .copied()
+        .collect::<Vec<_>>();
+    [
+        DesignThreadForm::StandardOwnersLeading,
+        DesignThreadForm::StandardOwnersTrailing,
+    ]
+    .into_iter()
+    .find(|form| {
+        form.owner_ordinals(scope, owners)
+            .is_some_and(|(offset, length)| {
+                references.get(offset) == Some(&offset_owner)
+                    && references.get(length) == Some(&length_owner)
+            })
+            && form.face_groups(&references) == groups
+    })
 }
 
 fn extended_standard_face_groups(
@@ -577,11 +598,13 @@ fn thread_texts(bytes: &[u8], at: usize) -> Option<([String; 3], usize)> {
     Some(([designation, nominal_size, profile], at))
 }
 
+/// The Thread construction whose designation is at `designation_at`.
+/// `pair_heads` are the first records of the reference pairs of the scope.
 pub(super) fn parse_thread_payload(
     bytes: &[u8],
     designation_at: usize,
     expected_form: &ThreadPrefix,
-    face_group_record_indices: Vec<u32>,
+    pair_heads: Vec<u32>,
 ) -> Option<DesignThreadConstruction> {
     let ([designation, nominal_size_text, profile], after_profile) =
         thread_texts(bytes, designation_at)?;
@@ -598,73 +621,82 @@ pub(super) fn parse_thread_payload(
         }) {
             return None;
         }
-        let zero_flag_trailer = bytes.get(after_profile + thread_tail::STANDARD_TRAILER)
+        let zero_flag_trailer = bytes
+            .get(after_profile.checked_add(thread_tail::STANDARD_TRAILER)?)
             == Some(&extended_standard::ZERO_FLAG_VALUE);
-        let stated_modeled = match bytes.get(after_profile + thread_tail::MODELED_FLAG)? {
-            0 => false,
-            1 => true,
-            _ => return None,
-        };
+        let stated_modeled =
+            match bytes.get(after_profile.checked_add(thread_tail::MODELED_FLAG)?)? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
         let modeled = match extended {
             Some(prefix) => prefix.modeled || stated_modeled,
             None => stated_modeled,
         };
         let entries_absent = extended.is_some_and(|prefix| stated_modeled && !prefix.modeled);
-        let (trailer_kind, full_length) =
-            match (expected_form, bytes.get(after_profile..after_profile + 5)?) {
-                (ThreadPrefix::Extended(_), [flag @ (0 | 1), 1 | 2, 0, 0, 0])
-                    if zero_flag_trailer =>
-                {
-                    (ThreadTrailerKind::ExtendedStandard, Some(*flag == 1))
-                }
-                (ThreadPrefix::CompactOwned(_), [0, 1, 0, 0, 0]) => {
-                    (ThreadTrailerKind::CompactOwnersLeading, None)
-                }
-                (ThreadPrefix::CompactOwned(_), [0, 2, 0, 0, 0]) => {
-                    (ThreadTrailerKind::CompactOwnersTrailing, None)
-                }
-                (ThreadPrefix::Standard(_), [0, 1, 0, 0, 0]) => (ThreadTrailerKind::Standard, None),
-                (ThreadPrefix::Standard(_), [0, 2, 0, 0, 0]) if zero_flag_trailer => {
-                    (ThreadTrailerKind::StandardOwnersLeading, None)
-                }
-                (ThreadPrefix::Standard(_), [1, 1, 0, 0, 0]) => {
-                    (ThreadTrailerKind::StandardLegacy, None)
-                }
-                (ThreadPrefix::Standard(_), [1, 2, 0, 0, 0]) => {
-                    (ThreadTrailerKind::StandardCompact, None)
-                }
-                (ThreadPrefix::Compact(_), [1, 2, 0, 0, 0]) => (ThreadTrailerKind::Compact, None),
-                (ThreadPrefix::Compact(_), [0, 2, 0, 0, 0]) => {
-                    (ThreadTrailerKind::CompactWithOwners, None)
-                }
-                (ThreadPrefix::CompactHoleOwners(_), [flag @ (0 | 1), 2, 0, 0, 0]) => {
-                    (ThreadTrailerKind::CompactWithOwners, Some(*flag == 1))
-                }
-                (ThreadPrefix::Extended(prefix), [0, 2, 0, 0, 0]) if !prefix.external => {
-                    (ThreadTrailerKind::CompactWithOwners, Some(false))
-                }
-                (ThreadPrefix::Extended(prefix), [1, 2, 0, 0, 0])
-                    if !prefix.modeled || (!prefix.external && stated_modeled) =>
-                {
-                    (ThreadTrailerKind::CompactWithOwners, Some(true))
-                }
-                (ThreadPrefix::Compact(_), [1, 1, 0, 0, 0]) => {
-                    (ThreadTrailerKind::CompactLegacy, None)
-                }
-                _ => return None,
-            };
+        let (trailer_kind, full_length) = match (
+            expected_form,
+            bytes.get(after_profile..after_profile.checked_add(5_usize)?)?,
+        ) {
+            (ThreadPrefix::Extended(_), [flag @ (0 | 1), 1 | 2, 0, 0, 0]) if zero_flag_trailer => {
+                (ThreadTrailerKind::ExtendedStandard, Some(*flag == 1))
+            }
+            (ThreadPrefix::CompactOwned(_), [0, 1, 0, 0, 0]) => {
+                (ThreadTrailerKind::CompactOwnersLeading, None)
+            }
+            (ThreadPrefix::CompactOwned(_), [0, 2, 0, 0, 0]) => {
+                (ThreadTrailerKind::CompactOwnersTrailing, None)
+            }
+            (ThreadPrefix::Standard(_), [0, 1, 0, 0, 0]) => (ThreadTrailerKind::Standard, None),
+            (ThreadPrefix::Standard(_), [0, 2, 0, 0, 0]) if zero_flag_trailer => {
+                (ThreadTrailerKind::StandardOwnersLeading, None)
+            }
+            (ThreadPrefix::Standard(_), [1, 1, 0, 0, 0]) => {
+                (ThreadTrailerKind::StandardLegacy, None)
+            }
+            (ThreadPrefix::Standard(_), [1, 2, 0, 0, 0]) => {
+                (ThreadTrailerKind::StandardCompact, None)
+            }
+            (ThreadPrefix::Compact(_), [1, 2, 0, 0, 0]) => (ThreadTrailerKind::Compact, None),
+            (ThreadPrefix::Compact(_), [0, 2, 0, 0, 0]) => {
+                (ThreadTrailerKind::CompactWithOwners, None)
+            }
+            (ThreadPrefix::CompactHoleOwners(_), [flag @ (0 | 1), 2, 0, 0, 0]) => {
+                (ThreadTrailerKind::CompactWithOwners, Some(*flag == 1))
+            }
+            (ThreadPrefix::Extended(prefix), [0, 2, 0, 0, 0]) if !prefix.external => {
+                (ThreadTrailerKind::CompactWithOwners, Some(false))
+            }
+            (ThreadPrefix::Extended(prefix), [1, 2, 0, 0, 0])
+                if !prefix.modeled || (!prefix.external && stated_modeled) =>
+            {
+                (ThreadTrailerKind::CompactWithOwners, Some(true))
+            }
+            (ThreadPrefix::Compact(_), [1, 1, 0, 0, 0]) => (ThreadTrailerKind::CompactLegacy, None),
+            _ => return None,
+        };
         if entries_absent && trailer_kind != ThreadTrailerKind::ExtendedStandard {
             return None;
         }
         let end = bytes
-            .get(after_profile + 1)
+            .get(after_profile.checked_add(1_usize)?)
             .copied()
             .and_then(thread::DesignThreadEnd::of_marker);
         let nominal_size = thread::DesignThreadNominalSize::try_from(nominal_size_text).ok()?;
-        let major_diameter = View::f64_le_at(bytes, after_profile + thread_tail::MAJOR_DIAMETER)?;
-        let minor_diameter = View::f64_le_at(bytes, after_profile + thread_tail::MINOR_DIAMETER)?;
-        let pitch = View::f64_le_at(bytes, after_profile + thread_tail::PITCH)?;
-        let pitch_diameter = View::f64_le_at(bytes, after_profile + thread_tail::PITCH_DIAMETER)?;
+        let major_diameter = View::f64_le_at(
+            bytes,
+            after_profile.checked_add(thread_tail::MAJOR_DIAMETER)?,
+        )?;
+        let minor_diameter = View::f64_le_at(
+            bytes,
+            after_profile.checked_add(thread_tail::MINOR_DIAMETER)?,
+        )?;
+        let pitch = View::f64_le_at(bytes, after_profile.checked_add(thread_tail::PITCH)?)?;
+        let pitch_diameter = View::f64_le_at(
+            bytes,
+            after_profile.checked_add(thread_tail::PITCH_DIAMETER)?,
+        )?;
         let trailer_at = match trailer_kind {
             ThreadTrailerKind::Standard => thread_tail::STANDARD_TRAILER,
             ThreadTrailerKind::Compact | ThreadTrailerKind::CompactWithOwners => {
@@ -681,7 +713,7 @@ pub(super) fn parse_thread_payload(
         let trailer_offset = after_profile.checked_add(trailer_at)?;
         let mut right_handed = match trailer_kind {
             ThreadTrailerKind::ExtendedStandard => {
-                match bytes.get(trailer_offset + extended_standard::RIGHT_HANDED)? {
+                match bytes.get(trailer_offset.checked_add(extended_standard::RIGHT_HANDED)?)? {
                     0 => Some(false),
                     1 => Some(true),
                     _ => return None,
@@ -689,9 +721,21 @@ pub(super) fn parse_thread_payload(
             }
             _ => None,
         };
+        let counted_groups = match trailer_kind {
+            ThreadTrailerKind::StandardLegacy => {
+                standard_counted_groups(bytes, trailer_offset, LEGACY_ZERO_RUNS, &pair_heads)
+            }
+            ThreadTrailerKind::StandardCompact => standard_counted_groups(
+                bytes,
+                trailer_offset,
+                STANDARD_COMPACT_ZERO_RUNS,
+                &pair_heads,
+            ),
+            _ => None,
+        };
         let form = match trailer_kind {
             ThreadTrailerKind::ExtendedStandard
-                if bytes.get(trailer_offset + extended_standard::ZERO_FLAG)
+                if bytes.get(trailer_offset.checked_add(extended_standard::ZERO_FLAG)?)
                     == Some(&extended_standard::ZERO_FLAG_VALUE) =>
             {
                 DesignThreadForm::StandardExtended
@@ -702,9 +746,10 @@ pub(super) fn parse_thread_payload(
                 DesignThreadForm::StandardOwnersLeading
             }
             ThreadTrailerKind::CompactOwnersLeading | ThreadTrailerKind::CompactOwnersTrailing
-                if bytes.get(trailer_offset + extended_standard::ZERO_FLAG)
+                if bytes.get(trailer_offset.checked_add(extended_standard::ZERO_FLAG)?)
                     == Some(&extended_standard::ZERO_FLAG_VALUE)
-                    && bytes.get(trailer_offset + extended_standard::RIGHT_HANDED) == Some(&1) =>
+                    && bytes.get(trailer_offset.checked_add(extended_standard::RIGHT_HANDED)?)
+                        == Some(&1) =>
             {
                 if matches!(trailer_kind, ThreadTrailerKind::CompactOwnersLeading) {
                     DesignThreadForm::CompactOwnersLeading
@@ -713,48 +758,34 @@ pub(super) fn parse_thread_payload(
                 }
             }
             ThreadTrailerKind::Standard
-                if bytes.get(trailer_offset..trailer_offset + 2)? == [0, 1] =>
+                if bytes.get(trailer_offset..trailer_offset.checked_add(2_usize)?)? == [0, 1] =>
             {
                 DesignThreadForm::Standard
             }
-            ThreadTrailerKind::StandardLegacy
-                if counted_group_trailer(
-                    bytes,
-                    trailer_offset,
-                    LEGACY_ZERO_RUNS,
-                    &face_group_record_indices,
-                ) =>
-            {
+            ThreadTrailerKind::StandardLegacy if counted_groups.is_some() => {
                 DesignThreadForm::StandardLegacy
             }
             ThreadTrailerKind::CompactLegacy
-                if counted_group_trailer(
-                    bytes,
-                    trailer_offset,
-                    LEGACY_ZERO_RUNS,
-                    &face_group_record_indices,
-                ) =>
+                if counted_group_list(bytes, trailer_offset, LEGACY_ZERO_RUNS, &pair_heads)
+                    .is_some_and(|list| list.count == pair_heads.len()) =>
             {
                 DesignThreadForm::CompactLegacy
             }
-            ThreadTrailerKind::StandardCompact
-                if counted_group_trailer(
-                    bytes,
-                    trailer_offset,
-                    STANDARD_COMPACT_ZERO_RUNS,
-                    &face_group_record_indices,
-                ) =>
-            {
+            ThreadTrailerKind::StandardCompact if counted_groups.is_some() => {
                 DesignThreadForm::StandardCompact
             }
             ThreadTrailerKind::Compact
-                if bytes.get(trailer_offset..trailer_offset + 4)? == [0, 0, 0, 1] =>
+                if bytes.get(trailer_offset..trailer_offset.checked_add(4_usize)?)?
+                    == [0, 0, 0, 1] =>
             {
                 DesignThreadForm::Compact(None)
             }
             ThreadTrailerKind::Compact | ThreadTrailerKind::CompactWithOwners
                 if bytes.get(trailer_offset) == Some(&1)
-                    && bytes.get(trailer_offset + 5..trailer_offset + 11)? == [0; 6] =>
+                    && bytes.get(
+                        trailer_offset.checked_add(5_usize)?
+                            ..trailer_offset.checked_add(11_usize)?,
+                    )? == [0; 6] =>
             {
                 let reference_offset = trailer_offset.checked_add(1)?;
                 let record_index =
@@ -764,7 +795,9 @@ pub(super) fn parse_thread_payload(
                     offset: u64::try_from(reference_offset).ok()?,
                 };
                 if extended.is_some() || trailer_kind == ThreadTrailerKind::CompactWithOwners {
-                    let right = match bytes.get(trailer_offset + extended_compact::RIGHT_HANDED)? {
+                    let right = match bytes
+                        .get(trailer_offset.checked_add(extended_compact::RIGHT_HANDED)?)?
+                    {
                         0 => false,
                         1 => true,
                         _ => return None,
@@ -799,7 +832,7 @@ pub(super) fn parse_thread_payload(
             profile: cadmpeg_core::text::NonBlankString::new(profile)?,
             pitch: cadmpeg_ir::scalar::PositiveReal::new(pitch)?,
             modeled,
-            face_group_record_indices,
+            face_group_record_indices: counted_groups.unwrap_or(pair_heads),
             diameters: thread::DesignThreadDiameters::new(
                 major_diameter,
                 minor_diameter,
@@ -815,35 +848,72 @@ pub(super) fn parse_thread_payload(
     })()
 }
 
-fn counted_group_trailer(
+/// The entries of a counted face-group trailer.
+struct CountedGroupList {
+    count: usize,
+    /// The offset of the first entry.
+    entries_at: usize,
+}
+
+/// The face-selection groups that the counted trailer of a standard-prefix
+/// scope lists. They lead the first pairs of the scope references.
+fn standard_counted_groups(
     bytes: &[u8],
     trailer_offset: usize,
     zero_runs: std::ops::RangeInclusive<usize>,
-    groups: &[u32],
-) -> bool {
-    let (Some(tail), Some(first)) = (bytes.get(trailer_offset..), groups.first()) else {
-        return false;
+    pair_heads: &[u32],
+) -> Option<Vec<u32>> {
+    let list = counted_group_list(bytes, trailer_offset, zero_runs, pair_heads)?;
+    let groups = pair_heads.get(..list.count)?;
+    let entry = |at: usize, typed: bool| {
+        if typed {
+            operand_group_reference(bytes, at)
+        } else {
+            local_reference_target(bytes, at, false)
+        }
     };
+    let lists = |typed: bool| {
+        groups.iter().enumerate().all(|(ordinal, group)| {
+            ordinal
+                .checked_mul(local_reference_len(typed))
+                .and_then(|delta| list.entries_at.checked_add(delta))
+                .and_then(|at| entry(at, typed))
+                == Some(*group)
+        })
+    };
+    (groups.len() == 1 || lists(true) || lists(false)).then(|| groups.to_vec())
+}
+
+fn counted_group_list(
+    bytes: &[u8],
+    trailer_offset: usize,
+    zero_runs: std::ops::RangeInclusive<usize>,
+    pair_heads: &[u32],
+) -> Option<CountedGroupList> {
+    let tail = bytes.get(trailer_offset..)?;
     let zero_run = tail.iter().take_while(|byte| **byte == 0).count();
     if !zero_runs.contains(&zero_run) || tail.get(zero_run) != Some(&1) {
-        return false;
+        return None;
     }
-    let mut count_at = zero_run + 1;
-    if View::u32_le_at(tail, count_at) == Some(0) {
-        if tail.get(count_at..count_at + GROUP_LIST_ZERO_BLOCK) != Some(&[0; GROUP_LIST_ZERO_BLOCK])
-        {
-            return false;
-        }
-        count_at += GROUP_LIST_ZERO_BLOCK;
+    let mut count_at = zero_run.checked_add(1)?;
+    if View::u32_le_at(tail, count_at) == Some(0)
+        && take_at(tail, &mut count_at, GROUP_LIST_ZERO_BLOCK) != Some(&[0; GROUP_LIST_ZERO_BLOCK])
+    {
+        return None;
     }
-    let marker_at = count_at + 4;
-    let index_at = marker_at + 1;
-    let padding_at = index_at + 4;
-    View::u32_le_at(tail, count_at).and_then(|count| usize::try_from(count).ok())
-        == Some(groups.len())
+    let count = usize::try_from(View::u32_le_at(tail, count_at)?).ok()?;
+    let marker_at = count_at.checked_add(4)?;
+    let index_at = count_at.checked_add(5)?;
+    let padding_at = count_at.checked_add(9)?;
+    let padding_end = padding_at.checked_add(REFERENCE_PADDING)?;
+    (count != 0
         && tail.get(marker_at) == Some(&1)
-        && View::u32_le_at(tail, index_at) == Some(*first)
-        && zeros_in(tail, padding_at..padding_at + REFERENCE_PADDING)
+        && View::u32_le_at(tail, index_at) == pair_heads.first().copied()
+        && zeros_in(tail, padding_at..padding_end))
+    .then_some(CountedGroupList {
+        count,
+        entries_at: trailer_offset.checked_add(marker_at)?,
+    })
 }
 
 const REFERENCE_PADDING: usize = 4;
@@ -855,6 +925,13 @@ const STANDARD_COMPACT_ZERO_RUNS: std::ops::RangeInclusive<usize> = 2..=3;
 const PARAMETER_OWNER_TYPE_GUID: &str = "D91D429C-1BB5-4640-B49F-69AF14F463E9";
 
 const OPERAND_GROUP_TYPE_GUID: &str = "2CA5A1CD-C99B-4C9B-91AF-57989148E841";
+
+/// The record of the typed local reference to a face-selection group at `at`.
+fn operand_group_reference(bytes: &[u8], at: usize) -> Option<u32> {
+    let (record_index, guid) = typed_local_reference(bytes, at)?;
+    guid.eq_ignore_ascii_case(OPERAND_GROUP_TYPE_GUID)
+        .then_some(record_index)
+}
 
 fn typed_standard_owners_trailer(
     bytes: &[u8],
@@ -885,10 +962,10 @@ fn typed_standard_owners_trailer(
     }
     let groups = (0..group_count)
         .map(|index| {
-            let at = typed_owners_trailer::LEN + index * TYPED_LOCAL_REFERENCE_LEN;
-            let (record_index, guid) = typed_local_reference(tail, at)?;
-            guid.eq_ignore_ascii_case(OPERAND_GROUP_TYPE_GUID)
-                .then_some(record_index)
+            let at = index
+                .checked_mul(TYPED_LOCAL_REFERENCE_LEN)
+                .and_then(|offset| typed_owners_trailer::LEN.checked_add(offset))?;
+            operand_group_reference(tail, at)
         })
         .collect::<Option<Vec<_>>>()?;
     Some((length_owner, offset_owner, groups))
@@ -909,3 +986,6 @@ enum ThreadTrailerKind {
     CompactOwnersLeading,
     CompactOwnersTrailing,
 }
+
+#[cfg(test)]
+mod tests;

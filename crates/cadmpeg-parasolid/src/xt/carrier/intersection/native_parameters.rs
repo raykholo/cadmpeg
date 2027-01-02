@@ -12,6 +12,7 @@
 //! radius from both supports of the blend, so it moves square to both contact
 //! normals, and the contact follows it over the curved support.
 
+use crate::precision::MM_PER_METRE;
 use std::cell::RefCell;
 use std::collections::btree_map::{BTreeMap, Entry};
 use std::collections::VecDeque;
@@ -36,7 +37,7 @@ use crate::xt::carrier::geometry_work::{
     GeometryWorkBudget, CHART_POINT_GEOMETRY_WORK, CHART_START_GEOMETRY_WORK,
 };
 use crate::xt::carrier::offset::{
-    coarse_model_surface_parameters, model_surface_foot_by, model_surface_jet,
+    coarse_model_surface_parameters, foot_axes, model_surface_foot_by, model_surface_jet,
     surface_parameter_domain_with_index,
 };
 use crate::xt::carrier::pcurves::surface_parameters_for_fit_with_index_and_budget;
@@ -117,24 +118,7 @@ macro_rules! some {
     };
 }
 
-/// The native parameter of each point of `chart` on `supports`. `None` when the
-/// supports give no tangent at one of its inner points.
-///
-/// # Errors
-///
-/// Propagates the resource refusal of a support evaluation.
-pub(crate) fn native_chart_parameters(
-    index: &ModelIndex<'_>,
-    supports: [&SurfaceId; 2],
-    chart: &PointChart,
-    budget: &GeometryWorkBudget<'_>,
-) -> Found<Vec<f64>> {
-    Ok(search(index, supports, chart, budget, |_| true)?
-        .0
-        .and_then(|tangents| chart.parameters(&tangents)))
-}
-
-/// [`native_chart_parameters`], reused from another decode of the site that
+/// Chart parameters on `supports`, reused from another decode of the site that
 /// `solves` holds. A reused result takes no work. A search that reads the rail
 /// order of a blend is not shared, because each decode notes that order.
 ///
@@ -149,7 +133,9 @@ pub(crate) fn shared_chart_parameters(
     budget: &GeometryWorkBudget<'_>,
 ) -> Found<Arc<[f64]>> {
     let Some(solves) = solves else {
-        return Ok(native_chart_parameters(index, supports, chart, budget)?.map(Arc::from));
+        return Ok(chart_tangents(index, supports, chart, budget, |_| true)?
+            .and_then(|tangents| chart.parameters(&tangents))
+            .map(Arc::from));
     };
     let mut unshared = None;
     let solved = solves.point_chart(budget.ctx, chart_key(index, supports, chart), || {
@@ -251,7 +237,7 @@ pub(crate) struct SolvedChartBatchItem {
 }
 
 /// Solves [`shared_chart_parameters`] across a batch of charts, fanning out
-/// independent charts across `workers` when the budget has headroom and
+/// independent charts across the workers of `budget` when the budget has headroom and
 /// committing results, traces, work charges, and shared cache entries in
 /// caller order so single-threaded and parallel execution match bit-for-bit.
 ///
@@ -265,8 +251,8 @@ pub(crate) fn solve_shared_chart_batch<'a, T: Sync>(
     items: &'a [T],
     supports_and_chart: impl Fn(&'a T) -> Option<([&'a SurfaceId; 2], &'a PointChart)> + Sync,
     budget: &GeometryWorkBudget<'_>,
-    workers: usize,
 ) -> Result<Vec<SolvedChartBatchItem>, ResourceLimit> {
+    let workers = budget.workers();
     let mut results = Vec::new();
     let shared_projections = crate::xt::carrier::geometry_work::projections::Projections::current();
     let start_serial = if workers > 1 && items.len() >= 8 && !budget.exhausted() {
@@ -315,18 +301,16 @@ pub(crate) fn solve_shared_chart_batch<'a, T: Sync>(
                     .cache_key
                     .as_ref()
                     .is_some_and(|key| inserted_keys.contains(key));
-            if duplicate_in_batch
-                || budget.exhausted()
-                || required_remaining > budget.remaining()
-                || work_used > budget.remaining()
-            {
+            if duplicate_in_batch {
                 break;
             }
-            let Some((solved, trace)) = ctx.commit_fork_with_trace(fork) else {
+            let Some((solved, trace)) =
+                budget.commit_charged(required_remaining, work_used, || {
+                    ctx.commit_fork_with_trace(fork)
+                })
+            else {
                 break;
             };
-            let charged = budget.charge_by(work_used);
-            debug_assert!(charged);
             if !solved.from_cache {
                 if let (Some(solves), Some(key)) = (solves, solved.cache_key) {
                     solves.store_point_chart(ctx, key, solved.parameters.clone(), trace);
@@ -358,7 +342,7 @@ pub(crate) fn solve_shared_chart_batch<'a, T: Sync>(
     Ok(results)
 }
 
-/// All that [`native_chart_parameters`] reads. `None` when a support has a
+/// All that a chart-parameter search reads. `None` when a support has a
 /// construction other than an offset, a rolling ball, an axis revolution or a
 /// linear sweep.
 pub(crate) fn chart_key(
@@ -947,7 +931,7 @@ impl<'a, 'm> SupportTangents<'a, 'm> {
             let foot = some!(model_surface_foot_by(
                 target,
                 at,
-                domain,
+                foot_axes(self.index, surface, at, domain),
                 self.budget,
                 |at| self.jet(surface, at, domain),
             )?);
@@ -1290,7 +1274,9 @@ fn spine_points(
             cadmpeg_ir::geometry::nurbs::nurbs_curve_parameter_domain(nurbs)
                 .map(cadmpeg_ir::scalar::IncreasingParameterInterval::endpoints)
         }
-        _ => Some([0.0, std::f64::consts::TAU]),
+        _ => solved
+            .closed_traversal_range()
+            .map(cadmpeg_ir::scalar::IncreasingParameterInterval::endpoints),
     };
     if points.is_empty() {
         let [low, high] = some!(domain);
@@ -1391,7 +1377,7 @@ impl PointChart {
             .map(|pair| {
                 let chord = pair[1].get().vector_from(pair[0].get());
                 Some((
-                    Point3::distance(pair[0].get(), pair[1].get()) / 1000.0,
+                    Point3::distance(pair[0].get(), pair[1].get()) / MM_PER_METRE,
                     chord.unit()?,
                 ))
             })
@@ -1439,7 +1425,7 @@ impl PointChart {
         // The scale goes on past the first point and the last.
         *parameters.first_mut()? -= self.past[0] * self.base_scale;
         if let [.., beside, last] = self.points.as_slice() {
-            let chord = beside.get().distance(last.get()) / 1000.0;
+            let chord = beside.get().distance(last.get()) / MM_PER_METRE;
             *parameters.last_mut()? += self.past[1] * self.base_scale * steps.last()? / chord;
         }
         let period = parameters.last()? - parameters.first()?;

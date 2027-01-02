@@ -14,7 +14,9 @@
 //! surface parameters reach no interval takes the line parameters whose surface
 //! points lie nearest the vertices inside the knot rectangle.
 
-use std::collections::BTreeMap;
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 use cadmpeg_core::decode::ResourceLimit;
@@ -23,22 +25,25 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::eval::admission::EvaluationAdmission;
 use cadmpeg_ir::eval::end_order::{EndMisses, EndOrder};
 use cadmpeg_ir::eval::finite_or_refusal;
-use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry, PcurveMetadata};
+use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry};
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::{LoopId, SurfaceId, VertexId};
 use cadmpeg_ir::index::{ModelIndex, StandardIndex};
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::numeric::minimum;
+use cadmpeg_ir::queries::body_reach::stated_support;
 use cadmpeg_ir::scalar::DirectedParameterRange;
 use cadmpeg_ir::scalar::IncreasingParameterInterval;
+use cadmpeg_ir::topology::owners::surfaces_of_loops;
 use cadmpeg_ir::topology::{Coedge, Edge, EdgeCarrier, Sense};
 
 /// The pcurve uses of a model and the intervals over which they reach the
 /// ends of their edges.
 pub struct UseIntervals<'a, 'ctx, 'arena> {
     index: ModelIndex<'a>,
-    loop_surfaces: BTreeMap<&'a LoopId, &'a SurfaceId>,
+    loop_surfaces: HashMap<&'a LoopId, &'a SurfaceId, FastBuildHasher>,
     admission: EvaluationAdmission<'ctx, 'arena>,
     resolution: f64,
 }
@@ -51,12 +56,7 @@ impl<'a, 'ctx, 'arena> UseIntervals<'a, 'ctx, 'arena> {
         admission: EvaluationAdmission<'ctx, 'arena>,
         resolution: f64,
     ) -> Self {
-        let loop_surfaces = ir
-            .geometry
-            .faces
-            .iter()
-            .flat_map(|face| face.loops.stated().map(move |id| (id, &face.surface)))
-            .collect();
+        let loop_surfaces = surfaces_of_loops(&ir.geometry.faces, &ir.geometry.loops);
         Self {
             index: ModelIndex::new_model_only(ir),
             loop_surfaces,
@@ -72,7 +72,7 @@ impl<'a, 'ctx, 'arena> UseIntervals<'a, 'ctx, 'arena> {
         let mut on_face = Vec::with_capacity(coedge.pcurves.len());
         for (place, use_) in coedge.pcurves.iter().enumerate() {
             if let Some(pcurve) = self.index.pcurves(use_.pcurve.as_str(), StandardIndex) {
-                if support(pcurve).is_none_or(|on| face == Some(on)) {
+                if stated_support(pcurve).is_none_or(|on| face == Some(on)) {
                     on_face.push((place, pcurve));
                 }
             }
@@ -122,19 +122,13 @@ impl<'a, 'ctx, 'arena> UseIntervals<'a, 'ctx, 'arena> {
         interval: [f64; 2],
     ) -> Result<Option<DirectedParameterRange>, ResourceLimit> {
         let face = self.loop_surfaces.get(&coedge.owner_loop).copied();
-        let Some([low, high]) =
-            ascending(interval).filter(|_| support(pcurve).is_none_or(|on| face == Some(on)))
+        let Some([low, high]) = ascending(interval)
+            .filter(|_| stated_support(pcurve).is_none_or(|on| face == Some(on)))
         else {
             return Ok(None);
         };
         let sense = self.use_sense(coedge, pcurve, [low, high])?;
-        Ok(sense.and_then(|sense| {
-            DirectedParameterRange::new(match sense {
-                Sense::Forward => [low, high],
-                Sense::Reversed => [high, low],
-            })
-            .ok()
-        }))
+        Ok(sense.and_then(|sense| DirectedParameterRange::new(sense.along([low, high])).ok()))
     }
 
     fn face_surface(&self, coedge: &Coedge) -> Option<&'a Surface> {
@@ -579,13 +573,6 @@ fn along_coedge(along_edge: Sense, coedge: &Coedge) -> Sense {
     }
 }
 
-fn support(pcurve: &Pcurve) -> Option<&SurfaceId> {
-    match &pcurve.metadata {
-        PcurveMetadata::General { form } => form.support_surface.as_ref(),
-        PcurveMetadata::AsmInline { .. } => None,
-    }
-}
-
 fn fit_tolerance(pcurve: &Pcurve) -> f64 {
     pcurve
         .fit_tolerance()
@@ -609,7 +596,8 @@ fn doubled_area(
             return Ok(None);
         };
         let next = at.vector_from(*origin.get_or_insert(at));
-        area = area + previous.cross(next);
+        let cross = previous.cross(next);
+        area = Vector3::new(area.x + cross.x, area.y + cross.y, area.z + cross.z);
         previous = next;
     }
     Ok(Some(area))
@@ -631,7 +619,10 @@ const EPS_LINE_PARAMETER_ACROSS: f64 = 1.0e-9;
 
 const PERIOD_LIFTS: [f64; 3] = [0.0, -TAU, TAU];
 
-pub(super) fn finite_domain(geometry: &PcurveGeometry) -> Option<[f64; 2]> {
+/// The ascending parameter interval on which `geometry` itself is defined, and
+/// `None` for a carrier without ends.
+#[must_use]
+pub fn finite_domain(geometry: &PcurveGeometry) -> Option<[f64; 2]> {
     let domain = match geometry {
         PcurveGeometry::Nurbs { nurbs } => {
             cadmpeg_ir::geometry::nurbs::nurbs_pcurve_parameter_domain(

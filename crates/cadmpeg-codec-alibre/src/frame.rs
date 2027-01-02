@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Coordinates and placement frames of the `STEP_DATA` feature model, in
 //! millimetres, and the records that state them.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use crate::part21::{Part21, Value};
 use crate::units::CM_TO_MM;
@@ -17,7 +18,7 @@ pub(crate) struct Frame {
 }
 
 /// The numbers at attribute 1 of the record `id` of the class `entity`.
-fn numbers<const N: usize>(part: &Part21, id: u32, entity: &str) -> Option<[f64; N]> {
+pub(crate) fn numbers<const N: usize>(part: &Part21, id: u32, entity: &str) -> Option<[f64; N]> {
     let list = part.of(id, entity)?.arg(1)?.as_list()?;
     let values: Vec<f64> = list.iter().map(Value::as_real).collect::<Option<_>>()?;
     values.try_into().ok()

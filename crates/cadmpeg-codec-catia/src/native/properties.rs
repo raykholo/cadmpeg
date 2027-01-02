@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The property table of a value payload (`catia.md` §7.3.3).
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_core::decode::View;
 
@@ -115,6 +116,14 @@ impl<'a> Properties<'a> {
         }
     }
 
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+        match self.integer(name)? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
     fn values<T>(&self, name: &str, read: impl Fn(&Item<'a>) -> Option<T>) -> Option<Vec<T>> {
         let items = self.items(name);
         (!items.is_empty()).then(|| items.iter().map(read).collect())?
@@ -164,6 +173,21 @@ impl<'a> Properties<'a> {
     }
 }
 
+/// The flags and kind bytes and the value of the property whose name token ends where `bytes`
+/// starts, and the number of bytes the property takes after that token.
+pub(crate) fn value_after_name<'a>(
+    bytes: &'a [u8],
+    catalog: &'a CatiaCatalog,
+) -> Option<([u8; 2], PropertyValue<'a>, usize)> {
+    let mut reader = Reader {
+        payload: bytes,
+        catalog,
+        at: 0,
+    };
+    let (value_type, value) = reader.typed_value()?;
+    Some((value_type, value, reader.at))
+}
+
 struct Reader<'a> {
     payload: &'a [u8],
     catalog: &'a CatiaCatalog,
@@ -173,29 +197,32 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn skip_nulls(&mut self) -> bool {
         while self.payload.get(self.at) == Some(&NULL) {
-            self.at += 1;
+            let Some(next) = self.at.checked_add(1) else {
+                return false;
+            };
+            self.at = next;
         }
         self.at < self.payload.len()
     }
 
     fn byte(&mut self) -> Option<u8> {
         let byte = *self.payload.get(self.at)?;
-        self.at += 1;
+        self.at = self.at.checked_add(1)?;
         Some(byte)
     }
 
     fn take(&mut self, length: usize) -> Option<&'a [u8]> {
-        let end = self.at.checked_add(length)?;
-        let bytes = self.payload.get(self.at..end)?;
-        self.at = end;
-        Some(bytes)
+        cadmpeg_core::bytes::take_at(self.payload, &mut self.at, length)
     }
 
     fn take_if(&mut self, bytes: &[u8]) -> bool {
         let next = self.payload.get(self.at..).unwrap_or_default();
         let found = next.starts_with(bytes);
         if found {
-            self.at += bytes.len();
+            let Some(end) = self.at.checked_add(bytes.len()) else {
+                return false;
+            };
+            self.at = end;
         }
         found
     }
@@ -214,6 +241,10 @@ impl<'a> Reader<'a> {
 
     fn property(&mut self) -> Option<(&'a str, PropertyValue<'a>)> {
         let name = &self.entry()?.value;
+        Some((name, self.typed_value()?.1))
+    }
+
+    fn typed_value(&mut self) -> Option<([u8; 2], PropertyValue<'a>)> {
         self.identity()?;
         let layout = match self.byte()? {
             0xe8 => false,
@@ -230,7 +261,7 @@ impl<'a> Reader<'a> {
         if !self.take_if(&[NULL]) {
             self.entry()?;
         }
-        Some((name, value))
+        Some(([flags, kind], value))
     }
 
     fn value(&mut self, flags: u8, kind: u8) -> Option<PropertyValue<'a>> {
@@ -273,7 +304,7 @@ impl<'a> Reader<'a> {
                 } else {
                     self.take_if(&[0xe5]).then_some(())?;
                     let length = View::u32_le_at(self.payload, self.at)?;
-                    self.at += 4;
+                    self.at = self.at.checked_add(4)?;
                     Some(self.take(usize::try_from(length).ok()?)?)
                 })
             }
@@ -306,12 +337,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(super) fn real(bytes: &[u8], at: usize) -> Option<(f64, usize)> {
+pub(crate) fn real(bytes: &[u8], at: usize) -> Option<(f64, usize)> {
     match bytes.get(at)? {
-        0xe6 => Some((f64_le(bytes, at + 1)?.get(), at + 9)),
-        0xe7 => Some((1.0, at + 1)),
-        0xe8 => Some((0.0, at + 1)),
-        0xe9 => Some((-1.0, at + 1)),
+        0xe6 => Some((f64_le(bytes, at.checked_add(1)?)?.get(), at.checked_add(9)?)),
+        0xe7 => Some((1.0, at.checked_add(1)?)),
+        0xe8 => Some((0.0, at.checked_add(1)?)),
+        0xe9 => Some((-1.0, at.checked_add(1)?)),
         _ => None,
     }
 }

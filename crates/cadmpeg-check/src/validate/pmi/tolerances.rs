@@ -6,19 +6,19 @@
 
 use super::context::{Agreement, Context};
 use super::error;
-use super::nominals::{nominal_quantity, BoundParameters};
+use super::nominals::BoundParameters;
 use crate::validate::tolerances::{check_tolerance, ToleranceIssue, ToleranceSubject};
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::parameter::{
-    Deviations, FitDeviations, LimitSide, ParameterValue, Tolerance,
-};
+use cadmpeg_ir::design::parameter::{Deviations, FitDeviations, LimitSide, Tolerance};
+use cadmpeg_ir::index::ModelIndex;
 use cadmpeg_ir::pmi::{PmiAnnotation, PmiDimension, PmiQuantity};
 use cadmpeg_ir::report::check::{Check, Finding, Ruled};
 use cadmpeg_ir::rule_name;
 use cadmpeg_ir::scalar::FiniteReal;
 
-pub(super) fn check_dimension_statements(
-    context: Option<&Context<'_>>,
+pub(super) fn check_dimension_statements<'a>(
+    context: Option<&Context<'a>>,
+    ids: &ModelIndex<'a>,
     parameters: &BoundParameters<'_>,
     annotation: &PmiAnnotation,
     dimension: &PmiDimension,
@@ -26,10 +26,10 @@ pub(super) fn check_dimension_statements(
 ) {
     let record = annotation;
     let annotation = record.id.as_str();
-    let nominal = nominal_quantity(parameters, dimension);
-    let quantity = dimension.dimension.quantity().or(nominal);
+    let nominal = parameters.nominal(dimension);
+    let quantity = dimension.dimension.quantity().or(nominal.quantity);
     let general = if matches!(dimension.tolerance, Some(Tolerance::General)) {
-        general_lookup(context, parameters, record, dimension, findings)
+        general_lookup(context, ids, record, dimension, nominal.number, findings)
     } else {
         None
     };
@@ -50,11 +50,11 @@ pub(super) fn check_dimension_statements(
         dimension_rule,
         findings,
     );
-    let bound = match &dimension.nominal {
-        Some(Dimension::Parameter(id)) => parameters.design(id.as_str()).map(|p| (p, false)),
-        Some(Dimension::Negated(id)) => parameters.design(id.as_str()).map(|p| (p, true)),
-        Some(Dimension::Literal(_)) | None => None,
-    };
+    let bound = dimension
+        .nominal
+        .as_ref()
+        .and_then(Dimension::binding)
+        .and_then(|(id, negated)| parameters.design(id.as_str()).map(|p| (p, negated)));
     if let Some((parameter, negated)) = bound {
         let in_dimension_sign = if negated {
             parameter.tolerance.as_ref().and_then(mirrored)
@@ -129,10 +129,11 @@ fn dimension_rule(issue: ToleranceIssue) -> (Check, cadmpeg_ir::report::check::R
 }
 
 fn general_lookup<'a>(
-    context: Option<&'a Context<'_>>,
-    parameters: &BoundParameters<'_>,
+    context: Option<&Context<'a>>,
+    ids: &ModelIndex<'a>,
     record: &PmiAnnotation,
     dimension: &PmiDimension,
+    nominal_number: Option<f64>,
     findings: &mut Vec<Finding>,
 ) -> Option<(
     &'a str,
@@ -141,7 +142,7 @@ fn general_lookup<'a>(
 )> {
     let annotation = record.id.as_str();
     let context = context?;
-    let definition = match context.of_dimension(record, dimension) {
+    let definition = match context.of_dimension(ids, record, dimension) {
         Agreement::One(definition) => definition,
         Agreement::None => {
             error(
@@ -166,23 +167,10 @@ fn general_lookup<'a>(
             return None;
         }
     };
-    let general = context
-        .definition(definition)
+    let general = ids
+        .product_definitions(definition, cadmpeg_ir::index::StandardIndex)
         .and_then(|definition| definition.general_tolerance.as_ref());
-    Some((definition, general, nominal_number(parameters, dimension)))
-}
-
-fn nominal_number(parameters: &BoundParameters<'_>, dimension: &PmiDimension) -> Option<f64> {
-    match dimension.nominal.as_ref()? {
-        Dimension::Literal(value) => Some(value.value.get()),
-        Dimension::Parameter(id) | Dimension::Negated(id) => match parameters
-            .design(id.as_str())
-            .and_then(|parameter| parameter.value.as_ref())
-        {
-            Some(ParameterValue::Number(size)) => Some(size.get()),
-            _ => None,
-        },
-    }
+    Some((definition, general, nominal_number))
 }
 
 fn mirrored(tolerance: &Tolerance) -> Option<Tolerance> {
@@ -217,11 +205,10 @@ fn mirrored(tolerance: &Tolerance) -> Option<Tolerance> {
 }
 
 fn warning(findings: &mut Vec<Finding>, annotation: &str, message: Ruled<'_>) {
-    crate::validate::record_finding(
+    crate::validate::record_warning(
         findings,
         cadmpeg_ir::report::check::Check::Pmi,
-        cadmpeg_ir::report::Severity::Warning,
-        Some(annotation),
+        annotation,
         message,
     );
 }

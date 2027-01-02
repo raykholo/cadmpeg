@@ -48,13 +48,13 @@ fn native_catalog_emits_feature_history_state_counter_rows() {
     let rows = operation_state_counters(&crate::native::om::OmLinkIndex::new(&container).unwrap());
     assert_eq!(rows.len(), 2);
     assert_eq!(u8::from(rows[0].frame.kind()), 1);
-    assert_eq!(rows[0].frame.object().value(), 0x320);
+    assert_eq!(rows[0].frame.object().number(), 0x320);
     assert_eq!(rows[0].frame.object().raw(), [0x83, 0x20]);
-    assert_eq!(rows[0].frame.introduced(), 1);
-    assert_eq!(rows[0].frame.modified(), 2);
+    assert_eq!(rows[0].frame.introduced(), 0);
+    assert_eq!(rows[0].frame.modified(), 1);
     assert!(rows[0].frame.object_offset() > rows[0].frame.offset());
     assert_eq!(u8::from(rows[1].frame.kind()), 2);
-    assert_eq!(rows[1].frame.object().value(), 0x1234);
+    assert_eq!(rows[1].frame.object().number(), 0x1234);
     assert_eq!(rows[1].ordinal, 1);
     assert_eq!(rows[0].section_link, rows[1].section_link);
 
@@ -71,10 +71,10 @@ fn native_catalog_emits_role_gated_audit_trail_rows() {
 
     let rows = audit_trail_rows(&crate::native::om::OmLinkIndex::new(&container).unwrap());
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].record().ordinal.value(), 2);
+    assert_eq!(rows[0].record().save.number(), 1);
     assert_eq!(rows[0].record().frame_selector, None);
     assert_eq!(rows[0].record().value.marker(), 0xe0);
-    assert_eq!(rows[1].record().ordinal.value(), 3);
+    assert_eq!(rows[1].record().save.number(), 2);
     assert_eq!(rows[1].record().frame_selector, Some(7));
     assert_eq!(rows[1].record().value.marker(), 0xc0);
     assert!(rows[1].source_offset() > rows[0].source_offset());
@@ -145,12 +145,12 @@ fn native_catalog_emits_anchored_operation_state_journal_groups() {
     assert_eq!(groups[0].frame.rows().len(), 1);
     assert_eq!(groups[0].frame.rows().first().value().marker(), 0xc0);
     assert_eq!(groups[0].frame.rows().first().value().value(), 0x0001_0203);
-    assert_eq!(groups[0].frame.rows().first().schema().value(), 0x310);
-    assert_eq!(groups[0].frame.rows().first().ordinal().value(), 2);
+    assert_eq!(groups[0].frame.rows().first().schema().number(), 0x310);
+    assert_eq!(groups[0].frame.rows().first().save(), 1);
     assert_eq!(groups[1].frame.selector(), [0x05, 0x06]);
     assert_eq!(groups[1].frame.rows().first().value().marker(), 0xa0);
     assert_eq!(groups[1].frame.rows().first().value().value(), 0x0102);
-    assert_eq!(groups[1].frame.rows().first().ordinal().value(), 3);
+    assert_eq!(groups[1].frame.rows().first().save(), 2);
     assert!(groups[1].frame.offset() > groups[0].frame.offset());
 
     let result = decode_prt(ug_part_prt(payload));
@@ -158,13 +158,75 @@ fn native_catalog_emits_anchored_operation_state_journal_groups() {
         nx_arena::<OmOperationStateJournalGroup>(result.ir(), "om_operation_state_journal_groups");
     assert_eq!(emitted, groups.as_slice());
 
+    // The section has no table of its objects, so the object of the operation
+    // is not known.
     let uses = nx_arena::<FeatureOperationStateJournalUse>(
         result.ir(),
         "feature_operation_state_journal_uses",
     );
-    assert_eq!(uses.len(), 1);
-    assert_eq!(json::to_value(&uses[0]).unwrap()["state_ordinal"], 2);
-    assert_eq!(uses[0].journal_row_ordinal, 0);
+    assert!(uses.is_empty(), "{uses:?}");
+}
+
+#[test]
+fn a_field_declared_history_section_keeps_its_state_journal() {
+    let payload = composed_feature_history_payload_with_state_journal();
+    let section_at = 32;
+    let payload_len = u32::from_be_bytes(
+        payload[section_at + 8..section_at + 12]
+            .try_into()
+            .expect("section length"),
+    );
+    let section_len = 16 + usize::try_from(payload_len).expect("section length");
+    let mut section = payload[section_at..section_at + section_len].to_vec();
+
+    let class = b"UGS::FEATURE_RECORD";
+    let class_at = find(&section, class).expect("feature class");
+    let other = b"UGS::OTHER_HISTORY!";
+    assert_eq!(class.len(), other.len());
+    section[class_at..class_at + class.len()].copy_from_slice(other);
+
+    let marker = b"unframed UGS::PayloadText";
+    let field = b"\x14m_rollForwardStates\xa0\x12\x8b";
+    let field_at = find(&section, marker).expect("registry tail");
+    section.splice(field_at..field_at, field.iter().copied());
+    let pointer_at = field_at + marker.len() + field.len();
+    let pointer = u32::from_le_bytes(
+        section[pointer_at..pointer_at + 4]
+            .try_into()
+            .expect("record-area pointer"),
+    );
+    section[pointer_at..pointer_at + 4].copy_from_slice(
+        &(pointer + u32::try_from(field.len()).expect("field length")).to_le_bytes(),
+    );
+
+    let counters = [
+        0x05, 0x01, 0x83, 0x20, 0x01, 0x02, 0x4e, 0x05, 0x02, 0x90, 0x12, 0x34, 0x03, 0x04, 0x4e,
+    ];
+    section.extend_from_slice(&counters);
+    let grown = u32::try_from(field.len() + counters.len()).expect("added bytes");
+    let len = u32::from_be_bytes(section[8..12].try_into().expect("section length"));
+    section[8..12].copy_from_slice(&(len + grown).to_be_bytes());
+
+    let parsed = crate::om::sections(&section)
+        .expect("section bytes")
+        .into_iter()
+        .next()
+        .expect("one section");
+    assert!(parsed
+        .fields
+        .iter()
+        .any(|definition| definition.name == "m_rollForwardStates"));
+    assert!(parsed
+        .types
+        .iter()
+        .all(|definition| definition.name != "UGS::FEATURE_RECORD"));
+    assert_eq!(
+        (
+            parsed.operation_state_counter_map().is_some(),
+            parsed.operation_state_journal_groups().is_some(),
+        ),
+        (true, true)
+    );
 }
 
 #[test]

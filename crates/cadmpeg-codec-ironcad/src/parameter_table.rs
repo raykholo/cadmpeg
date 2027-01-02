@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Parameter tables of the `Shape Data` stream (`ironcad.md` §6.2).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_core::decode::{bounded_len, View};
 use cadmpeg_ir::transform::Transform;
 
-use crate::placement::NAME_MARKER;
+use crate::placement::{marked_units, text_count};
 
 /// Marker of a table that stores its byte length and UTF-16 formulas.
 const SIZED: i32 = -4;
@@ -13,7 +16,6 @@ const OPEN: [i32; 2] = [-3, -2];
 
 const UNSET: u16 = 0x1000;
 const ARRAY: u16 = 0x8000;
-const LONG_NAME: u8 = 0xff;
 
 /// The shortest slot: four words, no formula, and three half-words.
 const SLOT_LEN: usize = 22;
@@ -54,21 +56,21 @@ impl ParameterTable {
     /// and where a sized table does not end at its stored length.
     pub(crate) fn read(bytes: &[u8]) -> Option<(Self, usize)> {
         let marker = View::i32_le_at(bytes, 0)?;
-        let (mut at, end) = match marker {
+        let (mut at, end): (usize, Option<usize>) = match marker {
             SIZED => {
                 let length = usize::try_from(View::u32_le_at(bytes, 4)?).ok()?;
-                (8, Some(length.checked_add(8)?))
+                (8_usize, Some(length.checked_add(8)?))
             }
-            _ if OPEN.contains(&marker) => (4, None),
+            _ if OPEN.contains(&marker) => (4_usize, None),
             _ => return None,
         };
         let bytes = match end {
             Some(end) => bytes.get(..end)?,
             None => bytes,
         };
-        let kind = View::u32_le_at(bytes, at + 4)?;
-        let count = View::u32_le_at(bytes, at + 12)?;
-        at += 16;
+        let kind = View::u32_le_at(bytes, at.checked_add(4)?)?;
+        let count = View::u32_le_at(bytes, at.checked_add(12)?)?;
+        at = at.checked_add(16)?;
         let count = bounded_len(u64::from(count), SLOT_LEN, bytes.get(at..)?.len())?;
         let mut slots = Vec::with_capacity(count);
         for _ in 0..count {
@@ -127,33 +129,32 @@ impl ParameterTable {
 }
 
 fn slot(bytes: &[u8], mut at: usize, wide: bool) -> Option<(Slot, usize)> {
-    let index = View::u32_le_at(bytes, at + 4)?;
-    let elements = usize::try_from(View::u32_le_at(bytes, at + 8)?).ok()?;
-    let formulas = View::u32_le_at(bytes, at + 12)?;
-    at += 16;
+    let index = View::u32_le_at(bytes, at.checked_add(4)?)?;
+    let elements = usize::try_from(View::u32_le_at(bytes, at.checked_add(8)?)?).ok()?;
+    let formulas = View::u32_le_at(bytes, at.checked_add(12)?)?;
+    at = at.checked_add(16)?;
     let formulas = bounded_len(u64::from(formulas), FORMULA_LEN, bytes.get(at..)?.len())?;
     for _ in 0..formulas {
-        let has_text = View::u32_le_at(bytes, at + 4)? != 0;
-        at += FORMULA_LEN;
+        let has_text = View::u32_le_at(bytes, at.checked_add(4)?)? != 0;
+        at = at.checked_add(FORMULA_LEN)?;
         if has_text {
             at = after_text(bytes, at, wide)?;
         }
     }
     let kind = View::u16_le_at(bytes, at)?;
-    let count = usize::from(View::u16_le_at(bytes, at + 2)?);
-    let flags = View::u16_le_at(bytes, at + 4)?;
-    at += 6;
+    let count = usize::from(View::u16_le_at(bytes, at.checked_add(2)?)?);
+    let flags = View::u16_le_at(bytes, at.checked_add(4)?)?;
+    at = at.checked_add(6)?;
     let width = match kind & !ARRAY {
         1 | 2 | 4 => 8,
         0x100 | 0x200 => 4,
         _ => return None,
     };
+    let is_array = kind & ARRAY != 0;
     let values = match flags {
         UNSET => None,
-        0 if elements == count => {
-            let end = at.checked_add(count.checked_mul(width)?)?;
-            let stored = bytes.get(at..end)?;
-            at = end;
+        0 if elements == count || (is_array && count <= elements) => {
+            let stored = take_at(bytes, &mut at, count.checked_mul(width)?)?;
             Some(if width == 8 {
                 Values::Real(
                     stored
@@ -182,21 +183,12 @@ fn slot(bytes: &[u8], mut at: usize, wide: bool) -> Option<(Slot, usize)> {
 
 /// The offset after the text at `at`: a counted UTF-16 name behind the name
 /// marker when `wide`, a counted ASCII name otherwise.
-fn after_text(bytes: &[u8], mut at: usize, wide: bool) -> Option<usize> {
+fn after_text(bytes: &[u8], at: usize, wide: bool) -> Option<usize> {
     if wide {
-        if bytes.get(at..at + NAME_MARKER.len())? != NAME_MARKER {
-            return None;
-        }
-        at += NAME_MARKER.len();
+        return marked_units(bytes, at).map(|(_, end)| end);
     }
-    let short = *bytes.get(at)?;
-    at += 1;
-    let mut units = usize::from(short);
-    if short == LONG_NAME {
-        units = usize::from(View::u16_le_at(bytes, at)?);
-        at += 2;
-    }
-    let end = at.checked_add(units * if wide { 2 } else { 1 })?;
+    let (units, at) = text_count(bytes, at)?;
+    let end = at.checked_add(units)?;
     (end <= bytes.len()).then_some(end)
 }
 
@@ -226,30 +218,25 @@ pub(crate) fn frame(table: &ParameterTable, scale: f64) -> Option<Transform> {
 
 /// The rotation by `angle` about `axis`, the identity where either is zero.
 fn rotation(axis: [f64; 3], angle: f64) -> [[f64; 3]; 3] {
+    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let norm = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
     if norm < EPS_AXIS || angle.abs() < EPS_AXIS {
-        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        return identity;
     }
-    let [ax, ay, az] = [axis[0] / norm, axis[1] / norm, axis[2] / norm];
-    let (sin_a, cos_a) = angle.sin_cos();
-    let one_minus_cos = 1.0 - cos_a;
-    [
-        [
-            one_minus_cos * ax * ax + cos_a,
-            one_minus_cos * ax * ay - sin_a * az,
-            one_minus_cos * ax * az + sin_a * ay,
-        ],
-        [
-            one_minus_cos * ax * ay + sin_a * az,
-            one_minus_cos * ay * ay + cos_a,
-            one_minus_cos * ay * az - sin_a * ax,
-        ],
-        [
-            one_minus_cos * ax * az - sin_a * ay,
-            one_minus_cos * ay * az + sin_a * ax,
-            one_minus_cos * az * az + cos_a,
-        ],
-    ]
+    let Some(unit) = cadmpeg_ir::scalar::UnitVector3::new(cadmpeg_ir::math::Vector3::new(
+        axis[0] / norm,
+        axis[1] / norm,
+        axis[2] / norm,
+    )) else {
+        return identity;
+    };
+    let Some(rigid) = cadmpeg_ir::transform::Turn::new(unit, angle)
+        .transform(cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0))
+    else {
+        return identity;
+    };
+    let rows = Transform::from(rigid).affine_rows();
+    [0, 1, 2].map(|row| [rows[row][0], rows[row][1], rows[row][2]])
 }
 
 #[cfg(test)]

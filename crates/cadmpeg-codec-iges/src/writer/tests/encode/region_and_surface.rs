@@ -1,10 +1,10 @@
 use super::super::assert_lossless_and_valid;
-use super::super::write_at;
 use crate::test_support::decode;
 use crate::test_support::plan_at;
 use crate::test_support::test_owned::explicit_void_solid_file;
 use crate::test_support::test_solids_and_structure::explicit_non_manifold_open_shell_file;
 use crate::test_support::test_surface_fixtures::trimmed_plane_file;
+use crate::test_support::write_at;
 use crate::IgesCodec;
 use crate::IgesVersion;
 use cadmpeg_ir::codec::DecodeOptions;
@@ -419,11 +419,7 @@ fn type_126_claims_follow_the_written_minimum_resolution() {
             CurveId::mint(format!("test:model:curve#{name}")).expect("identity grammar"),
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
         ));
-        let plan =
-            plan_at(IgesVersion::V5_3, &ir, None).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut written = Vec::new();
-        plan.write_to(&mut written)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (_, written) = write_at(&ir, IgesVersion::V5_3);
         let decoded = IgesCodec
             .decode(&mut Cursor::new(written), &DecodeOptions::default())
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -432,7 +428,7 @@ fn type_126_claims_follow_the_written_minimum_resolution() {
             resolution,
             "{name}: Global minimum resolution"
         );
-        let entity = decoded.ir().native.namespace_any("iges").unwrap().arenas()["entities"]
+        let entity = crate::test_support::iges_arena(&decoded, "entities")
             .iter()
             .find(|record| {
                 record.field("entity_type").and_then(|value| value.as_i64()) == Some(126)
@@ -504,7 +500,7 @@ fn assert_type_128_properties(
         resolution,
         "{name}: Global minimum resolution"
     );
-    let entity = decoded.ir().native.namespace_any("iges").unwrap().arenas()["entities"]
+    let entity = crate::test_support::iges_arena(&decoded, "entities")
         .iter()
         .find(|record| record.field("entity_type").and_then(|value| value.as_i64()) == Some(128))
         .unwrap_or_else(|| panic!("{name}: missing Type 128 entity"));
@@ -942,15 +938,11 @@ fn encode_nurbs_declares_actual_planarity_and_closedness() {
             CurveId::mint(format!("test:model:curve#{name}")).expect("identity grammar"),
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
         ));
-        let plan =
-            plan_at(IgesVersion::V5_3, &ir, None).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut written = Vec::new();
-        plan.write_to(&mut written)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (_, written) = write_at(&ir, IgesVersion::V5_3);
         let decoded = IgesCodec
             .decode(&mut Cursor::new(written), &DecodeOptions::default())
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let entity = decoded.ir().native.namespace_any("iges").unwrap().arenas()["entities"]
+        let entity = crate::test_support::iges_arena(&decoded, "entities")
             .iter()
             .find(|record| {
                 record.field("entity_type").and_then(|value| value.as_i64()) == Some(126)

@@ -11,7 +11,6 @@ use std::collections::BTreeSet;
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
-use serde_json::Value as Json;
 
 use super::walk::{BoundDimension, Collect};
 use super::{Held, Holder};
@@ -25,12 +24,13 @@ use cadmpeg_ir::design::walk::Walk;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::queries::design::{DesignRecords, MemberKey};
 use cadmpeg_ir::report::check::Finding;
+use cadmpeg_ir::scalar::{Fraction, NonNegativeReal};
 
 pub(super) fn check_dimensions(
     index: &DesignRecords<'_>,
     held: &[Held<'_>],
     findings: &mut Vec<Finding>,
-) {
+) -> Result<(), CodecError> {
     for held in held {
         let holder = held.holder.record();
         let scope = match held.holder {
@@ -51,7 +51,7 @@ pub(super) fn check_dimensions(
         .iter()
         .any(|parameter| matches!(parameter.definition, ParameterDefinition::Driven));
     if has_driven {
-        let other = other_bindings(index);
+        let other = other_bindings(index)?;
         let mut bound: BTreeSet<&str> = other.iter().map(String::as_str).collect();
         bound.extend(
             held.iter()
@@ -86,6 +86,7 @@ pub(super) fn check_dimensions(
         |id| id.as_str(),
         findings,
     );
+    Ok(())
 }
 
 pub(super) fn sketch_constraint_bindings<'a>(
@@ -112,15 +113,16 @@ pub(super) fn resolve_dimension<'a, T: Bound + Clone>(
     dimension: &Dimension<T>,
     lookup: impl FnOnce(&cadmpeg_ir::design::ids::ParameterId) -> Option<&'a ParameterValue>,
 ) -> Option<T> {
-    let (parameter, negated) = match dimension {
-        Dimension::Literal(value) => return Some(value.clone()),
-        Dimension::Parameter(parameter) => (parameter, false),
-        Dimension::Negated(parameter) => (parameter, true),
+    let Some((parameter, negated)) = dimension.binding() else {
+        return match dimension {
+            Dimension::Literal(value) => Some(value.clone()),
+            _ => None,
+        };
     };
     from_cache(lookup(parameter)?, negated)
 }
 
-fn other_bindings(index: &DesignRecords<'_>) -> Vec<String> {
+fn other_bindings(index: &DesignRecords<'_>) -> Result<Vec<String>, CodecError> {
     let ir = index.ir;
     let mut found = Vec::new();
     for annotation in &ir.model.pmi {
@@ -134,7 +136,7 @@ fn other_bindings(index: &DesignRecords<'_>) -> Vec<String> {
         let process = cadmpeg_ir::queries::process::ProcessRecords::new(std::sync::Arc::new(
             DesignRecords::new(ir),
         ));
-        for walked in crate::validate::process::walk::walk_records(&process) {
+        for walked in crate::validate::process::walk::walk_records(&process)? {
             for (_, reference) in walked.found.references {
                 if let cadmpeg_ir::design::dimension::ParamRef::Design(reference) = reference {
                     if let cadmpeg_ir::design::dimension::RefTarget::Parameter(id) =
@@ -146,7 +148,7 @@ fn other_bindings(index: &DesignRecords<'_>) -> Vec<String> {
             }
         }
     }
-    found
+    Ok(found)
 }
 
 pub(super) struct ValueType {
@@ -165,6 +167,19 @@ pub(super) fn value_type<T: Bound>() -> ValueType {
     }
 }
 
+/// The value type of a [`PathExtent`] fraction: a parameter above 1 runs the
+/// sweep past the end of its path (§6.3).
+///
+/// [`PathExtent`]: cadmpeg_ir::design::ops::swept::PathExtent
+pub(super) fn path_fraction_type() -> ValueType {
+    ValueType {
+        admits: |value, negated| {
+            Dimension::<Fraction>::from_cache::<NonNegativeReal>(value, negated).is_ok()
+        },
+        ..value_type::<Fraction>()
+    }
+}
+
 fn admits<T: Bound>(value: &ParameterValue, negated: bool) -> bool {
     from_cache::<T>(value, negated).is_some()
 }
@@ -173,16 +188,7 @@ fn admits<T: Bound>(value: &ParameterValue, negated: bool) -> bool {
 /// `value`, with the opposite sign or the complement where `negated` (§5.14).
 /// `None` where `T` does not admit it.
 fn from_cache<T: Bound>(value: &ParameterValue, negated: bool) -> Option<T> {
-    let wire = match (value, negated) {
-        (ParameterValue::Number(number), false) => Json::from(number.get()),
-        (ParameterValue::Number(number), true) => Json::from(-number.get()),
-        (ParameterValue::Integer(integer), false) => Json::from(*integer),
-        (ParameterValue::Integer(integer), true) => Json::from(integer.checked_neg()?),
-        (ParameterValue::Boolean(boolean), negated) => Json::Bool(*boolean != negated),
-        (ParameterValue::Text(text), false) => Json::String(text.clone()),
-        (ParameterValue::Text(_), true) => return None,
-    };
-    cadmpeg_core::serde_erase::from_json_value::<T>(&wire).ok()
+    Dimension::<T>::from_cache(value, negated).ok()
 }
 
 fn check_bound(
@@ -206,9 +212,10 @@ fn check_bound(
         );
     }
     let Some(record) = index.parameters.get(id) else {
-        super::error(
+        super::missing_record(
             findings,
             holder,
+            id,
             cadmpeg_ir::rule!(
                 "design.dimension-binds-no-parameter-design",
                 "a dimension binds {id}, which is no parameter of the design"
@@ -288,5 +295,43 @@ fn check_sketch_constraints<S: SketchSpace>(
                 ),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::from_cache;
+    use cadmpeg_ir::design::dimension::Bound;
+    use cadmpeg_ir::design::parameter::ParameterValue;
+    use cadmpeg_ir::design::units::ValueKind;
+    use serde::Deserialize;
+
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    enum Tagged {
+        Alpha,
+        Native { value: String },
+    }
+
+    impl Bound for Tagged {
+        const NAME: &'static str = "tagged";
+        const NEGATABLE: bool = false;
+        fn kind() -> ValueKind {
+            ValueKind::Text
+        }
+    }
+
+    #[test]
+    fn a_text_cache_matches_tagged_and_native_enum_dimensions() {
+        assert_eq!(
+            from_cache::<Tagged>(&ParameterValue::Text("alpha".into()), false),
+            Some(Tagged::Alpha)
+        );
+        assert_eq!(
+            from_cache::<Tagged>(&ParameterValue::Text("custom".into()), false),
+            Some(Tagged::Native {
+                value: "custom".into(),
+            })
+        );
     }
 }

@@ -2,6 +2,8 @@
 //! The kinds of the bodies that features result in, read at the history
 //! states of those features.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
@@ -53,10 +55,12 @@ struct Want {
     slot: i64,
 }
 
+/// States the snapshot of each source-pair scope of `scopes` whose result body
+/// only a history holds.
 pub(crate) fn derived_base_snapshots(
     ctx: &DecodeContext<'_>,
     scan: &ContainerScan<'_>,
-    scopes: &mut [DesignParameterScope],
+    scopes: &mut [&mut DesignParameterScope],
     histories: &[AsmHistory],
     archive_keys: &FastMap<String, ArchiveKey>,
     bindings: &[cadmpeg_f3d_native::records::bodies::DesignBodyBinding],
@@ -143,7 +147,7 @@ pub(crate) fn derived_base_snapshots(
                 },
             });
             entries.push(facts.name.as_str());
-            Some(sources.len() - 1)
+            sources.len().checked_sub(1)
         });
         if let Some(source) = source {
             wants.push(Want {
@@ -189,7 +193,7 @@ struct HeldStateTable {
 }
 
 fn state_table_bytes(len: usize) -> Option<u64> {
-    let per_entry = u64_from_index(std::mem::size_of::<(i64, i64)>() * 2);
+    let per_entry = u64_from_index(std::mem::size_of::<(i64, i64)>()).checked_mul(2)?;
     u64_from_index(len).checked_mul(per_entry)
 }
 
@@ -241,7 +245,9 @@ impl StateTables {
         };
         if let Some(removed) = self.held.remove(&victim) {
             let removed_work = work_units(removed.versions.len());
-            self.rows -= removed_work.min(self.rows);
+            if let Some(remaining) = self.rows.checked_sub(removed_work) {
+                self.rows = remaining;
+            }
             return true;
         }
         false
@@ -272,7 +278,12 @@ impl StateTables {
                 continue;
             }
             let added = work_units(versions.len());
-            if visited != key && self.rows + added > MAX_HISTORY_BODY_WORK {
+            if visited != key
+                && self
+                    .rows
+                    .checked_add(added)
+                    .is_none_or(|total| total > MAX_HISTORY_BODY_WORK)
+            {
                 continue;
             }
             let Some(bytes) = state_table_bytes(versions.len()) else {
@@ -290,7 +301,10 @@ impl StateTables {
                     None => continue,
                 }
             };
-            self.rows += added;
+            let Some(total_rows) = self.rows.checked_add(added) else {
+                continue;
+            };
+            self.rows = total_rows;
             self.held.insert(
                 visited,
                 HeldStateTable {
@@ -305,7 +319,9 @@ impl StateTables {
         let key = (want.source, want.state);
         if self.last_use.get(&key) == Some(&position) {
             if let Some(table) = self.held.remove(&key) {
-                self.rows -= work_units(table.versions.len());
+                if let Some(remaining) = self.rows.checked_sub(work_units(table.versions.len())) {
+                    self.rows = remaining;
+                }
             }
         }
     }
@@ -556,12 +572,16 @@ fn decode_kind_table(
     slot: i64,
 ) -> Result<Result<Option<Box<Topology>>, Unbuilt>, CodecError> {
     ctx.scratch(input_bytes, |scratch| {
-        let Some(brep) = readable(cadmpeg_asm::brep::inspect_with_table(
+        let Some(brep) = readable(cadmpeg_asm::brep::inspect(
             scratch,
             table,
-            (Some(header), subtypes),
-            "f3d:history",
-            cadmpeg_f3d_native::ids::ID_FORMAT,
+            cadmpeg_asm::brep::DecodeOptions {
+                header: Some(header),
+                source_bytes: None,
+                subtypes: cadmpeg_asm::brep::SubtypeSource::Table(subtypes),
+                stream: "f3d:history",
+                format: cadmpeg_f3d_native::ids::ID_FORMAT,
+            },
         ))?
         else {
             return Ok(None);

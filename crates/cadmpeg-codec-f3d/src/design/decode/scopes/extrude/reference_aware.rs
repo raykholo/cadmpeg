@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The places and the extent codes of the current reference-aware Extrude
 //! prologue (§3.1), for its decoder and for the native check.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_core::decode::{index_from_u64, u64_from_index};
 use cadmpeg_f3d_native::bytes::empty_prologue_end;
@@ -22,7 +23,7 @@ use crate::layout::shifted_typed_reference_extrude_prologue as shifted_typed;
 use crate::layout::typed_reference_extrude_anchor_prefix as typed_anchor;
 use crate::layout::typed_reference_extrude_prologue as typed;
 use cadmpeg_f3d_native::bytes::zeros_in;
-use cadmpeg_f3d_native::bytes::TYPED_LOCAL_REFERENCE_LEN;
+use cadmpeg_f3d_native::bytes::{local_reference_len, TYPED_LOCAL_REFERENCE_LEN};
 use cadmpeg_f3d_native::records::feature::extrude::{
     DesignExtrudeExtent, DesignExtrudePrologue, DesignExtrudePrologueReference,
 };
@@ -84,6 +85,27 @@ impl TypedPrefix {
     }
 }
 
+/// The place of the field `field` of the current face-target payload whose
+/// first side extent is at `first`. A field behind a reference moves with the
+/// end of the reference.
+pub(in crate::design::decode::scopes) fn target_field_at(
+    first: usize,
+    field: usize,
+    typed: bool,
+) -> Option<usize> {
+    let references = [
+        target_payload::FIRST_SIDE_TARGET_WORD,
+        target_payload::SECOND_SIDE_TARGET_WORD,
+    ]
+    .into_iter()
+    .filter(|end| *end <= field)
+    .count();
+    let longer = local_reference_len(typed).checked_sub(local_reference_len(false))?;
+    first
+        .checked_add(field)?
+        .checked_add(longer.checked_mul(references)?)
+}
+
 /// The place of the second side extent. `in_payload` tells whether the payload
 /// of a first side that ends at a face states it.
 pub(super) fn second_side_at(
@@ -91,9 +113,10 @@ pub(super) fn second_side_at(
     first_code: u32,
     in_payload: bool,
     reference_count_at: usize,
+    typed: bool,
 ) -> Option<usize> {
     match (first_code, in_payload) {
-        (2, true) => first.checked_add(target_payload::SECOND_SIDE_EXTENT),
+        (2, true) => target_field_at(first, target_payload::SECOND_SIDE_EXTENT, typed),
         (2, false) => reference_count_at.checked_sub(4),
         _ => first.checked_add(extent_pair::SECOND_SIDE_EXTENT),
     }
@@ -111,7 +134,9 @@ pub(super) fn plain_anchor(
     record_index: u32,
 ) -> Option<DesignExtrudePrologueReference> {
     let offset = |place: usize| start.checked_add(place).map(u64_from_index);
-    let padding = marker.unwrap_or(operation) - PLAIN_ANCHOR_PADDING;
+    let padding = marker
+        .unwrap_or(operation)
+        .checked_sub(PLAIN_ANCHOR_PADDING)?;
     Some(DesignExtrudePrologueReference {
         record_index,
         type_guid: None,
@@ -146,7 +171,7 @@ fn prefix_stores(
                     prefix.operation == operation
                         && prefix
                             .group
-                            .and_then(|group| start.checked_add(group + 1))
+                            .and_then(|group| start.checked_add(group.checked_add(1)?))
                             .map(u64_from_index)
                             == Some(reference.record_index_offset)
                 })
@@ -234,11 +259,12 @@ pub(super) fn stores(
         opaque_distance_word,
     };
 
-    let slot = if is_typed {
+    let slot = (if is_typed {
         TYPED_LOCAL_REFERENCE_LEN
     } else {
         MARKED_REFERENCE_LEN
-    } - 1;
+    })
+    .checked_sub(1)?;
     let slots = operation_at
         .checked_add(extrude_fields::LEN + 7)?
         .checked_add(if target {
@@ -249,7 +275,7 @@ pub(super) fn stores(
     let present = first.checked_sub(slots)?;
     let in_payload = codes[1] == 2
         || (codes[1] == 1 && stated == DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero);
-    let second_side = second_side_at(first, codes[0], in_payload, count_at);
+    let second_side = second_side_at(first, codes[0], in_payload, count_at, is_typed);
     let word_holds = opaque_distance_word.is_none_or(|word| {
         index_from_u64(word.byte_offset)
             .and_then(|at| at.checked_sub(first))
@@ -269,7 +295,7 @@ pub(super) fn stores(
     Some(
         prefix_stores(start, is_typed, operation, reference)
             && reference.is_none_or(|reference| scope.names_record(reference.record_index))
-            && present <= 7 * slot
+            && present <= slot.checked_mul(7)?
             && present.is_multiple_of(slot)
             && second_side == Some(second)
             && second.checked_add(4)? <= count_at

@@ -798,6 +798,20 @@ impl OccurrencePath {
             .map(|step| step.occurrence.occurrence_id())
             .collect()
     }
+
+    /// The occurrence id of the first step, or `None` if the path is empty or
+    /// its first step is `Native`.
+    #[must_use]
+    pub fn first_occurrence_id(&self) -> Option<&OccurrenceId> {
+        self.0.first()?.occurrence.occurrence_id()
+    }
+
+    /// The occurrence id of the last step, or `None` if the path is empty or
+    /// its last step is `Native`.
+    #[must_use]
+    pub fn last_occurrence_id(&self) -> Option<&OccurrenceId> {
+        self.0.last()?.occurrence.occurrence_id()
+    }
 }
 
 /// The path through occurrences of this document, outermost first, each read
@@ -886,6 +900,88 @@ pub enum PrincipalEntity {
     Origin,
     /// The frame.
     Frame,
+}
+
+impl PickTarget {
+    /// Whether this target names a curve or edge, or a sketch entity.
+    ///
+    /// When `any_kind` is `true`, a multi-kind entity name matches if any of
+    /// its kinds is [`NameKind::Curve`] or [`NameKind::Edge`]; otherwise only a
+    /// sole `Curve` or `Edge` kind matches.
+    #[must_use]
+    pub fn picks_curve(&self, any_kind: bool) -> bool {
+        match self {
+            Self::Entity(name) if any_kind => {
+                let kinds = name.kinds();
+                kinds.contains(&NameKind::Curve) || kinds.contains(&NameKind::Edge)
+            }
+            Self::Entity(name) => matches!(name.kind(), Some(NameKind::Edge | NameKind::Curve)),
+            Self::SketchEntity(_) | Self::SpatialSketchEntity(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The name of the target in a report, with each identity that it states.
+    #[must_use]
+    pub fn link_name(&self) -> String {
+        match self {
+            Self::Entity(name) => {
+                let kind = match name.kind() {
+                    Some(NameKind::Body) => "body",
+                    Some(NameKind::Surface) => "surface",
+                    Some(NameKind::Face) => "face",
+                    Some(NameKind::Curve) => "curve",
+                    Some(NameKind::Edge) => "edge",
+                    Some(NameKind::Vertex) => "vertex",
+                    None => "model entity",
+                };
+                let features = name
+                    .features()
+                    .map(FeatureId::as_str)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                if features.is_empty() {
+                    kind.to_owned()
+                } else {
+                    format!("{kind} of {}", features.join(" and "))
+                }
+            }
+            Self::Native { within } => match within {
+                Some(NativeOwner::Sketch(id)) => format!("native pick in sketch {id}"),
+                Some(NativeOwner::SpatialSketch(id)) => {
+                    format!("native pick in spatial sketch {id}")
+                }
+                Some(NativeOwner::Feature(id)) => format!("native pick in feature {id}"),
+                Some(NativeOwner::Container(id)) => format!("native pick in container {id}"),
+                None => "native pick".to_owned(),
+            },
+            Self::Sketch(id) => format!("sketch {id}"),
+            Self::SketchEntity(id) => format!("sketch entity {id}"),
+            Self::SpatialSketchEntity(id) => format!("spatial sketch entity {id}"),
+            Self::SketchRegion { sketch, .. } | Self::SketchLoopRegion { sketch, .. } => {
+                format!("region of sketch {sketch}")
+            }
+            Self::SketchFrame { sketch, entity } => format!("{entity:?} of sketch {sketch}"),
+            Self::Datum { feature, .. } => format!("datum {feature}"),
+            Self::Principal {
+                entity,
+                container: Some(container),
+            } => format!("{entity:?} of container {container}"),
+            Self::Principal {
+                entity,
+                container: None,
+            } => format!("{entity:?} of the origin"),
+            Self::Feature(id) => format!("feature {id}"),
+            Self::FeatureResult(id) => format!("result of feature {id}"),
+            Self::ContainerResult(id) => format!("result of container {id}"),
+            Self::TemplateInput { instance, input } => {
+                format!("input {input} of template instance {instance}")
+            }
+            Self::Component => "component occurrence".to_owned(),
+            Self::Publication(id) => format!("publication {id}"),
+        }
+    }
 }
 
 impl PrincipalEntity {
@@ -1476,8 +1572,9 @@ impl std::ops::Deref for NativeSelections {
 
 impl<'de> Deserialize<'de> for NativeSelections {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let values = Vec::<String>::deserialize(deserializer)?;
-        Self::try_from(values).map_err(serde::de::Error::custom)
+        cadmpeg_core::absent_key::deserialize_admitted(deserializer, |values: Vec<String>| {
+            Self::try_from(values)
+        })
     }
 }
 

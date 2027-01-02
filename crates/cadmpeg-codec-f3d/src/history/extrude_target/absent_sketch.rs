@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Read the profile of an Extrude whose Sketch the design does not hold
+//! Read the profile of an Extrude whose Sketch or whose faces the design does
+//! not hold
 //! ([spec §3.1](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#31-design-metadata)).
 //!
 //! The end face of a blind extrusion repeats its profile. The stored rings of
 //! the selection name lost curves, but they give the number of the regions and
 //! of their loops. Two selections with equal rings of one Sketch take one
-//! region.
+//! region. A Cut through the body shows its profile at the face that it enters,
+//! and a drafted extrusion shows it where its walls leave the body.
 
-use std::collections::HashMap;
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use crate::design::scope_histories::ScopeHistories;
+use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -20,10 +25,10 @@ use cadmpeg_ir::scalar::{Angle, FinitePoint2, UnitVector3};
 
 use super::changed_faces;
 use crate::design::decode::operands::sketch_profiles::SketchlessProfile;
-use crate::design::extrude_travel::{TravelEnd, TravelSides, TravelStart};
+use crate::design::extrude_travel::{TravelEnd, TravelSides};
 use crate::design::extrusions::Extrusion;
 use crate::design::profile_select::cap_regions::outline::{
-    outline, plane, wall_runs_along, within, OutlineEdge,
+    face_beside, outline, plane, wall_runs_along, within, OutlineEdge,
 };
 use crate::design::profile_select::cap_regions::HistoricalTopologyIndex;
 use crate::design::sketches::SketchFrame;
@@ -33,21 +38,26 @@ use cadmpeg_f3d_native::history_records::{AsmHistoricalTopology, AsmHistory};
 use cadmpeg_f3d_native::records::feature::extrude::cap_profile::{
     DesignExtrudeCapCurve, DesignExtrudeCapProfile, DesignExtrudeCapRegion,
 };
-use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
+use cadmpeg_f3d_native::records::feature::extrude::{
+    DesignExtrudeOperation, DesignExtrudePrologue,
+};
 use cadmpeg_f3d_native::records::feature::scope::{
     DesignParameterScope, DesignScopePayload, DesignScopePayloadMut,
 };
 use cadmpeg_f3d_native::records::topology::entity_selection::DesignProfileRegionGroup;
 
 pub(crate) mod component_turn;
+mod feet;
+mod floors;
 mod growth;
+mod mouths;
 
 const EPS_NORMAL: f64 = 1.0e-9;
 const EPS_FULL_TURN: f64 = 1.0e-9;
 
 pub(crate) struct Inputs<'a> {
     pub(crate) histories: &'a [AsmHistory],
-    pub(crate) scope_histories: &'a HashMap<String, String>,
+    pub(crate) scope_histories: &'a ScopeHistories,
     pub(crate) linear_tolerance: f64,
     pub(crate) angular_tolerance: f64,
 }
@@ -62,15 +72,30 @@ pub(crate) struct CapProfile {
     foreign_asset: Option<String>,
     /// The stored kind of the ring entries, when it is read by assumption.
     assumed_kind: Option<u32>,
+    /// Whether the selection names faces that the design lost.
+    from_cache: bool,
 }
 
 enum Source {
-    EndFaces { met: bool },
+    EndFaces {
+        met: bool,
+    },
     SameRings(FeatureId),
+    /// The holes that a Cut makes in the face that it enters.
+    Mouths,
+    /// The loops in which drafted walls meet the body in the start plane.
+    Feet,
+    /// The floor of a Cut, which can leave the body at a side.
+    Floors {
+        is_turned: bool,
+    },
 }
 
 /// One region: its outer loop, then its holes.
 type Region = Vec<Vec<PlanarSegment>>;
+
+/// The faces around one loop, and its edges.
+type InnerLoop = (BTreeSet<i64>, Vec<OutlineEdge>);
 
 #[derive(Clone)]
 struct Shown {
@@ -82,6 +107,8 @@ struct Shown {
 
 struct Step {
     history: usize,
+    /// The place of the state after the step in the history.
+    state: usize,
     before: Arc<AsmHistoricalTopology>,
     after: Arc<AsmHistoricalTopology>,
     changed: Vec<i64>,
@@ -94,7 +121,7 @@ struct End {
     /// The sign of the direction that leaves the extrusion.
     beyond: f64,
     /// The signed distance of the end from the profile plane.
-    from_start: f64,
+    from_profile: f64,
 }
 
 pub(crate) fn read(
@@ -108,7 +135,12 @@ pub(crate) fn read(
             let extrusion = extrusions
                 .iter()
                 .find(|extrusion| extrusion.scope.id == selection.scope_id)?;
-            if extrusion.profile_places.is_some() {
+            // The states have the frame of the component that the Extrude works in.
+            let turns = extrusion
+                .profile_places
+                .as_ref()
+                .is_some_and(|places| component_turn::is_turned(places, selection.normal));
+            if turns {
                 return None;
             }
             Some((selection, extrusion, inputs.step(extrusion.scope)?))
@@ -116,12 +148,18 @@ pub(crate) fn read(
         .collect::<Vec<_>>();
     let own = steps
         .iter()
-        .map(|(selection, extrusion, step)| inputs.end_faces(selection, extrusion, step))
+        .map(|(selection, extrusion, step)| {
+            if selection.is_turned {
+                return None;
+            }
+            inputs.end_faces(selection, extrusion, step)
+        })
         .collect::<Vec<_>>();
     let mut found = Vec::new();
     for (at, (selection, extrusion, step)) in steps.iter().enumerate() {
         let shown = match &own[at] {
             Some(shown) => Some((shown.clone(), Source::EndFaces { met: shown.met })),
+            None if selection.is_turned => None,
             None => {
                 let twins = steps
                     .iter()
@@ -135,8 +173,21 @@ pub(crate) fn read(
                     .shared(&twins)
                     .filter(|(_, shown)| inputs.ends_on_a_face(extrusion, step, shown))
                     .map(|(twin, shown)| (shown.clone(), Source::SameRings(twin.feature.clone())))
+                    .or_else(|| {
+                        let shown = inputs.mouths(selection, extrusion, step)?;
+                        Some((shown, Source::Mouths))
+                    })
+                    .or_else(|| {
+                        let shown = inputs.feet(selection, extrusion, step)?;
+                        Some((shown, Source::Feet))
+                    })
             }
         };
+        let shown = shown.or_else(|| {
+            let shown = inputs.floors(selection, extrusion, step)?;
+            let is_turned = selection.is_turned;
+            Some((shown, Source::Floors { is_turned }))
+        });
         let read = shown.and_then(|(shown, source)| {
             Some(CapProfile {
                 scope_id: extrusion.scope.id.clone(),
@@ -145,6 +196,7 @@ pub(crate) fn read(
                 source,
                 foreign_asset: selection.is_foreign.then(|| selection.asset_guid.clone()),
                 assumed_kind: selection.assumed_kind(),
+                from_cache: selection.cached_faces.is_some(),
             })
         });
         found.extend(read);
@@ -171,12 +223,13 @@ impl CapProfile {
     /// Whether `loss` says that the profile stays native, because its Sketch
     /// is absent.
     pub(crate) fn settles(&self, loss: &LossNote) -> bool {
-        loss.code == F3dLossCode::FeatureExtrudeProfileSketchAbsent.kind()
-            && loss
-                .message
-                .strip_prefix("Feature ")
-                .and_then(|rest| rest.strip_prefix(self.feature.as_str()))
-                .is_some_and(|rest| rest.starts_with(':'))
+        [
+            F3dLossCode::FeatureExtrudeProfileSketchAbsent,
+            F3dLossCode::FeatureProfileRegionUnresolved,
+        ]
+        .iter()
+        .any(|code| loss.code == code.kind())
+            && loss.is_about(&self.feature)
     }
 
     pub(crate) fn losses(&self) -> impl Iterator<Item = LossNote> {
@@ -184,7 +237,7 @@ impl CapProfile {
             F3dLossCode::FeatureProfileEntryKindAssumed.note(format!(
                 "Feature {}: the selection of its profile stores curve entries of kind {kind}, which are read as entries of kind 2 (DR-124).",
                 self.feature
-            ))
+            )).with_entity(self.feature.as_str())
         });
         std::iter::once(self.loss()).chain(kind)
     }
@@ -200,6 +253,20 @@ impl CapProfile {
             Source::SameRings(twin) => format!(
                 "its selection stores the same rings as the selection of {twin}, and the profile of that feature is read as its profile"
             ),
+            Source::Mouths => {
+                "the holes that it cuts into the face that it enters are read as its profile, and the plane of that face as its profile plane".to_owned()
+            }
+            Source::Feet => {
+                "the loops in which its drafted walls meet the body in the plane that it starts in are read as its profile".to_owned()
+            }
+            Source::Floors { is_turned } => {
+                let turned = if *is_turned {
+                    "; an occurrence can turn the component of the feature, and the stored profile normal is assumed to hold in the frame of that component, where it is the normal of this floor"
+                } else {
+                    ""
+                };
+                format!("the floor that it cuts into the body is read as its profile, which can reach farther where the floor leaves the body{turned}")
+            }
         };
         let asset = self
             .foreign_asset
@@ -207,10 +274,17 @@ impl CapProfile {
             .map_or_else(String::new, |guid| {
                 format!(", whose asset GUID {guid} is not the Design's asset GUID")
             });
-        F3dLossCode::FeatureExtrudeProfileCapAssumed.note(format!(
-            "Feature {}: the design does not hold the Sketch of its profile{asset}; {reading}.",
-            self.feature
-        ))
+        let missing = if self.from_cache {
+            "the design lost the faces of its profile and uses their cached geometry"
+        } else {
+            "the design does not hold the Sketch of its profile"
+        };
+        F3dLossCode::FeatureExtrudeProfileCapAssumed
+            .note(format!(
+                "Feature {}: {missing}{asset}; {reading}.",
+                self.feature
+            ))
+            .with_entity(self.feature.as_str())
     }
 }
 
@@ -242,7 +316,9 @@ fn same_pick(left: &SketchlessProfile, right: &SketchlessProfile) -> bool {
             })
             .collect::<Vec<_>>()
     };
-    left.asset_guid.eq_ignore_ascii_case(&right.asset_guid)
+    left.cached_faces.is_none()
+        && right.cached_faces.is_none()
+        && left.asset_guid.eq_ignore_ascii_case(&right.asset_guid)
         && left.owner_text == right.owner_text
         && 1.0 - left.normal.dot(right.normal) <= EPS_NORMAL
         && rings(&left.groups) == rings(&right.groups)
@@ -250,12 +326,14 @@ fn same_pick(left: &SketchlessProfile, right: &SketchlessProfile) -> bool {
 
 impl Inputs<'_> {
     fn step(&self, scope: &DesignParameterScope) -> Option<Step> {
-        let state = extrude_selection_state(scope, self.scope_histories, self.histories)?;
+        let state =
+            extrude_selection_state(scope, self.scope_histories.of(&scope.id), self.histories)?;
         let history = &self.histories[state.history];
         let current = &history.states()[state.state];
         let previous = &history.states()[state.previous];
         Some(Step {
             history: state.history,
+            state: state.state,
             before: history.topology(previous)?,
             after: history.topology(current)?,
             changed: changed_faces(history, current, previous)?,
@@ -269,42 +347,31 @@ impl Inputs<'_> {
         extrusion: &Extrusion<'_>,
         step: &Step,
     ) -> Option<Shown> {
-        let scope = extrusion.scope;
-        let prologue = scope.extrude_prologue()?;
         let travel = &extrusion.travel;
-        if !prologue.solid_operation()
-            || prologue.direction_reversed()
-            || matches!(
-                scope.payload(),
-                DesignScopePayload::Extrude(Some(extrude))
-                    if extrude.extrude_walls.as_ref().is_some_and(|walls| walls.thin)
-            )
-            || travel.start != TravelStart::ProfilePlane
-        {
+        if !is_solid(extrusion) {
             return None;
         }
-        let end = signed_length(extrusion)?;
-        if end.abs() <= self.linear_tolerance {
-            return None;
-        }
-        let ahead = end.signum();
+        let start = travel.start_height()?;
+        let length = self.stored_length(extrusion, false)?;
+        let end = start + length;
+        let ahead = length.signum();
         let ends = match travel.operation {
             DesignExtrudeOperation::NewBody | DesignExtrudeOperation::Join => vec![
                 End {
                     outward: ahead,
                     beyond: ahead,
-                    from_start: end,
+                    from_profile: end,
                 },
                 End {
                     outward: -ahead,
                     beyond: -ahead,
-                    from_start: 0.0,
+                    from_profile: start,
                 },
             ],
             DesignExtrudeOperation::Cut => vec![End {
                 outward: -ahead,
                 beyond: ahead,
-                from_start: end,
+                from_profile: end,
             }],
             DesignExtrudeOperation::Intersect => return None,
         };
@@ -313,7 +380,7 @@ impl Inputs<'_> {
         let before = HistoricalTopologyIndex::new(&step.before);
         let shown = ends
             .iter()
-            .map(|end| self.shown_at(end, (step, &after, &before), normal, &selection.groups))
+            .map(|end| self.shown_at(end, (step, &after, &before), normal, selection))
             .collect::<Vec<_>>();
         if travel.operation == DesignExtrudeOperation::NewBody && shown.iter().any(Vec::is_empty) {
             return None;
@@ -336,7 +403,7 @@ impl Inputs<'_> {
             &HistoricalTopologyIndex<'_>,
         ),
         normal: Vector3,
-        groups: &[DesignProfileRegionGroup],
+        selection: &SketchlessProfile,
     ) -> Vec<Shown> {
         let faces = self.parallel_faces(&step.after, after, &step.changed, normal, end.outward);
         let left = step
@@ -356,7 +423,7 @@ impl Inputs<'_> {
         heights
             .into_iter()
             .filter_map(|height| {
-                let frame = frame(normal, height - end.from_start)?;
+                let frame = frame(normal, height - end.from_profile)?;
                 let at = |faces: &[(i64, f64)]| {
                     faces
                         .iter()
@@ -367,12 +434,26 @@ impl Inputs<'_> {
                 let (faces, held) = (at(&faces), at(&left));
                 let beyond = normal.scale(end.beyond);
                 if held.is_empty() {
-                    self.whole_faces(frame, (after, &faces), beyond, groups)
+                    self.whole_faces(frame, (after, &faces), beyond, selection)
                 } else {
-                    self.grown_faces(frame, (after, &faces), (before, &held), beyond, groups)
+                    self.grown_faces(frame, (after, &faces), (before, &held), beyond, selection)
                 }
             })
             .collect()
+    }
+
+    /// The signed stored distance along the profile normal of a travel that is
+    /// not empty, where one side ends at a distance that has a draft or not.
+    fn stored_length(&self, extrusion: &Extrusion<'_>, with_draft: bool) -> Option<f64> {
+        let TravelSides::One(TravelEnd::Distance { length, drafted }) = &extrusion.travel.sides
+        else {
+            return None;
+        };
+        let length = extrusion.travel.sign()? * length;
+        (*drafted == with_draft
+            && length.abs() > self.linear_tolerance
+            && !extrusion.scope.extrude_prologue()?.direction_reversed())
+        .then_some(length)
     }
 
     fn level(&self, left: f64, right: f64) -> bool {
@@ -393,7 +474,7 @@ impl Inputs<'_> {
             .iter()
             .filter_map(|slot| {
                 let (origin, axis) = plane(index, *slot)?;
-                ((axis.dot(normal).abs() - 1.0).abs() <= self.angular_tolerance
+                (super::aligned(axis, normal, self.angular_tolerance)
                     && topology.outward_normal(*slot)?.dot(normal) * outward > 0.0)
                     .then(|| (*slot, origin.vector_from(ORIGIN).dot(normal)))
             })
@@ -408,7 +489,7 @@ impl Inputs<'_> {
         frame: SketchFrame,
         (index, faces): (&HistoricalTopologyIndex<'_>, &[i64]),
         direction: Vector3,
-        groups: &[DesignProfileRegionGroup],
+        selection: &SketchlessProfile,
     ) -> Option<Shown> {
         let mut regions = Vec::new();
         let mut cavities = false;
@@ -438,11 +519,39 @@ impl Inputs<'_> {
             }
             regions.push(region);
         }
-        holds_the_stored_loops(&regions, groups, cavities).then_some(Shown {
+        holds_the_stored_loops(&regions, selection, cavities).then_some(Shown {
             frame,
             regions,
             met: false,
         })
+    }
+
+    /// The inner loops of `face` whose other faces are all in `made`, each with
+    /// these faces. `None` where another loop meets a face in `made`.
+    fn inner_loops(
+        &self,
+        frame: SketchFrame,
+        index: &HistoricalTopologyIndex<'_>,
+        face: i64,
+        made: &BTreeSet<i64>,
+    ) -> Option<Vec<InnerLoop>> {
+        let loops = outline(frame, index, face, self.linear_tolerance)?;
+        let outer = outer_loop(&loops)?;
+        let mut found = Vec::new();
+        for (at, ring) in loops.into_iter().enumerate() {
+            let around = ring
+                .iter()
+                .map(|edge| face_beside(index, (face, edge.edge)))
+                .collect::<Option<BTreeSet<_>>>()?;
+            if around.is_disjoint(made) {
+                continue;
+            }
+            if at == outer || !around.is_subset(made) {
+                return None;
+            }
+            found.push((around, ring));
+        }
+        Some(found)
     }
 
     /// The one profile of `twins`, when those that show one agree.
@@ -494,7 +603,7 @@ impl Inputs<'_> {
             .iter()
             .filter_map(|slot| plane(&index, *slot))
             .any(|(origin, axis)| {
-                (axis.dot(normal).abs() - 1.0).abs() <= self.angular_tolerance
+                super::aligned(axis, normal, self.angular_tolerance)
                     && self.level(origin.vector_from(start).dot(normal), 0.0)
             })
     }
@@ -505,6 +614,20 @@ const ORIGIN: Point3 = Point3 {
     y: 0.0,
     z: 0.0,
 };
+
+/// Whether `extrusion` makes a solid without a thin wall.
+fn is_solid(extrusion: &Extrusion<'_>) -> bool {
+    let is_thin = matches!(
+        extrusion.scope.payload(),
+        DesignScopePayload::Extrude(Some(extrude))
+            if extrude.extrude_walls.as_ref().is_some_and(|walls| walls.thin)
+    );
+    !is_thin
+        && extrusion
+            .scope
+            .extrude_prologue()
+            .is_some_and(DesignExtrudePrologue::solid_operation)
+}
 
 /// The stored distance along the profile normal, where one side ends at an
 /// undrafted distance.
@@ -553,12 +676,13 @@ fn outermost(rings: &[Vec<PlanarSegment>]) -> Option<usize> {
 }
 
 /// Whether the regions have the loops of the stored groups. The further regions
-/// of a group can fill holes of its first region.
-fn holds_the_stored_loops(
-    regions: &[Region],
-    groups: &[DesignProfileRegionGroup],
-    exact: bool,
-) -> bool {
+/// of a group can fill holes of its first region. Cached faces that touch make
+/// one region.
+fn holds_the_stored_loops(regions: &[Region], selection: &SketchlessProfile, exact: bool) -> bool {
+    if let Some(faces) = selection.cached_faces {
+        return (1..=faces).contains(&regions.len());
+    }
+    let groups = selection.groups.as_slice();
     let mut shown = regions.iter().map(Vec::len).collect::<Vec<_>>();
     let mut stored = groups
         .iter()
@@ -617,7 +741,7 @@ fn curve(piece: &PlanarSegment) -> Option<DesignExtrudeCapCurve> {
             let curve = if sweep >= TAU - EPS_FULL_TURN {
                 PlanarCurve::Circle { center, radius }
             } else {
-                let start = first.rem_euclid(TAU);
+                let start = f64::rem_euclid(first, TAU);
                 PlanarCurve::Arc {
                     center,
                     radius,

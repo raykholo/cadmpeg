@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native ownership and precedence regressions.
 
-use super::{body_identity, merge, Choice};
+use super::{body_identity, merge, Choice, Layer};
 use crate::appearance::AppearanceDefinition;
 use crate::layout::visual_component_body_prefix as prefix;
 use cadmpeg_core::serde_erase::json;
@@ -31,9 +31,9 @@ fn body_scalar_requires_the_complete_duplicated_component_identity() {
     assert_eq!(body_identity(&bytes), None);
 }
 
-fn choice(rank: u8, rgb: Option<[u8; 3]>) -> Choice {
+fn choice(layer: Layer, rgb: Option<[u8; 3]>) -> Choice {
     Choice {
-        rank,
+        layer,
         ordinal: 8,
         definition: rgb.map(|rgb| AppearanceDefinition {
             name: "Scoped test appearance".into(),
@@ -50,16 +50,28 @@ fn choice(rank: u8, rgb: Option<[u8; 3]>) -> Choice {
 fn higher_scope_and_conflicting_equal_scope_remain_unresolved_in_both_orders() {
     let face = mint::<FaceId>("sldprt:brep:face#17");
     for inputs in [
-        [choice(1, Some([240, 240, 240])), choice(3, None)],
-        [choice(3, None), choice(1, Some([240, 240, 240]))],
-        [choice(3, Some([25, 50, 75])), choice(3, Some([75, 50, 25]))],
-        [choice(3, Some([75, 50, 25])), choice(3, Some([25, 50, 75]))],
+        [
+            choice(Layer::Part, Some([240, 240, 240])),
+            choice(Layer::Feature, None),
+        ],
+        [
+            choice(Layer::Feature, None),
+            choice(Layer::Part, Some([240, 240, 240])),
+        ],
+        [
+            choice(Layer::Feature, Some([25, 50, 75])),
+            choice(Layer::Feature, Some([75, 50, 25])),
+        ],
+        [
+            choice(Layer::Feature, Some([75, 50, 25])),
+            choice(Layer::Feature, Some([25, 50, 75])),
+        ],
     ] {
         let mut choices = BTreeMap::new();
         for input in inputs {
             merge(&mut choices, face.clone(), input);
         }
-        assert_eq!(choices[&face].rank, 3);
+        assert_eq!(choices[&face].layer, Layer::Feature);
         assert!(choices[&face].definition.is_none());
     }
 }
@@ -242,7 +254,7 @@ fn a_face_of_merged_faces_is_a_face_of_each_feature_whose_list_it_carries() {
         for (source, rgb) in [47, 48].into_iter().zip(colours) {
             let Some(rgb) = rgb else { continue };
             for target in resolved(source) {
-                merge(&mut choices, target, choice(3, Some(rgb)));
+                merge(&mut choices, target, choice(Layer::Feature, Some(rgb)));
             }
         }
         let first = Some(Color::from_rgba8(10, 20, 30, 255));
@@ -494,6 +506,85 @@ fn face_scope_record_names_the_face_its_identity_object_carries() {
 }
 
 #[test]
+fn resolved_face_scope_keeps_sibling_face_appearance() {
+    use crate::brep::attrib::NativeIdentity;
+    use crate::test_support::container::{make_block, outer_header, scan};
+    let face_a = FaceId::mint("sldprt:brep:face#17").unwrap();
+    let face_b = FaceId::mint("sldprt:brep:face#23").unwrap();
+    let body_id = cadmpeg_ir::ids::BodyId::mint("sldprt:brep:body#1").unwrap();
+    let mut ir = cadmpeg_ir::CadIr::empty();
+    let body =
+        cadmpeg_ir::topology::Body::new(body_id.clone(), cadmpeg_ir::topology::BodyKind::Solid);
+    let shell_id = cadmpeg_ir::ids::ShellId::mint("sldprt:brep:shell#1").unwrap();
+    let region_id = cadmpeg_ir::ids::RegionId::mint("sldprt:brep:region#1").unwrap();
+    let shell = cadmpeg_ir::topology::Shell::new(shell_id.clone(), region_id.clone());
+    let region = cadmpeg_ir::topology::Region::new(region_id, body_id, vec![shell_id]);
+    ir.geometry.bodies.push(body);
+    ir.geometry.regions.push(region);
+    ir.geometry.shells.push(shell);
+    ir.geometry
+        .faces
+        .push(topology_face(17, Some([0xff, 0x00, 0x00])));
+    ir.geometry
+        .faces
+        .push(topology_face(23, Some([0x00, 0xff, 0x00])));
+    let mut vs = Vec::new();
+    let push_class = |out: &mut Vec<u8>, name: &str| {
+        out.extend([0xff, 0xff, 1, 0]);
+        out.extend(u16::try_from(name.len()).unwrap().to_le_bytes());
+        out.extend(name.as_bytes());
+    };
+    push_class(&mut vs, "visStateKeyData_c");
+    let key = "<Default>_Display";
+    let units: Vec<_> = key.encode_utf16().collect();
+    vs.extend([0xff, 0xfe, 0xff, u8::try_from(units.len()).unwrap()]);
+    vs.extend(units.into_iter().flat_map(u16::to_le_bytes));
+    push_class(&mut vs, "moFromSktEntSurfIdRep_c");
+    vs.extend(face_record(37, 0x5856_43d3, &[2], 0x0000_00ff));
+    vs.extend(face_record(37, 0x5856_43d3, &[3], 0x0000_ff00));
+    let mut source = outer_header();
+    source.extend(make_block(0x41, "ThirdPtyStore/VisualStates", &vs));
+    let scan = scan(&source);
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
+        &source,
+        &arena,
+        &cadmpeg_core::decode::DecodePolicy::service(),
+    )
+    .unwrap();
+    let read = crate::design_read::DesignRead {
+        configurations: vec![configuration(1, "Default", true)],
+        ..crate::design_read::DesignRead::default()
+    };
+    let faces = [
+        NativeIdentity {
+            target: face_a.clone(),
+            values: vec![74, 37, 0x5856_43d3, 0, 2],
+        },
+        NativeIdentity {
+            target: face_b.clone(),
+            values: vec![74, 37, 0x5856_43d3, 0, 3],
+        },
+    ];
+    let plan = super::resolve(
+        &ctx,
+        &scan,
+        super::Inputs {
+            geometry: &ir.geometry,
+            read: &read,
+            histories: &[],
+            lanes: &[],
+            faces: &faces,
+            bodies: &[],
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.unresolved, 0);
+    assert!(plan.faces[&face_a].definition.is_some());
+    assert!(plan.faces[&face_b].definition.is_some());
+}
+
+#[test]
 fn face_scope_record_needs_one_face_and_the_class_its_declaration_gives() {
     use crate::brep::attrib::NativeIdentity;
     let face = |owner: u32| FaceId::mint(format!("sldprt:brep:face#{owner}")).unwrap();
@@ -630,4 +721,24 @@ fn face_scope_record_without_an_abutting_identity_names_no_face() {
         assert!(face_scope(&stream, &BTreeMap::new(), &[], &ir, 0x00ff_ffff)
             .contains("no identity object"));
     }
+}
+
+/// The timestamp has bit 15 set, so the bytes eight after the true head pass the head test too.
+#[test]
+fn face_scope_record_tries_the_head_of_the_longest_own_word_run() {
+    use crate::brep::attrib::NativeIdentity;
+    let face = FaceId::mint("sldprt:brep:face#17".to_owned()).unwrap();
+    let bytes = face_record(77, 0x5F3A_9C21, &[5, 7], 0x00ff_ffff);
+    let faces = [NativeIdentity {
+        target: face.clone(),
+        values: vec![40, 77, 0x5F3A_9C21, 0, 5, 7],
+    }];
+    let mut ir = cadmpeg_ir::CadIr::empty();
+    ir.geometry
+        .faces
+        .push(topology_face(17, Some([0xff, 0xff, 0xff])));
+    assert_eq!(
+        face_scope(&bytes, &BTreeMap::new(), &faces, &ir, 0x00ff_ffff),
+        face.as_str()
+    );
 }

@@ -11,7 +11,8 @@ use serde_json::Value;
 use crate::test_support::design_facts::{feature, operation, picks, rows, scalar, wire};
 use crate::test_support::native_fixture::f3d_native;
 use crate::test_support::sheet_metal_fixture::{
-    f3d_with_contour_flange, ContourFlange, AGAINST_OWNER, ALONG_OWNER, PROFILE_GROUP,
+    f3d_with_contour_flange, ContourFlange, AGAINST_OWNER, ALONG_OWNER, PICKED_SKETCH,
+    PROFILE_GROUP,
 };
 use crate::test_support::sheet_metal_rule::Rule;
 use crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh;
@@ -106,6 +107,35 @@ fn a_current_contour_flange_reads_its_extent_and_side() {
     }
 }
 
+#[test]
+fn a_current_contour_flange_reads_a_profile_of_separate_curve_picks() {
+    let cases: [&'static [u64]; 2] = [&[31], &[31, 35, 33]];
+    for picks in cases {
+        let flange = ContourFlange {
+            picks,
+            ..ContourFlange::PLAIN
+        };
+        let (operation, _, _) = decode(7, flange, Rule::new(1));
+        let current = operation
+            .expect("the operation frame")
+            .current
+            .expect("the version-7 frame");
+        let read = current.profile_curves.iter();
+        assert_eq!(
+            read.map(|curve| (curve.sketch, curve.curve))
+                .collect::<Vec<_>>(),
+            picks
+                .iter()
+                .map(|curve| (PICKED_SKETCH, *curve))
+                .collect::<Vec<_>>()
+        );
+        assert!(current.separate_picks);
+    }
+    let (operation, _, _) = decode(7, ContourFlange::PLAIN, Rule::new(1));
+    let current = operation.expect("the operation frame").current;
+    assert!(!current.expect("the version-7 frame").separate_picks);
+}
+
 fn end(ir: &Value, limit: &Value) -> f64 {
     match limit["kind"].as_str() {
         Some("at_origin") => 0.0,
@@ -154,10 +184,11 @@ fn a_contour_flange_states_the_side_of_its_first_picked_curve() {
         assert_eq!(stored.is_object(), side.is_none(), "{sheet}");
         assert!(flange["bend"]["radius"].is_null(), "{sheet}");
         assert_eq!(flange["bend"]["radius_side"], "inside", "{sheet}");
-        let rule = rows(&ir["design"]["sheet_metal_rules"])
-            .iter()
-            .find(|rule| rule["id"] == flange["rule"])
-            .unwrap_or_else(|| panic!("the rule of {sheet}"));
+        let rule = cadmpeg_test_support::wire::row(
+            &ir["design"]["sheet_metal_rules"],
+            "id",
+            flange["rule"].as_str().expect("rule id"),
+        );
         for value in [&rule["thickness"], &rule["bend"]["radius"]] {
             assert!((scalar(&ir, value) - 2.5).abs() < 1e-9, "{rule}");
         }

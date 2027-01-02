@@ -4,6 +4,8 @@
 //! The mapped subset is the one §3.14 tabulates. Every other element is
 //! counted in the residue and reported, not interpreted.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::rc::Rc;
 
 use cadmpeg_core::decode::{u64_from_index, ArenaClass, DecodeContext};
@@ -19,6 +21,7 @@ const SECTION_INDEX: &str = "section_index";
 const SECTION_STRUCTURE: &str = "section_structure";
 const SECTION_PROPERTIES: &str = "section_properties";
 const COMPONENT: &str = "component";
+const ILLUSTRATION_SOURCE: &str = "illustration3d_source";
 const SHAPE_SOURCE: &str = "shape_source";
 const COMPONENT_INSTANCE: &str = "component_instance";
 const PROPERTY_COMPONENT_REF: &str = "property_component_ref";
@@ -91,25 +94,15 @@ pub(super) fn read(
                     if component.tag_name().name() == COMPONENT {
                         definitions.push(component_definition(component, &mut residue)?);
                     } else {
-                        residue.xml_element(component.tag_name().name());
+                        residue.xml_element(component.tag_name().name())?;
                     }
                 }
             }
             SECTION_PROPERTIES => property_sections.push(section),
-            other => residue.xml_element(other),
+            other => residue.xml_element(other)?,
         }
     }
-    let count = definitions.len();
-    if let Some(occurrence) = definitions
-        .iter()
-        .flat_map(|definition| &definition.occurrences)
-        .find(|occurrence| occurrence.definition >= count)
-    {
-        return Err(CodecError::malformed(format_args!(
-            "XML component_instance places component {} of {count}",
-            occurrence.definition
-        )));
-    }
+    super::check_occurrences(&definitions)?;
     let mut given_up = Vec::new();
     for section in property_sections {
         let stored = document.source_range(section.range());
@@ -143,7 +136,7 @@ fn properties(
     let mut cursor = 0_usize;
     for set in section.children().filter(Node::is_element) {
         if set.tag_name().name() != PROPERTY_COMPONENT_REF {
-            local.xml_element(set.tag_name().name());
+            local.xml_element(set.tag_name().name())?;
             continue;
         }
         let step = match set.attribute("index_offset") {
@@ -151,13 +144,16 @@ fn properties(
             None => 1,
         };
         cursor = super::properties::advance(cursor, step, definitions.len())?;
+        let target = cursor
+            .checked_sub(1)
+            .ok_or_else(|| CodecError::malformed("XML property cursor underflows"))?;
         for property in set.children().filter(Node::is_element) {
             if property.tag_name().name() != PROPERTY {
-                local.xml_element(property.tag_name().name());
+                local.xml_element(property.tag_name().name())?;
                 continue;
             }
             assigned.push((
-                cursor - 1,
+                target,
                 Property {
                     stream: Rc::clone(&general),
                     name: required(property, "name")?.into(),
@@ -167,7 +163,7 @@ fn properties(
         }
     }
     super::properties::assign(definitions, assigned);
-    residue.absorb(local);
+    residue.absorb(local)?;
     Ok(())
 }
 
@@ -213,7 +209,12 @@ fn component_definition(
                     feature_id: child.attribute("id").unwrap_or_default().into(),
                 });
             }
-            other => residue.xml_element(other),
+            other => {
+                if other == ILLUSTRATION_SOURCE {
+                    definition.role = DefinitionRole::IllustrationRoot;
+                }
+                residue.xml_element(other)?;
+            }
         }
     }
     Ok(definition)
@@ -248,7 +249,6 @@ fn reals<const N: usize>(text: &str, attribute: &str) -> Result<[f64; N], CodecE
         *value = parts
             .next()
             .and_then(|part| part.trim().parse::<f64>().ok())
-            .filter(|value| value.is_finite())
             .ok_or_else(invalid)?;
     }
     if parts.next().is_some() {

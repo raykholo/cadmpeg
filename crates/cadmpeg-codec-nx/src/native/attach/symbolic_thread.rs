@@ -6,7 +6,6 @@ use crate::native::operation::{FaceOperand, SymbolicThread};
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ops::dressup::StandardSize;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
@@ -89,9 +88,10 @@ fn nominal(designation: &str) -> Option<Nominal> {
     } else {
         positive_decimal(size)?
     };
+    let mm_per_in = cadmpeg_ir::design::units::UnitSymbol::In.canonical().0;
     Some(Nominal {
-        diameter: PositiveLength::new(inches * 25.4)?,
-        pitch: PositiveLength::new(25.4 / f64::from(threads))?,
+        diameter: PositiveLength::new(inches * mm_per_in)?,
+        pitch: PositiveLength::new(mm_per_in / f64::from(threads))?,
     })
 }
 
@@ -302,10 +302,10 @@ pub(super) fn threads<'a>(
 }
 
 fn standard(profile: Option<&str>, designation: &str) -> Option<StandardSize> {
-    Some(StandardSize {
-        size: Some(Dimension::Literal(NonBlankString::new(designation)?)),
-        ..StandardSize::new(NonBlankString::new(profile?)?)
-    })
+    Some(StandardSize::sized(
+        NonBlankString::new(profile?)?,
+        Some(NonBlankString::new(designation)?),
+    ))
 }
 
 fn cylinder_face(
@@ -315,7 +315,7 @@ fn cylinder_face(
     native: &str,
 ) -> FaceOperand {
     let point = Point3::new(point[0], point[1], point[2]);
-    let mut candidates = groups.iter().filter(|group| {
+    let candidates = groups.iter().filter(|group| {
         let axis = *group.axis.as_raw();
         let t = point.vector_from(Point3::new(0.0, 0.0, 0.0)).dot(axis);
         let axis_distance = point.vector_from(group.origin).cross(axis).norm();
@@ -324,8 +324,8 @@ fn cylinder_face(
             && t <= group.interval[1] + EPS_AXIS_DISTANCE_MM
             && group.radius <= diameter.get() / 2.0 + EPS_NOMINAL_RADIUS_MM
     });
-    match (candidates.next(), candidates.next()) {
-        (Some(group), None) if !group.ambiguous => FaceOperand::Resolved {
+    match crate::om::unique_candidate(candidates) {
+        Some(group) if !group.ambiguous => FaceOperand::Resolved {
             faces: group.faces.clone(),
             native: native.to_owned(),
         },

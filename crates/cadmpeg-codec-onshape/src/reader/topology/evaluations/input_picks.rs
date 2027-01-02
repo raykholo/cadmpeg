@@ -25,7 +25,6 @@ use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, Picked, Picks, RuleTerm, Selection,
 };
 use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, VertexId};
-use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::CadIr;
 
 use crate::reader::id;
@@ -61,8 +60,8 @@ const EDGE_OR_FACE: &[Kind] = &[Kind::Edge, Kind::Face];
 const VERTEX: &[Kind] = &[Kind::Vertex];
 /// An operand that gives a direction or an axis.
 const DIRECTION: &[Kind] = &[Kind::Edge, Kind::Face];
-/// The targets and tools of a split, which are bodies or faces.
-const SPLIT: &[Kind] = &[Kind::Body, Kind::Face];
+/// An operand that takes bodies or faces.
+const BODY_OR_FACE: &[Kind] = &[Kind::Body, Kind::Face];
 
 /// States the entity of the feature's input state on each pick of the feature
 /// whose native id names exactly one entity of the kind that the operand takes.
@@ -106,10 +105,17 @@ impl Input<'_> {
                 if let Some(ExtrudeOrigin::Faces { faces, .. }) = &mut extrude.origin {
                     self.selection(faces, FACE)?;
                 }
-                self.span(&mut extrude.span)?;
+                self.span(&mut extrude.span, BODY)?;
                 self.boolean(&mut extrude.output.boolean)
             }
-            FeatureOperation::Revolve(revolve) => self.boolean(&mut revolve.output.boolean),
+            FeatureOperation::Revolve(revolve) => {
+                self.selection(&mut revolve.profile, FACE)?;
+                if let Some(axis) = &mut revolve.axis {
+                    self.construction(axis, |_| DIRECTION)?;
+                }
+                self.span(&mut revolve.span, BODY_OR_FACE)?;
+                self.boolean(&mut revolve.output.boolean)
+            }
             FeatureOperation::Sweep(sweep) => {
                 match &mut sweep.controls.orientation {
                     Some(SweepOrientation::Surface(faces)) => self.selection(faces, FACE)?,
@@ -211,7 +217,8 @@ impl Input<'_> {
         }
     }
 
-    fn span(&self, span: &mut Option<Span<Length>>) -> Result<(), CodecError> {
+    /// Resolves the limits of `span`. `plain` are the kinds of a limit that states no `extend`.
+    fn span<Q>(&self, span: &mut Option<Span<Q>>, plain: &[Kind]) -> Result<(), CodecError> {
         let limits = match span {
             Some(Span::Between { start, end }) => [Some(start), Some(end)],
             Some(Span::Symmetric { limit, .. }) => [limit.as_mut(), None],
@@ -220,7 +227,7 @@ impl Input<'_> {
         for limit in limits.into_iter().flatten() {
             if let Limit::ToGeometry { target, extend, .. } = &mut **limit {
                 // Only a limit that selects faces states `extend`.
-                self.selection(target, if extend.is_some() { FACE } else { BODY })?;
+                self.selection(target, if extend.is_some() { FACE } else { plain })?;
             }
         }
         Ok(())
@@ -263,10 +270,10 @@ impl Input<'_> {
             return Ok(());
         };
         if let Some(targets) = targets {
-            self.selection(targets, SPLIT)?;
+            self.selection(targets, BODY_OR_FACE)?;
         }
         if let SplitTool::Geometry { tools, .. } = tools {
-            self.selection(tools, SPLIT)?;
+            self.selection(tools, BODY_OR_FACE)?;
         }
         if let Some(SplitMethod::Project(direction)) = method {
             if let ProjectionDirection::Along(direction) = &mut **direction {
@@ -392,5 +399,78 @@ fn plane_operand(input: &ConstructionInput) -> &'static [Kind] {
         Some(Relation::Coincident) => VERTEX,
         Some(Relation::Perpendicular) => EDGE,
         _ => FACE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use cadmpeg_core::text::NonBlankString;
+    use cadmpeg_ir::design::names::{NameEntry, NativeName};
+    use cadmpeg_ir::design::refs::EntityRef;
+
+    use super::Input;
+
+    #[test]
+    fn a_pick_in_a_revolve_limit_resolves() {
+        use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
+        use cadmpeg_ir::design::ids::FeatureId;
+        use cadmpeg_ir::design::ops::shared::{Limit, Span};
+        use cadmpeg_ir::design::ops::swept::Revolve;
+        use cadmpeg_ir::design::options::SolidOutput;
+        use cadmpeg_ir::design::selection::{Anchor, PickTarget, Picked, Selection};
+        use cadmpeg_ir::ids::FaceId;
+
+        let codec = cadmpeg_ir::codec_id!(crate::dialect::registry_ids::FORMAT);
+        let face_id = FaceId::mint("onshape:model:face#stop").unwrap();
+        let face_ref = EntityRef::Face(face_id.clone());
+        let native = NonBlankString::new("stop").unwrap();
+        let names = BTreeMap::from([(
+            face_ref.clone(),
+            NameEntry {
+                native: Some(NativeName::text(codec.clone(), native.clone())),
+                ..NameEntry::new()
+            },
+        )]);
+        let mut target_pick = Picked::new(PickTarget::Native { within: None });
+        target_pick.native = Some(NativeName::text(codec, native));
+        let mut feature = Feature::new(
+            FeatureId::mint("onshape:model:feature#rev").unwrap(),
+            FeatureDefinition::new(FeatureOperation::Revolve(Box::new(Revolve {
+                span: Some(Span::between(
+                    Limit::AtOrigin,
+                    Limit::ToGeometry {
+                        target: Selection::named(Anchor::Input, vec![target_pick]).unwrap(),
+                        offset: None,
+                        extend: None,
+                        far: None,
+                    },
+                )),
+                ..Revolve::new(
+                    Selection::new(Anchor::Input, cadmpeg_ir::design::selection::Picks::Unread),
+                    SolidOutput::new(),
+                )
+            }))),
+        );
+        Input { names: &names }
+            .operation(&mut feature.definition.operation)
+            .unwrap();
+        let FeatureOperation::Revolve(revolve) = &feature.definition.operation else {
+            panic!("expected revolve");
+        };
+        let Some(Span::Between { end, .. }) = &revolve.span else {
+            panic!("expected span");
+        };
+        let Limit::ToGeometry { target, .. } = end.as_ref() else {
+            panic!("expected to_geometry");
+        };
+        let cadmpeg_ir::design::selection::Picks::Named(members) = &target.picks else {
+            panic!("expected named picks");
+        };
+        assert_eq!(
+            members.as_slice()[0].resolved.as_deref(),
+            Some(&[face_ref][..])
+        );
     }
 }

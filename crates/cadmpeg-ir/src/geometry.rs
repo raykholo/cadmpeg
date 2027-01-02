@@ -312,6 +312,22 @@ impl SolvedSurfaceGeometry {
         }
     }
 
+    /// Whether this carrier is a sphere or a torus through every placement.
+    /// A face can cover one whole, so a face on it that states no loop closes.
+    #[must_use]
+    pub fn sphere_or_torus(&self) -> bool {
+        match self {
+            Self::Sphere(_) | Self::Torus(_) => true,
+            Self::Transformed(placed) => placed.basis().sphere_or_torus(),
+            Self::Plane(_)
+            | Self::Cylinder(_)
+            | Self::Cone(_)
+            | Self::Nurbs(_)
+            | Self::Polygonal(_)
+            | Self::Unknown { .. } => false,
+        }
+    }
+
     /// A point and the direction of the axis that a cylinder, a cone or a
     /// torus turns about.
     #[must_use]
@@ -554,11 +570,7 @@ pub enum SolvedCurveGeometry {
 
 impl SolvedCurveGeometry {
     pub(crate) fn is_stated(&self) -> bool {
-        let mut geometry = self;
-        while let Self::Transformed(placed) = geometry {
-            geometry = placed.basis();
-        }
-        !matches!(geometry, Self::Unknown { record: None })
+        !matches!(self.unplaced(), Self::Unknown { record: None })
     }
 
     #[must_use]
@@ -586,18 +598,18 @@ impl SolvedCurveGeometry {
     /// stored range traverses this interval when its vertex lies at both ends.
     #[must_use]
     pub fn closed_traversal_range(&self) -> Option<crate::scalar::IncreasingParameterInterval> {
-        match self {
+        match self.unplaced() {
             Self::Circle(_) | Self::Ellipse(_) => {
                 crate::scalar::IncreasingParameterInterval::new([0.0, std::f64::consts::TAU])
             }
             Self::Nurbs(nurbs) => crate::geometry::nurbs::nurbs_curve_parameter_domain(nurbs),
-            Self::Transformed(placed) => placed.basis().closed_traversal_range(),
             Self::Line(_)
             | Self::Parabola(_)
             | Self::Hyperbola(_)
             | Self::Degenerate(_)
             | Self::Composite { .. }
             | Self::Polyline(_)
+            | Self::Transformed(_)
             | Self::Unknown { .. } => None,
         }
     }
@@ -607,10 +619,9 @@ impl SolvedCurveGeometry {
     /// placement.
     #[must_use]
     pub fn period(&self) -> Option<crate::scalar::IncreasingParameterInterval> {
-        match self {
+        match self.unplaced() {
             Self::Circle(_) | Self::Ellipse(_) => self.closed_traversal_range(),
             Self::Nurbs(nurbs) if nurbs.periodic() => self.closed_traversal_range(),
-            Self::Transformed(placed) => placed.basis().period(),
             _ => None,
         }
     }
@@ -738,7 +749,36 @@ macro_rules! impl_leaf_mut {
 impl_leaf_mut!(SolvedCurveGeometry -> CurveLeafMut { Line, Circle, Ellipse, Parabola, Hyperbola, Nurbs, Polyline });
 impl_leaf_mut!(InlineCurve -> CurveLeafMut { Line, Circle, Ellipse, Parabola, Hyperbola, Nurbs, Polyline });
 
+macro_rules! impl_open_carrier {
+    ($enum:ident) => {
+        impl $enum {
+            /// Whether the carrier under every placement is a line, parabola,
+            /// or hyperbola, which has no finite domain without a stated range.
+            #[must_use]
+            pub fn is_open(&self) -> bool {
+                matches!(
+                    self.unplaced(),
+                    Self::Line(_) | Self::Parabola(_) | Self::Hyperbola(_)
+                )
+            }
+        }
+    };
+}
+
+impl_open_carrier!(SolvedCurveGeometry);
+impl_open_carrier!(InlineCurve);
+
 impl InlineCurve {
+    /// The carrier under every placement of this one.
+    #[must_use]
+    pub fn unplaced(&self) -> &Self {
+        let mut current = self;
+        while let Self::Transformed { basis, .. } = current {
+            current = basis;
+        }
+        current
+    }
+
     /// The inline form of a solved curve. A degenerate, composite or unknown
     /// curve has none.
     #[must_use]

@@ -19,6 +19,7 @@ use cadmpeg_ir::design::ids::ContainerId;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::refs::{ConfigurationRef, Member, Position};
 use cadmpeg_ir::design::scope::{DesignScope, OccurrenceDesign};
+use cadmpeg_ir::design::selection::{PickTarget, Picks};
 use cadmpeg_ir::design::units::UnitSymbol;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::{BodyId, IdentityNamespace, OccurrenceId, ProductDefinitionId};
@@ -33,6 +34,8 @@ use crate::decode::operation::Operation;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
+pub(super) mod blends;
+mod datums;
 pub(in crate::decode) mod names;
 mod operations;
 mod options;
@@ -52,7 +55,11 @@ pub(super) fn project(
 ) -> Result<(), CodecError> {
     let timeline = carriers.features().iter().collect::<Vec<_>>();
     let occurrences = assembly_occurrence_designs(scan, ir, definition)?;
-    if timeline.is_empty() && carriers.sections().is_empty() && occurrences.is_empty() {
+    if timeline.is_empty()
+        && carriers.sections().is_empty()
+        && carriers.parameters().is_empty()
+        && occurrences.is_empty()
+    {
         return Ok(());
     }
     let length_unit = scan
@@ -60,6 +67,7 @@ pub(super) fn project(
         .principal_unit
         .and_then(PrincipalUnitSystem::length_unit)
         .unwrap_or(UnitSymbol::Mm);
+    super::ir::push_length_unit_assumed_loss(scan, carriers, false, losses);
     let owners = sketches::Owners::new(scan, &timeline, carriers.sections())?;
     let mut names = names::Names::new(scan, timeline.iter().map(|record| &record.id));
     names.retain_witnesses(ir);
@@ -83,7 +91,35 @@ pub(super) fn project(
     )?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names, occurrences)?;
+    datums::project(scan, carriers, &names, ir, losses);
     ir.separate_unproduced_bodies();
+    for record in &timeline {
+        if let Operation::ClassStep(step) = &record.operation {
+            let mut codes = step.losses();
+            if !codes.contains(&crate::loss::CreoLossCode::FeatureClassOperandsUnresolved)
+                && ir
+                    .design
+                    .features
+                    .iter()
+                    .any(|feature| feature.id == record.id && feature.unstated.is_some())
+            {
+                codes.push(crate::loss::CreoLossCode::FeatureClassOperandsUnresolved);
+            }
+            for code in codes {
+                let detail = match code {
+                    crate::loss::CreoLossCode::FeatureDivideToolInferred =>
+                        "The only sketch reference is assumed to be the dividing tool",
+                    crate::loss::CreoLossCode::FeatureThreadFacesInferred =>
+                        "The external cylinder and plane are assumed to be the threaded face and start plane",
+                    _ => "Class-only feature operands remain unread",
+                };
+                losses.push(
+                    code.note(format!("{detail}: {}", record.id))
+                        .with_entity(record.id.as_str()),
+                );
+            }
+        }
+    }
     let unread_directions = ir
         .design
         .features
@@ -96,7 +132,7 @@ pub(super) fn project(
         })
         .collect::<Vec<_>>();
     losses.extend(
-        crate::loss::CreoLossCode::ExtrudeDirectionUnresolved.notes_naming(
+        crate::loss::CreoLossCode::ExtrudeDirectionUnresolved.notes_about(
             "Extrusion travel directions are unread; source feature records remain native",
             &unread_directions,
         ),
@@ -113,7 +149,7 @@ pub(super) fn project(
         })
         .collect::<Vec<_>>();
     losses.extend(
-        crate::loss::CreoLossCode::ExtrudeStartUnresolved.notes_naming(
+        crate::loss::CreoLossCode::ExtrudeStartUnresolved.notes_about(
             "Extrusion start relative to the profile is unread; source feature records remain native",
             &unread_starts,
         ),
@@ -130,11 +166,64 @@ pub(super) fn project(
         })
         .collect::<Vec<_>>();
     losses.extend(
-        crate::loss::CreoLossCode::ExtrudeExtentUnresolved.notes_naming(
+        crate::loss::CreoLossCode::ExtrudeExtentUnresolved.notes_about(
             "Extrusion termination is unread; source choices and dimensions remain native",
             &unread_extents,
         ),
     );
+    for feature in &ir.design.features {
+        let FeatureOperation::Sweep(sweep) = &feature.definition.operation else {
+            continue;
+        };
+        let (code, text) = match &sweep.path.picks {
+            Picks::Named(picks)
+                if picks
+                    .as_slice()
+                    .iter()
+                    .any(|pick| matches!(pick.target, PickTarget::Sketch(_))) =>
+            {
+                (
+                    crate::loss::CreoLossCode::FeatureSweepPathInferred,
+                    "The path of the sweep is assumed to be the sketch whose curves its reference list names, because the order of the curves is unread",
+                )
+            }
+            Picks::Named(_) => (
+                crate::loss::CreoLossCode::FeatureSweepPathInferred,
+                "The path of the sweep is assumed to be the sketch curves that its reference list names",
+            ),
+            Picks::Unread | Picks::Rule { .. } => (
+                crate::loss::CreoLossCode::FeatureSweepPathUnresolved,
+                "The path of the sweep is unread; its reference list names no one path of sketch curves",
+            ),
+        };
+        losses.extend(code.notes_about(text, &[feature.id.to_string()]));
+    }
+    for record in &timeline {
+        if let Operation::Hole(hole) = &record.operation {
+            if matches!(
+                hole.form,
+                crate::decode::operation::HoleForm::Counterbore { diameter: None, .. }
+                    | crate::decode::operation::HoleForm::Counterbore { depth: None, .. }
+            ) || (matches!(
+                hole.form,
+                crate::decode::operation::HoleForm::Counterbore { .. }
+            ) && hole.diameter.is_none())
+            {
+                losses.push(crate::loss::CreoLossCode::FeatureHoleSectionUnresolved.note(format!("No single section states all sizes of this counterbore; the missing sizes stay unread: {}", record.id)).with_entity(record.id.as_str()));
+            }
+            if let Some(code) = hole.depth_loss() {
+                let source = if code == crate::loss::CreoLossCode::FeatureHoleLengthInferred {
+                    "The hole length is assumed to be the last row of the hole's own section"
+                } else {
+                    "The hole depth is measured on its generated surfaces; no stored depth is read"
+                };
+                losses.push(
+                    code.note(format!("{source}: {}", record.id))
+                        .with_entity(record.id.as_str()),
+                );
+            }
+        }
+    }
     let mut name_records =
         |code: crate::loss::CreoLossCode, text: &str, holds: fn(&Operation) -> bool| {
             let named = timeline
@@ -142,7 +231,7 @@ pub(super) fn project(
                 .filter(|record| holds(&record.operation))
                 .map(|record| record.id.to_string())
                 .collect::<Vec<_>>();
-            losses.extend(code.notes_naming(text, &named));
+            losses.extend(code.notes_about(text, &named));
         };
     name_records(
         crate::loss::CreoLossCode::FeatureFlangeOperandsUnresolved,
@@ -160,9 +249,19 @@ pub(super) fn project(
         |operation| matches!(operation, Operation::Wall { .. }),
     );
     name_records(
-        crate::loss::CreoLossCode::FeatureChamferDistanceAssumed,
-        "The only dimension row of each chamfer is read as its setback on both faces; an offset (O x O) scheme is not distinguished",
-        |operation| matches!(operation, Operation::Chamfer(chamfer) if chamfer.distance_from_dimension),
+        crate::loss::CreoLossCode::FeatureSweepSectionConstantAssumed,
+        "The section of the sweep is assumed to stay constant along its path",
+        |operation| matches!(operation, Operation::Sweep(_)),
+    );
+    name_records(
+        crate::loss::CreoLossCode::FeatureSweepFormAssumed,
+        "Only the feature form states the sweep along a path; no name record states its recipe",
+        |operation| matches!(operation, Operation::Sweep(sweep) if sweep.form_only),
+    );
+    name_records(
+        crate::loss::CreoLossCode::FeatureSweepSolidInferred,
+        "The sweep is assumed to make a solid because it has a cap face at both ends",
+        |operation| matches!(operation, Operation::Sweep(sweep) if sweep.solid.is_some()),
     );
     name_records(
         crate::loss::CreoLossCode::FeatureHoleDirectionAssumed,
@@ -194,8 +293,7 @@ pub(super) fn project(
             matches!(
                 operation,
                 Operation::Shell { removed, thickness, side, .. }
-                    if *removed == crate::decode::operation::Faces::Unread || removed.is_native()
-                        || thickness.is_none() || side.is_none()
+                    if super::coverage::shell_incomplete(removed, *thickness, side.as_ref())
             )
         },
     );
@@ -218,6 +316,7 @@ pub(super) fn mark_inferred(
         .filter(|record| match &record.operation {
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
+            Operation::Sweep(sweep) => sweep.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -267,12 +366,6 @@ fn definition_bodies(ir: &CadIr, definition: &ProductDefinitionId) -> Vec<BodyId
         .collect()
 }
 
-/// The scope of the model: one ordered timeline with the features its rows
-/// list, in their order, and one group with the sections no feature lists.
-/// The decoder reads no insert position (part 11, entry B.94), so the rollback
-/// is unstated and the current geometry is the timeline's current state at
-/// `After(Container(timeline))` (§5.3). A scope with no timeline has no current
-/// state (§5.2).
 fn assembly_occurrence_designs(
     scan: &ContainerScan,
     ir: &CadIr,
@@ -291,11 +384,7 @@ fn assembly_occurrence_designs(
     let mut identifiers = BTreeSet::new();
     let mut designs = BTreeMap::new();
     for member in components.members() {
-        let key = if identifiers.insert(member.id) {
-            format!("member-{}", member.id)
-        } else {
-            format!("member-{}@{}", member.id, member.offset)
-        };
+        let key = crate::decode::assembly::member_occurrence_key(&mut identifiers, member);
         let id = crate::identity::compose_checked::<OccurrenceId>(
             &crate::identity::MODEL_OCCURRENCE,
             &key,
@@ -321,6 +410,12 @@ fn assembly_occurrence_designs(
     Ok(designs)
 }
 
+/// The scope of the model: one ordered timeline with the features its rows
+/// list, in their order, and one group with the sections no feature lists.
+/// The decoder reads no insert position (part 11, entry B.94), so the rollback
+/// is unstated and the current geometry is the timeline's current state at
+/// `After(Container(timeline))` (§5.3). A scope with no timeline has no current
+/// state (§5.2).
 fn project_scope(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -404,20 +499,25 @@ fn active_features(
     timeline: &[&FeatureRecord],
     names: &names::Names,
 ) -> BTreeSet<FeatureId> {
-    use crate::uniqueness::exactly_one;
     use cadmpeg_ir::design::names::NameKind;
 
-    let held: BTreeSet<_> = (ir.geometry.bodies.iter())
+    let wanted: BTreeSet<&BodyId> = bodies.iter().collect();
+    let held: BTreeSet<_> = ir
+        .geometry
+        .bodies
+        .iter()
         .map(|body| &body.id)
-        .filter(|body| bodies.contains(body))
+        .filter(|body| wanted.contains(body))
         .collect();
+    let unique_timeline =
+        cadmpeg_core::decode::unique_index(timeline.iter().map(|record| (&record.id, *record)));
     ir.geometry
         .faces_of_bodies(|body| held.contains(body))
         .filter_map(|face| {
             let surface =
                 crate::identity::numbered_identity(face.surface.as_str(), names::SURFACE)?;
             let producer = names.producer(NameKind::Surface, surface)?;
-            exactly_one(timeline.iter().filter(|record| record.id == producer))?;
+            unique_timeline.get(&producer).copied().flatten()?;
             Some(producer)
         })
         .collect()

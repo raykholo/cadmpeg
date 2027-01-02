@@ -1,7 +1,9 @@
 //! What the lane objects of patterns and mirrors store (sldprt.md §2).
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 mod sketch;
 
+use crate::carchive::rules::frame::stored_frame;
 use crate::sole::sole;
 use crate::stored::NATIVE_TO_IR;
 use std::cell::OnceCell;
@@ -63,7 +65,7 @@ impl PatternDirection {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct PatternOperands<'a> {
     pub(crate) run: Option<TypedRun<'a>>,
     pub(crate) directions: Vec<PatternDirection>,
@@ -93,6 +95,7 @@ pub(crate) fn pattern_operands<'a>(
     histories: &'a [FeatureHistory],
     lanes: &'a [FeatureInputLane],
     part_version: Option<u32>,
+    votes: &mut super::stream_votes::StreamVotes,
 ) -> Result<HashMap<String, PatternOperands<'a>>, CodecError> {
     let metadata_ids = history_metadata_ids(histories);
     let records = histories
@@ -100,6 +103,8 @@ pub(crate) fn pattern_operands<'a>(
         .flat_map(|history| &history.features)
         .collect::<Vec<_>>();
     let mut patterns = HashMap::<String, PatternOperands<'a>>::new();
+    let mut linear_directions =
+        HashMap::<String, Vec<(&'a FeatureInputLane, Vec<PatternDirection>)>>::new();
     for lane in lanes {
         let discovered;
         let identities = if lane.generated_surface_identities.is_empty() {
@@ -184,7 +189,13 @@ pub(crate) fn pattern_operands<'a>(
                 if pattern.run.is_none() {
                     pattern.run = typed_linear_pattern_dimensions(record, lane, start, end);
                 }
-                merge_directions(&mut pattern.directions, object.directions());
+                let directions = object.directions();
+                if !directions.is_empty() {
+                    linear_directions
+                        .entry(record.id.clone())
+                        .or_default()
+                        .push((lane, directions));
+                }
                 extend(
                     &mut pattern.copied_seeds,
                     object.copied_seeds(identities, &records),
@@ -208,33 +219,41 @@ pub(crate) fn pattern_operands<'a>(
             }
         }
     }
-    Ok(patterns)
-}
-
-fn merge_directions(known: &mut Vec<PatternDirection>, lane: Vec<PatternDirection>) {
-    let same_lines = known.len() == lane.len()
-        && known
+    for (id, readings) in linear_directions {
+        let Some(pattern) = patterns.get_mut(&id) else {
+            continue;
+        };
+        let line_readings: Vec<_> = readings
             .iter()
-            .zip(&lane)
-            .all(|(known, lane)| known.line == lane.line);
-    if same_lines {
-        for (known, lane) in known.iter_mut().zip(lane) {
-            if known.reversed != lane.reversed {
-                known.reversed = None;
-            }
-            if known.segment != lane.segment {
-                known.segment = None;
+            .map(|(lane, dirs)| (*lane, Some(dirs.iter().map(|d| d.line).collect::<Vec<_>>())))
+            .collect();
+        let Some(chosen) = votes.settle(id.as_str(), &line_readings) else {
+            continue;
+        };
+        let active = readings.iter().any(|(lane, _)| votes.is_active(lane));
+        let mut chosen_dirs = readings
+            .iter()
+            .filter(|(lane, dirs)| {
+                (!active || votes.is_active(lane))
+                    && dirs.iter().map(|d| d.line).eq(chosen.iter().copied())
+            })
+            .map(|(_, dirs)| dirs);
+        let Some(mut merged) = chosen_dirs.next().cloned() else {
+            continue;
+        };
+        for dirs in chosen_dirs {
+            for (known, dir) in merged.iter_mut().zip(dirs) {
+                if known.reversed != dir.reversed {
+                    known.reversed = None;
+                }
+                if known.segment != dir.segment {
+                    known.segment = None;
+                }
             }
         }
-    } else if known.is_empty() {
-        *known = lane;
-    } else {
-        for direction in lane {
-            if !known.iter().any(|known| known.line == direction.line) {
-                known.push(direction);
-            }
-        }
+        pattern.directions = merged;
     }
+    Ok(patterns)
 }
 
 fn extend<T: PartialEq>(known: &mut Vec<T>, values: impl IntoIterator<Item = T>) {
@@ -248,7 +267,9 @@ fn extend<T: PartialEq>(known: &mut Vec<T>, values: impl IntoIterator<Item = T>)
 fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
     let mut blocks = Vec::<(u32, usize)>::new();
     for m3 in memchr::memmem::find_iter(payload, &MIRROR_PLANE_SENTINEL) {
-        if m3 >= 4 && payload.get(m3 - 4..m3) == Some(&MIRROR_PLANE_SENTINEL[..4]) {
+        if m3.checked_sub(4).and_then(|start| payload.get(start..m3))
+            == Some(&MIRROR_PLANE_SENTINEL[..4])
+        {
             continue;
         }
         let Some(fid_offset) = m3.checked_sub(38) else {
@@ -257,26 +278,53 @@ fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
         let Some(fid) = identity(payload, fid_offset) else {
             continue;
         };
-        let header_ok = payload.get(fid_offset + 8..fid_offset + 10) == Some(&[0, 0][..])
-            && View::u32_le_at(payload, fid_offset + 10).is_some_and(|sel| sel <= 3)
-            && View::u32_le_at(payload, fid_offset + 14) == Some(1)
-            && View::u32_le_at(payload, m3 - 12) == Some(0)
-            && View::u32_le_at(payload, m3 - 4) == Some(0);
+        let header_ok = fid_offset
+            .checked_add(8)
+            .zip(fid_offset.checked_add(10))
+            .and_then(|(s, e)| payload.get(s..e))
+            == Some(&[0, 0][..])
+            && fid_offset
+                .checked_add(10)
+                .and_then(|at| View::u32_le_at(payload, at))
+                .is_some_and(|sel| sel <= 3)
+            && fid_offset
+                .checked_add(14)
+                .and_then(|at| View::u32_le_at(payload, at))
+                == Some(1)
+            && m3
+                .checked_sub(12)
+                .and_then(|at| View::u32_le_at(payload, at))
+                == Some(0)
+            && m3
+                .checked_sub(4)
+                .and_then(|at| View::u32_le_at(payload, at))
+                == Some(0);
         if !header_ok || !has_unit_component_prefix(&payload[..fid_offset]) {
             continue;
         }
-        let sentinel_len = if payload.get(m3 + 8..m3 + 12) == Some(&MIRROR_PLANE_SENTINEL[..4]) {
-            12
+        let sentinel_len = if m3
+            .checked_add(8)
+            .zip(m3.checked_add(12))
+            .and_then(|(s, e)| payload.get(s..e))
+            == Some(&MIRROR_PLANE_SENTINEL[..4])
+        {
+            12_usize
         } else {
-            8
+            8_usize
         };
-        let Some(tail) = payload.get(m3 + sentinel_len..) else {
+        let Some(tail_start) = m3.checked_add(sentinel_len) else {
+            continue;
+        };
+        let Some(tail) = payload.get(tail_start..) else {
             continue;
         };
         let Some(tail_end) = mirror_plane_tail_end(tail) else {
             continue;
         };
-        blocks.push((fid, m3 + sentinel_len + tail_end));
+        let Some(block_end) = tail_start.checked_add(tail_end) else {
+            continue;
+        };
+        blocks.push((fid, block_end));
     }
     let (source, _) = *blocks.first()?;
     if blocks.iter().any(|(other, _)| *other != source) {
@@ -288,22 +336,28 @@ fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
 
 fn has_unit_component_prefix(prefix: &[u8]) -> bool {
     let is_zeros = |slice: Option<&[u8]>| slice.is_some_and(|bytes| bytes.iter().all(|&b| b == 0));
-    let compact_or_v9 = prefix.len().checked_sub(43).is_some_and(|start| {
-        prefix.get(start..start + 2) == Some(&[2, 0][..]) && is_zeros(prefix.get(start + 2..))
-    });
-    let config_zero = prefix.len().checked_sub(39).is_some_and(|start| {
-        prefix.get(start..start + 2) == Some(&[2, 0][..]) && is_zeros(prefix.get(start + 2..))
-    });
+    let has_two_zero_head = |start: usize| {
+        start.checked_add(2).is_some_and(|after| {
+            prefix.get(start..after) == Some(&[2, 0][..]) && is_zeros(prefix.get(after..))
+        })
+    };
+    let compact_or_v9 = prefix.len().checked_sub(43).is_some_and(has_two_zero_head);
+    let config_zero = prefix.len().checked_sub(39).is_some_and(has_two_zero_head);
     let modern = [8usize, 12, 16, 20, 24].into_iter().any(|tail| {
-        prefix
-            .len()
-            .checked_sub(43 + 16 + tail)
+        59_usize
+            .checked_add(tail)
+            .and_then(|sub| prefix.len().checked_sub(sub))
             .is_some_and(|start| {
-                prefix.get(start..start + 2) == Some(&[2, 0][..])
-                    && is_zeros(prefix.get(start + 2..start + 43))
-                    && prefix
-                        .get(start + 43..start + 43 + 16)
-                        .is_some_and(|bytes| bytes.iter().all(|&b| b == 0xff))
+                let s2 = start.checked_add(2);
+                let s43 = start.checked_add(43);
+                let s59 = start.checked_add(59);
+                s2.zip(s43).zip(s59).is_some_and(|((s2, s43), s59)| {
+                    prefix.get(start..s2) == Some(&[2, 0][..])
+                        && is_zeros(prefix.get(s2..s43))
+                        && prefix
+                            .get(s43..s59)
+                            .is_some_and(|bytes| bytes.iter().all(|&b| b == 0xff))
+                })
             })
     });
     compact_or_v9 || config_zero || modern
@@ -324,8 +378,9 @@ fn has_mirror_plane_pad(pad: &[u8]) -> bool {
 
 fn finite_f64s(bytes: &[u8], offset: usize, count: usize) -> bool {
     (0..count).all(|index| {
-        offset
-            .checked_add(index * 8)
+        index
+            .checked_mul(8)
+            .and_then(|delta| offset.checked_add(delta))
             .and_then(|at| View::f64_le_at(bytes, at))
             .is_some_and(f64::is_finite)
     })
@@ -337,35 +392,21 @@ fn mirror_plane_tail_end(tail: &[u8]) -> Option<usize> {
         return None;
     }
     [0usize, 8, 12, 16].into_iter().find_map(|pad_len| {
-        let pad = tail.get(8..8 + pad_len)?;
+        let body_start = 8_usize.checked_add(pad_len)?;
+        let pad = tail.get(8..body_start)?;
         if !has_mirror_plane_pad(pad) {
             return None;
         }
-        let body_start = 8 + pad_len;
         if !finite_f64s(tail, body_start, 10) {
             return None;
         }
-        let nx = View::f64_le_at(tail, body_start + 56)?;
-        let ny = View::f64_le_at(tail, body_start + 64)?;
-        let nz = View::f64_le_at(tail, body_start + 72)?;
-        let norm = (nx * nx + ny * ny + nz * nz).sqrt();
-        if !norm.is_finite() || (norm - 1.0).abs() > EPS_MIRROR_PLANE_NORMAL {
-            return None;
-        }
-        let transform_count = match tail.get(body_start + 80).copied() {
-            Some(0) => 3usize,
-            Some(1) => 12,
-            _ => return None,
-        };
-        if !finite_f64s(tail, body_start + 81, transform_count) {
-            return None;
-        }
-        let scale_offset = body_start + 81 + transform_count * 8;
-        let end = scale_offset + 29;
-        (View::f64_le_at(tail, scale_offset)
-            .is_some_and(|scale| scale.to_bits() == 1.0_f64.to_bits())
-            && tail.get(scale_offset + 8..end) == Some(&[0u8; 21][..]))
-        .then_some(end)
+        let nx = View::f64_le_at(tail, body_start.checked_add(56)?)?;
+        let ny = View::f64_le_at(tail, body_start.checked_add(64)?)?;
+        let nz = View::f64_le_at(tail, body_start.checked_add(72)?)?;
+        crate::axis_tail::unit_direction_within([nx, ny, nz], 2.0 * EPS_MIRROR_PLANE_NORMAL)?;
+        let frame = stored_frame(tail, body_start.checked_add(80)?)?;
+        let end = frame.end.checked_add(21)?;
+        (tail.get(frame.end..end) == Some(&[0u8; 21][..])).then_some(end)
     })
 }
 
@@ -577,17 +618,12 @@ fn block_direction(block: &LineBlock) -> PatternDirection {
 
 /// The reverse flags of the flag word at `word` that u16 `0` follows.
 fn flag_word(payload: &[u8], word: usize) -> Option<[bool; 2]> {
-    let flag = |offset: usize| match payload.get(word.checked_add(offset)?)? {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    };
-    let fixed = payload.get(word + reverse_flags::ZERO..word + reverse_flags::LEN)?;
-    let (zero, separator) = fixed.split_at(reverse_flags::ZERO_VALUE.len());
-    if zero != reverse_flags::ZERO_VALUE || separator != reverse_flags::SEPARATOR_VALUE {
+    let bytes = payload.get(word..word.checked_add(reverse_flags::LEN)?)?;
+    let sep_at = const { reverse_flags::ZERO + reverse_flags::ZERO_VALUE.len() };
+    if bytes[sep_at..] != reverse_flags::SEPARATOR_VALUE {
         return None;
     }
-    Some([flag(reverse_flags::FIRST)?, flag(reverse_flags::SECOND)?])
+    crate::carchive::reader::pattern_reverse_flags(bytes[..sep_at].try_into().ok()?)
 }
 
 fn reference_head(payload: &[u8], word: usize, block: usize) -> Option<[bool; 2]> {
@@ -596,17 +632,19 @@ fn reference_head(payload: &[u8], word: usize, block: usize) -> Option<[bool; 2]
     let class = |offset: usize| {
         declaration_at(payload, offset)
             .filter(|declaration| declaration.schema == 1 && declaration.name.starts_with("mo"))
-            .map(|declaration| declaration.body())
+            .and_then(|declaration| declaration.body())
     };
-    let entity = token(word + reverse_flags::LEN)?;
+    let entity = token(word.checked_add(reverse_flags::LEN)?)?;
     let instance = class(entity).or_else(|| token(entity))?;
     let count = token(instance)?;
     if View::u32_le_at(payload, count) != Some(2) {
         return None;
     }
-    let pair = count + 4 + 3;
+    let pair = count.checked_add(4)?.checked_add(3)?;
     let value = View::u32_le_at(payload, pair)?;
-    (View::u32_le_at(payload, pair + 4) == Some(value) && pair + 8 <= block).then_some(flags)
+    let second = pair.checked_add(4)?;
+    let end = pair.checked_add(8)?;
+    (View::u32_le_at(payload, second) == Some(value) && end <= block).then_some(flags)
 }
 
 #[cfg(test)]

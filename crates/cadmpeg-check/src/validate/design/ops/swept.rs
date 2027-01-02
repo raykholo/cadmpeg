@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Swept solids and the loft (§6.3).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_ir::report::check::Ruled;
 use std::f64::consts::TAU;
 
@@ -292,13 +294,6 @@ fn check_controls(
 }
 
 fn check_path_extent(site: Site<'_, '_>, extent: &PathExtent, findings: &mut Vec<Finding>) {
-    for fraction in [&extent.along, &extent.against].into_iter().flatten() {
-        site.bound(findings, |values| {
-            let value = values.get(fraction)?.get();
-            (!(0.0..=1.0).contains(&value))
-                .then(|| format!("PathExtent fraction {value} lies outside [0, 1]"))
-        });
-    }
     if let (Some(along), Some(against)) = (&extent.along, &extent.against) {
         site.bound(findings, |values| {
             (values.get(along)?.get() + values.get(against)?.get() <= 0.0)
@@ -557,17 +552,22 @@ pub(super) fn check_loft(
     loft: &Loft,
     findings: &mut Vec<Finding>,
 ) {
-    let stations =
-        loft.sections.len() + usize::from(loft.start.is_some()) + usize::from(loft.end.is_some());
-    if stations < 2 {
-        error(
-            findings,
-            site.entity,
-            cadmpeg_ir::rule!(
-                "design.loft-sections-point-ends-needs-least",
-                "Loft has {stations} sections and point ends; it needs at least 2"
-            ),
-        );
+    let ends = [loft.start.is_some(), loft.end.is_some()]
+        .into_iter()
+        .filter(|present| *present)
+        .count();
+    let stations = loft.sections.len().checked_add(ends);
+    if let Some(stations) = stations {
+        if stations < 2 {
+            error(
+                findings,
+                site.entity,
+                cadmpeg_ir::rule!(
+                    "design.loft-sections-point-ends-needs-least",
+                    "Loft has {stations} sections and point ends; it needs at least 2"
+                ),
+            );
+        }
     }
     if loft.cross.len() == 1 {
         error(
@@ -579,7 +579,7 @@ pub(super) fn check_loft(
             ),
         );
     }
-    if loft.shape.section_law.is_some() && stations <= 2 {
+    if loft.shape.section_law.is_some() && stations.is_some_and(|s| s <= 2) {
         error(
             findings,
             site.entity,

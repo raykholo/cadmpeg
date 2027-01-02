@@ -3,6 +3,7 @@
 
 use cadmpeg_core::decode::u64_from_index;
 
+use super::extrude::profile_places::DesignProfilePlaces;
 use crate::records::identity::Located;
 use crate::records::mesh::DesignRelaxedGuidText;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -13,6 +14,7 @@ pub struct DesignCombineScope {
     pub named_tail: Option<super::scope::DesignNamedScopeReferences>,
 }
 
+cadmpeg_core::named_optional_field!(deserialize_located, DesignCombineToolPlaces, "located");
 cadmpeg_core::named_optional_field!(
     deserialize_external_identity,
     DesignCombineExternalBodyIdentity,
@@ -142,30 +144,29 @@ mod external_version_columns {
     pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<DesignExternalVersion>, D::Error> {
-        let wire = Wire::deserialize(deserializer)?;
-        match (
-            wire.property_key,
-            wire.property_key_offset,
-            wire.version_urn,
-            wire.version_urn_offset,
-        ) {
-            (None, None, None, None) => Ok(None),
-            (Some(key), Some(key_offset), Some(urn), Some(urn_offset)) => {
-                Ok(Some(DesignExternalVersion {
-                    property_key: Located {
-                        value: key,
-                        offset: key_offset,
-                    },
-                    version_urn: Located {
-                        value: urn,
-                        offset: urn_offset,
-                    },
-                }))
+        cadmpeg_core::absent_key::deserialize_admitted(deserializer, |wire: Wire| {
+            match (
+                wire.property_key,
+                wire.property_key_offset,
+                wire.version_urn,
+                wire.version_urn_offset,
+            ) {
+                (None, None, None, None) => Ok(None),
+                (Some(key), Some(key_offset), Some(urn), Some(urn_offset)) => {
+                    Ok(Some(DesignExternalVersion {
+                        property_key: Located {
+                            value: key,
+                            offset: key_offset,
+                        },
+                        version_urn: Located {
+                            value: urn,
+                            offset: urn_offset,
+                        },
+                    }))
+                }
+                _ => Err("external_property_key, external_property_key_offset, external_version_urn and external_version_urn_offset must occur together"),
             }
-            _ => Err(serde::de::Error::custom(
-                "external_property_key, external_property_key_offset, external_version_urn and external_version_urn_offset must occur together",
-            )),
-        }
+        })
     }
 }
 
@@ -414,6 +415,48 @@ pub struct DesignCombineBodySelection {
     pub body_node: Option<DesignCombineBodyNode>,
 }
 
+/// A `Combine` tool whose selection stores the Design entity of its body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignCombineToolEntity {
+    /// Body-selection record index of the tool.
+    pub record_index: u32,
+    /// Design entity suffix of the body.
+    pub body_entity_suffix: u32,
+    /// Body context of the component that holds the body.
+    pub context_id: DesignRelaxedGuidText,
+    /// What the locators of the operation record of the tool name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_located"
+    )]
+    pub located: Option<DesignCombineToolPlaces>,
+}
+
+impl DesignCombineToolEntity {
+    /// Whether the locator of the tool names another component than its body
+    /// selection.
+    pub fn is_located_elsewhere(&self) -> bool {
+        self.located.as_ref().is_some_and(|located| {
+            !located
+                .context_id
+                .as_str()
+                .eq_ignore_ascii_case(self.context_id.as_str())
+        })
+    }
+}
+
+/// The component of a `Combine` and that of one of its tools, at the pick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignCombineToolPlaces {
+    /// Body context of the component that the locator of the tool names.
+    pub context_id: DesignRelaxedGuidText,
+    /// The two components.
+    pub places: DesignProfilePlaces,
+}
+
 /// Browser node of one body selected by an operand-list `Combine` or a join
 /// `Extrude`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,8 +590,7 @@ crate::wire_forms::wire_forms! {
 fn deserialize_combine_operation_kind<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BooleanKind, D::Error> {
-    BooleanKind::deserialize(deserializer)
-        .map_err(|error| serde::de::Error::custom(format!("operation: {error}")))
+    cadmpeg_core::absent_key::named_field(deserializer, "operation")
 }
 
 impl TryFrom<DesignCombineOperationWire> for DesignCombineOperation {

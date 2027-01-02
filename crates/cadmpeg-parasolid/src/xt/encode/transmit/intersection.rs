@@ -28,6 +28,7 @@
 //! record declares the `intersection_data` field of INTERSECTION at its first
 //! use.
 
+use crate::precision::MM_PER_METRE;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
@@ -47,13 +48,13 @@ use cadmpeg_ir::scalar::FinitePoint3;
 
 use super::super::construction::{curve_has_record, surface_has_record, SurfaceRecord};
 use super::super::EmitterProfile;
-use super::{kind, metres, metres_vec, node, node_with_count, Sink, NULL_REAL};
+use super::{kind, metres, metres_vec, node, node_with_count, Sink};
+use crate::records::fields::NULL_REAL;
 use crate::xt::carrier::geometry_work::{GeometryWorkBudget, MAX_POINT_CHART_GEOMETRY_WORK};
 use crate::xt::carrier::intersection::native_parameters::{
     chart_key, chart_tangents, scale_change, PointChart,
 };
 use crate::xt::carrier::support_uv::{pcurve_holds_null_parameter, serialized_lane_transfers};
-use crate::xt::driver::MISSING_TOLERANCE;
 use crate::xt::emitted::carrier::without_vertices;
 use crate::xt::emitted::replay_solves::CompactInputKey;
 use cadmpeg_core::decode::{DecodeContext, ResourceLimit, WorkBudget};
@@ -331,7 +332,7 @@ fn unit_steps(
         chart
             .points
             .windows(2)
-            .map(|pair| Point3::distance(pair[0], pair[1]) / 1000.0)
+            .map(|pair| Point3::distance(pair[0], pair[1]) / MM_PER_METRE)
             .collect::<Vec<_>>()
     };
     if let ([Some(first), Some(second)], 3..) = (&chart.supports, chart.points.len()) {
@@ -465,7 +466,7 @@ impl<'a> ScaleRuns<'a> {
         ) else {
             return;
         };
-        let step = points[0].distance(points[1]) / 1000.0 * scale;
+        let step = points[0].distance(points[1]) / MM_PER_METRE * scale;
         if step <= 0.0 {
             return;
         }
@@ -524,7 +525,7 @@ fn unscaled_chart(
     let span = *parameters.last()? - base_parameter;
     let chord_length: f64 = points
         .windows(2)
-        .map(|pair| Point3::distance(pair[0], pair[1]) / 1000.0)
+        .map(|pair| Point3::distance(pair[0], pair[1]) / MM_PER_METRE)
         .sum();
     if !(span > 0.0 && chord_length > 0.0) {
         return None;
@@ -800,7 +801,7 @@ pub(super) fn support_values(lanes: [Option<Vec<[f64; 2]>>; 2]) -> Option<(u8, V
                 let first = first
                     .as_ref()
                     .and_then(|lane| lane.get(ordinal).copied())
-                    .unwrap_or([MISSING_TOLERANCE; 2]);
+                    .unwrap_or([NULL_REAL; 2]);
                 values.extend(first);
                 values.extend(pair);
             }

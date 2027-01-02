@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::design::scope_histories::HistoryDraft;
 use crate::test_support::history::{authored_timeline, set_history_state, three_face_history};
 use crate::test_support::work_point::{bound_work_point, placing_recipe, resolved};
 use cadmpeg_f3d_native::history_records::AsmHistory;
 use cadmpeg_f3d_native::records::feature::work_geometry::DesignVertexRecipe;
 use cadmpeg_ir::report::loss::LossNote;
-use std::collections::HashMap;
 
 #[test]
 fn three_point_recipe_vertices_must_define_the_solved_plane() {
@@ -218,6 +218,7 @@ fn a_three_point_plane_that_its_frame_does_not_name_needs_a_checked_resolution()
                 ),
                 input_selections: None,
                 work_plane_entity: None,
+                work_plane_component_transform: None,
             });
         }
         scope
@@ -229,9 +230,9 @@ fn a_three_point_plane_that_its_frame_does_not_name_needs_a_checked_resolution()
         let mut scopes = vec![extrude.clone(), plane(frame_reference)];
         let losses = crate::history::vertex_recipes::bind_vertex_recipe_history(
             &mut scopes,
-            std::slice::from_ref(&timeline),
+            crate::design::test_support::order_of(std::slice::from_ref(&timeline)),
             histories,
-            &HashMap::new(),
+            &HistoryDraft::default(),
         )
         .expect("authored WorkPlane history");
         (scopes.remove(1), losses)

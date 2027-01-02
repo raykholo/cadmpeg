@@ -3,7 +3,8 @@
 mod free_analytic;
 mod wire;
 
-use super::{assert_lossless_and_valid, write_at};
+use super::assert_lossless_and_valid;
+use crate::test_support::write_at;
 use cadmpeg_test_support::{edit, EditableDecodeResult};
 
 use super::{accepts_non_manifold_write_loss, accepts_procedural_reduction_loss};
@@ -132,12 +133,7 @@ fn encode_emits_the_legacy_plane_target_for_4_0_and_5_0() {
                 .unwrap(),
             )),
         ));
-        let plan =
-            plan_at(version, &ir, None).unwrap_or_else(|error| panic!("{version:?}: {error}"));
-        let mut written = Vec::new();
-        let report = plan
-            .write_to(&mut written)
-            .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+        let (report, written) = write_at(&ir, version);
         assert!(
             report.losses.is_empty(),
             "{version:?}: {:#?}",
@@ -173,7 +169,7 @@ fn encode_emits_the_legacy_plane_target_for_4_0_and_5_0() {
             "{version:?}"
         );
 
-        let entities = &decoded.ir().native.namespace_any("iges").unwrap().arenas()["entities"];
+        let entities = crate::test_support::iges_arena(&decoded, "entities");
         assert!(entities.iter().any(|record| {
             record.field("entity_type").and_then(|value| value.as_i64()) == Some(108)
         }));
@@ -335,7 +331,7 @@ fn encode_regenerates_a_finite_line_from_neutral_ir() {
         round_trip.ir().geometry.curves[0].geometry.solved(),
         Some(SolvedCurveGeometry::Line(_))
     ));
-    assert!(round_trip.report().losses.is_empty());
+    crate::test_support::assert_lossless(&round_trip);
 }
 
 #[test]
@@ -418,11 +414,7 @@ fn encode_regenerates_supported_analytic_and_spline_curves() {
     ];
     for (name, bytes) in fixtures {
         let decoded = decode(bytes);
-        let plan = plan_at(IgesVersion::V5_3, decoded.ir(), None)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut written = Vec::new();
-        plan.write_to(&mut written)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (_, written) = write_at(decoded.ir(), IgesVersion::V5_3);
         let round_trip = IgesCodec
             .decode(
                 &mut Cursor::new(written.as_slice()),
@@ -509,7 +501,7 @@ fn encode_regenerates_planar_and_nurbs_surfaces() {
     assert_eq!(*normal, Vector3::new(0.0, 0.0, 1.0));
     assert_eq!(*u_axis, Vector3::new(1.0, 0.0, 0.0));
     assert_lossless_and_valid(&decoded);
-    let entities = &decoded.ir().native.namespace_any("iges").unwrap().arenas()["entities"];
+    let entities = crate::test_support::iges_arena(&decoded, "entities");
     assert!(entities.iter().any(|record| {
         record.field("entity_type").and_then(|value| value.as_i64()) == Some(190)
     }));
@@ -860,7 +852,7 @@ fn encode_declares_topology_preferences_and_hierarchy_consistently() {
         decode(written)
     };
     let parameter = |result: &cadmpeg_ir::codec::DecodeResult, entity_type: i64, index: usize| {
-        result.ir().native.namespace_any("iges").unwrap().arenas()["entities"]
+        crate::test_support::iges_arena(result, "entities")
             .iter()
             .find(|entity| entity.field("entity_type") == Some(entity_type.into()))
             .map(|entity| crate::test_support::native_parameters(result, entity))
@@ -878,7 +870,7 @@ fn encode_declares_topology_preferences_and_hierarchy_consistently() {
     assert_eq!(parameter(&trimmed, 142, 5), 2);
 
     let brep = regenerate(explicit_tetrahedron_solid_file());
-    let edge_list = brep.ir().native.namespace_any("iges").unwrap().arenas()["entities"]
+    let edge_list = crate::test_support::iges_arena(&brep, "entities")
         .iter()
         .find(|entity| entity.field("entity_type") == Some(504.into()))
         .expect("generated B-rep has an edge list");
@@ -1207,11 +1199,7 @@ fn encode_preserves_an_unclassified_brep_loop_without_an_outer_marker() {
             .unwrap_or_default(),
         LoopBoundaryRole::Unspecified
     );
-    assert!(
-        round_trip.report().losses.is_empty(),
-        "{:#?}",
-        round_trip.report().losses
-    );
+    crate::test_support::assert_lossless(&round_trip);
 }
 
 #[test]
@@ -1228,11 +1216,7 @@ fn encode_declares_the_largest_topology_tolerance_as_minimum_resolution() {
     assert_eq!(context.minimum_resolution_mm(), 0.25);
 
     let round_trip = decode(written);
-    assert!(
-        round_trip.report().losses.is_empty(),
-        "{:#?}",
-        round_trip.report().losses
-    );
+    crate::test_support::assert_lossless(&round_trip);
 }
 
 #[test]
@@ -1469,7 +1453,7 @@ fn encode_places_a_brep_outer_loop_first_when_face_storage_is_reordered() {
         face[5]["value"]["value"].as_i64(),
         Some(loop_sequences[moved_loop_index])
     );
-    assert!(round_trip.report().losses.is_empty());
+    crate::test_support::assert_lossless(&round_trip);
     let validation = cadmpeg_check::validate::validate_neutral(round_trip.ir())
         .expect("validate the neutral model");
     assert!(validation.is_ok(), "{:#?}", validation.findings);
@@ -1500,9 +1484,7 @@ fn faceless_document_with_unowned_pcurve_writes_free_point() {
             None,
         ),
     });
-    let plan = plan_at(IgesVersion::V5_3, &ir, None).expect("plan");
-    let mut output = Vec::new();
-    plan.write_to(&mut output).expect("write");
+    let (_, output) = write_at(&ir, IgesVersion::V5_3);
     let round_trip = decode(output);
     let entities = &round_trip
         .ir()
@@ -1558,9 +1540,7 @@ fn global_maximum_coordinate_survives_conic_and_spline_entities() {
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(spline)),
         )
     });
-    let plan = plan_at(IgesVersion::V5_3, &ir, None).expect("plan");
-    let mut output = Vec::new();
-    plan.write_to(&mut output).expect("write");
+    let (_, output) = write_at(&ir, IgesVersion::V5_3);
     let global_text = output
         .split(|&b| b == b'\n')
         .filter(|line| line.len() >= 73 && line[72] == b'G')
@@ -1677,9 +1657,7 @@ fn procedural_revolution_writes_composite_generatrix_as_type_102() {
             cache: None,
         },
     ));
-    let plan = plan_at(IgesVersion::V5_3, &ir, None).expect("plan");
-    let mut output = Vec::new();
-    let report = plan.write_to(&mut output).expect("write");
+    let (report, output) = write_at(&ir, IgesVersion::V5_3);
     assert!(
         !report
             .losses

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sketch text, points, curves, surfaces and NURBS poles.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_ir::native::bytes::NativeBytes;
 
+use super::feature::extrude::limit_face::DesignOccurrencePlace;
 use super::references::DesignClassTag;
 use super::serde_column::SliceColumn;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
@@ -105,6 +107,7 @@ impl Serialize for SketchText {
             color: self.color,
             anchor: placement.map(|value| value.anchor.get()),
             rotation: placement.map(|value| value.rotation.get()),
+            turned_over: placement.is_some_and(|value| value.turned_over),
             horizontal_alignment: alignment.map(|value| value.horizontal),
             vertical_alignment: alignment.map(|value| value.vertical),
             first_reference: match self.layout {
@@ -197,6 +200,8 @@ crate::wire_forms::wire_forms! {
         anchor: Option<Point2>,
         #[serde(default, deserialize_with = "deserialize_rotation", skip_serializing_if = "Option::is_none")]
         rotation: Option<f64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        turned_over: bool,
         #[serde(default, deserialize_with = "deserialize_horizontal_alignment", skip_serializing_if = "Option::is_none")]
         horizontal_alignment: Option<u32>,
         #[serde(default, deserialize_with = "deserialize_vertical_alignment", skip_serializing_if = "Option::is_none")]
@@ -214,10 +219,14 @@ impl TryFrom<SketchTextSerde> for SketchText {
 
     fn try_from(wire: SketchTextSerde) -> Result<Self, Self::Error> {
         let placement = match (wire.anchor, wire.rotation) {
+            (None, None) if wire.turned_over => {
+                return Err("a turned-over sketch text must have an anchor and a rotation".into())
+            }
             (None, None) => None,
             (Some(anchor), Some(rotation)) => Some(TextPlacement {
                 anchor: FinitePoint2::new(anchor).ok_or("sketch text anchor must be finite")?,
                 rotation: Angle::new(rotation).ok_or("sketch text rotation must be finite")?,
+                turned_over: wire.turned_over,
             }),
             _ => return Err("sketch text anchor and rotation must occur together".into()),
         };
@@ -240,7 +249,9 @@ impl TryFrom<SketchTextSerde> for SketchText {
             wire.second_reference,
             placement,
         ) {
-            (None, None, None, None, Some(placement)) => SketchTextLayout::TxtTag { placement },
+            (None, None, None, None, Some(placement)) if !placement.turned_over => {
+                SketchTextLayout::TxtTag { placement }
+            }
             (Some(width_factor), alignment, first_reference, second_reference, placement) => {
                 SketchTextLayout::TextexTag {
                     width_factor: NonNegativeReal::new(width_factor)
@@ -1358,6 +1369,28 @@ cadmpeg_core::named_optional_field!(
     "resolved_sketch_source"
 );
 
+cadmpeg_core::named_optional_field!(
+    deserialize_datum_source,
+    SketchDerivationDatumSource,
+    "datum_source"
+);
+
+cadmpeg_core::named_optional_field!(
+    deserialize_source_places,
+    SketchDerivationPlaces,
+    "source_places"
+);
+
+/// The construction or origin entity that a direct persistent selection of a
+/// sketch derivation names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SketchDerivationDatumSource {
+    /// The member record index in the derivation's source selection group.
+    pub member_record_index: u32,
+    /// The record of the entity in the same Design stream.
+    pub entity_record_index: u32,
+}
+
 /// The B-rep entity kind proved for a sketch derivation recipe or body source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1426,11 +1459,27 @@ pub struct SketchDerivationAssumedSource {
     pub source: SketchDerivationResolvedSource,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub occurrence_records: Vec<u32>,
+    /// Whether the source is a face of the first operand of the recipe, and the
+    /// solved results do not rule out a face of another operand.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub of_first_operand: bool,
+}
+
+/// The components of a sketch derivation at the pick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SketchDerivationPlaces {
+    /// The component of the Sketch.
+    pub own: DesignOccurrencePlace,
+    /// The component that holds the source.
+    pub source: DesignOccurrencePlace,
+    /// Whether no member context names the component that holds the source.
+    pub assumed: bool,
 }
 
 /// One sketch derivation record: a projection, inclusion or intersection of
 /// model geometry into a sketch, and the sketch records it made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SketchDerivation {
     pub id: String,
     pub record_index: u32,
@@ -1465,6 +1514,14 @@ pub struct SketchDerivation {
         deserialize_with = "deserialize_resolved_sketch_source"
     )]
     pub resolved_sketch_source: Option<SketchDerivationSketchSource>,
+    /// The record of the Design stream that the identity of the member names,
+    /// where the decoder proves no earlier-sketch source.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_datum_source"
+    )]
+    pub datum_source: Option<SketchDerivationDatumSource>,
     /// Candidate B-rep entities matched across distinct preceding sibling
     /// histories when the primary entering state held no match and no
     /// auxiliary locator carries a transform placement. `state_picks` binds a
@@ -1486,6 +1543,14 @@ pub struct SketchDerivation {
         deserialize_with = "deserialize_assumed_source"
     )]
     pub assumed_source: Option<SketchDerivationAssumedSource>,
+    /// The two components that the source selection group names, where the
+    /// source is an entity of the second one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_source_places"
+    )]
+    pub source_places: Option<SketchDerivationPlaces>,
 }
 
 impl SketchDerivation {
@@ -1920,14 +1985,16 @@ impl SketchCurveGeometry {
         .ok_or("line endpoint displacement overflows")?;
         let displacement_raw = displacement.get();
         let source_displacement = FiniteVector3::new(Vector3::new(
-            displacement_raw.x / 10.0,
-            displacement_raw.y / 10.0,
-            displacement_raw.z / 10.0,
+            displacement_raw.x / crate::records::DESIGN_LENGTH_TO_MILLIMETRE,
+            displacement_raw.y / crate::records::DESIGN_LENGTH_TO_MILLIMETRE,
+            displacement_raw.z / crate::records::DESIGN_LENGTH_TO_MILLIMETRE,
         ))
         .ok_or("line source-unit displacement overflows")?;
         let canonical = UnitVector3::normalized(source_displacement.get())
             .ok_or("line endpoint displacement is zero in source units")?;
-        let difference = *direction.as_raw() - *canonical.as_raw();
+        let dir = *direction.as_raw();
+        let can = *canonical.as_raw();
+        let difference = Vector3::new(dir.x - can.x, dir.y - can.y, dir.z - can.z);
         if difference.norm() > EPS_SKETCH_LINE_FRAME {
             return Err("line direction disagrees with endpoints".into());
         }
@@ -2444,6 +2511,10 @@ pub struct TextPlacement<P> {
     pub anchor: P,
     /// Counterclockwise rotation from the sketch u axis.
     pub rotation: cadmpeg_ir::scalar::Angle,
+    /// Whether the placement turns the text over about its rotated u axis:
+    /// the text's own up direction is the rotated v axis negated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turned_over: bool,
 }
 
 #[cfg(test)]
@@ -2453,7 +2524,7 @@ mod tests {
     use cadmpeg_core::serde_erase::json;
 
     #[test]
-    fn a_stored_derivation_keeps_the_assumptions_of_its_sources() {
+    fn a_stored_derivation_keeps_its_sources_and_their_assumptions() {
         let source = |every_name: bool| super::SketchDerivationResolvedSource {
             member_record_index: 40,
             state_id: 3,
@@ -2462,6 +2533,13 @@ mod tests {
             slot: 21,
             history_assumed: false,
             every_name,
+        };
+        let place = |keys: &[&str]| super::DesignOccurrencePlace {
+            keys: keys
+                .iter()
+                .map(|key| (*key).to_owned().try_into().unwrap())
+                .collect(),
+            placement: crate::records::sketch_placement::SketchPlacementMatrix::IDENTITY,
         };
         let derivation = super::SketchDerivation {
             id: "f3d:Design/BulkStream.dat:sketch-derivation#9".into(),
@@ -2475,11 +2553,21 @@ mod tests {
             results: vec![Some(50), None],
             resolved_source: Some(source(true)),
             resolved_sketch_source: None,
+            datum_source: Some(super::SketchDerivationDatumSource {
+                member_record_index: 40,
+                entity_record_index: 12,
+            }),
             sibling_candidates: vec![source(false), source(true)],
             sibling_occurrence_records: Vec::new(),
             assumed_source: Some(super::SketchDerivationAssumedSource {
                 source: source(false),
                 occurrence_records: vec![60],
+                of_first_operand: true,
+            }),
+            source_places: Some(super::SketchDerivationPlaces {
+                own: place(&[]),
+                source: place(&["1", "2"]),
+                assumed: true,
             }),
         };
         let stored = json::to_value(&derivation).unwrap();

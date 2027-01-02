@@ -13,6 +13,8 @@
 
 #![deny(clippy::disallowed_methods)]
 
+use cadmpeg_core::collections::insert_consistent;
+
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction;
 use cadmpeg_ir::identity_hash::FastBuildHasher;
@@ -496,7 +498,9 @@ impl Node {
             at += 1;
             pointer::read_at(bytes, &mut at)?;
             let body_type = *bytes.get(at)?;
-            matches!(body_type, 1 | 2 | 3 | 6).then_some(())?;
+            crate::records::stored_body_kind(body_type)
+                .is_some()
+                .then_some(())?;
             at += 2;
             skip_sequence_at(bytes, &mut at, 7)?;
             body_resolution_plausible(size, linear).then_some((linear, body_type))
@@ -639,9 +643,9 @@ impl Node {
         skip_sequence_at(&self.bytes, &mut at, 4)?;
         let xyz = vec3_be_at(&self.bytes, at)?;
         FinitePoint3::new(Point3::new(
-            xyz[0] * 1000.0,
-            xyz[1] * 1000.0,
-            xyz[2] * 1000.0,
+            xyz[0] * MM_PER_METRE,
+            xyz[1] * MM_PER_METRE,
+            xyz[2] * MM_PER_METRE,
         ))
     }
 
@@ -853,37 +857,28 @@ pub struct SurfaceCurve {
 }
 
 /// Admitted serialized offset-surface status discriminator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    cadmpeg_derive::WireCode,
+)]
 #[serde(try_from = "char", into = "char")]
+#[wire(repr = char, error = "invalid offset-surface discriminator")]
 pub enum OffsetSurfaceDiscriminator {
     /// Standard serialized status.
+    #[wire(code = 'V')]
     V,
     /// Standard serialized status.
+    #[wire(code = 'I')]
     I,
     /// Standard serialized status.
+    #[wire(code = 'U')]
     U,
-}
-
-impl From<OffsetSurfaceDiscriminator> for char {
-    fn from(value: OffsetSurfaceDiscriminator) -> Self {
-        match value {
-            OffsetSurfaceDiscriminator::V => 'V',
-            OffsetSurfaceDiscriminator::I => 'I',
-            OffsetSurfaceDiscriminator::U => 'U',
-        }
-    }
-}
-
-impl TryFrom<char> for OffsetSurfaceDiscriminator {
-    type Error = &'static str;
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            'V' => Ok(Self::V),
-            'I' => Ok(Self::I),
-            'U' => Ok(Self::U),
-            _ => Err("invalid offset-surface discriminator"),
-        }
-    }
 }
 
 /// A type-60 offset surface referencing its support carrier.
@@ -970,12 +965,7 @@ pub fn composite_curves(stream: &[u8], layout: &dyn FixedLayout) -> Vec<Composit
 }
 
 fn valid_intersection_references(references: [u32; 6]) -> bool {
-    let chart_with_optional_terms =
-        references[2] > 1 && references[3..=4].iter().all(|reference| *reference >= 1);
-    let null_witness = references[2..=4].iter().all(|reference| *reference == 1);
-    references.iter().all(|reference| *reference != 0)
-        && (chart_with_optional_terms || null_witness)
-        && (references[0] > 1 || references[1] > 1)
+    references.iter().all(|reference| *reference != 0) && (references[0] > 1 || references[1] > 1)
 }
 
 impl Graph {
@@ -1071,34 +1061,75 @@ impl Graph {
     /// Decode validated type-56 rolling-ball blend surfaces.
     pub(crate) fn blend_surfaces(&self) -> Vec<BlendSurface> {
         self.of_kind(NodeKind::BlendSurface)
-            .filter_map(|node| {
-                let mut at = node.common_header()?.1;
-                let subtype = *node.bytes.get(at)?;
-                matches!(subtype, b'R' | b'E').then_some(())?;
-                at += 1;
-                let refs = read_sequence_at::<3>(&node.bytes, &mut at)?;
-                let values = [
-                    View::f64_be_at(&node.bytes, at)?,
-                    View::f64_be_at(&node.bytes, at + 8)?,
-                    View::f64_be_at(&node.bytes, at + 16)?,
-                    View::f64_be_at(&node.bytes, at + 24)?,
-                ];
-                at = at.checked_add(32)?;
-                let _tail = read_sequence_at::<4>(&node.bytes, &mut at)?;
-                Some(BlendSurface {
-                    xmt: node.xmt(),
-                    subtype,
-                    state: BlendSurfaceState::from_metres(
-                        [refs[0], refs[1]],
-                        refs[2],
-                        [values[0], values[1]],
-                        [values[2], values[3]],
-                    )
-                    .ok()?,
-                    pos: node.pos(),
-                })
-            })
+            .filter_map(Self::blend_surface)
+            .filter_map(Result::ok)
             .collect()
+    }
+
+    fn blend_surface(node: &Node) -> Option<Result<BlendSurface, NullReference>> {
+        let mut at = node.common_header()?.1;
+        let subtype = *node.bytes.get(at)?;
+        matches!(subtype, b'R' | b'E').then_some(())?;
+        at += 1;
+        let refs = read_sequence_at::<3>(&node.bytes, &mut at)?;
+        let values = [
+            View::f64_be_at(&node.bytes, at)?,
+            View::f64_be_at(&node.bytes, at + 8)?,
+            View::f64_be_at(&node.bytes, at + 16)?,
+            View::f64_be_at(&node.bytes, at + 24)?,
+        ];
+        at = at.checked_add(32)?;
+        let _tail = read_sequence_at::<4>(&node.bytes, &mut at)?;
+        if [refs[0], refs[1]]
+            .into_iter()
+            .any(|reference| NonNullXmt::try_from(reference).is_err())
+        {
+            return Some(Err(NullReference {
+                record: "BLENDED_EDGE",
+                pos: node.pos(),
+            }));
+        }
+        Some(Ok(BlendSurface {
+            xmt: node.xmt(),
+            subtype,
+            state: BlendSurfaceState::from_metres(
+                [refs[0], refs[1]],
+                refs[2],
+                [values[0], values[1]],
+                [values[2], values[3]],
+            )
+            .ok()?,
+            pos: node.pos(),
+        }))
+    }
+}
+
+/// A record that states the null token for a reference that it needs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NullReference {
+    /// Record type name.
+    pub(crate) record: &'static str,
+    /// Byte offset of the record in the inflated stream.
+    pub(crate) pos: usize,
+}
+
+impl Graph {
+    /// The offset, blend, surface-curve and trimmed-curve records that no
+    /// decoder returns, because a reference that they need is null.
+    pub(crate) fn null_references(&self) -> impl Iterator<Item = NullReference> + '_ {
+        let offsets = self
+            .of_kind(NodeKind::OffsetSurface)
+            .filter_map(|node| Self::offset_surface(node)?.err());
+        let blends = self
+            .of_kind(NodeKind::BlendSurface)
+            .filter_map(|node| Self::blend_surface(node)?.err());
+        let surface_curves = self
+            .of_kind(NodeKind::SpCurve)
+            .filter_map(|node| Self::surface_curve(node)?.err());
+        let trimmed = self
+            .of_kind(NodeKind::TrimmedCurve)
+            .filter_map(|node| Self::trimmed_curve(node)?.err());
+        offsets.chain(blends).chain(surface_curves).chain(trimmed)
     }
 }
 
@@ -1111,37 +1142,44 @@ impl Graph {
     /// Decode validated type-60 offset-surface records.
     pub fn offset_surfaces(&self) -> Vec<OffsetSurface> {
         self.of_kind(NodeKind::OffsetSurface)
-            .filter_map(|node| {
-                let (sense, mut at) = node.common_header()?;
-                let discriminator =
-                    OffsetSurfaceDiscriminator::try_from(char::from(*node.bytes.get(at)?)).ok()?;
-                at += 1;
-                let true_offset = match node.bytes.get(at)? {
-                    0 => false,
-                    1 => true,
-                    _ => return None,
-                };
-                at += 1;
-                let support = pointer::read_at(&node.bytes, &mut at)?;
-                let distance = View::f64_be_at(&node.bytes, at)?;
-                let distance = distance * 1000.0;
-                Some(OffsetSurface {
-                    xmt: node.xmt(),
-                    discriminator,
-                    true_offset,
-                    state: OffsetSurfaceState::new(support, distance).ok()?,
-                    sense,
-                    pos: node.pos(),
-                })
-            })
+            .filter_map(Self::offset_surface)
+            .filter_map(Result::ok)
             .collect()
+    }
+
+    fn offset_surface(node: &Node) -> Option<Result<OffsetSurface, NullReference>> {
+        let (sense, mut at) = node.common_header()?;
+        let discriminator =
+            OffsetSurfaceDiscriminator::try_from(char::from(*node.bytes.get(at)?)).ok()?;
+        at += 1;
+        let true_offset = match node.bytes.get(at)? {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        at += 1;
+        let support = pointer::read_at(&node.bytes, &mut at)?;
+        let distance = View::f64_be_at(&node.bytes, at)?;
+        let distance = distance * MM_PER_METRE;
+        if NonNullXmt::try_from(support).is_err() {
+            return Some(Err(NullReference {
+                record: "OFFSET_SURF",
+                pos: node.pos(),
+            }));
+        }
+        Some(Ok(OffsetSurface {
+            xmt: node.xmt(),
+            discriminator,
+            true_offset,
+            state: OffsetSurfaceState::new(support, distance).ok()?,
+            sense,
+            pos: node.pos(),
+        }))
     }
 }
 
 /// Whether `value` is the null real of the format.
-fn is_null_real(value: f64) -> bool {
-    value.to_bits() == crate::xt::driver::MISSING_TOLERANCE.to_bits()
-}
+use crate::records::fields::is_null_real;
 
 /// The profile bounds that a `SPUN_SURF` states with `start_param` and
 /// `end_param`: none where one is null or not finite, or where both are the
@@ -1195,7 +1233,7 @@ impl Graph {
                     direction[2],
                 ))?;
                 let scale = View::f64_be_at(&node.bytes, at + 24)?;
-                (section > 1 && scale.is_finite()).then_some(())?;
+                scale.is_finite().then_some(())?;
                 Some(SweptSurface {
                     xmt: node.xmt(),
                     section,
@@ -1224,7 +1262,7 @@ impl Graph {
                     View::f64_be_at(&node.bytes, at + 104)?,
                 ];
                 let axis = SumSquaresUnitVector3::new(Vector3::new(axis[0], axis[1], axis[2]))?;
-                (profile > 1 && base.iter().all(|value| value.is_finite())).then_some(())?;
+                base.iter().all(|value| value.is_finite()).then_some(())?;
                 Some(SpunSurface {
                     xmt: node.xmt(),
                     profile,
@@ -1248,17 +1286,29 @@ impl Graph {
     /// Decode validated type-137 surface-curve records.
     pub(crate) fn surface_curves(&self) -> Vec<SurfaceCurve> {
         self.of_kind(NodeKind::SpCurve)
-            .filter_map(|node| {
-                let mut at = node.common_header()?.1;
-                let refs = read_sequence_at::<3>(&node.bytes, &mut at)?;
-                let tolerance = View::f64_be_at(&node.bytes, at)?;
-                Some(SurfaceCurve {
-                    xmt: node.xmt(),
-                    state: SurfaceCurveState::new(refs[0], refs[1], refs[2], tolerance).ok()?,
-                    pos: node.pos(),
-                })
-            })
+            .filter_map(Self::surface_curve)
+            .filter_map(Result::ok)
             .collect()
+    }
+
+    fn surface_curve(node: &Node) -> Option<Result<SurfaceCurve, NullReference>> {
+        let mut at = node.common_header()?.1;
+        let refs = read_sequence_at::<3>(&node.bytes, &mut at)?;
+        let tolerance = View::f64_be_at(&node.bytes, at)?;
+        if [refs[0], refs[1]]
+            .into_iter()
+            .any(|reference| NonNullXmt::try_from(reference).is_err())
+        {
+            return Some(Err(NullReference {
+                record: "SP_CURVE",
+                pos: node.pos(),
+            }));
+        }
+        Some(Ok(SurfaceCurve {
+            xmt: node.xmt(),
+            state: SurfaceCurveState::new(refs[0], refs[1], refs[2], tolerance).ok()?,
+            pos: node.pos(),
+        }))
     }
 }
 
@@ -1274,21 +1324,29 @@ impl Graph {
     /// Decode validated type-133 trimmed-curve records.
     pub(crate) fn trimmed_curves(&self) -> Vec<TrimmedCurve> {
         self.of_kind(NodeKind::TrimmedCurve)
-            .filter_map(|node| {
-                let mut at = node.common_header()?.1;
-                let basis = pointer::read_at(&node.bytes, &mut at)?;
-                let point_0 = vec3_be_at(&node.bytes, at)?;
-                let point_1 = vec3_be_at(&node.bytes, at + 24)?;
-                let p0 = View::f64_be_at(&node.bytes, at + 48)?;
-                let p1 = View::f64_be_at(&node.bytes, at + 56)?;
-                Some(TrimmedCurve {
-                    xmt: node.xmt(),
-                    state: TrimmedCurveState::from_metres(basis, [point_0, point_1], [p0, p1])
-                        .ok()?,
-                    pos: node.pos(),
-                })
-            })
+            .filter_map(Self::trimmed_curve)
+            .filter_map(Result::ok)
             .collect()
+    }
+
+    fn trimmed_curve(node: &Node) -> Option<Result<TrimmedCurve, NullReference>> {
+        let mut at = node.common_header()?.1;
+        let basis = pointer::read_at(&node.bytes, &mut at)?;
+        let point_0 = vec3_be_at(&node.bytes, at)?;
+        let point_1 = vec3_be_at(&node.bytes, at + 24)?;
+        let p0 = View::f64_be_at(&node.bytes, at + 48)?;
+        let p1 = View::f64_be_at(&node.bytes, at + 56)?;
+        if NonNullXmt::try_from(basis).is_err() {
+            return Some(Err(NullReference {
+                record: "TRIMMED_CURVE",
+                pos: node.pos(),
+            }));
+        }
+        Some(Ok(TrimmedCurve {
+            xmt: node.xmt(),
+            state: TrimmedCurveState::from_metres(basis, [point_0, point_1], [p0, p1]).ok()?,
+            pos: node.pos(),
+        }))
     }
 }
 
@@ -1438,8 +1496,8 @@ impl Graph {
         }
     }
 
-    /// Mark the bytes inside complete numeric attribute records (types 81, 82
-    /// and 83) that end at a record boundary (`parasolid.md` §4.1). Their
+    /// Mark the bytes inside complete numeric attribute records (types 81, 82,
+    /// 83 and 88) that end at a record boundary (`parasolid.md` §4.1). Their
     /// references, counts and values can read as node tags, and a tag match
     /// there can otherwise take the bytes of the node that follows or
     /// duplicate a real node's identity.
@@ -1450,7 +1508,7 @@ impl Graph {
     ) -> Vec<bool> {
         let mut interior: Vec<_> = stream.iter().map(|_| false).collect();
         for pos in 0..stream.len() {
-            if stream[pos] != 0 || !matches!(stream.get(pos + 1), Some(0x51..=0x53)) {
+            if stream[pos] != 0 || !matches!(stream.get(pos + 1), Some(0x51..=0x53 | 0x58)) {
                 continue;
             }
             let is_node_index = pos.checked_sub(2).is_some_and(|start| {
@@ -2357,16 +2415,11 @@ impl Graph {
                 let Some(fin) = current.map(u32::from).filter(|&id| id > 1) else {
                     break;
                 };
-                match owners.entry(fin) {
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        entry.insert(Some(vertex.xmt()));
-                    }
-                    std::collections::btree_map::Entry::Occupied(mut entry) => {
-                        if entry.get().is_none() || *entry.get() == Some(vertex.xmt()) {
-                            break;
-                        }
-                        entry.insert(None);
-                    }
+                let known = owners.get(&fin).copied();
+                insert_consistent(&mut owners, fin, vertex.xmt());
+                // The ring of this fin is walked: by this vertex, or by two.
+                if known.is_some_and(|owner| owner.is_none_or(|owner| owner == vertex.xmt())) {
+                    break;
                 }
                 current = self
                     .fin_fields_of(fin)
@@ -2399,10 +2452,12 @@ impl Graph {
     fn walk_shell_faces(&self, shell: &Node, mut collect: Option<&mut Vec<u32>>) -> Option<usize> {
         let fields = shell.shell_fields()?;
         if fields.last_face.is_some() {
-            (fields.last_face == fields.first_face).then_some(())?;
-            self.get_target(NodeKind::Face, fields.first_face)
-                .and_then(Node::face_fields)
-                .filter(|face| face.shell.map(u32::from) == Some(shell.xmt()))?;
+            // The chains of the back faces and of the front faces of a sheet can start at two faces.
+            for head in [fields.first_face, fields.last_face] {
+                self.get_target(NodeKind::Face, head)
+                    .and_then(Node::face_fields)
+                    .filter(|face| face.shell.map(u32::from) == Some(shell.xmt()))?;
+            }
             let faces = self.faces_by_shell.get(&shell.xmt())?;
             if let Some(out) = collect.as_deref_mut() {
                 out.extend_from_slice(faces);
@@ -2717,7 +2772,7 @@ fn candidate_has_valid_family_framing(
             let point = vec3_be_at(bytes, at)?;
             point
                 .iter()
-                .all(|value| (*value * 1000.0).is_finite())
+                .all(|value| (*value * MM_PER_METRE).is_finite())
                 .then_some(())?;
         }
         _ => {}

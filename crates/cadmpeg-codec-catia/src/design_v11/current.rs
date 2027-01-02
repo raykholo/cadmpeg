@@ -2,6 +2,8 @@
 //! Current states of a part's bodies (§5.5): each transferred body that the
 //! stored result of a design body names.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_ir::design::container::{Container, OrderedKind, Rollback};
@@ -18,7 +20,7 @@ use cadmpeg_ir::CadIr;
 use super::producers::Producer;
 use super::StaleRecords;
 use crate::classes;
-use crate::ids::neutral_history_id;
+use crate::ids::neutral_container_id;
 use crate::native::feature_tree::{
     part_root, CatiaFeatureContainer, CatiaFeatureMember, CatiaSegmentValue,
 };
@@ -142,7 +144,7 @@ fn state(
     let sources = sole_sources(&stated, &by_entity, main_entity, graph_offset);
     let mut results = BTreeMap::new();
     for (native, feature) in &produced {
-        if let Some(id) = container_id(&native.id) {
+        if let Ok(id) = neutral_container_id(&native.id) {
             results.entry(id).or_insert(feature);
         }
     }
@@ -207,7 +209,7 @@ fn makers(
     }
     let results = produced
         .iter()
-        .filter_map(|(native, result)| Some((container_id(&native.id)?, result)))
+        .filter_map(|(native, result)| Some((neutral_container_id(&native.id).ok()?, result)))
         .collect::<BTreeMap<_, _>>();
     let replaced = |feature: &FeatureId| {
         stated.holder(feature).is_some_and(|(container, members)| {
@@ -276,7 +278,7 @@ fn sole_sources(
         .values()
         .filter(|container| is_body(container, main_entity))
     {
-        let (Some(listed), Some(id)) = (body.members(), container_id(&body.id)) else {
+        let (Some(listed), Some(id)) = (body.members(), neutral_container_id(&body.id).ok()) else {
             continue;
         };
         let mut makers = listed.iter().filter(|member| {
@@ -436,7 +438,7 @@ fn result_member(
     graph_offset: u64,
 ) -> Option<FeatureId> {
     let listed = body.members()?;
-    let container_id = container_id(&body.id)?;
+    let container_id = neutral_container_id(&body.id).ok()?;
     let container = stated.containers.get(&container_id)?;
     let at = rollback_limit(container, listed, graph_offset).unwrap_or(listed.len());
     if let Some(entity) = result_out_feature(body, listed, at, by_entity) {
@@ -512,7 +514,7 @@ fn join_bagrep_body_owners(
         if !native.is_body_or_set() {
             continue;
         }
-        let Some(id) = container_id(&native.id) else {
+        let Ok(id) = neutral_container_id(&native.id) else {
             continue;
         };
         if !stated.containers.contains_key(&id) {
@@ -538,7 +540,7 @@ fn join_unique_solid(
     if let [solid] = solids.as_slice() {
         if !named_by_tree.contains(&solid.id) {
             if let Some(body) = main_or_only(produced, main_entity) {
-                if let Some(id) = container_id(&body.id) {
+                if let Ok(id) = neutral_container_id(&body.id) {
                     joins.bodies.entry(id).or_default().push(solid.id.clone());
                 }
             }
@@ -707,7 +709,8 @@ fn state_status(stated: &Stated<'_>, stale: &StaleRecords, at: &Position) -> Eva
                 let end = members
                     .iter()
                     .position(|member| matches!(member, Member::Feature(id) if id == feature))
-                    .map_or(members.len(), |idx| idx + 1);
+                    .and_then(|idx| idx.checked_add(1))
+                    .unwrap_or(members.len());
                 stale.containers.contains(container)
                     || any_feature_stale(&members[..end], feature_stale)
             }
@@ -768,12 +771,6 @@ fn member_class<'a>(
                 .get(&member.entity_id)
                 .map(|container| container.class.name.as_str())
         })
-}
-
-pub(super) fn container_id(native_id: &str) -> Option<ContainerId> {
-    neutral_history_id(native_id, &cadmpeg_ir::identity_component!("container"))
-        .ok()
-        .map(ContainerId::from)
 }
 
 fn graph_offset(native_id: &str) -> Option<u64> {
@@ -1005,26 +1002,38 @@ mod tests {
         }
     }
 
+    fn one_pad_ir(
+        pad: u32,
+        extra: Option<(
+            crate::native::feature_tree::CatiaFeatureContainer,
+            cadmpeg_ir::design::container::Container,
+        )>,
+    ) -> CadIr {
+        let mut native = vec![
+            native_container(1, "MechanicalPart", vec![token_segment("MainTool", 2)]),
+            native_container(
+                2,
+                "MechanicalTool",
+                vec![list_segment(vec![member(pad, "Pad")])],
+            ),
+        ];
+        let mut containers = vec![ordered_body(
+            2,
+            vec![cadmpeg_ir::design::refs::Member::Feature(feature_id_of(
+                pad,
+            ))],
+        )];
+        if let Some((native_extra, container_extra)) = extra {
+            native.push(native_extra);
+            containers.push(container_extra);
+        }
+        current_ir(&native, vec![stored_feature(pad)], containers)
+    }
+
     #[test]
     fn a_feature_owner_keeps_the_solid_off_the_unique_solid_join() {
         let pad = 10;
-        let mut ir = current_ir(
-            &[
-                native_container(1, "MechanicalPart", vec![token_segment("MainTool", 2)]),
-                native_container(
-                    2,
-                    "MechanicalTool",
-                    vec![list_segment(vec![member(pad, "Pad")])],
-                ),
-            ],
-            vec![stored_feature(pad)],
-            vec![ordered_body(
-                2,
-                vec![cadmpeg_ir::design::refs::Member::Feature(feature_id_of(
-                    pad,
-                ))],
-            )],
-        );
+        let mut ir = one_pad_ir(pad, None);
         assign_owner(&mut ir, pad);
         let [state] = ir.design.scopes[0].current.as_slice() else {
             panic!("one current state");
@@ -1058,31 +1067,17 @@ mod tests {
     fn a_gsmtool_owner_without_a_producing_member_leaves_the_body_unproduced() {
         let pad = 10;
         let set = 3;
-        let mut ir = current_ir(
-            &[
-                native_container(1, "MechanicalPart", vec![token_segment("MainTool", 2)]),
-                native_container(
-                    2,
-                    "MechanicalTool",
-                    vec![list_segment(vec![member(pad, "Pad")])],
-                ),
+        let mut ir = one_pad_ir(
+            pad,
+            Some((
                 native_container(set, "GSMTool", Vec::new()),
-            ],
-            vec![stored_feature(pad)],
-            vec![
-                ordered_body(
-                    2,
-                    vec![cadmpeg_ir::design::refs::Member::Feature(feature_id_of(
-                        pad,
-                    ))],
-                ),
                 cadmpeg_ir::design::container::Container::Unordered {
                     id: container_id_of(set),
                     name: None,
                     kind: cadmpeg_ir::design::container::UnorderedKind::GeometricalSet,
                     members: std::collections::BTreeSet::default(),
                 },
-            ],
+            )),
         );
         assign_owner(&mut ir, set);
         assert!(
@@ -1098,26 +1093,12 @@ mod tests {
     fn a_hybridbody_owner_without_a_producing_member_holds_the_body() {
         let pad = 10;
         let hybrid = 4;
-        let mut ir = current_ir(
-            &[
-                native_container(1, "MechanicalPart", vec![token_segment("MainTool", 2)]),
-                native_container(
-                    2,
-                    "MechanicalTool",
-                    vec![list_segment(vec![member(pad, "Pad")])],
-                ),
+        let mut ir = one_pad_ir(
+            pad,
+            Some((
                 native_container(hybrid, "HybridBody", Vec::new()),
-            ],
-            vec![stored_feature(pad)],
-            vec![
-                ordered_body(
-                    2,
-                    vec![cadmpeg_ir::design::refs::Member::Feature(feature_id_of(
-                        pad,
-                    ))],
-                ),
                 ordered_body(hybrid, Vec::new()),
-            ],
+            )),
         );
         assign_owner(&mut ir, hybrid);
         let state = ir.design.scopes[0]

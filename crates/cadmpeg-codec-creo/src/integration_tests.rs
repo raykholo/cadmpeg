@@ -3,12 +3,23 @@
 
 use cadmpeg_test_support::bytes::{push_fields, set_fields};
 
+mod appearance;
+mod blend_edges;
 mod construction_planes;
 mod cylinder_rows;
+mod datum_steps;
 mod general_tolerance;
+mod hole_places;
+mod metadata;
+mod mirror_steps;
 mod pmi;
+mod pmi_notes;
 mod revolved_rows;
 mod row_owners;
+mod ruled_surfaces;
+mod sketch_arc_sense;
+mod step_names;
+mod sweep_steps;
 
 use crate::test_support::positional_cylinder_frame;
 use crate::test_support::visible_surface;
@@ -85,6 +96,8 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     .expect("validate the model and fidelity");
     assert!(fidelity.is_ok(), "{fidelity:#?}");
     assert!(result.ir().native.namespace_any("creo").is_some());
+    sketch_arc_sense::nist_ctc_01_saved_arc_keeps_its_left_half(&result);
+    metadata::nist_ctc_01_states_the_parameters_of_its_author(&result);
     nist_ctc_01_surface_frames_and_boundary_vertex_match_source(&result);
     nist_ctc_01_rounded_hexagon_has_oblique_cylinder_intersection(&result);
     nist_ctc_01_cylinder_intersections_have_surface_curves(&result);
@@ -97,6 +110,10 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_disjoint_planar_regions_keep_their_bores(&result);
     nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
+    datum_steps::nist_ctc_01_lists_every_datum_row(result.ir());
+    let base = design::extrude(design::feature(result.ir(), 103));
+    assert_eq!(base.output.boolean, Some(Boolean::NewBody));
+    step_names::nist_ctc_01_steps_have_their_stored_names(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
 

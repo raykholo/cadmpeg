@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Display tessellation from a visualization table and trim chain.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use cadmpeg_ir::index::records::TopologyRecords;
+use cadmpeg_ir::tessellation::UsedVertices;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cadmpeg_core::decode::{index_from_u32, u64_from_index, DecodeContext};
@@ -23,7 +26,7 @@ use crate::face_carrier::FaceCarrier;
 use crate::grouped_mesh::{grouped_mesh, oriented, MeshPacket};
 use crate::loss::CatiaLossCode;
 use crate::mesh_index::{mesh_points, MeshIndex, INCIDENCE_MM};
-use crate::surface_distance::{box_holds, point_box, vertex_rounding};
+use crate::surface_distance::{box_holds, point_box, vertex_rounding, within};
 use crate::visualization_table::{coordinate, TrimChain, VisualizationTable, VisualizationTables};
 
 const ZERO_AREA_SQUARED: f64 = 1.0e-24;
@@ -39,11 +42,16 @@ pub(crate) fn attach(
     if !ir.model.tessellations.is_empty() {
         return false;
     }
-    let mut unread = 0u64;
+    let mut unread = 0_u64;
+    let mut unread_overflow = false;
     let mut read = Vec::new();
     for (index, table) in tables.tables().iter().enumerate() {
         let Some(chain) = table.chains.first() else {
-            unread += u64::from(table.declares_chain);
+            record_unread(
+                &mut unread,
+                &mut unread_overflow,
+                u64::from(table.declares_chain),
+            );
             continue;
         };
         if chain.packets.iter().all(Vec::is_empty) {
@@ -51,10 +59,18 @@ pub(crate) fn attach(
         }
         match tessellation_from_chain(table, index, chain) {
             Some(tessellation) => read.push(tessellation),
-            None => unread += 1,
+            None => record_unread(&mut unread, &mut unread_overflow, 1),
         }
     }
-    let held = if stored_vertices_on_mesh(source, &read) {
+    let (vertices_hold, vertices_truncated) = stored_vertices_on_mesh(source, &read);
+    if vertices_truncated {
+        report
+            .losses
+            .push(CatiaLossCode::GeometryDisplayMeshSurfacicUnreadable.note(
+            "counted vertex table scan reached its local work budget before the end of the stream",
+        ));
+    }
+    let held = if vertices_hold {
         meshes_hold_faces(ir, &read)
     } else {
         vec![false; read.len()]
@@ -63,10 +79,15 @@ pub(crate) fn attach(
         if held && mesh_holds(&tessellation) {
             ir.model.tessellations.push(tessellation);
         } else {
-            unread += 1;
+            record_unread(&mut unread, &mut unread_overflow, 1);
         }
     }
-    if unread > 0 {
+    if unread_overflow {
+        report.losses.push(
+            CatiaLossCode::GeometryDisplayMeshSurfacicUnreadable
+                .note("surfacic visualization tables admit no held display mesh (count overflow)"),
+        );
+    } else if unread > 0 {
         report.losses.push(
             CatiaLossCode::GeometryDisplayMeshSurfacicUnreadable
                 .note(format!(
@@ -75,13 +96,20 @@ pub(crate) fn attach(
                 .with_count(unread),
         );
     }
-    unread > 0 || !ir.model.tessellations.is_empty()
+    unread > 0 || unread_overflow || !ir.model.tessellations.is_empty()
+}
+
+fn record_unread(unread: &mut u64, overflow: &mut bool, count: u64) {
+    match unread.checked_add(count) {
+        Some(next) => *unread = next,
+        None => *overflow = true,
+    }
 }
 
 pub(crate) struct E5Display {
     meshes: Vec<Tessellation>,
     losses: Vec<LossNote>,
-    undisplayed: usize,
+    undisplayed: Option<usize>,
     pub(crate) complete: bool,
 }
 
@@ -92,10 +120,10 @@ impl E5Display {
         if !self.meshes.is_empty() {
             let count = u64_from_index(self.meshes.len());
             ir.model.tessellations.extend(self.meshes);
-            let undisplayed = if self.undisplayed == 0 {
-                String::new()
-            } else {
-                format!("; {} faces have no triangle in it", self.undisplayed)
+            let undisplayed = match self.undisplayed {
+                Some(0) => String::new(),
+                Some(undisplayed) => format!("; {undisplayed} faces have no triangle in it"),
+                None => "; some faces have no triangle in it".to_owned(),
             };
             report.losses.push(
                 CatiaLossCode::GeometryDisplayMeshSurfacicFormAssumed
@@ -132,12 +160,15 @@ pub(crate) fn read_e5(
     let unread = match read {
         E5Mesh::Read(tessellation, shown) => match body_meshes(ir, &shown, *tessellation) {
             Some(meshes) => {
+                let undisplayed = faces.len().checked_sub(shown.len()).ok_or_else(|| {
+                    cadmpeg_core::CodecError::malformed("CATIA E5 shown faces exceed face count")
+                })?;
                 return Ok(Some(E5Display {
                     complete: meshes.len() == ir.geometry.bodies.len(),
                     meshes,
                     losses: Vec::new(),
-                    undisplayed: faces.len() - shown.len(),
-                }))
+                    undisplayed: Some(undisplayed),
+                }));
             }
             None => Some(
                 CatiaLossCode::GeometryDisplayMeshSurfacicUnreadable
@@ -172,11 +203,20 @@ pub(crate) fn read_e5(
     }))
 }
 
-#[derive(Default)]
 struct BodyMeshes {
     meshes: Vec<Tessellation>,
-    undisplayed: usize,
+    undisplayed: Option<usize>,
     unread_chains: u64,
+}
+
+impl Default for BodyMeshes {
+    fn default() -> Self {
+        Self {
+            meshes: Vec::new(),
+            undisplayed: Some(0_usize),
+            unread_chains: 0_u64,
+        }
+    }
 }
 
 fn one_body_meshes(
@@ -207,7 +247,14 @@ fn one_body_meshes(
             let members: Vec<usize> = (0..shown.len()).collect();
             if let Some(mesh) = submesh(&tessellation, id, &members) {
                 found.meshes.push(mesh.with_of(displays(body, &shown)));
-                found.undisplayed += owned.len() - shown.len();
+                let shown_ids: BTreeSet<_> = shown.iter().map(|face| &face.id).collect();
+                let missing = owned
+                    .iter()
+                    .filter(|face| !shown_ids.contains(&face.id))
+                    .count();
+                found.undisplayed = found
+                    .undisplayed
+                    .and_then(|total| total.checked_add(missing));
                 read_counts.insert(owned.len());
             }
         }
@@ -492,34 +539,27 @@ fn submesh(
 ) -> Option<Tessellation> {
     let vertices = tessellation.vertices();
     let triangles = tessellation.triangles();
-    let mut slots = BTreeMap::new();
-    let mut positions = Vec::new();
+    let mut used = UsedVertices::new(vertices.len());
     let mut kept = Vec::new();
     let mut groups = Vec::new();
     for &member in members {
         let group = tessellation.triangle_groups().get(member)?;
         let mut ordinals = Vec::new();
         for &ordinal in &group.triangles {
-            let mut triangle = *triangles.get(usize::try_from(ordinal).ok()?)?;
-            for corner in &mut triangle {
-                let stored = *corner;
-                *corner = if let Some(&slot) = slots.get(&stored) {
-                    slot
-                } else {
-                    let slot = u32::try_from(positions.len()).ok()?;
-                    positions.push(vertices.get(usize::try_from(stored).ok()?)?.get());
-                    slots.insert(stored, slot);
-                    slot
-                };
-            }
+            let triangle = *triangles.get(usize::try_from(ordinal).ok()?)?;
             ordinals.push(u32::try_from(kept.len()).ok()?);
-            kept.push(triangle);
+            kept.push(used.triangle(triangle.map(index_from_u32))?);
         }
         groups.push(TessellationTriangleGroup {
             triangles: ordinals,
             ..group.clone()
         });
     }
+    let positions = used
+        .rows()
+        .iter()
+        .map(|&row| vertices.get(row).map(|vertex| vertex.get()))
+        .collect::<Option<Vec<_>>>()?;
     let mesh = TessellationMesh::from_list_lanes(positions, kept, None).ok()?;
     Tessellation::new(id, mesh, Vec::new())
         .ok()?
@@ -620,13 +660,35 @@ fn meshes_hold_faces(ir: &CadIr, meshes: &[Tessellation]) -> Vec<bool> {
         groups_at.resize(points.len(), Vec::new());
         let triangles = tessellation.triangles();
         for group in tessellation.triangle_groups() {
-            let used: BTreeSet<usize> = group
-                .triangles
-                .iter()
-                .filter_map(|ordinal| triangles.get(usize::try_from(*ordinal).ok()?))
-                .flatten()
-                .filter_map(|index| base.checked_add(usize::try_from(*index).ok()?))
-                .collect();
+            let mut used = BTreeSet::new();
+            let mut valid = true;
+            for ordinal in &group.triangles {
+                let Some(triangle) = usize::try_from(*ordinal)
+                    .ok()
+                    .and_then(|ordinal| triangles.get(ordinal))
+                else {
+                    valid = false;
+                    break;
+                };
+                for index in triangle {
+                    let Some(at) = usize::try_from(*index)
+                        .ok()
+                        .and_then(|index| base.checked_add(index))
+                        .filter(|&at| at < points.len())
+                    else {
+                        valid = false;
+                        break;
+                    };
+                    used.insert(at);
+                }
+                if !valid {
+                    break;
+                }
+            }
+            if !valid {
+                holds[mesh] = false;
+                continue;
+            }
             for &at in &used {
                 groups_at[at].push(groups.len());
             }
@@ -709,24 +771,24 @@ fn points_on_surface(
     surface: &SolvedSurfaceGeometry,
     mut points: impl Iterator<Item = Point3>,
 ) -> bool {
-    points.all(|point| {
-        surface
-            .signed_distance(point)
-            .is_some_and(|distance| distance.abs() <= INCIDENCE_MM + vertex_rounding(point))
-    })
+    points.all(|point| within(surface, point, INCIDENCE_MM + vertex_rounding(point)))
 }
 
-fn stored_vertices_on_mesh(main: &[u8], tessellations: &[Tessellation]) -> bool {
-    let mut stored = counted_vertex_tables(main).into_iter().flatten().peekable();
+fn stored_vertices_on_mesh(main: &[u8], tessellations: &[Tessellation]) -> (bool, bool) {
+    let (tables, truncated) = counted_vertex_tables(main);
+    let mut stored = tables.into_iter().flatten().peekable();
     if stored.peek().is_none() {
-        return true;
+        return (true, truncated);
     }
     let mesh = tessellations
         .iter()
         .flat_map(mesh_points)
         .collect::<Vec<_>>();
     let index = MeshIndex::new(&mesh);
-    stored.all(|vertex| !index.corner_sites(vertex.get()).is_empty())
+    (
+        stored.all(|vertex| !index.corner_sites(vertex.get()).is_empty()),
+        truncated,
+    )
 }
 
 pub(crate) struct VertexBoxes {

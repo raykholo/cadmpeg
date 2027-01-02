@@ -2,6 +2,7 @@
 //! Face, edge, shell, and construction-plane history operation readers:
 //! `OffsetFace`, `Fillet`, `Chamfer`, `Shell`, `CreateCGPlaneWithFaceOffset`,
 //! and `CreateCGPlaneWithMidPlane`.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_ir::design::construction::{
     Construction, ConstructionInput, InputReference, InputRole, PlaneValue, Relation,
@@ -73,7 +74,6 @@ pub(crate) fn read_offset_face(ctx: &mut HistoryContext<'_>, step: &StepNode) ->
     let mut non_direct_mode = false;
     if step.params.len() == 5 {
         let mode = ctx.param_literal(step, 2).and_then(TypedValue::as_int);
-        let flag = ctx.param_literal(step, 3).and_then(TypedValue::as_int);
         let ref_faces = ctx.names_at(step, 4).unwrap_or_default();
         if let Some(m) = mode {
             if m != 0 {
@@ -85,15 +85,14 @@ pub(crate) fn read_offset_face(ctx: &mut HistoryContext<'_>, step: &StepNode) ->
                 NativeOption::Integer(Dimension::Literal(m)),
             );
         }
-        if let Some(f) = flag {
-            if f != 0 {
-                insert_native_option(
-                    &mut native_options,
-                    "offset_flag",
-                    NativeOption::Integer(Dimension::Literal(f)),
-                );
-            }
-        }
+        retain_unless(
+            ctx,
+            step,
+            3,
+            &TypedValue::Int(0),
+            "offset_flag",
+            &mut native_options,
+        );
         if !ref_faces.is_empty() {
             non_direct_mode = true;
             let mut entries = Vec::with_capacity(ref_faces.len());
@@ -106,7 +105,14 @@ pub(crate) fn read_offset_face(ctx: &mut HistoryContext<'_>, step: &StepNode) ->
                         }
                     }
                     _ => {
-                        ref_unresolved += 1;
+                        let Some(next) = ref_unresolved.checked_add(1) else {
+                            return emit_native_step(
+                                ctx,
+                                step,
+                                "unresolved reference count overflow",
+                            );
+                        };
+                        ref_unresolved = next;
                         entries.push(NativeOption::text(format!("name:{ref_id}")));
                     }
                 }
@@ -229,7 +235,8 @@ pub(crate) fn read_fillet(ctx: &mut HistoryContext<'_>, step: &StepNode) -> Step
     }
 
     let mut outcome = StepOutcome::new(FeatureOperation::Fillet(Box::new(Fillet {
-        sets: vec![FilletSet::Edges {
+        native_options,
+        ..Fillet::single_set(FilletSet::Edges {
             edges,
             section: FilletSection {
                 size: Some(FilletSize::Radius(positive_radius)),
@@ -237,9 +244,7 @@ pub(crate) fn read_fillet(ctx: &mut HistoryContext<'_>, step: &StepNode) -> Step
             },
             spine: None,
             hold: [None, None],
-        }],
-        native_options,
-        ..Fillet::new(BlendControls::default())
+        })
     })));
     if has_non_edge_targets {
         outcome = outcome.with_loss(step.note(
@@ -312,14 +317,17 @@ pub(crate) fn read_chamfer(ctx: &mut HistoryContext<'_>, step: &StepNode) -> Ste
 
     let (edges, unresolved_edges) = ctx.select(&edge_ids, TargetKind::Edge);
     let mut unresolved_total = unresolved_edges;
-    let reference = ctx
-        .param_literal(step, 1)
-        .and_then(TypedValue::as_name_id)
-        .map(|ref_id| {
+    let reference = match ctx.param_literal(step, 1).and_then(TypedValue::as_name_id) {
+        Some(ref_id) => {
             let (sel, u) = ctx.select(&[ref_id], TargetKind::Face);
-            unresolved_total += u;
-            sel
-        });
+            let Some(next) = unresolved_total.checked_add(u) else {
+                return emit_native_step(ctx, step, "unresolved reference count overflow");
+            };
+            unresolved_total = next;
+            Some(sel)
+        }
+        None => None,
+    };
 
     let mut native_options = NativeOptions::new();
     if let Some(ref2_id) = ctx.param_literal(step, 2).and_then(TypedValue::as_name_id) {
@@ -334,7 +342,10 @@ pub(crate) fn read_chamfer(ctx: &mut HistoryContext<'_>, step: &StepNode) -> Ste
                     .collect(),
             ),
             _ => {
-                unresolved_total += 1;
+                let Some(next) = unresolved_total.checked_add(1) else {
+                    return emit_native_step(ctx, step, "unresolved reference count overflow");
+                };
+                unresolved_total = next;
                 NativeOption::text(format!("name:{ref2_id}"))
             }
         };
@@ -583,21 +594,24 @@ fn negate_to_positive(dim: Dimension<Length>) -> Option<Dimension<PositiveLength
     }
 }
 
-/// Keeps a parameter whose value differs from `default` as a native option.
-fn retain_unless(
+/// Keeps a parameter whose value differs from `default` as a native option,
+/// and says whether it did.
+pub(super) fn retain_unless(
     ctx: &HistoryContext<'_>,
     step: &StepNode,
     index: usize,
     default: &TypedValue,
     key: &str,
     options: &mut NativeOptions,
-) {
+) -> bool {
     let value = ctx
         .param_literal(step, index)
         .filter(|value| *value != default);
-    if let Some(option) = value.and_then(TypedValue::to_native_option) {
-        insert_native_option(options, key, option);
-    }
+    let Some(option) = value.and_then(TypedValue::to_native_option) else {
+        return false;
+    };
+    insert_native_option(options, key, option);
+    true
 }
 
 pub(super) fn retain_non_unset(
@@ -606,6 +620,6 @@ pub(super) fn retain_non_unset(
     index: usize,
     key: &str,
     options: &mut NativeOptions,
-) {
-    retain_unless(ctx, step, index, &TypedValue::Unset, key, options);
+) -> bool {
+    retain_unless(ctx, step, index, &TypedValue::Unset, key, options)
 }

@@ -20,7 +20,7 @@ pub(crate) mod value;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_ir::design::container::{Container, OrderedKind};
+use cadmpeg_ir::design::container::Container;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId, SketchId};
 use cadmpeg_ir::design::names::{NameEntry, NameTable};
@@ -32,7 +32,7 @@ use cadmpeg_ir::CadIr;
 use cadmpeg_ir::ExternalDocument;
 
 use crate::loss::Shapr3dLossCode;
-use crate::names::{CallTable, HistoryNameTable, ReplayResult};
+use crate::names::{self, CallTable, HistoryNameTable, ReplayResult, StepOrder};
 use crate::sqlite::SqliteDb;
 
 use self::dispatch::{decode_step, HistoryContext, OutputCtx};
@@ -52,6 +52,25 @@ pub(crate) struct HistoryInputs<'a> {
     pub(crate) bodies_by_instance: &'a BTreeMap<(i64, i64), BodyId>,
     pub(crate) partition_topologies: &'a BTreeMap<i64, PartitionTopology>,
     pub(crate) imported_topologies: &'a BTreeMap<i64, (BodyId, PartitionTopology)>,
+}
+
+/// The call table of the workspace, ranked by the steps of its history tree.
+pub(crate) fn read_calls(db: &SqliteDb<'_>) -> Result<CallTable, cadmpeg_core::CodecError> {
+    let mut steps = StepOrder {
+        order: Vec::new(),
+        ops: BTreeMap::new(),
+        scan_capped: false,
+    };
+    if let Some(tree) = HistoryTree::load(db, &BTreeMap::new())? {
+        steps.scan_capped = tree.scan_capped;
+        for (id, op_name) in tree.ranked {
+            steps.order.push(id);
+            if let Some(op_name) = op_name {
+                steps.ops.insert(id, op_name);
+            }
+        }
+    }
+    names::read_calls(db, steps)
 }
 
 /// Decode `HistoryTreeNodes` into CADIR design containers, parameters, and
@@ -83,6 +102,11 @@ pub(crate) fn decode_into(
         losses.push(Shapr3dLossCode::HistoryTreeIncomplete.note(format!(
             "{encoding_label} HistoryTreeNodes contains no readable type-0 root node; step order unavailable"
         )));
+    }
+    if tree.suppression_unread {
+        losses.push(Shapr3dLossCode::HistoryTreeIncomplete.note(
+            "Settings.HistorySuppressedNodes does not read in full; a suppressed step can be stated as active",
+        ));
     }
     for (node_id, reason) in &tree.damaged_nodes {
         losses.push(
@@ -253,20 +277,15 @@ pub(crate) fn decode_into(
 
     if !members.is_empty() || tree.root_id.is_some() {
         let container_id = timeline_container_id();
-        ir.design.containers.push(Container::Ordered {
-            id: container_id.clone(),
-            name: None,
-            kind: OrderedKind::Timeline,
-            members,
-            folders: Vec::new(),
-            rollback: None,
-            placement: None,
-        });
         ir.design.features.extend(features);
-        let scope = ir.scope_entry(&scope_id);
-        if !scope.roots.contains(&container_id) {
-            scope.roots.push(container_id.clone());
-        }
+        ir.add_scope_timeline_members(
+            &scope_id,
+            container_id.clone(),
+            None,
+            members,
+            Vec::new(),
+            None,
+        );
         if let Some(outputs) = step_outputs.as_ref() {
             outputs.attach_outputs(
                 &tree.steps,

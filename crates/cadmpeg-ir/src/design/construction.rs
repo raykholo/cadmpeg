@@ -267,6 +267,13 @@ impl<K: ConstructionKind> Construction<K> {
         self.resolved.as_ref().filter(|_| fixed)
     }
 
+    /// The names of the elements that the inputs refer to, for a report that
+    /// a writer does not write the links to them.
+    #[must_use]
+    pub fn link_names(&self) -> Vec<String> {
+        link_names(&self.inputs)
+    }
+
     /// The construction that takes its value `resolved` from the elements
     /// that `selection` picks, by `relation` where the source states it.
     #[must_use]
@@ -305,6 +312,33 @@ impl Construction<kinds::Axis> {
         self.after.push(PostStep::Flip(flip));
         self
     }
+}
+
+fn link_names(inputs: &[ConstructionInput]) -> Vec<String> {
+    let mut names = Vec::new();
+    for input in inputs {
+        match &input.reference {
+            Some(InputReference::Picks(selection)) => match &selection.picks {
+                Picks::Named(picks) if picks.as_slice().is_empty() => {
+                    names.push("empty selection".to_owned());
+                }
+                Picks::Named(picks) => {
+                    names.extend(picks.as_slice().iter().map(|pick| pick.target.link_name()));
+                }
+                Picks::Rule { .. } => names.push("selection rule".to_owned()),
+                Picks::Unread => names.push("selection that was not read".to_owned()),
+            },
+            Some(InputReference::Built(built)) => {
+                let nested = link_names(built.view().inputs());
+                if nested.is_empty() {
+                    names.push("nested construction".to_owned());
+                }
+                names.extend(nested);
+            }
+            None => names.push("input without a reference".to_owned()),
+        }
+    }
+    names
 }
 
 impl<K: ConstructionKind> Default for Construction<K> {
@@ -928,16 +962,13 @@ impl FrameValue {
     /// decoder that reads one leaves the resolved value out.
     #[must_use]
     pub fn is_orthonormal(&self, tolerances: &Tolerances) -> bool {
-        let (x, y, z) = (
+        let tolerance = tolerances.angular.get().portable_sin();
+        crate::transform::Transform::from_columns([
             Vector3::from(self.x_axis),
             Vector3::from(self.y_axis),
             Vector3::from(self.z_axis),
-        );
-        let tolerance = tolerances.angular.get().portable_sin();
-        x.dot(y).abs() <= tolerance
-            && y.dot(z).abs() <= tolerance
-            && z.dot(x).abs() <= tolerance
-            && x.cross(y).dot(z) >= 1.0 - tolerance
+        ])
+        .is_some_and(|frame| frame.rigid_mirrored(tolerance) == Some(false))
     }
 }
 

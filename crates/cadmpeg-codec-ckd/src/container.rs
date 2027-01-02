@@ -2,6 +2,9 @@
 //! Kubotek `KeyCreator` / CADKEY (`.ckd`) container detection, strict
 //! disambiguation, CFB directory inspection, and binary header parsing.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use cadmpeg_container::compound::ledger::{stream_part, StreamLedger};
 use cadmpeg_container::compound::{
     CompoundClassId, CompoundEntry, CompoundPrefixProbe, CompoundSnapshot, CompoundStreamEntry,
 };
@@ -9,6 +12,7 @@ use cadmpeg_core::decode::{DecodeContext, View, WorkBudget};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Confidence;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::unknown::part::GivenUpPart;
 
 use crate::acis::{self, AcisSegment};
 use crate::loss::CkdLossCode;
@@ -263,6 +267,8 @@ pub(crate) struct OpenedCkd {
     pub(crate) payload_bytes: usize,
     pub(crate) scan_capped: bool,
     pub(crate) losses: Vec<LossNote>,
+    /// The compound streams that are read and do not give their bytes.
+    pub(crate) given_up: Vec<GivenUpPart>,
 }
 
 fn path_matches_marker(path: &str, marker: &str) -> bool {
@@ -291,10 +297,11 @@ fn has_foreign_cfb_marker(
         return true;
     }
     any_path(&|path| {
-        if path.len() >= "-ResolvedFeatures".len()
-            && path
-                .get(path.len() - "-ResolvedFeatures".len()..)
-                .is_some_and(|tail| tail.eq_ignore_ascii_case("-ResolvedFeatures"))
+        if path
+            .len()
+            .checked_sub("-ResolvedFeatures".len())
+            .and_then(|start| path.get(start..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case("-ResolvedFeatures"))
         {
             return true;
         }
@@ -379,9 +386,9 @@ fn detect_cfb(ctx: &DecodeContext<'_>, prefix: View<'_>) -> Result<Confidence, C
 
 /// Opens a `KeyCreator` / CADKEY `.ckd` container and optionally scans streams
 /// and embedded ACIS segments when `!container_only`.
-pub(crate) fn open(
-    ctx: &DecodeContext<'_>,
-    root: View<'_>,
+pub(crate) fn open<'a>(
+    ctx: &DecodeContext<'a>,
+    root: View<'a>,
     container_only: bool,
 ) -> Result<OpenedCkd, CodecError> {
     let bytes = root.window();
@@ -405,9 +412,9 @@ pub(crate) fn open(
     ))
 }
 
-fn open_cfb(
-    ctx: &DecodeContext<'_>,
-    root: View<'_>,
+fn open_cfb<'a>(
+    ctx: &DecodeContext<'a>,
+    root: View<'a>,
     container_only: bool,
 ) -> Result<OpenedCkd, CodecError> {
     let snapshot = CompoundSnapshot::new(ctx, root)?;
@@ -428,12 +435,9 @@ fn open_cfb(
         ));
     }
 
-    let mut losses: Vec<LossNote> = snapshot
-        .deviation_notes(|_| false)
-        .map(|note| CkdLossCode::ContainerNoncanonical.note(note))
-        .collect();
-
-    let mut meta = probe_cfb_summary_metadata(ctx, &snapshot, Some(&mut losses))?;
+    let mut losses = Vec::new();
+    let mut ledger = StreamLedger::default();
+    let mut meta = probe_cfb_summary_metadata(ctx, &snapshot, Some((&mut ledger, &mut losses)))?;
     if !has_exclusive && !meta.has_vendor_identity() {
         return Err(CodecError::WrongFormat(
             "Compound File Binary container lacks KeyCreator / CADKEY vendor evidence".to_owned(),
@@ -508,9 +512,7 @@ fn open_cfb(
                         scan_capped = true;
                     }
                 }
-                Err(reason) => {
-                    losses.push(CkdLossCode::StreamUnreadable.note(reason));
-                }
+                Err(reason) => give_up(&mut ledger, &snapshot, stream, reason)?,
             }
         }
 
@@ -525,6 +527,13 @@ fn open_cfb(
         }
     }
 
+    let deviations: Vec<LossNote> = snapshot
+        .deviation_notes(|id| ledger.failure(id).is_some())
+        .map(|note| CkdLossCode::ContainerNoncanonical.note(note))
+        .collect();
+    losses.splice(0..0, deviations);
+    let given_up = ledger.give_ups(ctx, false)?;
+
     Ok(OpenedCkd {
         framing: ContainerFraming::Cfb,
         binary_header: None,
@@ -535,6 +544,7 @@ fn open_cfb(
         payload_bytes: total_stream_bytes,
         scan_capped,
         losses,
+        given_up,
     })
 }
 
@@ -590,13 +600,14 @@ fn open_binary(
         payload_bytes: body.len(),
         scan_capped,
         losses,
+        given_up: Vec::new(),
     })
 }
 
-fn probe_cfb_summary_metadata(
-    ctx: &DecodeContext<'_>,
-    snapshot: &CompoundSnapshot<'_>,
-    mut losses: Option<&mut Vec<LossNote>>,
+fn probe_cfb_summary_metadata<'a>(
+    ctx: &DecodeContext<'a>,
+    snapshot: &CompoundSnapshot<'a>,
+    mut reports: Option<(&mut StreamLedger<'a>, &mut Vec<LossNote>)>,
 ) -> Result<CkdMetadata, CodecError> {
     let mut meta = CkdMetadata::default();
     for stream_name in [SUMMARY_INFO_STREAM, DOC_SUMMARY_INFO_STREAM] {
@@ -609,17 +620,33 @@ fn probe_cfb_summary_metadata(
                     stream_name,
                     view,
                     &mut meta,
-                    losses.as_deref_mut(),
+                    reports.as_mut().map(|(_, losses)| &mut **losses),
                 );
             }
             Err(reason) => {
-                if let Some(losses) = losses.as_deref_mut() {
-                    losses.push(CkdLossCode::MetadataUnreadable.note(reason));
+                if let Some((ledger, _)) = reports.as_mut() {
+                    give_up(ledger, snapshot, entry, reason)?;
                 }
             }
         }
     }
     Ok(meta)
+}
+
+/// Gives up the stream `entry`, which does not give its bytes because of `reason`.
+fn give_up<'a>(
+    ledger: &mut StreamLedger<'a>,
+    snapshot: &CompoundSnapshot<'a>,
+    entry: &CompoundStreamEntry,
+    reason: String,
+) -> Result<(), CodecError> {
+    let part = |bytes| stream_part("ckd", cadmpeg_ir::stream_name!("ckd:"), entry, bytes);
+    ledger.inventory(
+        snapshot,
+        entry,
+        part,
+        Some(&CodecError::NotImplemented(reason)),
+    )
 }
 
 fn read_bounded_stream<'a>(
@@ -696,7 +723,7 @@ pub(crate) fn parse_binary_header(bytes: &[u8]) -> Option<BinaryHeader> {
         return None;
     }
     let line = std::str::from_utf8(raw_line).ok()?;
-    let after_sep = line.get(prefix_len + 1..)?;
+    let after_sep = line.get(prefix_len.checked_add(1)?..)?;
 
     let tokens: Vec<&str> = after_sep
         .split(|c: char| c.is_ascii_whitespace() || matches!(c, ':' | '-' | '_' | '/'))
@@ -764,7 +791,8 @@ fn parse_vendor_nul_header(
     prefix_len: usize,
 ) -> Option<BinaryHeader> {
     let scan_end = bytes.len().min(MAX_HEADER_LINE_BYTES);
-    let rest = bytes.get(prefix_len + 1..scan_end)?;
+    let rest_start = prefix_len.checked_add(1)?;
+    let rest = bytes.get(rest_start..scan_end)?;
     let first_end = rest.iter().position(|&b| b == 0)?;
     let first_str = std::str::from_utf8(rest.get(..first_end)?).ok()?;
 
@@ -938,15 +966,15 @@ fn infer_units_from_acis(segments: &[AcisSegment], meta: &mut CkdMetadata) {
             meta.units = Some("mm".to_owned());
             return;
         }
-        if (scale - 25.4).abs() < 1e-3 {
+        if (scale - cadmpeg_ir::design::units::UnitSymbol::In.canonical().0).abs() < 1e-3 {
             meta.units = Some("in".to_owned());
             return;
         }
-        if (scale - 10.0).abs() < 1e-3 {
+        if (scale - cadmpeg_ir::design::units::UnitSymbol::Cm.canonical().0).abs() < 1e-3 {
             meta.units = Some("cm".to_owned());
             return;
         }
-        if (scale - 1000.0).abs() < 1e-2 {
+        if (scale - cadmpeg_ir::design::units::UnitSymbol::M.canonical().0).abs() < 1e-2 {
             meta.units = Some("m".to_owned());
             return;
         }
@@ -971,15 +999,16 @@ fn extract_header_line(bytes: &[u8]) -> (&[u8], usize) {
     let window = &bytes[..limit];
     for (idx, &b) in window.iter().enumerate() {
         if b == b'\n' {
-            let line_end = if idx > 0 && window[idx - 1] == b'\r' {
-                idx - 1
-            } else {
-                idx
+            let line_end = match idx.checked_sub(1) {
+                Some(prev) if window.get(prev) == Some(&b'\r') => prev,
+                _ => idx,
             };
-            return (&window[..line_end], idx + 1);
+            let next = idx.checked_add(1).unwrap_or(window.len());
+            return (&window[..line_end], next);
         }
         if b == 0 {
-            return (&window[..idx], idx + 1);
+            let next = idx.checked_add(1).unwrap_or(window.len());
+            return (&window[..idx], next);
         }
     }
     (window, limit)

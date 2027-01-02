@@ -25,8 +25,11 @@ pub(crate) enum IronCadLossCode {
     BodyExtensionsRetained,
     BodyPartitionUnread,
     FeatureShapeRetained,
+    LegacyResultAssumed,
+    GeometryFramedWithoutCarriers,
     FaceBoundaryUnstated,
     FacesNotEmitted,
+    FaceCutApproximated,
     SurfaceUntyped,
     SurfaceTorusSheetUnresolved,
     SurfaceTorusSheetAssumed,
@@ -47,6 +50,8 @@ pub(crate) enum IronCadLossCode {
     AssemblyFlattened,
     AssemblyBoundByOrder,
     PropertyUnread,
+    SketchCurveDegenerate,
+    PaintValueRefused,
     UnitsUnrecognized,
     UnitsScaleConflict,
     SceneStreamsPending,
@@ -116,6 +121,13 @@ impl IronCadLossCode {
                 "body.feature-shape-retained",
                 LossTaxonomy::FeatureHistoryRetained,
             ),
+            Self::LegacyResultAssumed => {
+                ("body.legacy-result-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
+            Self::GeometryFramedWithoutCarriers => (
+                "geometry.framed-without-carriers",
+                LossTaxonomy::GeometryNotTransferred,
+            ),
             Self::FaceBoundaryUnstated => (
                 "face.boundary-unstated",
                 LossTaxonomy::TopologyNotTransferred,
@@ -131,6 +143,10 @@ impl IronCadLossCode {
             ),
             Self::SurfaceTorusSheetAssumed => (
                 "surface.torus-sheet-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FaceCutApproximated => (
+                "tessellation.face-cut-approximated",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::CurveUndecoded => (
@@ -194,6 +210,14 @@ impl IronCadLossCode {
             Self::UnitsUnrecognized => ("units.unrecognized", LossTaxonomy::MetadataNotTransferred),
             Self::UnitsScaleConflict => ("units.scale-conflict", LossTaxonomy::DecodeDiagnostic),
             Self::PropertyUnread => ("property.unread", LossTaxonomy::MetadataNotTransferred),
+            Self::PaintValueRefused => (
+                "appearance.paint-value-refused",
+                LossTaxonomy::MaterialNotTransferred,
+            ),
+            Self::SketchCurveDegenerate => (
+                "sketch.curve-degenerate",
+                LossTaxonomy::FeatureHistoryRetained,
+            ),
             Self::AssemblyBoundByOrder => {
                 ("assembly.bound-by-order", LossTaxonomy::DecodeDiagnostic)
             }
@@ -226,11 +250,15 @@ impl IronCadLossCode {
                 LossTaxonomy::ObjectRecordsUntransferred,
             ),
         };
-        LossNote::new(
+        let note = LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)
                 .with_strict_floor(self.strict_floor()),
             message,
-        )
+        );
+        match self {
+            Self::GeometryFramedWithoutCarriers => note.with_severity(Severity::Blocking),
+            _ => note,
+        }
     }
 
     /// The strict floor `ironcad.md` (Strict floors) states: a compound-file

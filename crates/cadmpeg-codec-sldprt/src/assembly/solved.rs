@@ -8,18 +8,18 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::transform::Transform;
 
-use crate::framed_string::{string_at, MARKER as STRING_MARKER};
+use crate::carchive::rules::frame::stored_frame;
+use crate::framed_string::string_at;
 use crate::stored::NATIVE_TO_IR;
 use crate::word::CLASS_TAG_BIT;
+use cadmpeg_core::mfc_string::MARKER as STRING_MARKER;
 
-use super::{instance_name, placement, Model, Walk};
+use super::{instance_name, placement, same_placement, Model, Walk};
 
 pub(super) const DISPLAY_SECTION: &str = "Contents/DisplayLists";
 const INSTANCE_CLASSES: [&[u8]; 2] = [b"uoTempSubAssemblySHDData_c", b"uoTempAssemblySHDData_c"];
-const EPS_SAME_TRANSLATION_MM: f64 = 1e-6;
-const EPS_SAME_ROTATION: f64 = 1e-9;
 
-type InstancePath = Vec<String>;
+pub(super) type InstancePath = Vec<String>;
 
 #[derive(Debug, Default)]
 pub(super) struct DisplayPlacements {
@@ -34,7 +34,10 @@ impl DisplayPlacements {
             .enumerate()
             .filter(|(_, window)| *window == STRING_MARKER);
         for (offset, _) in markers {
-            if !payload.get(..offset).is_some_and(opens_instance_object) {
+            if payload
+                .get(..offset)
+                .is_none_or(|head| !opens_instance_object(head))
+            {
                 continue;
             }
             let Some((path, pose)) = instance_record(ctx, payload, offset)? else {
@@ -78,14 +81,10 @@ fn instance_record(
     let Some(path) = instance_path(&text) else {
         return Ok(None);
     };
-    let mut view = View::over_retained(payload);
-    Ok(view
-        .seek(end)
-        .and_then(|()| record_placement(&mut view))
-        .map(|pose| (path, pose)))
+    Ok(record_placement(payload, end).map(|pose| (path, pose)))
 }
 
-fn instance_path(text: &str) -> Option<InstancePath> {
+pub(super) fn instance_path(text: &str) -> Option<InstancePath> {
     text.split('/')
         .map(|segment| {
             let (name, assembly) = segment.rsplit_once('@')?;
@@ -94,35 +93,21 @@ fn instance_path(text: &str) -> Option<InstancePath> {
         .collect()
 }
 
-fn record_placement(view: &mut View<'_>) -> Option<Transform> {
-    let mut rows = [[0.0_f64; 4]; 3];
-    match view.u8()? {
-        0 => {
-            for (index, row) in rows.iter_mut().enumerate() {
-                *row.get_mut(index)? = 1.0;
-            }
-        }
-        1 => {
-            for column in 0..3 {
-                for row in &mut rows {
-                    *row.get_mut(column)? = view.f64_le()?;
-                }
-            }
-        }
-        _ => return None,
-    }
-    for row in &mut rows {
-        *row.get_mut(3)? = view.f64_le()? * NATIVE_TO_IR;
-    }
-    let scale = view.f64_le()?;
-    if scale.to_bits() != 1.0_f64.to_bits() {
-        return None;
-    }
+fn record_placement(bytes: &[u8], at: usize) -> Option<Transform> {
+    let frame = stored_frame(bytes, at)?;
+    let columns = frame
+        .rotation
+        .unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let [first, second, third] = [0, 3, 6].map(|at| columns.get(at..).unwrap_or_default());
+    let rows = std::array::from_fn(|row| {
+        [
+            first[row],
+            second[row],
+            third[row],
+            frame.translation[row] * NATIVE_TO_IR,
+        ]
+    });
     Transform::affine(rows).filter(Transform::is_proper_rigid)
-}
-
-fn same_placement(left: Transform, right: Transform) -> bool {
-    left.agrees_with(right, EPS_SAME_TRANSLATION_MM, EPS_SAME_ROTATION)
 }
 
 #[derive(Debug, Default)]
@@ -181,7 +166,7 @@ pub(super) fn solve<'a>(
         path: Vec::new(),
         unsolved: BTreeSet::new(),
     };
-    if !solver.holds_flexible(root_model)? {
+    if !solver.holds_flexible(root_model) {
         return Ok(Solution::default());
     }
     solver.models.insert(root_model);
@@ -207,30 +192,43 @@ impl<'a> Solver<'_, '_, 'a> {
         self.walk.models.get(id)
     }
 
-    fn holds_flexible(&mut self, model: &'a str) -> Result<bool, CodecError> {
+    fn holds_flexible(&mut self, model: &'a str) -> bool {
         if let Some(known) = self.holds_flexible.get(model) {
-            return Ok(*known);
+            return *known;
         }
-        let _depth = self
-            .ctx
-            .enter_nested("find SolidWorks flexible instances")?;
-        self.holds_flexible.insert(model, false);
-        let references = self
-            .model(model)
-            .map(|model| model.references.clone())
-            .unwrap_or_default();
-        let mut holds = false;
-        for reference in references {
-            if reference.attribute("swSuppressed") == Some("YES") {
+        let mut seen = BTreeSet::from([model]);
+        let mut pending = vec![model];
+        while let Some(current) = pending.pop() {
+            if let Some(known) = self.holds_flexible.get(current) {
+                if *known {
+                    self.holds_flexible.insert(model, true);
+                    return true;
+                }
                 continue;
             }
-            holds |= reference.attribute("swFlexible") == Some("YES");
-            if let Some(child) = reference.attribute("swModelRef") {
-                holds |= self.holds_flexible(child)?;
+            let references = self
+                .model(current)
+                .map(|model| model.references.clone())
+                .unwrap_or_default();
+            for reference in references {
+                if reference.attribute("swSuppressed") == Some("YES") {
+                    continue;
+                }
+                if reference.attribute("swFlexible") == Some("YES") {
+                    self.holds_flexible.insert(model, true);
+                    return true;
+                }
+                if let Some(child) = reference.attribute("swModelRef") {
+                    if seen.insert(child) {
+                        pending.push(child);
+                    }
+                }
             }
         }
-        self.holds_flexible.insert(model, holds);
-        Ok(holds)
+        for node in seen {
+            self.holds_flexible.insert(node, false);
+        }
+        false
     }
 
     fn children(&mut self, model: &'a str, frame: Frame<'_>) -> Result<Arrangement, CodecError> {
@@ -279,7 +277,7 @@ impl<'a> Solver<'_, '_, 'a> {
                     return Ok(unchanged);
                 };
                 let flexible = reference.attribute("swFlexible") == Some("YES");
-                if !flexible && !self.holds_flexible(child)? {
+                if !flexible && !self.holds_flexible(child) {
                     return Ok(unchanged);
                 }
                 let name = self.path.join("/");

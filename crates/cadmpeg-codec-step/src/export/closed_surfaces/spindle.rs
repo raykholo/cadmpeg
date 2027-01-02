@@ -13,7 +13,7 @@ use cadmpeg_ir::topology::{BodyKind, Face, LoopBoundary, Sense};
 
 use super::{Builder, ClosedBound};
 use crate::geometry;
-use crate::writer::{push_ref, push_refs, Emitter, Ref, StepEmit};
+use crate::writer::{push_ref, push_refs, Ref, StepEmit};
 
 #[derive(Clone)]
 pub(in crate::export) struct Spindle {
@@ -83,9 +83,10 @@ impl Builder<'_> {
         for sign in if outer { [-1.0, 1.0] } else { [1.0, -1.0] } {
             let expected = center.translated(axis, sign * height);
             let vertex = face_loops.iter().find_map(|id| {
-                let LoopBoundary::Vertex { vertex, .. } = &self.loops.get(id.as_str())?.boundary
-                else {
-                    return None;
+                let lp = self.loops.get(id.as_str()).copied()?;
+                let vertex = match &lp.boundary {
+                    LoopBoundary::Vertex { vertex, .. } => vertex,
+                    LoopBoundary::Ring(_) => self.tables.collapsed_ring(lp)?.0,
                 };
                 let record = self.vertices.get(vertex.as_str())?;
                 let point = self.points.get(record.point.as_str())?.position().get();
@@ -126,26 +127,10 @@ pub(in crate::export) fn emit_spindle_bound_with<E: StepEmit>(
     for u in [0.0, TAU] {
         let trace = LinePcurve::try_new(Point2::new(u, 0.0), Point2::new(0.0, 1.0)).ok()?;
         let trace = geometry::pcurve(e, &PcurveGeometry::Line(trace))?;
-        let trace = e.emit_entity("TRIMMED_CURVE", |out| {
-            out.push_str("'',");
-            push_ref(out, trace);
-            out.push_str(",(PARAMETER_VALUE(");
-            Emitter::push_real(out, low);
-            out.push_str(")),(PARAMETER_VALUE(");
-            Emitter::push_real(out, high);
-            out.push_str(")),.T.,.PARAMETER.");
-        });
+        let trace = geometry::trimmed_parameter_curve(e, trace, low, high, true);
         pcurves.push(e.pcurve(surface, trace, context));
     }
-    let trimmed = e.emit_entity("TRIMMED_CURVE", |out| {
-        out.push_str("'',");
-        push_ref(out, curve);
-        out.push_str(",(PARAMETER_VALUE(");
-        Emitter::push_real(out, low);
-        out.push_str(")),(PARAMETER_VALUE(");
-        Emitter::push_real(out, high);
-        out.push_str(")),.T.,.PARAMETER.");
-    });
+    let trimmed = geometry::trimmed_parameter_curve(e, curve, low, high, true);
     let seam = e.emit_entity("SEAM_CURVE", |out| {
         out.push_str("'',");
         push_ref(out, trimmed);

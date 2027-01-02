@@ -739,3 +739,122 @@ fn v1_two_face_shared_edge_witness_checks_sense_and_radial_order() {
         report.findings
     );
 }
+
+#[test]
+fn v1_face_with_mismatched_pcurve_falls_back_to_valid_carriers() {
+    let trims = [
+        legacy_trim_with(
+            1,
+            false,
+            &legacy_line([0.0, 5.0, 0.0], [1.0, 5.0, 0.0], 2),
+            Some(&legacy_line([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3)),
+        ),
+        legacy_trim([1.0, 0.0, 0.0], [1.0, 1.0, 0.0], 1),
+        legacy_trim([1.0, 1.0, 0.0], [0.0, 1.0, 0.0], 1),
+        legacy_trim([0.0, 1.0, 0.0], [0.0, 0.0, 0.0], 1),
+    ];
+    let result = sealed_v1(
+        &legacy_face_archive_of(&trims, &[]),
+        "V1 face with mismatched pcurve",
+    );
+    assert_eq!(result.ir().geometry.bodies.len(), 1);
+    assert!(
+        result
+            .ir()
+            .geometry
+            .coedges
+            .iter()
+            .any(|coedge| coedge.pcurves.is_empty()),
+        "expected failing coedge pcurve to be dropped"
+    );
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == RhinoLossCode::TrimPcurveDropped.kind()),
+        "expected TrimPcurveDropped loss: {:?}",
+        result.report().losses
+    );
+    let report =
+        cadmpeg_check::validate::validate_neutral(result.ir()).expect("validate neutral model");
+    assert!(report.is_ok(), "{report:?}");
+}
+
+#[test]
+fn only_a_v1_carrier_that_joins_segments_is_derived() {
+    let corners = [
+        [0.0_f64, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let middle = [0.5, 0.0, 0.0];
+    let halves = [[corners[0], middle], [middle, corners[1]]];
+    let trims = [
+        legacy_trim_with(
+            1,
+            false,
+            &legacy_lines(&halves, 2),
+            Some(&legacy_lines(&halves, 3)),
+        ),
+        legacy_trim(corners[1], corners[2], 1),
+        legacy_trim(corners[2], corners[3], 1),
+        legacy_trim(corners[3], corners[0], 1),
+    ];
+    let result = sealed_v1(
+        &legacy_face_archive_of(&trims, &[]),
+        "a V1 face with a side of two segments",
+    );
+    let exactness = result.source_fidelity().annotations.exactness();
+    let is_derived = |id: &str| {
+        exactness
+            .get(id)
+            .is_some_and(|note| note.entity() == cadmpeg_ir::Exactness::Derived)
+    };
+    let geometry = &result.ir().geometry;
+    let mut sides = geometry
+        .coedges
+        .iter()
+        .map(|coedge| {
+            let edge = geometry
+                .edges
+                .iter()
+                .find(|edge| edge.id == coedge.edge)
+                .expect("the edge of the coedge");
+            let ends = edge.ends.as_ref().expect("edge ends");
+            let position = |vertex: &cadmpeg_ir::ids::VertexId| {
+                let vertex = geometry
+                    .vertices
+                    .iter()
+                    .find(|candidate| candidate.id == *vertex)
+                    .expect("vertex");
+                let point = geometry
+                    .points
+                    .iter()
+                    .find(|point| point.id == vertex.point)
+                    .expect("point")
+                    .position()
+                    .get();
+                [point.x, point.y]
+            };
+            (
+                position(&ends.start),
+                [
+                    is_derived(edge.curve().expect("edge curve").as_str()),
+                    is_derived(coedge.pcurves[0].pcurve.as_str()),
+                ],
+            )
+        })
+        .collect::<Vec<_>>();
+    sides.sort_by(|left, right| left.0.partial_cmp(&right.0).expect("finite points"));
+    assert_eq!(
+        sides,
+        [
+            ([0.0, 0.0], [true, true]),
+            ([0.0, 1.0], [false, false]),
+            ([1.0, 0.0], [false, false]),
+            ([1.0, 1.0], [false, false]),
+        ]
+    );
+}

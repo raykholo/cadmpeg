@@ -63,6 +63,57 @@ pub(in crate::design_v11) fn project_from_read(
     lanes: &[crate::records::FeatureInputLane],
     equations: super::super::EquationManagers,
 ) -> Vec<LossNote> {
+    let end = End {
+        rollback: crate::rollback::Reading::End {
+            last: "Boss".to_owned(),
+            recorded: BTreeSet::new(),
+        },
+        saved_solids: None,
+    };
+    project_ending(
+        ir,
+        read,
+        (histories, parameter_histories),
+        lanes,
+        equations,
+        end,
+    )
+}
+
+/// Where the stored marks end the timeline and the solids saved there.
+pub(super) struct End {
+    pub(super) rollback: crate::rollback::Reading,
+    pub(super) saved_solids: Option<usize>,
+}
+
+/// Reproject a part whose timeline has the end `end`.
+pub(super) fn project_ending(
+    ir: &mut CadIr,
+    read: &crate::design_read::DesignRead,
+    histories: (
+        &[crate::records::FeatureHistory],
+        &[crate::records::FeatureHistory],
+    ),
+    lanes: &[crate::records::FeatureInputLane],
+    equations: super::super::EquationManagers,
+    end: End,
+) -> Vec<LossNote> {
+    project_allowing(ir, read, histories, lanes, equations, end, &[])
+}
+
+/// Reproject a part whose templates store the allowance forms `allowances`.
+pub(super) fn project_allowing(
+    ir: &mut CadIr,
+    read: &crate::design_read::DesignRead,
+    (histories, parameter_histories): (
+        &[crate::records::FeatureHistory],
+        &[crate::records::FeatureHistory],
+    ),
+    lanes: &[crate::records::FeatureInputLane],
+    equations: super::super::EquationManagers,
+    end: End,
+    allowances: &[(String, [u8; 5])],
+) -> Vec<LossNote> {
     ir.design = cadmpeg_ir::document::Design::default();
     ir.model
         .product_definitions
@@ -91,22 +142,22 @@ pub(in crate::design_v11) fn project_from_read(
             witnessed: super::witnessed(),
             datums: &crate::resolved_features::datums::Datums::default(),
             configuration_datums: &[],
-            sheet_allowances: &[],
+            sheet_allowances: allowances,
             configuration_maps: &maps,
             bodies,
+            saved_solids: end.saved_solids,
             persistent: super::super::Persistent {
                 faces: &[],
                 wrapped: &[],
                 bodies: &[],
             },
+            held_wrapped: &[],
             body_modifiers: &[],
+            local_body_owners: &[],
             length: None,
             equations,
             length_places: None,
-            rollback: crate::rollback::Reading::End {
-                last: "Boss".to_owned(),
-                recorded: BTreeSet::new(),
-            },
+            rollback: end.rollback,
             outside_profile: &HashSet::new(),
             given_up_configurations: &BTreeSet::new(),
             scan: None,

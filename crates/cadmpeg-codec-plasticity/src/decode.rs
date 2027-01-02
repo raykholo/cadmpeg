@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Plasticity `.plasticity` document decode.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,6 +65,12 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 cadmpeg_core::nonblank_const!("plasticity.thumbnail_format"),
                 if info.is_png { "png" } else { "unknown" }.to_owned(),
             );
+            if info.is_png && (info.width.is_none() || info.height.is_none()) {
+                losses.push(
+                    PlasticityLossCode::PreviewUnreadable
+                        .note("the THMB preview header does not read; its size is not stated"),
+                );
+            }
             if !info.is_png {
                 losses.push(
                     PlasticityLossCode::ContainerNoncanonical
@@ -141,7 +148,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 cadmpeg_core::nonblank_const!("plasticity.failed_items"),
                 body_outcome.failed_items.to_string(),
             );
-            apply_manifest_scene(manifest, &body_outcome.bodies_by_item, &mut ir, &mut losses);
+            apply_manifest_scene(manifest, &body_outcome.bodies_by_item, &mut ir, &mut losses)?;
         }
     }
 
@@ -360,22 +367,29 @@ fn record_manifest_attributes(
     }
 }
 
+fn inc_ref_count(count: &mut usize) -> Result<(), CodecError> {
+    *count = count
+        .checked_add(1)
+        .ok_or_else(|| CodecError::malformed("Plasticity scene reference count overflow"))?;
+    Ok(())
+}
+
 fn apply_manifest_scene(
     manifest: &Manifest,
     bodies_by_item: &BTreeMap<usize, Vec<BodyId>>,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
-) {
+) -> Result<(), CodecError> {
     let mut parent_by_node: BTreeMap<usize, usize> = BTreeMap::new();
     let mut invalid_refs = 0usize;
     for (group_idx, group) in manifest.groups.iter().enumerate() {
         for &child in &group.children {
             if child >= manifest.nodes.len() {
-                invalid_refs += 1;
+                inc_ref_count(&mut invalid_refs)?;
                 continue;
             }
             if parent_by_node.insert(child, group_idx).is_some() {
-                invalid_refs += 1;
+                inc_ref_count(&mut invalid_refs)?;
             }
         }
     }
@@ -384,14 +398,14 @@ fn apply_manifest_scene(
     for (node_idx, node) in manifest.nodes.iter().enumerate() {
         if let Some(group_idx) = node.group {
             if group_idx >= manifest.groups.len() {
-                invalid_refs += 1;
+                inc_ref_count(&mut invalid_refs)?;
                 continue;
             }
             group_node_by_group.entry(group_idx).or_insert(node_idx);
         }
         if let Some(item_idx) = node.item {
             if item_idx >= manifest.items.len() {
-                invalid_refs += 1;
+                inc_ref_count(&mut invalid_refs)?;
             }
         }
     }
@@ -407,6 +421,7 @@ fn apply_manifest_scene(
 
     let mut appearance_by_material: BTreeMap<usize, AppearanceId> = BTreeMap::new();
     let mut color_space_used = false;
+    let mut refused_colors = BTreeSet::new();
     for (mat_idx, mat) in manifest.materials.iter().enumerate() {
         let app_id = AppearanceId::from(Identity::compose(
             &cadmpeg_ir::identity_namespace!("plasticity", "manifest", "appearance"),
@@ -416,7 +431,11 @@ fn apply_manifest_scene(
         appearance.name.clone_from(&mat.name);
         if let Some(ref pbr) = mat.pbr_metallic_roughness {
             if let Some(rgba) = pbr.base_color {
-                if let Some(color) = Color::new(rgba[0], rgba[1], rgba[2], rgba[3]) {
+                let judged = Color::with_alpha_or_opaque(rgba[0], rgba[1], rgba[2], rgba[3]);
+                if judged.is_none_or(|(_, alpha_refused)| alpha_refused) {
+                    refused_colors.insert(mat_idx);
+                }
+                if let Some((color, _)) = judged {
                     appearance.base_color = Some(color);
                     color_space_used = true;
                 }
@@ -424,6 +443,12 @@ fn apply_manifest_scene(
         }
         ir.model.appearances.push(appearance);
         appearance_by_material.insert(mat_idx, app_id);
+    }
+    if !refused_colors.is_empty() {
+        losses.push(PlasticityLossCode::MaterialColorRefused.note(format!(
+            "{} material base color(s) state a channel outside 0 to 1; a wrong alpha leaves the color opaque, a wrong red, green or blue leaves no color",
+            refused_colors.len()
+        )));
     }
     if color_space_used {
         losses.push(PlasticityLossCode::MaterialColorAssumed.note(
@@ -473,7 +498,7 @@ fn apply_manifest_scene(
                         app_id.clone(),
                     ));
                 } else {
-                    invalid_refs += 1;
+                    inc_ref_count(&mut invalid_refs)?;
                 }
             }
         }
@@ -544,6 +569,7 @@ fn apply_manifest_scene(
         root_def.units = units;
         ir.model.product_definitions.push(root_def);
     }
+    Ok(())
 }
 
 fn has_group_cycle(
@@ -555,15 +581,16 @@ fn has_group_cycle(
     let mut visited = BTreeSet::new();
     visited.insert(start);
     let mut cur = Some(first_parent);
-    let mut depth = 0usize;
-    while let Some(g) = cur {
-        if !visited.insert(g) || depth >= MAX_GROUP_DEPTH {
+    for _ in 0..MAX_GROUP_DEPTH {
+        let Some(g) = cur else {
+            return false;
+        };
+        if !visited.insert(g) {
             return true;
         }
-        depth += 1;
         cur = group_node_by_group
             .get(&g)
             .and_then(|node_idx| parent_by_node.get(node_idx).copied());
     }
-    false
+    cur.is_some()
 }

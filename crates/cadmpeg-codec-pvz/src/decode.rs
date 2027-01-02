@@ -8,6 +8,8 @@
 //! neutral B-rep of the member's exact-geometry stream (§8) when that stream
 //! decodes, and the member's tessellations and appearances.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::BTreeMap;
 
 use cadmpeg_core::decode::{ArenaClass, DecodeContext, View};
@@ -51,14 +53,13 @@ pub(crate) fn decode<'a>(ctx: &DecodeContext<'a>, root: View<'a>) -> Result<Deco
         DialectLayers::of(matched),
         attributes,
     ));
-    let mut geometry_transferred = false;
     let mut annotations = Annotations::default();
     let mut given_up = Vec::new();
     if !ctx.container_only() {
         match ctx.run_part(|| crate::pvs::read(ctx, package.structure_name(), structure_member))? {
             Ok(mut structure) => {
                 given_up.append(&mut structure.given_up);
-                geometry_transferred = decode_model(
+                decode_model(
                     ctx,
                     &package,
                     &structure,
@@ -88,6 +89,7 @@ pub(crate) fn decode<'a>(ctx: &DecodeContext<'a>, root: View<'a>) -> Result<Deco
     let mut source_fidelity =
         SourceFidelity::with_annotations(annotations, Sha256Digest::digest(root.window()));
     GivenUpPart::commit_all(given_up, ctx, &mut ir, &mut source_fidelity, &mut losses)?;
+    let geometry_transferred = ir.has_transferred_geometry();
     Ok(Decoded {
         ir,
         body: {
@@ -133,7 +135,7 @@ fn decode_model(
     annotations: &mut Annotations,
     losses: &mut Vec<LossNote>,
     given_up: &mut Vec<GivenUpPart>,
-) -> Result<bool, CodecError> {
+) -> Result<(), CodecError> {
     losses.extend(structure.residue.losses());
     crate::model::definitions(ctx, structure, ir)?;
     crate::model::occurrences(ctx, structure, MAX_OCCURRENCES, ir, losses)?;
@@ -151,7 +153,6 @@ fn decode_model(
     }
     let mut residue = PackageResidue::default();
     let mut missing = Vec::new();
-    let mut transferred = false;
     for name in order {
         if !package.contains(name) {
             missing.push(name);
@@ -179,7 +180,7 @@ fn decode_model(
                 None => part,
             });
         }
-        residue.absorb(name, &geometry.residue);
+        residue.absorb(name, &geometry.residue)?;
         let exact = if geometry.has_exact {
             let member = MemberView { name, view: member };
             exact_geometry(
@@ -194,8 +195,6 @@ fn decode_model(
         } else {
             Vec::new()
         };
-        let meshes = ir.model.tessellations.len();
-        transferred |= !exact.is_empty();
         let definition = match owners.get(name).map(Vec::as_slice) {
             Some([index]) => ir
                 .model
@@ -213,7 +212,6 @@ fn decode_model(
             ir,
             losses,
         )?;
-        transferred |= ir.model.tessellations.len() > meshes;
         for index in owners.get(name).into_iter().flatten() {
             if let Some(definition) = ir.model.product_definitions.get_mut(*index) {
                 definition.bodies.extend(exact.iter().cloned());
@@ -242,7 +240,7 @@ fn decode_model(
         )));
     }
     ir.finalize();
-    Ok(transferred)
+    Ok(())
 }
 
 /// Writes the neutral B-rep of the exact-geometry stream (§8) of geometry
@@ -264,7 +262,7 @@ fn exact_geometry(
     if streams.len() > 1 {
         let count = streams.len();
         for stream in streams {
-            let mut part = crate::ol::stream_part(name, member.view, stream.stored);
+            let mut part = crate::ol::stream_part(name, member.view, stream.stored)?;
             if let Some(owner) = owner {
                 part = part.contained_in(owner.clone());
             }
@@ -314,7 +312,7 @@ fn exact_geometry(
             Ok(bodies)
         }
         Err(error) => {
-            let mut part = crate::ol::stream_part(name, member.view, stored.stored);
+            let mut part = crate::ol::stream_part(name, member.view, stored.stored)?;
             if let Some(owner) = owner {
                 part = part.contained_in(owner.clone());
             }

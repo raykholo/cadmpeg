@@ -31,9 +31,9 @@ with this CLSID and these streams is an IronCAD scene. Legacy scenes without
 | `Image Data` | frame or raw | Embedded scene and texture images (§1.6). |
 | `Document Data` | raw | Scene path and unit names (§4). |
 | `Preview` | raw | Windows bitmap file, starting with `BM`. |
-| `HSF` | raw | 12-byte prefix `(u32 11, u32 payload_len, u32 0)` followed by a `;; HSF V21.00` HOOPS Stream File. |
-| `View` | raw | 82-byte legacy (header `u16` `0x0501` or `0x0601`) or 98-byte modern (header `u16` `0x0b01`) record storing display flags and `f64` view parameters. |
-| `MetaInfo` | raw | 20-byte header of five little-endian `u32` words `(46, u32, 2, 0|1, u32)`. |
+| `HSF` | raw | 12-byte wrapper, `;; HSF V21.00` header, bounding box, and zlib-compressed HOOPS stream (§1.12). |
+| `View` | raw | 82-byte legacy or 98-byte modern display flags and `f64` view parameters (§1.10). |
+| `MetaInfo` | raw | 20-byte header of five little-endian `u32` words (§1.11). |
 | `Animation` | raw | Empty default animation container (§1.9). |
 | `PMIDraftDb` | raw | PMI draft database header and records (§1.5). |
 | `HSF_LIB`, `Public Access Cache` | raw | Empty. |
@@ -186,7 +186,7 @@ presentation layer objects tagged with class GUID
 - **Modern form:** a 12-byte header `(u32, 0, 0)` followed by the layer name
   and description in the UTF-16LE record-name form (§5), then `u32 4`,
   `u32 visible` (`0` or `1`), `u32 0`, and four colour bytes.
-- **Legacy form:** an 8-byte header `(1, 0)` followed by the layer name and
+- **Legacy form:** an 8-byte header `(u32, 0)` followed by the layer name and
   description as `<u8 length><ASCII>` strings, then `u32 4`, `u32 visible`
   (`0` or `1`), `u32 0`, and four colour bytes.
 
@@ -322,6 +322,72 @@ Any shorter stream, unknown version, unexpected length, inconsistent timing,
 nonzero reserved region, or differing identifier/name stays undecoded with
 `ironcad/scene.decode-pending`.
 
+### 1.10 View settings (`View`)
+
+The `View` stream holds one little-endian record of either legacy or modern
+length. Both forms share the same body after the header:
+
+- **Legacy form (`82` bytes, version `0x0501` or `0x0601`):** `u32 version` at
+  `0`, `u32 header_word_0` at `4`, `u32 header_word_1` at `8`,
+  `u32 display_flags` at `12`, and the 66-byte body at `16`.
+- **Modern form (`98` bytes, version `0x0b01`):** `u32 version` at `0`,
+  `u32 header_word_0` at `4`, three `u32 1` words at `8..20`,
+  `u32 header_word_1` at `20`, `u32 display_flags` at `24`, `u32 0xffffffff` at
+  `28`, and the 66-byte body at `32`.
+
+Relative to the start of the 66-byte body:
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `reserved` | `u32 0`. |
+| 4 | 1 | `leading_flag` | `u8 1`. |
+| 5 | 8 | `param_0` | Finite `f64` view parameter. |
+| 13 | 4 | `marker_a` | `u32 1`. |
+| 17 | 4 | `marker_b` | `u32 4`. |
+| 21 | 32 | `param_1..param_4` | Four finite `f64` view parameters. |
+| 53 | 1 | `trailing_flag` | `u8 1`. |
+| 54 | 8 | `reserved_tail` | `u64 0`. |
+| 62 | 4 | `trailer` | Opaque `u32` trailer word. |
+
+The decoder validates the header, fixed sentinel words, reserved zero regions,
+and finite parameters, and states `view_version`, `view_header_words`,
+`view_display_flags`, `view_parameters`, and `view_trailer` as source
+attributes under the remaining optional retained-byte budget (DR-5920). Any
+short stream, unknown version, unexpected length, nonzero reserved region,
+sentinel mismatch, or non-finite parameter stays undecoded with
+`ironcad/scene.decode-pending`.
+
+### 1.11 Metadata header (`MetaInfo`)
+
+The `MetaInfo` stream is a 20-byte header of five little-endian `u32` words:
+`(version, word_1, format, flag, word_4)`, where `version` is `46`, `format` is
+`2`, and `flag` is `0` or `1`. The decoder validates those fields and states
+`metainfo_version`, `metainfo_word_1`, `metainfo_format`, `metainfo_flag`, and
+`metainfo_word_4` as source attributes under the remaining optional
+retained-byte budget (DR-5921). Any other length, version, format, or flag
+stays undecoded with `ironcad/scene.decode-pending`.
+
+### 1.12 HOOPS display stream (`HSF`)
+
+The `HSF` stream opens with a 12-byte little-endian wrapper
+`(u32 11, u32 payload_len, u32 0)` where `12 + payload_len` equals the stream
+length, followed by a `;; HSF V21.00 \n` header line and three HOOPS opcodes:
+
+- `0x49` (`I`): `u32 12` file-info flags.
+- `0x42` (`B`): `u16 0` followed by six finite little-endian `f32` bounding-box
+  coordinates in metres `(min_x, min_y, min_z, max_x, max_y, max_z)` with
+  `min_i <= max_i`.
+- `0x5a` (`Z`): one zlib-compressed stream ending cleanly in the 4-byte
+  termination sequence `29 01 01 7a`, followed by a single zero trailer byte.
+
+The decoder validates the wrapper, header, bounding box, zlib framing, and
+termination sequence, and states `hsf_version`, `hsf_bounds_min_m`, and
+`hsf_bounds_max_m` as source attributes under the remaining optional
+retained-byte budget. Because the compressed HOOPS scene-graph opcodes are not
+decoded, the stream remains charged with `ironcad/scene.decode-pending`: as
+decoded in part when validation succeeds, or else as not decoded, with the
+reason.
+
 ## 2. Compressed stream frame
 
 A framed stream holds a 20-byte little-endian header and one or more zlib
@@ -431,6 +497,9 @@ little-endian `u32` byte length. Active part result offsets come from
 last active part result that is not an active part result is the record of a
 shape, whose sweep item holds its offset (§6.2). Stale bytes written past the
 active scene records are ignored.
+When `Shape Contents` or `Shape Data` is unavailable, the decoder takes the
+last record that reads as the part result. If a record after it does not read,
+`ironcad/body.legacy-result-assumed` reports the assumption.
 
 In a legacy scene without `Brep Data` (`Shape Contents` version `0x88`), each
 part's `kind = 0x0c` item in `Shape Data` embeds one `[u32(1), u32(1), u32
@@ -440,7 +509,9 @@ length]`-prefixed ACIS SAT text stream directly inside the item span.
 
 The `Public Access Data` stream is framed (§2). Its payload mirrors the
 `u64`-length node tree of `Brep Data` (§3), followed by one 297-byte scene
-highlight record. Inside a node, feature and part data records start with
+highlight record. Inside the root node, a 297-byte scene-level ambient
+SmartPaint record can precede the root's trailing empty 8-byte nodes. Inside a
+node, feature and part data records start with
 `i32 -4` (`fc ff ff ff`) and end with a 297-byte SmartPaint material record
 opening with class GUID `{00028F53-0000-0000-C000-000000000046}`:
 
@@ -485,10 +556,12 @@ display facet mesh tagged with class GUID
   triangle-strip cache (opcodes `0x11` with count and vertex indices, or `0`
   separators);
 - a `u32 poly_block_len` count followed by `n_poly_words` little-endian `u32`
-  polygon words (`0xC0000000 | arity` followed by vertex indices masked by
-  `0x3FFFFFFF`), `n_poly_words` flag bytes, `(n_polys + 1)` little-endian
-  `u16` polygon start offsets, a `u32 n_edges` count, and `n_edges × 32` bytes
-  of edge topology records filling `poly_block_len` exactly.
+  polygon words (`0xC0000000 | arity` with `arity >= 3` followed by vertex
+  indices masked by `0x3FFFFFFF`, yielding exactly `n_polys` polygons),
+  `n_poly_words` flag bytes (`0` or `1`), `(n_polys + 1)` little-endian `u16`
+  monotonic polygon start offsets (starting at `0` and ending at
+  `n_poly_words` when `n_polys > 0`), a `u32 n_edges` count, and `n_edges × 32`
+  bytes of edge topology records filling `poly_block_len` exactly.
 
 When a part-result record holds a valid facet mesh and binds to one decoded
 body, the decoder scales vertex positions from metres to millimetres,
@@ -526,10 +599,15 @@ the `kind = 12` offset:
 - `n_vertices` records of six little-endian `f32` values `(px, py, pz, nx, ny,
   nz)` with positions in metres and unit shading normals;
 - `n_poly_words` little-endian `u16` polygon words (`0xC000 | arity` followed
-  by vertex indices masked by `0x3FFF`), `n_poly_words` flag bytes, `(n_polys +
-  1)` six-byte offset triples `(u16 word_start, u16 flag_start, u16 0)` (with
-  the single trailing triple ignored when `n_polys == 0`), a `u32 n_edges`
-  count, and `n_edges × 28` bytes of legacy edge topology records.
+  by vertex indices masked by `0x3FFF`), `n_poly_words` flag bytes (`0` or `1`),
+  `(n_polys + 1)` six-byte offset triples `(u16 word_start, u16 flag_start, u16
+  0)` (with the single trailing triple ignored when `n_polys == 0`), a `u32
+  n_edges` count, and `n_edges × 28` bytes of legacy edge topology records.
+
+A `kind = 10` span can hold the face identifiers and no facets: the header
+`(i32 -2, u32 7, u32 10, u32 0, u32 0, u32 1, u32 0, u32 face_count, u32
+max_face_id)` followed by `face_count` `u32` face identifiers, which fill the
+item span exactly. Such a part has no display mesh, and nothing is charged.
 
 The decoder scales vertex positions from metres to millimetres, triangulates
 each polygon with the same ear-clipping routine used for modern display facet
@@ -584,9 +662,10 @@ root-to-node identifier path and binds structurally to its unique matching
 When no complete `0xffe1` tree is present or records include copies, the
 decoder falls back to linear record scanning. A record name is the bytes
 `ff ff fe`, a `u8` count of UTF-16 code units, and that many little-endian
-UTF-16 code units. A marker with count `0` opens a record with an empty name
-when the header of a version `1` or `2` part copy record follows it, and no
-record otherwise.
+UTF-16 code units. The count byte `0xff` is followed by the count as a `u16`.
+Every counted text behind this marker has this form. A marker with count `0`
+opens a record with an empty name when the header of a part copy record of a
+nonzero version follows it, and no record otherwise.
 
 The bytes `ff ff ff ff e1 ff` and a `u32` scene object identifier (§6) come
 before sibling records whose preceding node ended with `0xffffffff`.
@@ -613,7 +692,7 @@ A class `0x3de1004b` record is a **part copy record**. A version `2` part copy
 record holds the `ModelGUID` property, then a property set of class
 `0x3de1004a`, then the matrix. A version `1` part copy record holds the
 `ModelGUID` property and the matrix, and places one more occurrence of a part
-or an assembly. The decoder reads a named part copy record of another version as
+or an assembly. The decoder reads a part copy record of another version as
 a version `2` record and a class `0x3de1004a` record of another version as a
 version `2` or `3` record, and reports each with
 `ironcad/placement.record-version-unrecognized`. Scene object records of other classes come between feature
@@ -833,7 +912,7 @@ field. A slot has this form:
 | 2 | `type` | `1` length, `2` angle, `4` number, each an f64; `0x100` and `0x200` an `i32`. The bit `0x8000` marks an array. |
 | 2 | `count` | Value count. |
 | 2 | `flags` | `0` where the values follow. `0x1000` where the slot has no value and no more bytes. |
-| variable | `values` | `count` values. |
+| variable | `values` | `count` values. For array slots (`type & 0x8000`), `count` may be less than or equal to `elements`. |
 
 A formula text is a record name (§5) in a modern table, and a `u8` count with
 that many ASCII bytes in a legacy table. The stored value is the result of the
@@ -877,6 +956,8 @@ A circle has one edge. Its first point is the centre, and its radius is the
 length of the vector in slots `3` and `4`. The second point is the centre or the
 point of the circle at the end of the vector. A construction line has one edge
 and two points, and has no ends. An edge that ends where it starts is no curve.
+A circle whose radius is not positive is not stated, and
+`ironcad/sketch.curve-degenerate` reports it.
 Where such an edge has a radius in slot `3`, an arc of that radius replaces the
 corner at the point, tangent to the lines on both sides. A chain of edges that
 does not close is a reference line and bounds no region.
@@ -986,9 +1067,11 @@ sense; when both match, it is emitted as an unresolved extrusion or revolution
 with options `ironcad:removes` and `ironcad:thickness` and both verified solids
 as its tool bodies (including when it is the first or only shape of a part,
 unless it removes material at index `0`), settling both streams of the record.
-A linked shape has the profile, the sweep definition, and the kernel record of
-the shape that it repeats, and is typed under the same conditions where that
-shape is typed.
+A linked shape has the profile, the sweep or loft definition, and the kernel record of
+the shape that it repeats, and is typed or verified under the same conditions where that
+shape is typed. In a legacy scene, when the referenced group anchor has no kernel record
+of its own and exactly one sibling in the same group holds a record, that sibling serves
+as the canonical source for the other recordless members of the group.
 
 A closed curve inside an odd number of other closed curves bounds a hole. The
 first typed shape makes a new body. Each later typed shape joins its solid to
@@ -1025,7 +1108,7 @@ The decoder gives up a part (CADIR §3.3) in these cases:
 | `stream` | `Brep Data`, `Public Access`, `Shape Contents`, or `Document Data` when its joined copy exceeds the remaining retained-byte budget. | `record.undecoded` |
 | `stream` | The `Document Data` stream, as its digest, when the stream does not open. The root definition then states no units (§4). | `record.unreadable` |
 | `stream` | An inventoried compound stream has a broken sector chain or a physically short extent. Its digest covers accessible bytes in chain order. | `record.unreadable` |
-| `stream` | Another stream that the scene can spare (§1.3 to §1.9, §3.4), as its digest, when it does not open in the budget left by the scene. | `record.undecoded` |
+| `stream` | Another stream that the scene can spare (§1.3 to §1.12, §3.4), as its digest, when it does not open in the budget left by the scene. | `record.undecoded` |
 | `kernel-record` | The kernel bytes of a record whose kernel tag is not that of ACIS or Parasolid (§3). `ironcad/record.kernel-unrecognized` states the tag. | `record.undecoded` |
 | `kernel-record` | The kernel bytes of an ACIS result record whose save stream does not frame. | `record.unreadable` |
 | `kernel-record` | The kernel bytes of an ACIS record whose header does not read, of a result record whose framed ACIS records or Parasolid transmit the decode does not read, or of a result record whose identities do not move into its record namespace. | `record.undecoded` |

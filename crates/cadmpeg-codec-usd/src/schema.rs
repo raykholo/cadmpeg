@@ -28,9 +28,25 @@ pub(crate) struct Issues {
     pub(crate) malformed: Vec<(String, String)>,
     pub(crate) animated: BTreeSet<String>,
     pub(crate) color_spaces: BTreeSet<String>,
+    pub(crate) clamped: BTreeSet<String>,
 }
 
 impl Issues {
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.malformed.extend(other.malformed);
+        self.animated.extend(other.animated);
+        self.color_spaces.extend(other.color_spaces);
+        self.clamped.extend(other.clamped);
+    }
+
+    /// Records `place` when a colour or opacity there lies outside 0 to 1 and
+    /// is clamped to the range.
+    pub(crate) fn note_clamped(&mut self, place: &str, values: &[f64]) {
+        if values.iter().any(|value| *value < 0.0 || *value > 1.0) {
+            self.clamped.insert(place.to_owned());
+        }
+    }
+
     pub(crate) fn malformed(&mut self, prim: &Prim<'_>, name: &str, reason: impl Into<String>) {
         self.malformed
             .push((format!("{}.{name}", prim.path), reason.into()));
@@ -97,6 +113,32 @@ fn scalar<T: Clone>(
 
 pub(crate) fn token(prim: &Prim<'_>, name: &str, issues: &mut Issues) -> Option<String> {
     scalar(prim, name, issues, "expected one token", Typed::texts)
+}
+
+/// Matches `stated` against `choices`, and names one that is not allowed.
+pub(crate) fn choose<T: Copy>(
+    stated: &str,
+    name: &str,
+    choices: &[(&str, T)],
+    unread: &mut Vec<String>,
+) -> Option<T> {
+    let found = choices.iter().find(|(token, _)| *token == stated);
+    if found.is_none() {
+        unread.push(format!("{name} ({stated})"));
+    }
+    found.map(|(_, value)| *value)
+}
+
+/// Reads a token that must be one of `choices`, and names one that is not.
+pub(crate) fn choice<T: Copy>(
+    prim: &Prim<'_>,
+    name: &str,
+    choices: &[(&str, T)],
+    issues: &mut Issues,
+    unread: &mut Vec<String>,
+) -> Option<T> {
+    let stated = token(prim, name, issues)?;
+    choose(&stated, name, choices, unread)
 }
 
 pub(crate) fn tokens(prim: &Prim<'_>, name: &str, issues: &mut Issues) -> Option<Vec<String>> {

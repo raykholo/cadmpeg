@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Profile face group cardinality.
 
-use super::face_boundaries::face_changes_across_state_chain;
+use super::face_boundaries::{face_changes_across_state_chain, face_delta_across_state_chain};
 use super::face_operand_history::historical_face_id;
-use super::topology_rows::surface_of_face;
+use super::topology_rows::{surface_of_face, FacePlanes};
+use crate::design::scope_histories::HistoryDraft;
 use crate::design::scope_members::{OperandPlaces, ScopeGroups};
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
 use cadmpeg_f3d_native::history_records::states::{histories_of_scope, scope_state_pair};
 use cadmpeg_f3d_native::history_records::{AsmHistoricalTopology, AsmHistory};
-use std::collections::HashMap;
 
 pub(super) fn bind_profile_face_group_cardinality(
     decode: &cadmpeg_core::decode::DecodeContext<'_>,
@@ -16,13 +16,13 @@ pub(super) fn bind_profile_face_group_cardinality(
     scopes: &[cadmpeg_f3d_native::records::feature::scope::DesignParameterScope],
     operand_groups: &[cadmpeg_f3d_native::records::topology::construction::DesignConstructionOperandGroup],
     histories: &[AsmHistory],
-    scope_histories: &HashMap<String, String>,
+    scope_histories: &HistoryDraft,
     withdrawals: &mut super::fallback_face::Withdrawals,
 ) -> Result<(), cadmpeg_core::CodecError> {
     let scope_groups = ScopeGroups::of(operand_groups);
     let places = OperandPlaces::of(operands);
     for scope in scopes {
-        let histories = histories_of_scope(&scope.id, scope_histories, histories);
+        let histories = histories_of_scope(scope_histories.of(&scope.id), histories);
         if histories.is_empty() {
             continue;
         }
@@ -96,6 +96,9 @@ pub(super) fn bind_profile_face_group_cardinality(
             let Some(faces) = faces else {
                 continue;
             };
+            let deleted = face_delta_across_state_chain(history, state, previous_state_id)
+                .map(|delta| delta.deleted)
+                .unwrap_or_default();
             let mut topology_queries = super::topology_cache::TopologyQueryCache::default();
             let pairs: Vec<_> = indices
                 .iter()
@@ -104,7 +107,7 @@ pub(super) fn bind_profile_face_group_cardinality(
                 .collect();
             if !withdrawals.admits_pairs(&pairs, &topology, &mut topology_queries) {
                 withdrawals.refuse(
-                    &format!("Extrude profile group {}", group.id),
+                    ("Extrude profile group", &group.id),
                     &format!("faces {faces:?} in stable face-slot member order"),
                     "profile-group carrier rule",
                 );
@@ -116,7 +119,7 @@ pub(super) fn bind_profile_face_group_cardinality(
                         "Extrude profile group {}: its {} unresolved members take the faces {faces:?} in ascending face-slot order without evidence pairing each member to its face.",
                         group.id,
                         indices.len()
-                    )),
+                    )).about(&group.id),
                 );
             }
             for (index, face) in indices.into_iter().zip(faces) {
@@ -127,6 +130,11 @@ pub(super) fn bind_profile_face_group_cardinality(
                 operands[index].changed_candidate_faces =
                     std::iter::once(face_id).collect::<Vec<_>>();
                 operands[index].resolved_face_slots = vec![face];
+                if deleted.contains(&face) {
+                    withdrawals
+                        .unnamed_faces
+                        .insert(operands[index].id.clone(), face);
+                }
             }
         }
     }
@@ -139,13 +147,14 @@ pub(super) fn profile_face_group_cardinality_candidates(
     member_count: usize,
 ) -> Option<Vec<i64>> {
     let preceding_faces = cadmpeg_f3d_native::history_records::FamilySlots::new(&topology.faces);
+    let surfaces = FacePlanes::new(topology);
     let mut faces_by_carrier = FastMap::<i64, Vec<i64>>::default();
     for face in changed_faces
         .iter()
         .copied()
         .filter(|face| preceding_faces.contains(*face))
     {
-        if let Some(carrier) = surface_of_face(topology, face) {
+        if let Some(carrier) = surfaces.surface(face) {
             faces_by_carrier.entry(carrier).or_default().push(face);
         }
     }

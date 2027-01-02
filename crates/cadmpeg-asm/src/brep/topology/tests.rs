@@ -559,19 +559,20 @@ fn inspected_face(
     let brep = ctx
         .scratch(bytes.len(), |scratch| {
             let format = crate::asm_format!("inventor");
-            match table {
-                Some(table) => crate::brep::inspect_with_source_table(
-                    scratch,
-                    records,
-                    bytes,
-                    (None, table),
-                    "stream",
+            crate::brep::inspect(
+                scratch,
+                records,
+                crate::brep::DecodeOptions {
+                    header: None,
+                    source_bytes: Some(bytes),
+                    subtypes: match table {
+                        Some(table) => crate::brep::SubtypeSource::Table(table),
+                        None => crate::brep::SubtypeSource::Auto,
+                    },
+                    stream: "stream",
                     format,
-                ),
-                None => crate::brep::inspect_with_source(
-                    scratch, records, bytes, None, "stream", format,
-                ),
-            }
+                },
+            )
         })
         .expect("the inspection runs")
         .expect("the inspection fits its allowance");
@@ -1341,6 +1342,7 @@ fn cacheless_plane_cylinder_intcurve_recovers_exact_circle_ellipse_and_line() {
     assert!(reach.curves.contains(&7));
     assert!(reach.undecoded_carriers.is_empty());
     assert!(out.approximated_procedural_curve_edges.is_empty());
+    assert_eq!(carriers.computed_shapes, FastSet::from_iter([7]));
     let cadmpeg_ir::geometry::CurveGeometry::Solved(solved) = carriers.curve_geo.get(&7).unwrap()
     else {
         panic!("expected solved NURBS curve for plane-cylinder circle");
@@ -1398,73 +1400,17 @@ fn cacheless_plane_cylinder_intcurve_recovers_exact_circle_ellipse_and_line() {
 
 #[test]
 fn cacheless_par_int_cur_on_analytic_cylinder_recovers_exact_isoline() {
-    let curve = record(
-        7,
-        "intcurve-curve",
-        vec![
-            Token::Ref(-1),
-            Token::Long(-1),
-            Token::Ref(-1),
-            Token::False,
-            Token::SubtypeOpen,
-            Token::Ident("par_int_cur".into()),
-            Token::Long(22800),
-            Token::Enum(2),
-            Token::True,
-            Token::Double(0.0),
-            Token::True,
-            Token::Double(std::f64::consts::FRAC_PI_2),
-            Token::Enum(1),
-            Token::Ident("cone".into()),
-            Token::Position([0.0, 0.0, 0.0]),
-            Token::Vector3([0.0, 0.0, 1.0]),
-            Token::Vector3([1.0, 0.0, 0.0]),
-            Token::Double(1.0),
-            Token::False,
-            Token::False,
-            Token::Double(0.0),
-            Token::Double(1.0),
-            Token::Double(1.0),
-            Token::False,
-            Token::False,
-            Token::False,
-            Token::False,
-            Token::False,
-            Token::Ident("null_surface".into()),
-            Token::Ident("nubs".into()),
-            Token::Long(1),
-            Token::Enum(0),
-            Token::Long(2),
-            Token::Double(0.0),
-            Token::Long(1),
-            Token::Double(std::f64::consts::FRAC_PI_2),
-            Token::Long(1),
-            Token::Double(2.0),
-            Token::Double(0.0),
-            Token::Double(2.0),
-            Token::Double(std::f64::consts::FRAC_PI_2),
-            Token::Ident("nullbs".into()),
-            Token::False,
-            Token::False,
-            Token::Long(0),
-            Token::Long(0),
-            Token::Long(0),
-            Token::Long(0),
-            Token::True,
-            Token::False,
-            Token::SubtypeClose,
-        ],
-    );
     let (out, carriers, reach) = two_face_shared_edge_walk(
         plane_record(8, [0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
         plane_record(9, [0.0, 0.0, 2.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
-        curve,
+        crate::test_support::cacheless_par_int_cur_record(7),
         [1.0, 0.0, 2.0],
         [0.0, 1.0, 2.0],
         [0.0, std::f64::consts::FRAC_PI_2],
     );
     assert!(reach.curves.contains(&7));
     assert!(out.approximated_procedural_curve_edges.is_empty());
+    assert_eq!(carriers.computed_shapes, FastSet::from_iter([7]));
     assert!(matches!(
         carriers.curve_geo.get(&7),
         Some(cadmpeg_ir::geometry::CurveGeometry::Solved(_))
@@ -1613,10 +1559,10 @@ fn a_fit_without_a_surface_pair_states_its_distance_from_the_parameter_curve() {
     let [approximated] = out.approximated_procedural_curve_edges.as_slice() else {
         panic!("expected one fitted edge");
     };
-    let interval = turn / 32.0;
-    // The slope of a parabola through three points of the circle is off by
-    // R h² / 3 at an end and by R h² / 6 at an inner point.
-    let distance = 100.0 * interval.powi(3) / 16.0;
+    let segment = turn / f64::from(SEGMENTS);
+    // Sampling every knot of the degree-1 polyline places the smooth fitted
+    // curve on each vertex, so the midpoint residual is the chord sagitta.
+    let distance = 100.0 * segment.powi(2) / 8.0;
     assert!(
         (approximated.max_residual - distance).abs() < 1e-5,
         "{} is not {distance}",

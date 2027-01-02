@@ -35,9 +35,9 @@ fn build_expression_section(objects: &[(u32, Vec<u8>)]) -> Vec<u8> {
 
     let mut offsets = Vec::new();
     for (_, obj) in objects {
-        // Object bytes start at `14 + offset`, so `offset = len - 14`.
-        let rel = u32::try_from(section.len() - 14).unwrap();
+        let rel = u32::try_from(section.len() - 12).unwrap();
         offsets.push(rel);
+        section.extend_from_slice(&[0x01, 0x01]);
         section.extend_from_slice(obj);
     }
     // Index table with exact `run == count` offsets (no trailing sentinel).
@@ -118,6 +118,42 @@ fn boolean_component_decodes_create_unite_subtract_intersect_and_refuses_mismatc
     assert_eq!(parse_boolean_component_mode(&build(true, 1)), None);
     assert_eq!(parse_boolean_component_mode(&build(false, 2)), None);
     assert_eq!(parse_boolean_component_mode(&build(true, 5)), None);
+}
+
+#[test]
+fn the_neighbours_of_a_trimmed_curve_name_its_source() {
+    use crate::om::model_objects::{ChainRow, ChainSource};
+
+    let between = |next: u32, previous: u32| {
+        Some(ChainRow {
+            curve: None,
+            source: ChainSource::Between {
+                next: Some(next),
+                previous: Some(previous),
+            },
+        })
+    };
+    let own = Some(ChainRow {
+        curve: None,
+        source: ChainSource::Curve(Some(9)),
+    });
+    let sources = |rows: &[Option<ChainRow>]| {
+        let curves = (0..u32::try_from(rows.len()).unwrap()).collect::<Vec<_>>();
+        super::loop_sources(&curves, |curve| rows[usize::try_from(curve).unwrap()])
+    };
+    // The curves of the loop are 1, 2 and 3.
+    let rows = [between(2, 3), between(3, 1), between(1, 2)];
+    assert_eq!(sources(&rows), [Some(1), Some(2), Some(3)]);
+    assert_eq!(sources(&[own, own]), [Some(9), Some(9)]);
+    // One neighbour states another curve, one is not known.
+    assert_eq!(
+        sources(&[between(2, 3), between(3, 1), between(1, 4)]),
+        [Some(1), None, Some(3)]
+    );
+    assert_eq!(
+        sources(&[between(2, 3), None, between(1, 2)]),
+        [None, None, None]
+    );
 }
 
 #[test]
@@ -428,10 +464,10 @@ fn revolve_tube_draft_and_mirror_decode_cross_section_operands() {
     let objs = [(600u32, mat), (601, dir), (602, axis), (603, plane)];
     let mut offs = Vec::new();
     for (_, o) in &objs {
-        offs.push(u32::try_from(model_sec.len() - 15).unwrap());
+        offs.push(u32::try_from(model_sec.len() - 12).unwrap());
         model_sec.extend_from_slice(o);
     }
-    offs.push(u32::try_from(model_sec.len() - 15).unwrap());
+    offs.push(u32::try_from(model_sec.len() - 12).unwrap());
     model_sec.extend_from_slice(&0u32.to_le_bytes());
     for off in offs {
         model_sec.extend_from_slice(&off.to_le_bytes());
@@ -565,10 +601,10 @@ fn build_model_section_test(objs: &[(u32, Vec<u8>)]) -> Vec<u8> {
     sec.extend_from_slice(&[0xaa; 16]);
     let mut offs = Vec::new();
     for (_, o) in objs {
-        offs.push(u32::try_from(sec.len() - 15).unwrap());
+        offs.push(u32::try_from(sec.len() - 12).unwrap());
         sec.extend_from_slice(o);
     }
-    offs.push(u32::try_from(sec.len() - 15).unwrap());
+    offs.push(u32::try_from(sec.len() - 12).unwrap());
     sec.extend_from_slice(&0u32.to_le_bytes());
     for off in offs {
         sec.extend_from_slice(&off.to_le_bytes());

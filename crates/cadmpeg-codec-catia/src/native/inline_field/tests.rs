@@ -136,10 +136,9 @@ fn field_identity_does_not_resolve_in_another_graph() {
     let native = super::super::CatiaNative::decode(&bytes);
     assert_eq!(native.object_graphs.len(), 2);
     assert_eq!(native.inline_fields.len(), 1);
-    assert!(matches!(
-        native.inline_fields[0].anchor_field.reference,
-        CatiaEntityReference::Unresolved { entity_id: 8 }
-    ));
+    let reference = &native.inline_fields[0].anchor_field.reference;
+    assert_eq!(reference.entity_id(), 8);
+    assert!(!reference.is_null() && reference.entity().is_none());
 }
 
 #[test]
@@ -201,10 +200,7 @@ fn compact_inline_field_resolves_owner_class_storage_anchor() {
     };
     assert_eq!(field.owner_field.reference.entity_id(), 2);
     assert_eq!(field.anchor_field.reference.entity_id(), 1);
-    assert!(matches!(
-        field.anchor_field.reference,
-        CatiaEntityReference::Resolved { .. }
-    ));
+    assert!(field.anchor_field.reference.entity().is_some());
     assert_eq!(field.anchor_field.body_offset, 7);
     assert_eq!(field.value_field, None);
     assert_eq!(field.schema, InlineSchema::Compact);
@@ -222,6 +218,66 @@ fn compact_inline_field_resolves_owner_class_storage_anchor() {
     let policy = cadmpeg_core::decode::DecodePolicy::service();
     let (_ctx, _) =
         DecodeContext::from_root_bytes(&[], &arena, &policy).expect("empty source context");
-    let fields = derive(&graphs, &native.entity_records, &native.catalogs);
+    let fields = crate::test_support::with_service_context(|ctx| {
+        derive(ctx, &graphs, &native.entity_records, &native.catalogs)
+    })
+    .expect("inline fields within budget");
     assert!(fields.is_empty());
+}
+
+#[test]
+fn an_inline_field_binds_no_anchor_through_a_duplicate_entity_id() {
+    let native = crate::native::CatiaNative::decode(&fixture(0x83, &[0x85, 0xfe], 7));
+    let mut graphs = native.object_graphs.clone();
+    let bound = crate::test_support::with_service_context(|ctx| {
+        derive(ctx, &graphs, &native.entity_records, &native.catalogs)
+    })
+    .expect("inline fields within budget");
+    let anchor = bound[0].anchor_field.reference.entity_id();
+    let duplicate = graphs[0]
+        .records
+        .iter()
+        .find(|record| record.entity_id() == Some(anchor))
+        .expect("the anchor record")
+        .clone();
+    graphs[0].records.push(duplicate);
+    let fields = crate::test_support::with_service_context(|ctx| {
+        derive(ctx, &graphs, &native.entity_records, &native.catalogs)
+    })
+    .expect("inline fields within budget");
+    assert!(fields[0].anchor_field.reference.entity().is_none());
+}
+
+#[test]
+fn two_records_with_one_entity_id_keep_both_inline_fields() {
+    let native = crate::native::CatiaNative::decode(&fixture(0x83, &[0x85, 0xfe], 7));
+    let mut graphs = native.object_graphs.clone();
+    let mut entities = native.entity_records.clone();
+    let source = graphs[0]
+        .records
+        .iter()
+        .find(|record| record.inline_body.is_some())
+        .expect("the source record")
+        .clone();
+    let mut entity = entities
+        .iter()
+        .find(|entity| Some(entity.id.as_str()) == source.entity_record())
+        .expect("the source entity")
+        .clone();
+    entity.id.push_str("-second");
+    let mut second = source.clone();
+    second.id.push_str("-second");
+    second
+        .entity
+        .as_mut()
+        .expect("the source entity link")
+        .record
+        .clone_from(&entity.id);
+    entities.push(entity);
+    graphs[0].records.push(second);
+    let fields = crate::test_support::with_service_context(|ctx| {
+        derive(ctx, &graphs, &entities, &native.catalogs)
+    })
+    .expect("inline fields within budget");
+    assert_eq!(fields.len(), 2);
 }

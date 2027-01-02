@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Geometric targets selected by typed tolerance placements.
 
+use cadmpeg_core::collections::insert_consistent;
+use cadmpeg_core::decode::insert_unique;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +40,10 @@ pub(super) enum ToleranceTarget {
     Surface(PmiTarget),
     /// The targets of the dimension that a type-1 placement selects.
     Dimension(DimensionTarget),
+    Stacked {
+        faces: Vec<PmiTarget>,
+        slot: u32,
+    },
 }
 
 impl ToleranceTarget {
@@ -45,6 +51,7 @@ impl ToleranceTarget {
         match self {
             Self::Surface(face) => vec![face.clone()],
             Self::Dimension(target) => target.faces.clone(),
+            Self::Stacked { faces, .. } => faces.clone(),
         }
     }
 }
@@ -78,6 +85,7 @@ pub(super) fn tolerance_targets(
         let Some(prefixes) = prefixes_for_annotation_slots(ctx, section, &slots)? else {
             continue;
         };
+        let mut stacked = BTreeMap::new();
         for ((owner, _), prefix) in matching().zip(prefixes) {
             let Some(prefix) = prefix else { continue };
             let Some(tolerance) = tolerances.get(&owner) else {
@@ -96,7 +104,14 @@ pub(super) fn tolerance_targets(
                 continue;
             };
             let target = match (placement.placement_type, placement.attachment) {
-                (DIMENSION_PLACEMENT, _) => dimension_targets
+                (DIMENSION_PLACEMENT, _)
+                | (
+                    5,
+                    Some(AttachmentPrefix::Inline {
+                        reference_type: 5,
+                        id: _,
+                    }),
+                ) => dimension_targets
                     .get(&(name, placement.id))
                     .cloned()
                     .map(ToleranceTarget::Dimension),
@@ -114,14 +129,57 @@ pub(super) fn tolerance_targets(
                     losses.extend(note);
                     face.map(ToleranceTarget::Surface)
                 }
+                (4, _) => {
+                    stacked.insert(owner, placement.id);
+                    None
+                }
                 _ => None,
             };
             if let Some(target) = target {
                 targets.insert(owner, target);
             }
         }
+        let mut owner_by_slot = BTreeMap::new();
+        for (owner, slot) in matching() {
+            insert_unique(&mut owner_by_slot, slot, owner);
+        }
+        resolve_stacked(&owner_by_slot, &stacked, &mut targets);
     }
     Ok(targets)
+}
+
+fn resolve_stacked(
+    owners: &BTreeMap<u32, Option<Owner>>,
+    stacked: &BTreeMap<Owner, u32>,
+    targets: &mut BTreeMap<Owner, ToleranceTarget>,
+) {
+    for _ in 0..stacked.len() {
+        let mut added = false;
+        for (owner, slot) in stacked {
+            if targets.contains_key(owner) {
+                continue;
+            }
+            if let Some(target) = owners
+                .get(slot)
+                .copied()
+                .flatten()
+                .and_then(|above| targets.get(&above))
+                .cloned()
+            {
+                targets.insert(
+                    *owner,
+                    ToleranceTarget::Stacked {
+                        faces: target.faces(),
+                        slot: *slot,
+                    },
+                );
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
 }
 
 pub(super) fn attached_face(
@@ -198,6 +256,7 @@ pub(super) fn dimension_targets<'a>(
 pub(super) struct DimensionTarget {
     pub(super) faces: Vec<PmiTarget>,
     pub(super) from_edges: bool,
+    pub(super) inferred_surface_faces: bool,
 }
 
 fn resolve_dimension(
@@ -205,18 +264,35 @@ fn resolve_dimension(
     index: &TargetIndex<'_>,
     link: &str,
 ) -> (Option<DimensionTarget>, Vec<LossNote>) {
-    let [(SURFACE_ATTACHMENT, first), (SURFACE_ATTACHMENT, second)] = attachments else {
-        return (resolve_edge_dimension(attachments, index), Vec::new());
-    };
+    match attachments {
+        [(SURFACE_ATTACHMENT, single)] => resolve_surface_dimension(&[*single], index, link),
+        [(SURFACE_ATTACHMENT, first), (SURFACE_ATTACHMENT, second)] => {
+            let ids: &[u32] = if first == second {
+                std::slice::from_ref(first)
+            } else {
+                &[*first, *second]
+            };
+            resolve_surface_dimension(ids, index, link)
+        }
+        [(SURFACE_ATTACHMENT, surf), (EDGE_ATTACHMENT, edge)] => {
+            resolve_surface_and_edge_dimension(*surf, *edge, true, index, link)
+        }
+        [(EDGE_ATTACHMENT, edge), (SURFACE_ATTACHMENT, surf)] => {
+            resolve_surface_and_edge_dimension(*surf, *edge, false, index, link)
+        }
+        _ => (resolve_edge_dimension(attachments, index), Vec::new()),
+    }
+}
+
+fn resolve_surface_dimension(
+    ids: &[u32],
+    index: &TargetIndex<'_>,
+    link: &str,
+) -> (Option<DimensionTarget>, Vec<LossNote>) {
     let mut faces = Vec::new();
     let mut seen = BTreeSet::new();
     let mut notes = Vec::new();
     let mut resolved = true;
-    let ids: &[u32] = if first == second {
-        std::slice::from_ref(first)
-    } else {
-        &[*first, *second]
-    };
     for id in ids {
         match surface_faces(index, *id) {
             SurfaceFaces::Faces(found) => {
@@ -239,8 +315,36 @@ fn resolve_dimension(
             .map(|face| PmiTarget::Face { face })
             .collect(),
         from_edges: false,
+        inferred_surface_faces: true,
     });
     (target, notes)
+}
+
+fn resolve_surface_and_edge_dimension(
+    surface_id: u32,
+    edge_id: u32,
+    surface_first: bool,
+    index: &TargetIndex<'_>,
+    link: &str,
+) -> (Option<DimensionTarget>, Vec<LossNote>) {
+    let Some(edge) = index.known_edge(edge_id) else {
+        return (None, Vec::new());
+    };
+    let (surface_target, notes) =
+        resolve_surface_dimension(std::slice::from_ref(&surface_id), index, link);
+    let Some(mut target) = surface_target else {
+        return (None, notes);
+    };
+    if target.faces.is_empty() {
+        return (None, notes);
+    }
+    let edge_target = PmiTarget::Edge { edge };
+    if surface_first {
+        target.faces.push(edge_target);
+    } else {
+        target.faces.insert(0, edge_target);
+    }
+    (Some(target), notes)
 }
 
 fn resolve_edge_dimension(
@@ -249,20 +353,39 @@ fn resolve_edge_dimension(
 ) -> Option<DimensionTarget> {
     match attachments {
         [(EDGE_ATTACHMENT, first), (EDGE_ATTACHMENT, second)] => {
-            let first = edge_faces(index, *first)?;
-            let second = edge_faces(index, *second)?;
-            first.intersection(&second).next()?;
-            let mut faces = Vec::new();
-            for (own, other) in [(&first, &second), (&second, &first)] {
-                let mut unshared = own.difference(other);
-                let (Some(face), None) = (unshared.next(), unshared.next()) else {
-                    return None;
-                };
-                faces.push(PmiTarget::Face { face: face.clone() });
+            if first == second {
+                let edge = index.known_edge(*first)?;
+                return Some(DimensionTarget {
+                    faces: vec![PmiTarget::Edge { edge }],
+                    from_edges: false,
+                    inferred_surface_faces: false,
+                });
             }
+            let first_faces = edge_faces(index, *first);
+            let second_faces = edge_faces(index, *second);
+            if let (Some(first_set), Some(second_set)) = (first_faces, second_faces) {
+                if first_set.intersection(&second_set).next().is_some() {
+                    let mut faces = Vec::new();
+                    for (own, other) in [(&first_set, &second_set), (&second_set, &first_set)] {
+                        let face = cadmpeg_core::decode::exactly_one(own.difference(other))?;
+                        faces.push(PmiTarget::Face { face: face.clone() });
+                    }
+                    return Some(DimensionTarget {
+                        faces,
+                        from_edges: true,
+                        inferred_surface_faces: false,
+                    });
+                }
+            }
+            let first_edge = index.known_edge(*first)?;
+            let second_edge = index.known_edge(*second)?;
             Some(DimensionTarget {
-                faces,
-                from_edges: true,
+                faces: vec![
+                    PmiTarget::Edge { edge: first_edge },
+                    PmiTarget::Edge { edge: second_edge },
+                ],
+                from_edges: false,
+                inferred_surface_faces: false,
             })
         }
         _ => None,
@@ -320,6 +443,7 @@ pub(super) struct TargetIndex<'a> {
     cylinders: BTreeMap<&'a SurfaceId, Option<&'a CylinderSurface>>,
     visible_cylinders: Vec<(&'a FaceId, &'a CylinderSurface)>,
     edges: OnceCell<BTreeMap<&'a EdgeId, BTreeSet<FaceId>>>,
+    known_edges: OnceCell<BTreeSet<&'a EdgeId>>,
 }
 impl<'a> TargetIndex<'a> {
     pub(super) fn new(geometry: &'a Topology) -> Self {
@@ -350,7 +474,17 @@ impl<'a> TargetIndex<'a> {
             cylinders,
             visible_cylinders,
             edges: OnceCell::new(),
+            known_edges: OnceCell::new(),
         }
+    }
+
+    fn known_edge(&self, id: u32) -> Option<EdgeId> {
+        let edge = crate::identity::compose_checked::<EdgeId>(&crate::identity::VISIBGEOM_EDGE, id)
+            .ok()?;
+        let known = self
+            .known_edges
+            .get_or_init(|| self.geometry.edges.iter().map(|edge| &edge.id).collect());
+        known.contains(&edge).then_some(edge)
     }
 }
 
@@ -379,20 +513,13 @@ fn edge_faces(index: &TargetIndex<'_>, id: u32) -> Option<BTreeSet<FaceId>> {
 pub(super) fn dimension_targets_by_slot(
     targets: &BTreeMap<(&str, u32), DimensionTarget>,
 ) -> BTreeMap<u32, Vec<PmiTarget>> {
-    let mut by_slot = BTreeMap::<u32, Option<Vec<PmiTarget>>>::new();
+    let mut by_slot = BTreeMap::new();
     for ((_, slot), target) in targets {
-        by_slot
-            .entry(*slot)
-            .and_modify(|stored| {
-                if stored.as_ref() != Some(&target.faces) {
-                    *stored = None;
-                }
-            })
-            .or_insert_with(|| Some(target.faces.clone()));
+        insert_consistent(&mut by_slot, *slot, &target.faces);
     }
     by_slot
         .into_iter()
-        .filter_map(|(slot, faces)| Some((slot, faces?)))
+        .filter_map(|(slot, faces)| Some((slot, faces?.clone())))
         .collect()
 }
 

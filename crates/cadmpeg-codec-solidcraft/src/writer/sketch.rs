@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Lower planar sketch geometry to `SolidCraft` records.
 
+mod held;
 mod offset;
 mod pattern;
 
@@ -10,7 +11,7 @@ use cadmpeg_ir::design::construction::{
     ConstructionInput, FrameValue, InputReference, InputRole, Relation, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::ids::{ParameterId, SketchEntityId, SketchId};
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::{
     AngleOperands, AngleSector, Contact, DistanceAxis, Operand, Planar, RadialMeasure,
     SketchConstraint, SketchRelation,
@@ -18,16 +19,19 @@ use cadmpeg_ir::design::ops::sketch::{
 use cadmpeg_ir::design::ops::sketch::{
     DefiningRole, EntityDefinition, EntityForm, PlanarCurve, SketchPlane, SketchText, TextLayout,
 };
-use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::regions::EPS_CUT_MM;
 use cadmpeg_ir::design::selection::{PickTarget, Picks, PrincipalEntity};
+use cadmpeg_ir::disjoint_set::{root, roots, union_to_least};
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{point_grid::PointGrid, Point2, Vector3};
 use cadmpeg_ir::numeric::planar::same_circle;
-use cadmpeg_ir::numeric::planar::segment::{angle_in_sweep, counterclockwise_sweep};
+use cadmpeg_ir::numeric::planar::segment::counterclockwise_sweep;
+use cadmpeg_ir::scalar::{Angle, FinitePoint2, PositiveLength};
 use cadmpeg_ir::string_values::string_values;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 // Millimetres. The region search closes a gap of this size between two curve ends.
 const JOINT_GAP_MM: f64 = 4.0 * EPS_CUT_MM;
@@ -50,15 +54,17 @@ impl Points {
         self.0.len() - 1
     }
 
-    fn weld(
-        &mut self,
-        welds: &BTreeMap<usize, usize>,
-        entities: &mut SketchEntityMap,
-        curves: &mut [Value],
-    ) {
-        if !welds.is_empty() {
+    fn agree(&self, index: usize, [u, v]: [f64; 2]) -> bool {
+        self.0
+            .get(index)
+            .is_some_and(|stored| (stored[0] - u).hypot(stored[1] - v) <= POINT_ROLE_AGREEMENT_MM)
+    }
+
+    fn weld(&mut self, welds: Vec<usize>, entities: &mut SketchEntityMap, curves: &mut [Value]) {
+        let welds = roots(welds);
+        if welds.iter().enumerate().any(|(index, &root)| index != root) {
             self.reindex(entities, curves, |index, indices| {
-                welds.get(&index).map(|&earlier| indices[earlier])
+                (welds[index] != index).then(|| indices[welds[index]])
             });
         }
     }
@@ -72,20 +78,7 @@ impl Points {
                     .flatten(),
             );
         }
-        for curve in curves.iter() {
-            used.extend(
-                ["a", "b", "c", "m"]
-                    .iter()
-                    .filter_map(|key| indexed_point(&curve[key])),
-            );
-            used.extend(
-                curve["pts"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(indexed_point),
-            );
-        }
+        used.extend(curves.iter().flat_map(held::curve_points));
         if used.len() < self.0.len() {
             self.reindex(entities, curves, |index, _| {
                 (!used.contains(&index)).then_some(0)
@@ -142,19 +135,12 @@ impl Points {
     }
 }
 
-fn welded(welds: &BTreeMap<usize, usize>, mut point: usize) -> usize {
-    while let Some(&earlier) = welds.get(&point) {
-        point = earlier;
-    }
-    point
-}
-
-fn weld(welds: &mut BTreeMap<usize, usize>, a: usize, b: usize) -> bool {
-    let (a, b) = (welded(welds, a), welded(welds, b));
-    if a != b {
-        welds.insert(a.max(b), a.min(b));
-    }
-    a != b
+/// Welds point `a` to point `b` in the forest of the welded points, under the
+/// earlier one, and reports whether they were apart.
+fn weld(welds: &mut [usize], a: usize, b: usize) -> bool {
+    let apart = root(welds, a) != root(welds, b);
+    union_to_least(welds, a, b);
+    apart
 }
 
 /// The bits of `point`, equal for equal points.
@@ -197,9 +183,31 @@ fn free_ends(
 fn assume_joints(
     ends: &[CurveEnd],
     entities: &SketchEntityMap,
+    point_count: usize,
+    fixed_points: &BTreeSet<usize>,
     constraints: &mut Vec<Value>,
 ) -> usize {
-    let mut joined = BTreeMap::new();
+    let point_of = |end: &CurveEnd| {
+        let indices = &entities.0[&end.of];
+        if end.is_start {
+            indices.start
+        } else {
+            indices.end
+        }
+    };
+    let mut joined: Vec<usize> = (0..point_count).collect();
+    let mut fixed_places = PointGrid::<Point2, 2>::new(JOINT_GAP_MM);
+    let mut fixed_first = Vec::new();
+    for end in ends {
+        let Some(point) = point_of(end).filter(|point| fixed_points.contains(point)) else {
+            continue;
+        };
+        let at = fixed_places.weld(end.place);
+        if at == fixed_first.len() {
+            fixed_first.push(point);
+        }
+        weld(&mut joined, fixed_first[at], point);
+    }
     for constraint in constraints.iter().filter(|c| c["type"] == "coincident") {
         if let (Some(p), Some(q)) = (
             indexed_point(&constraint["p"]),
@@ -212,12 +220,7 @@ fn assume_joints(
     let mut first = Vec::new();
     let stated = constraints.len();
     for end in ends {
-        let indices = &entities.0[&end.of];
-        let Some(point) = (if end.is_start {
-            indices.start
-        } else {
-            indices.end
-        }) else {
+        let Some(point) = point_of(end) else {
             continue;
         };
         let at = places.weld(end.place);
@@ -348,6 +351,8 @@ pub(super) struct EntityIndices {
     pub(super) start: Option<usize>,
     pub(super) end: Option<usize>,
     pub(super) center: Option<usize>,
+    /// Whether no dimension of the sketch can move the entity.
+    fixed: bool,
 }
 
 struct Construct<'a> {
@@ -424,6 +429,11 @@ impl SketchEntityMap {
         };
         self.0.get(id)?.curve
     }
+
+    fn is_fixed(&self, operand: &Operand<Planar>) -> bool {
+        let entity = line_entity(operand).and_then(|id| self.0.get(id));
+        entity.is_some_and(|indices| indices.fixed)
+    }
 }
 
 const POINT_AGREEMENT_MM: f64 = 1.0e-7;
@@ -432,6 +442,11 @@ use crate::history::POINT_ROLE_AGREEMENT_MM as CARRIER_SNAP_MM;
 const DISTANCE_GAP_AGREEMENT_MM: f64 = 1.0e-4;
 
 const PARALLEL_LINE_SIN_TOLERANCE: f64 = 1.0e-6;
+
+/// How far a stored angle can be from the angle of the saved lines.
+const SECTOR_AGREEMENT_RAD: f64 = 1.0e-3;
+/// Two sectors that agree with the saved lines this equally are one sector.
+const SECTOR_TIE_RAD: f64 = 1.0e-9;
 
 struct Carrier {
     center: [f64; 2],
@@ -505,17 +520,27 @@ fn round_carriers(points: &[[f64; 2]], curves: &[Value]) -> Vec<Carrier> {
 }
 
 fn on_carrier(carrier: &Carrier, point: [f64; 2]) -> bool {
-    let du = point[0] - carrier.center[0];
-    let dv = point[1] - carrier.center[1];
-    let radial = du.hypot(dv);
-    if (radial - carrier.radius).abs() > CARRIER_SNAP_MM || radial == 0.0 {
+    let (Some(center), Some(radius)) = (
+        FinitePoint2::new(Point2::new(carrier.center[0], carrier.center[1])),
+        PositiveLength::new(carrier.radius),
+    ) else {
         return false;
-    }
-    let Some((start, sweep)) = carrier.span else {
-        return true;
     };
-    let margin = CARRIER_SNAP_MM / carrier.radius;
-    angle_in_sweep(dv.atan2(du), start, start + sweep, margin)
+    let curve = match carrier.span {
+        None => PlanarCurve::Circle { center, radius },
+        Some((start, sweep)) => {
+            let (Some(start), Some(end)) = (Angle::new(start), Angle::new(start + sweep)) else {
+                return false;
+            };
+            PlanarCurve::Arc {
+                center,
+                radius,
+                start,
+                end,
+            }
+        }
+    };
+    curve.passes_through(Point2::new(point[0], point[1]), CARRIER_SNAP_MM)
 }
 
 /// Millimetres. Two round carriers count as the same circle when their centers
@@ -601,10 +626,7 @@ fn planar_of<'a>(
     id: &SketchEntityId,
 ) -> Option<&'a PlanarCurve> {
     let entity = ir.design.sketch_entities.get(map.0.get(id)?.source)?;
-    match &entity.definition {
-        EntityDefinition::Free(curve) => Some(curve),
-        EntityDefinition::Defined { .. } => None,
-    }
+    held::written_curve(entity)
 }
 
 #[derive(Clone, Copy)]
@@ -719,25 +741,59 @@ fn operands_are(
     }
 }
 
+fn active_relations<'a>(
+    ir: &'a CadIr,
+    index: &'a SketchIndex,
+    sketch: &SketchId,
+) -> impl Iterator<Item = &'a SketchRelation<Planar>> + 'a {
+    index
+        .constraints
+        .get(sketch)
+        .into_iter()
+        .flatten()
+        .map(move |&i| &ir.design.sketch_constraints[i])
+        .filter(|entry| !matches!(entry.active, Some(Dimension::Literal(false))))
+        .map(|entry| &entry.relation)
+}
+
+/// Whether a relation of the sketch, or a relation to a fixed line, already
+/// holds the direction of `line`.
+fn direction_is_held(
+    ir: &CadIr,
+    index: &SketchIndex,
+    sketch: &SketchId,
+    map: &SketchEntityMap,
+    line: &SketchEntityId,
+) -> bool {
+    let is_line = |operand: &Operand<Planar>| line_entity(operand) == Some(line);
+    active_relations(ir, index, sketch).any(|relation| match relation {
+        SketchRelation::Horizontal { a, b: None } | SketchRelation::Vertical { a, b: None } => {
+            is_line(a)
+        }
+        SketchRelation::Parallel { a, b }
+        | SketchRelation::Perpendicular { a, b }
+        | SketchRelation::Collinear { a, b }
+        | SketchRelation::Angle {
+            between: AngleOperands::Between([a, b]),
+            ..
+        } => (is_line(a) && map.is_fixed(b)) || (is_line(b) && map.is_fixed(a)),
+        _ => false,
+    })
+}
+
 fn lines_already_parallel(
     ir: &CadIr,
     index: &SketchIndex,
     sketch: &SketchId,
+    map: &SketchEntityMap,
     left: &SketchEntityId,
     right: &SketchEntityId,
 ) -> bool {
     let mut horizontal = BTreeSet::new();
     let mut vertical = BTreeSet::new();
     let mut perpendicular = BTreeMap::new();
-    for entry in index
-        .constraints
-        .get(sketch)
-        .into_iter()
-        .flatten()
-        .map(|&i| &ir.design.sketch_constraints[i])
-        .filter(|entry| !matches!(entry.active, Some(Dimension::Literal(false))))
-    {
-        match &entry.relation {
+    for relation in active_relations(ir, index, sketch) {
+        match relation {
             SketchRelation::Parallel { a, b } if operands_are(a, b, left, right) => return true,
             SketchRelation::Horizontal { a, b: None } => {
                 if let Some(id) = line_entity(a) {
@@ -768,6 +824,15 @@ fn lines_already_parallel(
         return true;
     }
     if vertical.contains(left) && vertical.contains(right) {
+        return true;
+    }
+    let is_fixed = |id: &SketchEntityId| map.0.get(id).is_some_and(|indices| indices.fixed);
+    let turning = match (is_fixed(left), is_fixed(right)) {
+        (true, false) => Some(right),
+        (false, true) => Some(left),
+        _ => None,
+    };
+    if turning.is_some_and(|line| direction_is_held(ir, index, sketch, map, line)) {
         return true;
     }
     let (Some(a), Some(b)) = (perpendicular.get(left), perpendicular.get(right)) else {
@@ -873,7 +938,7 @@ fn line_line_distance(
         distance["param"] = json!(param);
     }
     let mut records = Vec::new();
-    if !lines_already_parallel(source.ir, source.index(), sketch, left, right) {
+    if !lines_already_parallel(source.ir, source.index(), sketch, map, left, right) {
         records.push(json!({"type": "parallel", "a": first, "b": second}));
     }
     records.push(distance);
@@ -1033,6 +1098,76 @@ fn distance_record(
     Ok((record, binding))
 }
 
+/// The start-to-end direction of a saved line, from the sketch x axis, and the
+/// index of its curve.
+fn saved_direction(
+    ir: &CadIr,
+    map: &SketchEntityMap,
+    origin: usize,
+    operand: &Operand<Planar>,
+) -> Option<(usize, f64)> {
+    let DistEnd::Line { index, a, b } = dist_end(ir, map, origin, operand)? else {
+        return None;
+    };
+    let [du, dv] = unit_direction(a, b)?;
+    Some((index, dv.portable_atan2(du)))
+}
+
+/// The counterclockwise angle between two directions that an angle `value`
+/// gives when it runs clockwise or goes to the reversed second direction.
+fn sector_turn(value: f64, (clockwise, reversed): (bool, bool)) -> f64 {
+    let swept = if clockwise { -value } else { value };
+    swept + if reversed { PI } else { 0.0 }
+}
+
+/// Whether an angle `value` without a stated sector runs clockwise, and whether
+/// it goes to the reversed second direction. `turn` is the saved
+/// counterclockwise angle between the two directions.
+fn saved_sector(turn: f64, value: f64) -> Option<(bool, bool)> {
+    let mut nearest: Option<(f64, (bool, bool))> = None;
+    for (clockwise, reversed) in [(false, false), (true, false), (false, true), (true, true)] {
+        let off = (turn - sector_turn(value, (clockwise, reversed))).rem_euclid(TAU);
+        let off = off.min(TAU - off);
+        if nearest.is_none_or(|(least, _)| off < least - SECTOR_TIE_RAD) {
+            nearest = Some((off, (clockwise, reversed)));
+        }
+    }
+    nearest
+        .filter(|(off, _)| *off <= SECTOR_AGREEMENT_RAD)
+        .map(|(_, sector)| sector)
+}
+
+/// The `line_angle` of an angle without a stated sector between a sketch axis
+/// and a line: the curve, the angle, and whether the angle is `value` itself.
+/// `None` when neither operand is an axis.
+fn unsectored_line_angle(
+    ir: &CadIr,
+    map: &SketchEntityMap,
+    origin: usize,
+    (a, b): (&Operand<Planar>, &Operand<Planar>),
+    value: f64,
+) -> Result<Option<(usize, f64, bool)>, CodecError> {
+    let ((Operand::Frame(axis), line) | (line, Operand::Frame(axis))) = (a, b) else {
+        return Ok(None);
+    };
+    let from = match axis {
+        PrincipalEntity::XAxis => 0.0,
+        PrincipalEntity::YAxis => FRAC_PI_2,
+        _ => return Err(refuse("has an unsupported angle")),
+    };
+    let Some((index, direction)) = saved_direction(ir, map, origin, line) else {
+        return Err(refuse("angle has unsupported operands"));
+    };
+    let Some((clockwise, reversed)) = saved_sector(direction - from, value) else {
+        return Err(refuse("angle does not match the saved lines"));
+    };
+    if from == 0.0 && !clockwise && !reversed {
+        return Ok(Some((index, value, true)));
+    }
+    let turn = sector_turn(value, (clockwise, reversed));
+    Ok(Some((index, (from + turn).rem_euclid(TAU), false)))
+}
+
 /// `line_angle` is the stored start-to-end direction from the sketch x axis.
 /// A directed angle runs counter-clockwise from the first operand to the
 /// second. An axis in the first place adds its direction. An axis in the
@@ -1051,26 +1186,20 @@ fn axis_line_angle(
             clockwise: false,
         })
     );
-    let x_first = sector.is_none() && matches!(a, Operand::Frame(PrincipalEntity::XAxis));
-    if !directed && !x_first {
+    if !directed {
         return None;
     }
     let from_axis = match a {
         Operand::Frame(PrincipalEntity::XAxis) => Some((0.0, true)),
-        Operand::Frame(PrincipalEntity::YAxis) if directed => {
-            Some((std::f64::consts::FRAC_PI_2, false))
-        }
+        Operand::Frame(PrincipalEntity::YAxis) => Some((FRAC_PI_2, false)),
         _ => None,
     };
     if let Some((offset, identity)) = from_axis {
         return Some((map.curve(b)?, value + offset, identity));
     }
-    if !directed {
-        return None;
-    }
     let offset = match b {
         Operand::Frame(PrincipalEntity::XAxis) => 0.0,
-        Operand::Frame(PrincipalEntity::YAxis) => std::f64::consts::FRAC_PI_2,
+        Operand::Frame(PrincipalEntity::YAxis) => FRAC_PI_2,
         _ => return None,
     };
     Some((map.curve(a)?, offset - value, false))
@@ -1093,7 +1222,6 @@ fn push_named(constraints: &mut Vec<Value>, mut value: Value) {
 struct SketchIndex {
     entities: BTreeMap<SketchId, Vec<usize>>,
     constraints: BTreeMap<SketchId, Vec<usize>>,
-    values: std::cell::OnceCell<BTreeMap<ParameterId, ParameterValue>>,
     text: std::cell::OnceCell<Result<TextReferences, CodecError>>,
 }
 
@@ -1126,31 +1254,7 @@ impl<'a> SketchSource<'a> {
         })
     }
 }
-fn configured_value(source: &SketchSource<'_>, id: &ParameterId) -> Option<ParameterValue> {
-    let ir = source.ir;
-    source
-        .index()
-        .values
-        .get_or_init(|| {
-            let mut values = BTreeMap::new();
-            for scope in &ir.design.scopes {
-                if let Ok(params) =
-                    ir.configured_parameters(&scope.definition, scope.active_configuration.as_ref())
-                {
-                    for (id, param) in params {
-                        if let Some(value) = param.value {
-                            values.entry(id).or_insert(value);
-                        }
-                    }
-                }
-            }
-            values
-        })
-        .get(id)
-        .cloned()
-}
-
-fn scalar<T: Copy>(
+fn scalar<T: Copy + serde::de::DeserializeOwned>(
     source: &SketchSource<'_>,
     lineage: &super::lower::Lineage,
     value: &Dimension<T>,
@@ -1160,11 +1264,11 @@ fn scalar<T: Copy>(
     let expression = super::expr::dimension(Some(value), &lineage.parameters, &get, unit)?;
     match value {
         Dimension::Literal(value) => Ok((get(*value), None)),
-        Dimension::Parameter(id) => {
-            let Some(ParameterValue::Number(value)) = configured_value(source, id) else {
+        Dimension::Parameter(_) => {
+            let Some(value) = source.ir.dimension_value(value).ok().flatten() else {
                 return Err(refuse("dimension has no cached value"));
             };
-            Ok((value.get(), Some(expression)))
+            Ok((get(value), Some(expression)))
         }
         Dimension::Negated(_) => Err(refuse(
             "has a negated dimension which needs a model parameter",
@@ -1264,33 +1368,41 @@ fn constraint(
                 cadmpeg_ir::scalar::Angle::get,
                 " rad",
             )?;
-            if let Some((line, angle, identity)) =
+            let from_axis = if sector.is_none() {
+                unsectored_line_angle(source.ir, map, origin, (a, b), number)?
+            } else {
                 axis_line_angle(map, a, b, sector.as_ref(), number)
-            {
+            };
+            if let Some((line, angle, identity)) = from_axis {
                 if !identity && binding.is_some() {
                     return Err(refuse("has a parameterized transformed axis angle"));
                 }
                 param = binding;
                 json!({"type":"line_angle","l":line,"value":angle})
-            } else if sector.is_none() {
-                param = binding;
-                json!({"type":"angle","a":curve(a)?,"b":curve(b)?,"value":number})
-            } else if let (
-                Some(AngleSector::Directed {
-                    second_reversed,
-                    clockwise,
-                }),
-                Operand::Entity(_),
-                Operand::Entity(_),
-            ) = (sector, a, b)
-            {
+            } else if let (Operand::Entity(_), Operand::Entity(_)) = (a, b) {
+                let (clockwise, second_reversed) = match sector {
+                    Some(AngleSector::Directed {
+                        second_reversed,
+                        clockwise,
+                    }) => (*clockwise, *second_reversed),
+                    None => {
+                        let direction = |line| saved_direction(source.ir, map, origin, line);
+                        let (Some((_, first)), Some((_, second))) = (direction(a), direction(b))
+                        else {
+                            return Err(refuse("angle has unsupported operands"));
+                        };
+                        saved_sector(second - first, number)
+                            .ok_or_else(|| refuse("angle does not match the saved lines"))?
+                    }
+                    Some(_) => return Err(refuse("has an unsupported angle")),
+                };
                 // The stored angle runs counter-clockwise from `a` to `b`, plus
                 // a half turn when `flip` is set.
-                let (from, to) = if *clockwise { (b, a) } else { (a, b) };
+                let (from, to) = if clockwise { (b, a) } else { (a, b) };
                 param = binding;
                 let mut record =
                     json!({"type":"angle","a":curve(from)?,"b":curve(to)?,"value":number});
-                if *second_reversed {
+                if second_reversed {
                     record["flip"] = json!(true);
                 }
                 record
@@ -1350,14 +1462,15 @@ fn constraint(
             use cadmpeg_ir::design::options::NativeOption;
             let op_type = &kind.as_str()["solidcraft:".len()..];
             let fields_key = cadmpeg_ir::codec_name!("solidcraft:operand_fields");
-            let Some(NativeOption::Text(Dimension::Literal(field_list))) =
-                native_options.get(&fields_key)
+            let Some(field_list) = native_options
+                .get(&fields_key)
+                .and_then(NativeOption::literal_text)
             else {
                 return Err(refuse(&format!(
                     "{op_type} is missing solidcraft:operand_fields"
                 )));
             };
-            let fields: Vec<_> = field_list.as_str().split(',').collect();
+            let fields: Vec<_> = field_list.split(',').collect();
             if fields.len() != operands.len() {
                 return Err(refuse(&format!(
                     "{op_type} operand field count does not match operands"
@@ -1438,6 +1551,17 @@ fn constraint(
     Ok(Some(record))
 }
 
+fn is_angle_without_sector(relation: &SketchRelation<Planar>) -> bool {
+    matches!(
+        relation,
+        SketchRelation::Angle {
+            between: AngleOperands::Between(_),
+            sector: None,
+            ..
+        }
+    )
+}
+
 /// Whether `relation` holds an entity to an axis of the sketch frame.
 fn names_an_axis(relation: &SketchRelation<Planar>) -> bool {
     let axis = |operand: &Operand<Planar>| {
@@ -1480,12 +1604,14 @@ fn relation_records(
         if members.len() < 2 {
             return Err(refuse("equal constraint needs two curves"));
         }
+        let mut members: Vec<_> = members.iter().collect();
+        members.sort_by_key(|member| !map.is_fixed(member));
         for pair in members.windows(2) {
             let a = map
-                .curve(&pair[0])
+                .curve(pair[0])
                 .ok_or_else(|| refuse("equal constraint has an unsupported curve"))?;
             let b = map
-                .curve(&pair[1])
+                .curve(pair[1])
                 .ok_or_else(|| refuse("equal constraint has an unsupported curve"))?;
             constraints.push(
                 json!({"id": format!("k{}", constraints.len() + 1), "type":"equal", "a":a, "b":b}),
@@ -1569,6 +1695,51 @@ fn spline_terminals(item: &Value) -> Option<(Option<usize>, Option<usize>)> {
         pts.first().and_then(indexed_point),
         pts.last().and_then(indexed_point),
     ))
+}
+
+/// Makes the point `id` the control point `pole` of `spline`.
+fn bind_pole(
+    (id, spline, pole): (&SketchEntityId, &SketchEntityId, u32),
+    points: &Points,
+    claimed: &BTreeSet<usize>,
+    entities: &mut SketchEntityMap,
+    curves: &mut [Value],
+) -> Result<(), CodecError> {
+    let unmatched = || refuse("point role does not match its curve");
+    let point = entities
+        .0
+        .get(id)
+        .and_then(|held| held.point)
+        .ok_or_else(unmatched)?;
+    let target = entities
+        .0
+        .get_mut(spline)
+        .ok_or_else(|| refuse("point role has a missing curve"))?;
+    let controls = target
+        .curve
+        .and_then(|curve| curves[curve].get_mut("pts")?.as_array_mut())
+        .ok_or_else(unmatched)?;
+    let last = controls.len().checked_sub(1);
+    let pole = usize::try_from(pole).map_err(|_| unmatched())?;
+    let slot = controls.get_mut(pole).ok_or_else(unmatched)?;
+    let stored = indexed_point(slot).ok_or_else(unmatched)?;
+    if stored == point {
+        return Ok(());
+    }
+    if claimed.contains(&stored) {
+        return Err(refuse("two points hold one control point of a spline"));
+    }
+    if !points.agree(stored, points.0[point]) {
+        return Err(unmatched());
+    }
+    *slot = json!(point);
+    if pole == 0 {
+        target.start = Some(point);
+    }
+    if Some(pole) == last {
+        target.end = Some(point);
+    }
+    Ok(())
 }
 
 fn bind_curve_point(curve: &mut Value, field: &str, point: usize) -> Result<(), CodecError> {
@@ -1964,6 +2135,7 @@ pub(super) fn record(
     let mut curves = Vec::new();
     let mut entities = SketchEntityMap::default();
     let mut text = OmittedText::default();
+    let mut derived = held::Derived::default();
     for (source, entity) in members.clone() {
         let geometry = match &entity.definition {
             EntityDefinition::Free(geometry) => geometry,
@@ -1977,10 +2149,14 @@ pub(super) fn record(
                     }
                     continue;
                 }
-                return Err(refuse(&format!(
-                    "cannot preserve defined entity {} in sketch {id}",
-                    entity.id
-                )));
+                let Some((derivation, geometry)) = held::derivation(entity) else {
+                    return Err(refuse(&format!(
+                        "cannot preserve defined entity {} in sketch {id}",
+                        entity.id
+                    )));
+                };
+                derived.add(&entity.id, derivation);
+                geometry
             }
         };
         if matches!(geometry, PlanarCurve::Point(_)) {
@@ -2008,20 +2184,25 @@ pub(super) fn record(
             start,
             end,
             center: index("c"),
+            fixed: false,
         };
         item["id"] = json!(indices.curve_id);
         entities.0.insert(entity.id.clone(), indices);
         item["construction"] =
             json!(entity.construction.unwrap_or(false) || item["infinite"] == true);
         item["centerline"] = json!(entity.centerline.unwrap_or(false));
+        if derived.holds(&entity.id) {
+            item["fixed"] = json!(true);
+        }
         curves.push(item);
     }
     if !text.links.is_empty() {
         check_text_references(ir, id, &mut text, index)?;
     }
     let mut claimed = BTreeSet::new();
+    let mut poles = Vec::new();
     for (source, entity) in members.clone() {
-        let EntityDefinition::Free(PlanarCurve::Point(position_value)) = &entity.definition else {
+        let Some(PlanarCurve::Point(position_value)) = held::written_curve(entity) else {
             continue;
         };
         if text.anchors.contains(entity.id.as_str()) {
@@ -2030,6 +2211,10 @@ pub(super) fn record(
         let coords = position(*position_value);
         let mut role_indices = Vec::new();
         for role in &entity.roles {
+            if let DefiningRole::Pole(pole) = role.role {
+                poles.push((&entity.id, &role.of, pole));
+                continue;
+            }
             let target = entities
                 .0
                 .get(&role.of)
@@ -2041,12 +2226,7 @@ pub(super) fn record(
                 _ => return Err(refuse("has an unsupported point role")),
             };
             let index = index.ok_or_else(|| refuse("point role does not match its curve"))?;
-            let Some(stored) = points.0.get(index) else {
-                return Err(refuse("point role does not match its curve"));
-            };
-            let du = stored[0] - coords[0];
-            let dv = stored[1] - coords[1];
-            if du.hypot(dv) > POINT_ROLE_AGREEMENT_MM {
+            if !points.agree(index, coords) {
                 return Err(refuse("point role does not match its curve"));
             }
             role_indices.push((role.of.clone(), field, index));
@@ -2082,12 +2262,16 @@ pub(super) fn record(
             },
         );
     }
+    for role in poles {
+        bind_pole(role, &points, &claimed, &mut entities, &mut curves)?;
+    }
     points.drop_unused(&mut entities, &mut curves);
     let origin_index = 0;
     let mut fixed_points = BTreeSet::new();
     let mut offsets = Vec::new();
     let mut outputs = BTreeMap::new();
     let mut relations = Vec::new();
+    let mut redundant = held::Redundant::default();
     for (index, entry) in index
         .constraints
         .get(id)
@@ -2119,6 +2303,21 @@ pub(super) fn record(
                     fixed_points.insert(point);
                 }
             }
+            SketchRelation::Offset(offset) if derived.holds_all(offset.pairs.iter().flatten()) => {
+                redundant.omitted.push(entry.id.to_string());
+                continue;
+            }
+            SketchRelation::Pattern(pattern)
+                if derived.holds_all(
+                    pattern
+                        .seeds
+                        .iter()
+                        .chain(pattern.instances.iter().flat_map(|copy| &copy.entities)),
+                ) =>
+            {
+                redundant.omitted.push(entry.id.to_string());
+                continue;
+            }
             SketchRelation::Offset(offset) => {
                 if offset
                     .pairs
@@ -2146,13 +2345,14 @@ pub(super) fn record(
         }
         relations.push(entry);
     }
+    fixed_points.extend(derived.points(&entities, &curves));
     if !outputs.is_empty() {
         check_output_points(&outputs, &entities, &curves, &fixed_points)?;
     }
     let ends = free_ends(&entities, &outputs, &curves, &points.0);
     snap_line_ends_onto_rounds(&mut points.0, &curves, &fixed_points);
     let mut constraints = Vec::new();
-    let mut welds = BTreeMap::new();
+    let mut welds: Vec<usize> = (0..points.0.len()).collect();
     let offsets = offset::lower_all(
         &Construct {
             source,
@@ -2174,7 +2374,21 @@ pub(super) fn record(
         })
         .collect();
     pattern::join_copies(&copied, &entities, &points.0, &mut welds);
-    points.weld(&welds, &mut entities, &mut curves);
+    points.weld(welds, &mut entities, &mut curves);
+    let held_points = derived.points(&entities, &curves);
+    let fixed = (!derived.is_empty()).then(|| {
+        let mut stated = held_points.clone();
+        stated.extend(relations.iter().filter_map(|entry| match &entry.relation {
+            SketchRelation::Fixed { of } => entities.point(of, origin_index),
+            _ => None,
+        }));
+        held::Fixed::of(stated, &curves)
+    });
+    if let Some(fixed) = &fixed {
+        for indices in entities.0.values_mut() {
+            indices.fixed = fixed.holds(indices);
+        }
+    }
     let mut patterns = Vec::new();
     for entry in relations {
         let relation = &entry.relation;
@@ -2189,6 +2403,13 @@ pub(super) fn record(
             patterns.push(pattern::lower(&ctx, pattern, &mut constraints)?);
             continue;
         }
+        let marked = match relation {
+            SketchRelation::Fixed { of } => entities.point(of, origin_index),
+            _ => None,
+        };
+        if marked.is_some_and(|point| held_points.contains(&point)) {
+            continue;
+        }
         let written = constraints.len();
         match relation_records(
             source,
@@ -2199,18 +2420,41 @@ pub(super) fn record(
             entry,
             &mut constraints,
         ) {
-            Err(CodecError::NotImplemented(reason)) if names_an_axis(relation) => {
+            Ok(()) => {
+                if let Some(fixed) = fixed.as_ref().filter(|_| marked.is_none()) {
+                    redundant.settle(fixed, entry.id.as_str(), written, &mut constraints);
+                }
+            }
+            Err(CodecError::NotImplemented(_))
+                if fixed.is_some() && held::names_only_fixed(relation, &entities) =>
+            {
                 constraints.truncate(written);
+                redundant.omitted.push(entry.id.to_string());
+            }
+            Err(CodecError::NotImplemented(reason))
+                if names_an_axis(relation) || is_angle_without_sector(relation) =>
+            {
+                constraints.truncate(written);
+                let what = if names_an_axis(relation) {
+                    "a relation to a sketch axis"
+                } else {
+                    "an angle without a sector"
+                };
                 lineage.losses.borrow_mut().push(
-                    crate::loss::SolidcraftLossCode::WriterSketchRelationOmitted.note(format!(
-                        "The writer omits a relation of sketch {id} to a sketch axis. {reason}."
-                    )),
+                    crate::loss::SolidcraftLossCode::WriterSketchRelationOmitted
+                        .note(format!("The writer omits {what} in sketch {id}. {reason}.")),
                 );
             }
-            done => done?,
+            Err(error) => return Err(error),
         }
     }
-    let assumed = assume_joints(&ends, &entities, &mut constraints);
+    let assumed = assume_joints(
+        &ends,
+        &entities,
+        points.0.len(),
+        &fixed.unwrap_or_default().points,
+        &mut constraints,
+    );
     if assumed > 0 {
         lineage.losses.borrow_mut().push(
             crate::loss::SolidcraftLossCode::WriterSketchJointAssumed.note(format!(
@@ -2225,6 +2469,8 @@ pub(super) fn record(
         .map(|(i, p)| {
             if i == 0 {
                 json!({"id": "origin", "pos": p, "fixed": true})
+            } else if held_points.contains(&i) {
+                json!({"id": point_id(i), "pos": p, "fixed": true})
             } else {
                 json!({"id": point_id(i), "pos": p})
             }
@@ -2263,6 +2509,10 @@ pub(super) fn record(
             .borrow_mut()
             .push(crate::loss::SolidcraftLossCode::WriterSketchTextOmitted.note(message));
     }
+    let mut losses = lineage.losses.borrow_mut();
+    losses.extend(derived.note(id));
+    losses.extend(redundant.notes(id));
+    drop(losses);
     Ok((
         json!({"id": feature_id, "name": name, "suppressed": suppressed, "type": "sketch", "plane": plane_ref, "sketch": data}),
         entities,
@@ -2272,7 +2522,7 @@ pub(super) fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cadmpeg_ir::design::ops::sketch::{Derivation, DerivationMode, SketchLoop};
+    use cadmpeg_ir::design::ops::sketch::SketchLoop;
 
     fn corner() -> CadIr {
         use cadmpeg_test_support::design::line;
@@ -2337,6 +2587,157 @@ mod tests {
         let mut points = Points::default();
         let record = curve(&PlanarCurve::Nurbs(spline), &mut points).unwrap();
         assert_eq!(record["pts"], json!([0, 1, 2, 0]));
+    }
+
+    type PolygonPoint<'a> = (&'a str, [f64; 2], &'a [(&'a str, DefiningRole)]);
+
+    /// A spline of four poles and the first two lines of its control polygon.
+    fn control_polygon(points: &[PolygonPoint<'_>]) -> CadIr {
+        control_polygon_to([4.0, 0.0], points)
+    }
+
+    fn control_polygon_to(last: [f64; 2], points: &[PolygonPoint<'_>]) -> CadIr {
+        use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
+        use cadmpeg_ir::scalar::UnitVector3;
+        use cadmpeg_test_support::design;
+        let spline = PcurveNurbs::from_lanes(
+            3,
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            vec![
+                Point2::new(0.0, 0.0),
+                Point2::new(1.0, 2.0),
+                Point2::new(3.0, 2.0),
+                Point2::new(last[0], last[1]),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let mut ir = design::cube();
+        design::push_sketch(
+            &mut ir,
+            "Sketch",
+            design::frame(UnitVector3::Z_AXIS),
+            vec![
+                PlanarCurve::Nurbs(spline),
+                design::line([0.0, 0.0], [1.0, 2.0]),
+                design::line([1.0, 2.0], [3.0, 2.0]),
+            ],
+        );
+        for (key, at, roles) in points {
+            design::push_defining_point(&mut ir, "Sketch", key, *at, roles);
+        }
+        ir
+    }
+
+    #[test]
+    fn a_point_with_a_pole_role_is_the_control_point_of_the_spline() {
+        let ir = control_polygon(&[
+            (
+                "p0",
+                [0.0, 0.0],
+                &[
+                    ("Sketch-0", DefiningRole::Start),
+                    ("Sketch-0", DefiningRole::Pole(0)),
+                    ("Sketch-1", DefiningRole::Start),
+                ],
+            ),
+            (
+                "p1",
+                [1.0, 2.0],
+                &[
+                    ("Sketch-0", DefiningRole::Pole(1)),
+                    ("Sketch-1", DefiningRole::End),
+                    ("Sketch-2", DefiningRole::Start),
+                ],
+            ),
+            ("p3", [4.0, 0.0], &[("Sketch-0", DefiningRole::Pole(3))]),
+        ]);
+        let sketch = &write_sketch(&ir, "Sketch").unwrap()["sketch"];
+        let curves = &sketch["curves"];
+        assert_eq!(curves[0]["pts"][0], curves[1]["a"]);
+        assert_eq!(curves[0]["pts"][1], curves[1]["b"]);
+        assert_eq!(curves[0]["pts"][1], curves[2]["a"]);
+        assert_ne!(curves[0]["pts"][2], curves[2]["b"]);
+        // The origin, the four poles and the free end of the second line.
+        assert_eq!(sketch["points"].as_array().unwrap().len(), 6);
+        assert_eq!(sketch["constraints"], json!([]));
+    }
+
+    #[test]
+    fn a_point_with_only_the_pole_role_of_an_end_is_the_end_of_the_spline() {
+        let ends: [&[_]; 2] = [
+            &[("Sketch-0", DefiningRole::Pole(0))],
+            &[("Sketch-0", DefiningRole::Pole(3))],
+        ];
+        let ir = control_polygon(&[("p0", [0.0, 0.0], ends[0]), ("p3", [4.0, 0.0], ends[1])]);
+        let (value, entities) = lowered(&ir, &super::super::lower::Lineage::default()).unwrap();
+        let held = |key: &str| &entities.0[&cadmpeg_test_support::design::entity_id(key)];
+        let spline = held("Sketch-0");
+        let pts = &value["sketch"]["curves"][0]["pts"];
+        assert!(spline.start.is_some() && spline.end.is_some());
+        assert_eq!(spline.start, held("p0").point);
+        assert_eq!(spline.end, held("p3").point);
+        assert_eq!(json!(spline.start), pts[0]);
+        assert_eq!(json!(spline.end), pts[3]);
+    }
+
+    #[test]
+    fn one_point_is_the_first_and_the_last_control_point_of_a_closed_spline() {
+        let ir = control_polygon_to(
+            [0.0, 0.0],
+            &[(
+                "p0",
+                [0.0, 0.0],
+                &[
+                    ("Sketch-0", DefiningRole::Pole(0)),
+                    ("Sketch-0", DefiningRole::Pole(3)),
+                    ("Sketch-1", DefiningRole::Start),
+                ],
+            )],
+        );
+        let sketch = &write_sketch(&ir, "Sketch").unwrap()["sketch"];
+        let curves = &sketch["curves"];
+        assert_eq!(curves[0]["pts"][0], curves[1]["a"]);
+        assert_eq!(curves[0]["pts"][3], curves[1]["a"]);
+    }
+
+    #[test]
+    fn two_points_at_one_pole_are_refused() {
+        let end: PolygonPoint<'_> = ("end", [0.0, 0.0], &[("Sketch-0", DefiningRole::Start)]);
+        let pole: PolygonPoint<'_> = (
+            "pole",
+            [0.0, 0.0],
+            &[
+                ("Sketch-0", DefiningRole::Pole(0)),
+                ("Sketch-1", DefiningRole::Start),
+            ],
+        );
+        for points in [[end, pole], [pole, end]] {
+            assert!(matches!(
+                write_sketch(&control_polygon(&points), "Sketch"),
+                Err(CodecError::NotImplemented(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_pole_role_that_does_not_match_its_curve_is_refused() {
+        for (at, of, pole) in [
+            ([1.0, 2.1], "Sketch-0", 1),
+            ([4.0, 0.0], "Sketch-0", 4),
+            ([1.0, 2.0], "Sketch-1", 1),
+            ([1.0, 2.0], "Sketch-3", 1),
+        ] {
+            let ir = control_polygon(&[("p", at, &[(of, DefiningRole::Pole(pole))])]);
+            assert!(
+                matches!(
+                    write_sketch(&ir, "Sketch"),
+                    Err(CodecError::NotImplemented(_))
+                ),
+                "{of} {pole}"
+            );
+        }
     }
 
     fn write_sketch(ir: &CadIr, key: &str) -> Result<Value, CodecError> {
@@ -3097,22 +3498,6 @@ mod tests {
     }
 
     #[test]
-    fn a_solved_projection_is_not_a_free_curve() {
-        let mut ir = annotated_sketch();
-        ir.design.sketch_entities[1].definition = EntityDefinition::Defined {
-            form: Box::new(EntityForm::Derived(Box::new(Derivation::new(
-                DerivationMode::Project,
-                cadmpeg_test_support::design::picked(PickTarget::Principal {
-                    entity: PrincipalEntity::Origin,
-                    container: None,
-                }),
-            )))),
-            solved: Some(cadmpeg_test_support::design::circle([1.0, 2.0], 3.0)),
-        };
-        assert!(refused(&ir).contains("defined entity"));
-    }
-
-    #[test]
     fn a_full_turn_divides_the_circle_by_the_count_including_the_seed() {
         use cadmpeg_ir::design::names::InstanceIndex;
         use cadmpeg_ir::design::ops::shared::Spacing;
@@ -3498,7 +3883,6 @@ mod tests {
             value: Dimension::Literal(Angle::new(std::f64::consts::FRAC_PI_4).unwrap()),
         };
         for relation in [
-            angle(None),
             angle(Some(AngleSector::Directed {
                 second_reversed: false,
                 clockwise: true,
@@ -3589,6 +3973,126 @@ mod tests {
         assert_eq!(written(false, true), (second.clone(), first.clone(), false));
         assert_eq!(written(true, false), (first.clone(), second.clone(), true));
         assert_eq!(written(true, true), (second, first, true));
+    }
+
+    /// The record of an angle without a sector between the operands, in a sketch
+    /// with two lines from the origin at `directions` from the x axis.
+    fn unsectored_angle(
+        directions: [f64; 2],
+        operands: [Operand<Planar>; 2],
+        value: f64,
+    ) -> Option<Value> {
+        use cadmpeg_test_support::design;
+
+        let mut ir = line_sketch(
+            directions
+                .map(|at| design::line([0.0, 0.0], [3.0 * at.cos(), 3.0 * at.sin()]))
+                .to_vec(),
+        );
+        design::push_constraint(
+            &mut ir,
+            "Sketch",
+            "angle",
+            SketchRelation::Angle {
+                between: AngleOperands::Between(operands),
+                sector: None,
+                value: Dimension::Literal(Angle::new(value).unwrap()),
+            },
+        );
+        let lineage = super::super::lower::Lineage::default();
+        let (written, _) = lowered(&ir, &lineage).unwrap();
+        let records = written["sketch"]["constraints"].as_array().unwrap();
+        let record = records
+            .iter()
+            .find(|record| record["type"] == "angle" || record["type"] == "line_angle")
+            .cloned();
+        let omitted = crate::loss::SolidcraftLossCode::WriterSketchRelationOmitted.kind();
+        let losses = lineage.losses.borrow();
+        assert_eq!(
+            cadmpeg_test_support::losses::charged_kind(&losses, &omitted).len(),
+            usize::from(record.is_none())
+        );
+        record
+    }
+
+    fn turns_agree(a: f64, b: f64) -> bool {
+        let off = (a - b).rem_euclid(TAU);
+        off.min(TAU - off) < 1.0e-9
+    }
+
+    #[test]
+    fn an_angle_between_two_lines_without_a_sector_keeps_the_saved_lines() {
+        use cadmpeg_test_support::design;
+
+        let line = |key: &str| Operand::Entity(design::entity_id(key));
+        for (first, second) in [(0.3, 1.2), (1.2, 0.3), (0.3, 2.9), (2.9, 0.3), (0.3, 4.0)] {
+            let turn: f64 = second - first;
+            for value in [turn, -turn, PI - turn, PI + turn] {
+                let value = value.rem_euclid(TAU);
+                let record =
+                    unsectored_angle([first, second], [line("Sketch-0"), line("Sketch-1")], value)
+                        .unwrap();
+                assert_eq!(record["type"], "angle");
+                assert_eq!(record["value"], json!(value));
+                let direction = |field: &str| {
+                    if record[field] == json!(0) {
+                        first
+                    } else {
+                        second
+                    }
+                };
+                assert_ne!(record["a"], record["b"]);
+                let half = if record["flip"] == true { PI } else { 0.0 };
+                assert!(
+                    turns_agree(direction("b") - direction("a"), value + half),
+                    "{first} {second} {value}: {record}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_angle_between_a_sketch_axis_and_a_line_without_a_sector_keeps_the_saved_line() {
+        use cadmpeg_test_support::design;
+
+        let line = || Operand::Entity(design::entity_id("Sketch-0"));
+        for (axis, from) in [
+            (PrincipalEntity::XAxis, 0.0),
+            (PrincipalEntity::YAxis, FRAC_PI_2),
+        ] {
+            for direction in [0.4_f64, 2.0, 3.6, 5.5] {
+                let turn = direction - from;
+                for value in [turn, -turn, PI - turn, PI + turn] {
+                    let value = value.rem_euclid(TAU);
+                    for operands in [
+                        [Operand::Frame(axis), line()],
+                        [line(), Operand::Frame(axis)],
+                    ] {
+                        let record = unsectored_angle([direction, 1.0], operands, value).unwrap();
+                        assert_eq!(record["type"], "line_angle");
+                        let written = record["value"].as_f64().unwrap();
+                        assert!(
+                            turns_agree(written, direction),
+                            "{direction} {value}: {record}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_angle_without_a_sector_that_misses_the_saved_lines_is_left_out() {
+        use cadmpeg_test_support::design;
+
+        let line = |key: &str| Operand::Entity(design::entity_id(key));
+        for operands in [
+            [line("Sketch-0"), line("Sketch-1")],
+            [Operand::Frame(PrincipalEntity::XAxis), line("Sketch-1")],
+            [Operand::Frame(PrincipalEntity::YAxis), line("Sketch-1")],
+        ] {
+            assert_eq!(unsectored_angle([0.3, 1.2], operands, 0.7), None);
+        }
     }
 
     fn constraint_kinds(ir: &CadIr) -> Vec<String> {

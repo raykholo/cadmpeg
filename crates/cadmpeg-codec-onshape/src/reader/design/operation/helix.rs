@@ -119,11 +119,11 @@ pub(super) fn decode(
 fn law(source: &Source<'_>, context: &Context<'_, '_>, placed: &Placed) -> Reading<HelixLaw> {
     let length = |key, role| -> Reading<_> {
         let value = source.quantity(key, PositiveLength::new)?;
-        Ok(Some(super::bound(context.owned(source, role), value)))
+        Ok(Some(super::bound(source.owned_parameter(role), value)))
     };
     let turns = || -> Reading<_> {
         let value = source.quantity("revolutions", PositiveReal::new)?;
-        Ok(Some(super::bound(context.owned(source, "Turns"), value)))
+        Ok(Some(super::bound(source.owned_parameter("Turns"), value)))
     };
     match source.tag("pathType") {
         Some("TURNS_PITCH") => Ok(HelixLaw::PitchTurns {
@@ -202,10 +202,10 @@ fn on_axis(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<Placed> {
             x: helix::reference(direction)?,
             start: HelixStart::Radius {
                 radius: Some(RadialDimension::Radius(super::bound(
-                    context.owned(source, "StartRadius"),
+                    source.owned_parameter("StartRadius"),
                     radius,
                 ))),
-                angle: Some(super::bound(context.owned(source, "StartAngle"), angle)),
+                angle: Some(super::bound(source.owned_parameter("StartAngle"), angle)),
             },
             assumed: Some((OnshapeLossCode::HelixStartFrameAssumed, AXIS_ANGLE_ASSUMED)),
         });
@@ -291,7 +291,7 @@ fn turned(
         return Ok(None);
     }
     let angle = source.quantity("startAngle", Angle::new)?;
-    let parameter = context.owned(source, "StartAngle");
+    let parameter = source.owned_parameter("StartAngle");
     if parameter.is_none() && angle.get() == 0.0 {
         return Ok(None);
     }
@@ -562,7 +562,7 @@ fn on_face(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<(Helix, Op
                 HelixShape::Helix {
                     law: Some(HelixLaw::HeightTurns {
                         height: Some(Dimension::Literal(height)),
-                        turns: Some(super::bound(context.owned(source, "Turns"), turns)),
+                        turns: Some(super::bound(source.owned_parameter("Turns"), turns)),
                     }),
                     taper: None,
                 },
@@ -605,9 +605,7 @@ pub(super) fn swept_path(
                 || !operations.is_some_and(|ids| {
                     ids.len() == 1
                         && ids[0].as_str().is_some_and(|id| {
-                            [".wireOp", ".opHelix"]
-                                .iter()
-                                .any(|suffix| id.strip_suffix(suffix) == Some(native))
+                            crate::reader::sweep::strip_path_operation_suffix(id) == Some(native)
                         })
                 })
             {

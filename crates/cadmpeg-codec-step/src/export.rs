@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! IR → STEP Part 21 builder.
 
+use cadmpeg_ir::topology::owners::{curves_of_edges, loops_from_faces};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::io::Write;
@@ -14,7 +15,7 @@ use cadmpeg_ir::codec::taken_names::TakenNames;
 use cadmpeg_ir::codec::write::{target::TargetRequest, EncodeInput, Encoder};
 use cadmpeg_ir::design::selection::{OccurrencePath, StepRef};
 use cadmpeg_ir::display::{DisplayIndex, Look};
-use cadmpeg_ir::eval::approximation;
+use cadmpeg_ir::eval::approximation::{self, TrimMiss};
 use cadmpeg_ir::eval::helix_nurbs::{helix_nurbs, helix_surface_nurbs, HelixNurbsError};
 use cadmpeg_ir::eval::swept::{walk_offset_lineage, OffsetStep, MAX_OFFSET_DEPTH};
 use cadmpeg_ir::geometry::analytic::{unsigned::UnsignedChart, TorusSurface};
@@ -95,15 +96,23 @@ impl<'a> StyleCacheKey<'a> {
     }
 }
 
+pub(crate) mod additive_manufacturing;
 pub(crate) mod charges;
 mod closed_surfaces;
+pub(crate) mod configuration_control;
+pub(crate) mod design_recipe;
 mod drawing;
 mod edge_split;
 mod face_emit;
+pub(crate) mod harness;
 mod implicit_outer;
 mod instances;
 mod item_names;
+pub(crate) mod kinematics;
+pub(crate) mod laminate;
+pub(crate) mod locally_refined;
 mod loss_names;
+pub(crate) mod manufacturing;
 mod natural_bound;
 mod non_manifold;
 mod ownership;
@@ -176,6 +185,14 @@ pub(crate) fn write_step_outcome_with_workers(
             edge_overrides: &[],
             coedge_overrides: &[],
             extra_curves_doc: None,
+            locally_refined: &[],
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
         },
         context,
         WriteRun::new(workers),
@@ -202,6 +219,14 @@ pub(crate) fn write_step_outcome_with_workers_and_pole_budget(
             edge_overrides: &[],
             coedge_overrides: &[],
             extra_curves_doc: None,
+            locally_refined: &[],
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
         },
         context,
         WriteRun {
@@ -243,6 +268,14 @@ struct OverlayInput<'a> {
     edge_overrides: &'a [Edge],
     coedge_overrides: &'a [cadmpeg_ir::topology::Coedge],
     extra_curves_doc: Option<&'a CadIr>,
+    locally_refined: &'a [crate::locally_refined::StepLocallyRefinedSplineRecord],
+    manufacturing_histories: &'a [crate::manufacturing::StepManufacturingOperationHistory],
+    design_recipes: &'a [crate::design_recipe::StepDesignRecipeRecord],
+    configuration_control: &'a [crate::configuration_control::StepConfigurationControlRecord],
+    kinematics: &'a [crate::kinematics::StepKinematicsRecord],
+    harness: &'a [crate::harness::StepHarnessRecord],
+    additive_manufacturing: &'a [crate::additive_manufacturing::StepAdditiveManufacturingRecord],
+    laminate: &'a [crate::laminate::StepLaminateRecord],
 }
 
 #[cfg(test)]
@@ -264,12 +297,21 @@ pub(crate) fn write_step_outcome(
             edge_overrides: &[],
             coedge_overrides: &[],
             extra_curves_doc: None,
+            locally_refined: &[],
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
         },
         context,
         WriteRun::new(cadmpeg_core::parallelism()),
     )
 }
 
+#[cfg(test)]
 pub(crate) fn write_step_outcome_overlay(
     ir: &CadIr,
     w: &mut Vec<u8>,
@@ -281,12 +323,69 @@ pub(crate) fn write_step_outcome_overlay(
     write_step_outcome_overlay_sink(ir, w, schema, opts, overlay, context)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct StepNativeExportData<'a> {
+    pub(crate) locally_refined: &'a [crate::locally_refined::StepLocallyRefinedSplineRecord],
+    pub(crate) manufacturing_histories:
+        &'a [crate::manufacturing::StepManufacturingOperationHistory],
+    pub(crate) design_recipes: &'a [crate::design_recipe::StepDesignRecipeRecord],
+    pub(crate) configuration_control:
+        &'a [crate::configuration_control::StepConfigurationControlRecord],
+    pub(crate) kinematics: &'a [crate::kinematics::StepKinematicsRecord],
+    pub(crate) harness: &'a [crate::harness::StepHarnessRecord],
+    pub(crate) additive_manufacturing:
+        &'a [crate::additive_manufacturing::StepAdditiveManufacturingRecord],
+    pub(crate) laminate: &'a [crate::laminate::StepLaminateRecord],
+}
+
+pub(crate) fn write_step_outcome_overlay_with_native(
+    ir: &CadIr,
+    w: &mut Vec<u8>,
+    schema: StepSchema,
+    opts: &StepWriteOptions,
+    overlay: EdgeRecoveryOverlay,
+    native: StepNativeExportData<'_>,
+    context: &cadmpeg_core::decode::DecodeContext<'_>,
+) -> Result<StepWriteOutcome, cadmpeg_core::CodecError> {
+    write_step_outcome_overlay_sink_with_native(ir, w, schema, opts, overlay, native, context)
+}
+
+#[cfg(test)]
 pub(crate) fn write_step_outcome_overlay_sink(
     ir: &CadIr,
     w: &mut (impl crate::writer::StepByteSink + ?Sized),
     schema: StepSchema,
     opts: &StepWriteOptions,
     overlay: EdgeRecoveryOverlay,
+    context: &cadmpeg_core::decode::DecodeContext<'_>,
+) -> Result<StepWriteOutcome, cadmpeg_core::CodecError> {
+    write_step_outcome_overlay_sink_with_native(
+        ir,
+        w,
+        schema,
+        opts,
+        overlay,
+        StepNativeExportData {
+            locally_refined: &[],
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
+        },
+        context,
+    )
+}
+
+pub(crate) fn write_step_outcome_overlay_sink_with_native(
+    ir: &CadIr,
+    w: &mut (impl crate::writer::StepByteSink + ?Sized),
+    schema: StepSchema,
+    opts: &StepWriteOptions,
+    overlay: EdgeRecoveryOverlay,
+    native: StepNativeExportData<'_>,
     context: &cadmpeg_core::decode::DecodeContext<'_>,
 ) -> Result<StepWriteOutcome, cadmpeg_core::CodecError> {
     let extra_doc = (!overlay.extra_curves.is_empty()).then(|| {
@@ -305,6 +404,14 @@ pub(crate) fn write_step_outcome_overlay_sink(
             edge_overrides: &overlay.edge_overrides,
             coedge_overrides: &overlay.coedge_overrides,
             extra_curves_doc: extra_doc.as_ref(),
+            locally_refined: native.locally_refined,
+            manufacturing_histories: native.manufacturing_histories,
+            design_recipes: native.design_recipes,
+            configuration_control: native.configuration_control,
+            kinematics: native.kinematics,
+            harness: native.harness,
+            additive_manufacturing: native.additive_manufacturing,
+            laminate: native.laminate,
         },
         context,
         WriteRun::new(cadmpeg_core::parallelism()),
@@ -312,8 +419,8 @@ pub(crate) fn write_step_outcome_overlay_sink(
 }
 
 pub(crate) struct StepMemberRefs {
-    pub(crate) face_refs: HashMap<FaceId, u64>,
-    pub(crate) surface_refs: HashMap<cadmpeg_ir::ids::SurfaceId, u64>,
+    pub(crate) face_refs: FastMap<FaceId, u64>,
+    pub(crate) surface_refs: FastMap<cadmpeg_ir::ids::SurfaceId, u64>,
 }
 
 pub(crate) struct StepMemberWriteOutcome {
@@ -345,6 +452,14 @@ pub(crate) fn write_step_member_with_refs(
             edge_overrides: &overlay.edge_overrides,
             coedge_overrides: &overlay.coedge_overrides,
             extra_curves_doc: extra_doc.as_ref(),
+            locally_refined: &[],
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
         },
         context,
         WriteRun {
@@ -355,8 +470,8 @@ pub(crate) fn write_step_member_with_refs(
     Ok(StepMemberWriteOutcome {
         outcome,
         refs: refs.unwrap_or(StepMemberRefs {
-            face_refs: HashMap::new(),
-            surface_refs: HashMap::new(),
+            face_refs: FastMap::default(),
+            surface_refs: FastMap::default(),
         }),
     })
 }
@@ -400,13 +515,19 @@ fn write_step_outcome_core(
             )
         },
     )?;
-    let undrawn = undrawn_message("STEP", &redrawn.undrawn);
-    let ir = if undrawn.is_some() || !redrawn.subsets.is_empty() {
+    let (ir, undrawn) = if !redrawn.undrawn.is_empty()
+        || !redrawn.subsets.is_empty()
+        || !redrawn.rebound.is_empty()
+        || !redrawn.removed_uses.is_empty()
+    {
         let mut owned = ir.into_owned();
-        std::mem::take(&mut redrawn).apply(&mut owned);
-        std::borrow::Cow::Owned(owned)
+        let reported = std::mem::take(&mut redrawn).apply(&mut owned);
+        (
+            std::borrow::Cow::Owned(owned),
+            undrawn_message("STEP", &reported),
+        )
     } else {
-        ir
+        (ir, None)
     };
     let (ir, edge_overrides, coedge_overrides) = if opts.add_periodic_seams {
         seam::add_periodic_seams(
@@ -431,6 +552,30 @@ fn write_step_outcome_core(
         overlay.extra_curves_doc,
         context,
     )?;
+    if schema.supports_locally_refined_splines() {
+        for record in overlay.locally_refined {
+            match record.kind {
+                crate::locally_refined::LocallyRefinedKind::Volume => {
+                    b.locally_refined_volumes.push(record);
+                }
+                crate::locally_refined::LocallyRefinedKind::Curve
+                | crate::locally_refined::LocallyRefinedKind::Surface => {
+                    if let Some(carrier_id) = record.carrier_id.as_deref() {
+                        b.tables
+                            .locally_refined_by_carrier
+                            .insert(carrier_id, record);
+                    }
+                }
+            }
+        }
+    }
+    b.manufacturing_histories = overlay.manufacturing_histories;
+    b.design_recipes = overlay.design_recipes;
+    b.configuration_control = overlay.configuration_control;
+    b.kinematics = overlay.kinematics;
+    b.harness = overlay.harness;
+    b.additive_manufacturing = overlay.additive_manufacturing;
+    b.laminate = overlay.laminate;
     b.tables
         .pcurves
         .replace(&redrawn.curves, |pcurve| pcurve.id.as_str());
@@ -460,13 +605,15 @@ fn write_step_outcome_core(
     b.drop_non_finite();
     b.note_written();
     let refs = run.collect_refs.then(|| {
-        let mut face_refs = HashMap::with_capacity(b.face_step_refs.len());
+        let mut face_refs =
+            FastMap::with_capacity_and_hasher(b.face_step_refs.len(), FastBuildHasher::default());
         for face in &ir.geometry.faces {
             if let Some(r) = b.face_step_refs.get(face.id.as_str()) {
                 face_refs.insert(face.id.clone(), r.0);
             }
         }
-        let mut surface_refs = HashMap::with_capacity(b.surface_refs.len());
+        let mut surface_refs =
+            FastMap::with_capacity_and_hasher(b.surface_refs.len(), FastBuildHasher::default());
         for surface in &ir.geometry.surfaces {
             if let Some(ws) = b.surface_refs.get(surface.id.as_str()) {
                 surface_refs.insert(surface.id.clone(), ws.reference.0);
@@ -689,6 +836,157 @@ mod tests {
     }
 
     #[test]
+    fn step_export_rebinds_shared_pcurve_across_different_charts() {
+        use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDepth, DecodePolicy};
+        use cadmpeg_ir::examples::unit_cube;
+        use cadmpeg_ir::geometry::analytic::LineCurve;
+        use cadmpeg_ir::geometry::nurbs::arc::RationalArc;
+        use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3, NurbsSurface};
+        use cadmpeg_ir::geometry::pcurve::{LinePcurve, Pcurve, PcurveGeometry, PcurveMetadata};
+        use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+        use cadmpeg_ir::geometry::surface_payloads::RevolutionSurfaceConstruction;
+        use cadmpeg_ir::geometry::{
+            Curve, CurveGeometry, ProceduralSurface, RecordBounds, SolvedCurveGeometry,
+            SolvedSurfaceGeometry, SurfaceGeometry,
+        };
+        use cadmpeg_ir::ids::{CurveId, PcurveId, ProceduralSurfaceId};
+        use cadmpeg_ir::math::{Point2, Point3, Vector3};
+        use cadmpeg_ir::scalar::{DirectedParameterRange, FinitePoint3, UnitVector3};
+        use std::collections::HashSet;
+        use std::f64::consts::PI;
+
+        let mut ir = unit_cube().expect("unit cube");
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let axis = UnitVector3::new(Vector3::new(0.0, 0.0, 1.0)).unwrap();
+        for (face_idx, (suffix, end_angle)) in [("a", PI), ("b", 1.0)].into_iter().enumerate() {
+            let profile = NurbsCurve::new(
+                1,
+                vec![0.0, 0.0, 1.0, 1.0],
+                NurbsPoles3::Polynomial {
+                    points: vec![Point3::new(10.0, 0.0, 0.0), Point3::new(10.0, 0.0, 10.0)],
+                },
+                false,
+            )
+            .unwrap();
+            let turn = RationalArc::circular([0.0, end_angle], [0.0, end_angle]).unwrap();
+            let directrix = CurveId::mint(format!("test:model:curve#dir_{suffix}")).unwrap();
+            ir.geometry.curves.push(Curve::new(
+                directrix.clone(),
+                CurveGeometry::Solved(SolvedCurveGeometry::Line(
+                    LineCurve::try_new(Point3::new(10.0, 0.0, 0.0), *axis.as_raw()).unwrap(),
+                )),
+            ));
+            let proc_id =
+                ProceduralSurfaceId::mint(format!("test:model:proc#rev_{suffix}")).unwrap();
+            ir.geometry.procedural_surfaces.push(ProceduralSurface::new(
+                proc_id.clone(),
+                ProceduralSurfaceDefinition::Revolution(
+                    RevolutionSurfaceConstruction::try_new(
+                        directrix,
+                        (FinitePoint3::new(origin).unwrap(), axis),
+                        [0.0, end_angle],
+                        None,
+                        Some([0.0, 1.0]),
+                        false,
+                        None,
+                    )
+                    .unwrap(),
+                ),
+                Some(RecordBounds::try_new([Some(0.0), Some(10.0), None, None]).unwrap()),
+            ));
+            let surf_id = ir.geometry.faces[face_idx].surface.clone();
+            ir.geometry
+                .surfaces
+                .iter_mut()
+                .find(|s| s.id == surf_id)
+                .unwrap()
+                .geometry = SurfaceGeometry::Procedural {
+                construction: proc_id,
+                cache: Some(SolvedSurfaceGeometry::Nurbs(
+                    NurbsSurface::revolved(&profile, origin, axis, turn, false).unwrap(),
+                )),
+            };
+        }
+        let shared = PcurveId::mint("test:model:pcurve#shared").unwrap();
+        ir.geometry.pcurves.push(Pcurve {
+            id: shared.clone(),
+            geometry: PcurveGeometry::Line(
+                LinePcurve::try_new(Point2::new(0.0, 0.0), Point2::new(0.5, 0.5)).unwrap(),
+            ),
+            metadata: PcurveMetadata::default(),
+        });
+        for face_idx in [0, 1] {
+            let loop_id = ir.geometry.faces[face_idx]
+                .loops
+                .stated()
+                .next()
+                .unwrap()
+                .clone();
+            ir.geometry
+                .coedges
+                .iter_mut()
+                .find(|c| c.owner_loop == loop_id)
+                .unwrap()
+                .pcurves = vec![cadmpeg_ir::topology::PcurveUse {
+                parameter_range: Some(DirectedParameterRange::new([0.0, 1.0]).unwrap()),
+                ..cadmpeg_ir::topology::PcurveUse::new(shared.clone())
+            }];
+        }
+        let arena = DecodeArena::new();
+        let context = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Design);
+        let (owned, undrawn) = {
+            let mut redrawn = super::redrawn_pcurves(
+                cadmpeg_ir::eval::admission::EvaluationAdmission::Write(&context),
+                &ir,
+                |_, definition| {
+                    !super::states_construction(
+                        None,
+                        definition,
+                        &super::FastMap::default(),
+                        crate::StepSchema::Ap214.supports_operator_3d(),
+                    )
+                },
+            )
+            .expect("redrawn_pcurves");
+            assert_eq!(redrawn.rebound.len(), 1, "expected one rebound use");
+            assert!(redrawn.undrawn.is_empty());
+            assert!(redrawn.subsets.is_empty());
+            assert!(redrawn.removed_uses.is_empty());
+            let mut owned = ir.clone();
+            let reported = std::mem::take(&mut redrawn).apply(&mut owned);
+            (owned, reported)
+        };
+        assert!(undrawn.is_empty());
+        assert!(owned
+            .geometry
+            .pcurves
+            .iter()
+            .any(|p| p.id.as_str() == "test:model:pcurve#shared.chart1"));
+        let mut out = Vec::new();
+        super::write_step_outcome(
+            &ir,
+            &mut out,
+            crate::StepSchema::Ap214,
+            &crate::StepWriteOptions::default(),
+            HashSet::new(),
+            &context,
+        )
+        .expect("step export succeeds");
+        let text = String::from_utf8(out).expect("utf8 step");
+        // The edges are lines, so the splines are the two parameter curves.
+        let curves: Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("B_SPLINE_CURVE_WITH_KNOTS"))
+            .filter_map(|line| line.split_once('=').map(|(_, record)| record))
+            .collect();
+        assert_eq!(curves.len(), 2, "{text}");
+        assert_ne!(
+            curves[0], curves[1],
+            "each face takes the curve drawn on its own chart"
+        );
+    }
+
+    #[test]
     fn emit_tessellations_omits_coordinates_list_for_omitted_body() {
         use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDepth, DecodePolicy};
         use cadmpeg_ir::examples::unit_cube;
@@ -907,6 +1205,14 @@ pub(crate) struct Builder<'a> {
     preserve_source_product_ids: bool,
     region_shells: &'a [RegionShells],
     cage_bodies: Vec<cadmpeg_ir::ids::BodyId>,
+    locally_refined_volumes: Vec<&'a crate::locally_refined::StepLocallyRefinedSplineRecord>,
+    manufacturing_histories: &'a [crate::manufacturing::StepManufacturingOperationHistory],
+    design_recipes: &'a [crate::design_recipe::StepDesignRecipeRecord],
+    configuration_control: &'a [crate::configuration_control::StepConfigurationControlRecord],
+    kinematics: &'a [crate::kinematics::StepKinematicsRecord],
+    harness: &'a [crate::harness::StepHarnessRecord],
+    additive_manufacturing: &'a [crate::additive_manufacturing::StepAdditiveManufacturingRecord],
+    laminate: &'a [crate::laminate::StepLaminateRecord],
     emitter: Emitter,
     losses: Vec<LossNote>,
 
@@ -1291,17 +1597,12 @@ impl<'a> Builder<'a> {
             cadmpeg_core::parallelism() > 1 && geom.faces.len() + geom.edges.len() >= 512;
 
         let build_coedge_maps = || {
-            let mut loop_faces =
-                FastMap::with_capacity_and_hasher(geom.loops.len(), FastBuildHasher::default());
-            for face in &geom.faces {
-                for loop_id in face.loops.stated() {
-                    loop_faces.insert(loop_id.as_str(), face);
-                }
-            }
+            let faces = geom.faces.iter().map(|face| (&face.id, face)).collect();
+            let loop_faces = loops_from_faces(&faces, &geom.loops);
             let mut coedge_faces =
                 FastMap::with_capacity_and_hasher(geom.coedges.len(), FastBuildHasher::default());
             for loop_ in &geom.loops {
-                let Some(face) = loop_faces.get(loop_.id.as_str()).copied() else {
+                let Some(face) = loop_faces.get(&loop_.id).copied() else {
                     continue;
                 };
                 for coedge in loop_.coedges() {
@@ -1392,14 +1693,7 @@ impl<'a> Builder<'a> {
                 curve_owners,
             )
         };
-        let build_index = |warm: bool| {
-            let idx = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
-            if warm {
-                idx.warm_geometry();
-            }
-            idx
-        };
-
+        let model_index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
         let (
             (coedge_faces, edge_coedges),
             (points, bodies, shells, children, faces),
@@ -1413,26 +1707,41 @@ impl<'a> Builder<'a> {
                 surface_owners,
                 curve_owners,
             ),
-            model_index,
         ) = if use_parallel_tables {
             let mut slot_coedges = None;
             let mut slot_topo_a = None;
             let mut slot_topo_b = None;
             let mut slot_geom = None;
-            let mut slot_index = None;
             std::thread::scope(|scope| {
                 scope.spawn(|| slot_coedges = Some(build_coedge_maps()));
                 scope.spawn(|| slot_topo_a = Some(build_topo_a()));
                 scope.spawn(|| slot_topo_b = Some(build_topo_b()));
                 scope.spawn(|| slot_geom = Some(build_geom()));
-                scope.spawn(|| slot_index = Some(build_index(true)));
+                scope.spawn(|| {
+                    // discarded-value: warms the ModelIndex surface lookup table ahead of parallel queries.
+                    let _ = model_index.surfaces("", cadmpeg_ir::index::StandardIndex);
+                });
+                scope.spawn(|| {
+                    // discarded-value: warms the ModelIndex curve lookup table ahead of parallel queries.
+                    let _ = model_index.curves("", cadmpeg_ir::index::StandardIndex);
+                });
+                scope.spawn(|| {
+                    // discarded-value: warms the ModelIndex point lookup table ahead of parallel queries.
+                    let _ = model_index.points("", cadmpeg_ir::index::StandardIndex);
+                });
+                scope.spawn(|| {
+                    // discarded-value: warms the ModelIndex vertex lookup table ahead of parallel queries.
+                    let _ = model_index.vertices("", cadmpeg_ir::index::StandardIndex);
+                });
+                scope.spawn(|| {
+                    model_index.warm_procedural();
+                });
             });
             (
                 slot_coedges.unwrap_or_else(build_coedge_maps),
                 slot_topo_a.unwrap_or_else(build_topo_a),
                 slot_topo_b.unwrap_or_else(build_topo_b),
                 slot_geom.unwrap_or_else(build_geom),
-                slot_index.unwrap_or_else(|| build_index(true)),
             )
         } else {
             (
@@ -1440,7 +1749,6 @@ impl<'a> Builder<'a> {
                 build_topo_a(),
                 build_topo_b(),
                 build_geom(),
-                build_index(false),
             )
         };
         let extra_model_index = extra_curves_doc.map(cadmpeg_ir::index::ModelIndex::new_model_only);
@@ -1519,6 +1827,7 @@ impl<'a> Builder<'a> {
             pcurves,
             procedural_surfaces,
             procedural_curves,
+            locally_refined_by_carrier: FastMap::default(),
             edge_coedges,
             coedge_faces,
             model_index,
@@ -1544,6 +1853,14 @@ impl<'a> Builder<'a> {
             preserve_source_product_ids: false,
             region_shells: &[],
             cage_bodies: Vec::new(),
+            locally_refined_volumes: Vec::new(),
+            manufacturing_histories: &[],
+            design_recipes: &[],
+            configuration_control: &[],
+            kinematics: &[],
+            harness: &[],
+            additive_manufacturing: &[],
+            laminate: &[],
             emitter: Emitter::for_schema(schema),
             losses: Vec::new(),
             surface_refs: FastMap::with_capacity_and_hasher(
@@ -1688,14 +2005,14 @@ impl<'a> Builder<'a> {
             &self.tables,
             cadmpeg_ir::eval::admission::EvaluationAdmission::Write(self.context),
         )?;
+        self.tables.collapsed_curveless_coedges = self
+            .tables
+            .collapsed_curveless_coedges_parallel(self.context, workers, &support_feet)?;
         self.tables.implicit_outer_bounds =
             self.implicit_outer_bounds_parallel(workers, &support_feet)?;
         self.tables.seam_rings =
             self.tables
                 .seam_rings_parallel(self.context, workers, &support_feet)?;
-        self.tables.collapsed_curveless_coedges = self
-            .tables
-            .collapsed_curveless_coedges_parallel(self.context, workers, &support_feet)?;
         self.tables.zero_area_faces = self.tables.find_zero_area_faces();
         self.tables.turned_spheres = sphere_frame::turned_spheres(&self.tables);
         Ok(())
@@ -1831,6 +2148,54 @@ impl<'a> Builder<'a> {
         self.emit_layer_visibility();
         self.emit_validation_properties(context);
         self.emit_part_properties(context);
+        if !self.manufacturing_histories.is_empty() {
+            let unit_ref = Some(self.emit_length_unit());
+            let pd_ref = self.default_product_definition.or_else(|| {
+                self.definition_refs
+                    .values()
+                    .find_map(|refs| refs.first().copied())
+            });
+            let histories = self.manufacturing_histories;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            manufacturing::emit_histories(&mut self.emitter, histories, schema, pd_ref, unit_ref);
+        }
+        if !self.design_recipes.is_empty() {
+            let recipes = self.design_recipes;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            design_recipe::emit_recipes(&mut self.emitter, recipes, schema, None);
+        }
+        if !self.configuration_control.is_empty() {
+            let records = self.configuration_control;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            configuration_control::emit_records(&mut self.emitter, records, schema);
+        }
+        if !self.kinematics.is_empty() {
+            let records = self.kinematics;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            kinematics::emit_records(&mut self.emitter, records, schema);
+        }
+        if !self.harness.is_empty() {
+            let records = self.harness;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            harness::emit_records(&mut self.emitter, records, schema);
+        }
+        if !self.additive_manufacturing.is_empty() {
+            let records = self.additive_manufacturing;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            additive_manufacturing::emit_records(&mut self.emitter, records, schema);
+        }
+        if !self.laminate.is_empty() {
+            let records = self.laminate;
+            let schema = self.schema;
+            self.emitter.write_for(None);
+            laminate::emit_records(&mut self.emitter, records, schema);
+        }
     }
 
     fn used_surfaces(&self) -> FastSet<&'a str> {
@@ -1897,12 +2262,9 @@ impl<'a> Builder<'a> {
         if self.unwritten_geometry_carriers.is_empty() {
             return;
         }
-        let edge_curves: FastMap<&str, &str> = self
-            .ir
-            .geometry
-            .edges
-            .iter()
-            .filter_map(|edge| Some((edge.id.as_str(), edge.carrier.curve()?.as_str())))
+        let edge_curves: FastMap<&str, &str> = curves_of_edges(&self.ir.geometry.edges)
+            .into_iter()
+            .map(|(edge, curve)| (edge.as_str(), curve.as_str()))
             .collect();
         let used_surfaces = self.used_surfaces();
         let curve_written = |curve: &str| {
@@ -2022,7 +2384,12 @@ impl<'a> Builder<'a> {
         Some((relationships, last_def.as_str()))
     }
 
-    fn definition_body_owners(&self) -> (FastMap<&'a str, FastSet<&'a str>>, EntityOwners<'a>) {
+    fn definition_body_owners(
+        &self,
+    ) -> (
+        FastMap<&'a str, FastSet<&'a str>>,
+        std::cell::OnceCell<EntityOwners<'a>>,
+    ) {
         let mut def_bodies: FastMap<&'a str, FastSet<&'a str>> = FastMap::default();
         for definition in &self.ir.model.product_definitions {
             if !definition.bodies.is_empty() {
@@ -2032,10 +2399,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        (
-            def_bodies,
-            EntityOwners::from_topologies(&[&self.ir.geometry]),
-        )
+        (def_bodies, std::cell::OnceCell::new())
     }
 
     fn definition_owns_appearance_target(
@@ -2043,7 +2407,7 @@ impl<'a> Builder<'a> {
         def_id: &str,
         target: &AppearanceTarget,
         def_bodies: &FastMap<&str, FastSet<&str>>,
-        holders: &EntityOwners<'a>,
+        holders: &std::cell::OnceCell<EntityOwners<'a>>,
     ) -> bool {
         let Some(bodies) = def_bodies.get(def_id) else {
             return match target {
@@ -2059,11 +2423,13 @@ impl<'a> Builder<'a> {
             };
         };
         let owned = |owners: &[&str]| owners.iter().any(|owner| bodies.contains(owner));
+        let holders =
+            || holders.get_or_init(|| EntityOwners::from_topologies(&[&self.ir.geometry]));
         match target {
             AppearanceTarget::Body(id) => bodies.contains(id.as_str()),
-            AppearanceTarget::Face(id) => owned(&holders.of_face(id.as_str())),
-            AppearanceTarget::Edge(id) => owned(&holders.of_edge(id.as_str())),
-            AppearanceTarget::Vertex(id) => owned(&holders.of_vertex(id.as_str())),
+            AppearanceTarget::Face(id) => owned(&holders().of_face(id.as_str())),
+            AppearanceTarget::Edge(id) => owned(&holders().of_edge(id.as_str())),
+            AppearanceTarget::Vertex(id) => owned(&holders().of_vertex(id.as_str())),
             AppearanceTarget::Tessellation(mesh_id) => {
                 self.ir.model.tessellations.iter().any(|mesh| {
                     if &mesh.id != mesh_id {
@@ -2090,7 +2456,7 @@ impl<'a> Builder<'a> {
         def_id: &str,
         item: &PresentationItem,
         def_bodies: &FastMap<&str, FastSet<&str>>,
-        holders: &EntityOwners<'a>,
+        holders: &std::cell::OnceCell<EntityOwners<'a>>,
     ) -> bool {
         let target = match item {
             PresentationItem::Body { body } => AppearanceTarget::Body(body.clone()),
@@ -2404,7 +2770,7 @@ impl<'a> Builder<'a> {
         let mut base_styled_items: FastMap<u64, Ref> = FastMap::default();
         let mut styled = Vec::new();
         for mesh in &ir.model.tessellations {
-            let Meshed::Definition { color: own, .. } = &mesh.of else {
+            let Some((_, (own, _))) = cadmpeg_ir::display::mesh_display(mesh) else {
                 continue;
             };
             if own.is_none() && !display.bindings(&mesh.id).is_empty() {
@@ -2430,23 +2796,46 @@ impl<'a> Builder<'a> {
             base_styled_items.entry(item.0).or_insert(si);
             styled.push(si);
         }
-        let mut faces: Vec<(&FaceId, Ref)> = ir
+        let mut body_cache: FastMap<&Identity, (Option<cadmpeg_ir::display::Look<'_>>, bool)> =
+            FastMap::with_capacity_and_hasher(ir.geometry.bodies.len(), FastBuildHasher::default());
+        for body in &ir.geometry.bodies {
+            let key: &Identity = body.id.as_ref();
+            body_cache.insert(key, (display.look(&body.id), hides(key)));
+        }
+        let mut faces: Vec<(&Face, Ref)> = ir
             .geometry
             .faces
             .iter()
-            .filter_map(|face| Some((&face.id, *self.face_step_refs.get(face.id.as_str())?)))
+            .filter_map(|face| Some((face, *self.face_step_refs.get(face.id.as_str())?)))
             .collect();
-        faces.sort_by(|a, b| a.0.cmp(b.0));
+        faces.sort_by(|a, b| a.0.id.cmp(&b.0.id));
         let mut styled_bodies: FastSet<&Identity> = FastSet::default();
-        for (face_id, face) in &faces {
-            let Some(look) = display.look(*face_id) else {
-                continue;
-            };
+        for (face_rec, face) in &faces {
+            let face_id = &face_rec.id;
+            let (look, body, hidden) =
+                if face_rec.color.is_none() && display.bindings(face_id).is_empty() {
+                    let Some(body) = display.body(face_id) else {
+                        continue;
+                    };
+                    let (body_look, body_hidden) = *body_cache
+                        .entry(body)
+                        .or_insert_with(|| (display.look(body), hides(body)));
+                    let Some(look) = body_look else {
+                        continue;
+                    };
+                    (look, Some(body), body_hidden)
+                } else {
+                    let Some(look) = display.look(face_id) else {
+                        continue;
+                    };
+                    let body = display.body(face_id);
+                    let hidden = hides(face_id.as_ref()) || body.is_some_and(hides);
+                    (look, body, hidden)
+                };
             let Some(color) = look.color else {
                 continue;
             };
-            let body = display.body(*face_id);
-            let own = look.on == AsRef::<Identity>::as_ref(*face_id);
+            let own = look.on == AsRef::<Identity>::as_ref(face_id);
             if !own
                 && body.is_some_and(|body| bodies_with_occurrence_overrides.contains(body.as_str()))
             {
@@ -2455,7 +2844,6 @@ impl<'a> Builder<'a> {
             if own || body.is_some_and(|body| styled_bodies.insert(body)) {
                 self.note_written_look(&display, look);
             }
-            let hidden = hides((*face_id).as_ref()) || body.is_some_and(hides);
             let style = self.presentation_style(
                 StyleKind::Surface,
                 color,
@@ -2858,7 +3246,7 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            let mut distinct = HashSet::new();
+            let mut distinct = FastSet::default();
             assigned.retain(|reference| distinct.insert(*reference));
             if !unsupported.is_empty() {
                 self.loss(
@@ -3067,6 +3455,13 @@ impl<'a> Builder<'a> {
                 format!("instance path '{path}' names no occurrence of the document; its bodies and placement were not applied"),
             );
         }
+        if let Some(loss) = cadmpeg_ir::codec::write::ListedExportLoss::DependencyCycleBroken.note(
+            "STEP",
+            "breaks cyclic product-definition occurrence references",
+            graph.cyclic_occurrences.iter().map(OccurrenceId::as_str),
+        ) {
+            self.losses.push(loss);
+        }
         for (definition, bodies) in &graph.omitted {
             if !bodies.is_empty() && !graph.suppressed_definitions.contains(definition) {
                 self.loss(
@@ -3164,6 +3559,7 @@ impl<'a> Builder<'a> {
         }
         let mut representation_placements = HashMap::<ProductDefinitionId, Vec<Ref>>::new();
         let mut occurrence_placements = HashMap::<OccurrenceId, OccurrencePlacement>::new();
+        let mut unplaced_occurrences = Vec::<OccurrenceId>::new();
         for occurrence in &occurrences {
             let Some(parent_product) = owners
                 .get(&occurrence.id)
@@ -3178,6 +3574,9 @@ impl<'a> Builder<'a> {
             let Some(&from) = product_origins.get(child_product) else {
                 continue;
             };
+            if occurrence.transform.is_none() {
+                unplaced_occurrences.push(occurrence.id.clone());
+            }
             let transform = occurrence.transform.unwrap_or_default();
             if let Some(frame) = transform.proper_rigid_frame() {
                 let rows = transform.rows();
@@ -3339,6 +3738,13 @@ impl<'a> Builder<'a> {
                 .get(&occurrence.id)
                 .map_or(0, |(_, position)| *position)
         });
+        if let Some(loss) = cadmpeg_ir::codec::write::ListedExportLoss::ValueUnwritable.note(
+            "STEP",
+            "places occurrences without a stated placement at the origin",
+            unplaced_occurrences.iter().map(OccurrenceId::as_str),
+        ) {
+            self.losses.push(loss);
+        }
         let mut child_counts = HashMap::<ProductDefinitionId, usize>::new();
         for product in &products {
             if product.kind == Some(cadmpeg_ir::products::ProductDefinitionKind::Assembly)
@@ -4031,7 +4437,7 @@ impl<'a> Builder<'a> {
             }
         }
         let mut points = Vec::new();
-        let mut point_set = std::collections::HashSet::new();
+        let mut point_set = FastSet::default();
         for vertex_id in missing.difference(&retained) {
             let Some(point) = self
                 .vertices
@@ -4155,9 +4561,9 @@ impl<'a> Builder<'a> {
     }
 
     fn set_members_would_split_shared_topology(&self, faces: &[&Face]) -> bool {
-        let mut edges: HashSet<&str> = HashSet::new();
-        let mut vertices: HashMap<&str, usize> = HashMap::new();
-        let mut curves: HashMap<&str, usize> = HashMap::new();
+        let mut edges: FastSet<&str> = FastSet::default();
+        let mut vertices: FastMap<&str, usize> = FastMap::default();
+        let mut curves: FastMap<&str, usize> = FastMap::default();
         let face_loops = faces.iter().enumerate().flat_map(|(index, face)| {
             face.loops
                 .stated()
@@ -4165,7 +4571,7 @@ impl<'a> Builder<'a> {
                 .map(move |face_loop| (index, face_loop))
         });
         for (ordinal, (index, face_loop)) in face_loops.enumerate() {
-            let mut ends: HashMap<&str, usize> = HashMap::new();
+            let mut ends: FastMap<&str, usize> = FastMap::default();
             for coedge in face_loop.coedges() {
                 let Some(edge) = self
                     .coedges
@@ -4775,7 +5181,13 @@ impl<'a> Builder<'a> {
                     .and_then(|curve| curve.parameter_range)
                 {
                     let [start, end] = range.endpoints();
-                    self.emitter.emit("TRIMMED_CURVE", &format!("'',{reference},(PARAMETER_VALUE({})),(PARAMETER_VALUE({})),.T.,.PARAMETER.", Emitter::real(start), Emitter::real(end)))
+                    geometry::trimmed_parameter_curve(
+                        &mut self.emitter,
+                        reference,
+                        start,
+                        end,
+                        true,
+                    )
                 } else {
                     reference
                 };
@@ -4809,6 +5221,24 @@ impl<'a> Builder<'a> {
             self.point_refs.insert(point_id, reference);
             members.push(reference);
         }
+        if self.schema.supports_locally_refined_splines() {
+            let mut invalid_volume_msgs = Vec::new();
+            for volume in &self.locally_refined_volumes {
+                self.emitter.write_for(None);
+                if let Some(reference) = locally_refined::emit_record(&mut self.emitter, volume) {
+                    members.push(reference);
+                    has_surfaces = true;
+                } else {
+                    invalid_volume_msgs.push(format!(
+                        "LOCALLY_REFINED_SPLINE_VOLUME '{}' ({}) failed validation on export",
+                        volume.name, volume.id
+                    ));
+                }
+            }
+            for msg in invalid_volume_msgs {
+                self.loss(StepLossCode::LocallyRefinedSplineInvalid, msg);
+            }
+        }
         self.emitter.write_for(None);
         if members.is_empty() {
             Vec::new()
@@ -4839,8 +5269,8 @@ impl<'a> Builder<'a> {
         }
 
         let ir = self.ir;
-        let mut placed = HashSet::new();
-        let mut displayable = HashSet::new();
+        let mut placed = FastSet::default();
+        let mut displayable = FastSet::default();
         if self.states_structure {
             for product in &graph.definitions {
                 placed.insert(&product.id);
@@ -5549,6 +5979,11 @@ impl<'a> face_emit::EmitStore<'a> for Builder<'a> {
         let procedural = self.tables.procedural_surfaces.get(surface_id)?.id.as_str();
         let surface = self.approximations.surface(surface_id)?;
         Some((procedural, surface))
+    }
+
+    fn trim_miss(&self, surface_id: &str, face_id: &str, pcurve_id: &str) -> Option<TrimMiss> {
+        self.approximations
+            .trim_miss(surface_id, face_id, pcurve_id)
     }
 
     fn resolve_unsolved_helix_curve(
@@ -6376,6 +6811,8 @@ impl Builder<'_> {
                         .as_deref()
                         .is_some_and(|schema| schema != "step_surface_style")
                     || appearance.category.is_some()
+                    || !appearance.textures.is_empty()
+                    || appearance.library_id.is_some()
                     || !appearance.properties.is_empty()
                     || alpha_unwritable
                     || bindings.is_empty()
@@ -6394,18 +6831,22 @@ impl Builder<'_> {
                 ),
             );
         }
-        let lossy_binding_metadata = self
+        let mut lossy_binding_ids: Vec<&str> = self
             .ir
             .model
             .appearance_bindings
             .iter()
-            .filter(|binding| !binding.channels.is_empty())
-            .count();
-        if lossy_binding_metadata > 0 {
+            .filter(|binding| !binding.channels.is_empty() || binding.precedence.is_some())
+            .map(|binding| binding.id.as_str())
+            .collect();
+        if !lossy_binding_ids.is_empty() {
+            lossy_binding_ids.sort_unstable();
             self.loss(
                 StepLossCode::AppearanceBindingMetadataReduced,
                 format!(
-                    "{lossy_binding_metadata} appearance binding(s) carry source object or channel metadata not represented in STEP"
+                    "{} appearance binding(s) carry source object, channel, or precedence metadata not represented in STEP: {}",
+                    lossy_binding_ids.len(),
+                    listed(&lossy_binding_ids)
                 ),
             );
         }

@@ -16,7 +16,10 @@
 //!
 //! A document without this section can list its components in its configuration
 //! stream ([`listed`]).
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use cadmpeg_core::collections::insert_consistent;
+use cadmpeg_core::decode::insert_unique;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{DecodeContext, DecodeDepth, Product};
@@ -24,11 +27,10 @@ use cadmpeg_core::error::readable;
 use cadmpeg_core::text::decimal_number;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Decoded;
-use cadmpeg_ir::design::container::{Container, Folder, OrderedKind};
+use cadmpeg_ir::design::container::Folder;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::ContainerId;
-use cadmpeg_ir::design::refs::Member;
-use cadmpeg_ir::ids::{IdentityKey, OccurrenceId, ProductDefinitionId};
+use cadmpeg_ir::ids::{BodyId, IdentityKey, OccurrenceId, ProductDefinitionId};
 use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::products::{Occurrence, ProductDefinition};
 use cadmpeg_ir::report::loss::LossNote;
@@ -40,8 +42,8 @@ use cadmpeg_ir::ExternalDocument;
 use cadmpeg_core::bytes::contains;
 
 use crate::container::{
-    active_configuration_index, is_embedded_document, section_payload, unwrapped_name,
-    virtual_component_key, xml_text_checked, ContainerScan,
+    active_configuration_index, component_body_section, is_embedded_document, section_payload,
+    unwrapped_name, virtual_component_key, xml_text_checked, ContainerScan,
 };
 use crate::dialect::walk_version;
 use crate::loss::{named, SldprtLossCode};
@@ -53,11 +55,14 @@ use self::native::{
 };
 use self::solved::{Arrangement, DisplayPlacements};
 
+mod component_bodies;
+mod flexible_shape;
 mod joints;
 mod listed;
 mod mates;
 mod mirror;
 pub(crate) mod native;
+mod nested_visibility;
 mod solved;
 
 const TREE_SECTION: &str = "swXmlContents/COMPINSTANCETREE";
@@ -69,6 +74,14 @@ const CONFIG_PREFIX: &str = "Contents/Config-";
 const RESOLVED_FEATURES_SUFFIX: &str = "-ResolvedFeatures";
 const EPS_HOMOGENEOUS_COLUMN: f64 = 1e-9;
 const EPS_PLACEMENT_SIMILARITY: f64 = 1e-6;
+/// Two world placements agree when each translation is within this many
+/// millimetres and each rotation coefficient within [`EPS_SAME_ROTATION`].
+const EPS_SAME_TRANSLATION_MM: f64 = 1e-6;
+const EPS_SAME_ROTATION: f64 = 1e-9;
+
+fn same_placement(left: Transform, right: Transform) -> bool {
+    left.agrees_with(right, EPS_SAME_TRANSLATION_MM, EPS_SAME_ROTATION)
+}
 
 #[derive(Debug)]
 pub(crate) struct AssemblyProjection {
@@ -78,12 +91,59 @@ pub(crate) struct AssemblyProjection {
     losses: Vec<LossNote>,
     given_up: Vec<GivenUpPart>,
     mates: Vec<mates::MateRecord>,
+    flexible_parts: Vec<flexible_shape::FlexiblePart>,
     joints: Vec<Feature>,
     carries_parasolid: bool,
     virtual_sites: Vec<(ProductDefinitionId, String, String)>,
     root_instances: Vec<mirror::RootInstance>,
     mirrors: Vec<mirror::ProjectedMirror>,
     keeps_design: bool,
+    user_components: Vec<component_bodies::UserComponent>,
+    changed_components: Vec<component_bodies::ChangedComponent>,
+}
+
+/// The sections whose bodies the components of an assembly own, by site key.
+#[derive(Debug, Default)]
+pub(crate) struct ComponentSites {
+    /// The documents of the placed virtual components.
+    pub(crate) documents: BTreeSet<String>,
+    /// The changed bodies that a component shows. `None` where the document
+    /// places no component, so that it joins none of these sections.
+    pub(crate) changed: Option<BTreeSet<String>>,
+}
+
+impl ComponentSites {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.documents.is_empty() && self.changed.as_ref().is_none_or(BTreeSet::is_empty)
+    }
+}
+
+/// The bodies of `ir` that come from each of `sites`, by the qualifier that
+/// ends their identities.
+fn bodies_by_site<'s>(
+    ir: &CadIr,
+    sites: impl IntoIterator<Item = &'s str>,
+) -> BTreeMap<&'s str, Vec<BodyId>> {
+    let mut held = sites
+        .into_iter()
+        .map(|site| (site, Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    if held.is_empty() {
+        return held;
+    }
+    for body in &ir.geometry.bodies {
+        let id = body.id.as_str();
+        for (at, _) in id.match_indices('@') {
+            if let Some(bodies) = at
+                .checked_add(1)
+                .and_then(|start| id.get(start..))
+                .and_then(|site| held.get_mut(site))
+            {
+                bodies.push(body.id.clone());
+            }
+        }
+    }
+    held
 }
 
 const PART_MODEL_ABSENT: [SldprtLossCode; 3] = [
@@ -101,18 +161,10 @@ impl AssemblyProjection {
     ) -> Result<(), CodecError> {
         let mut bodiless = Vec::new();
         if !self.virtual_sites.is_empty() {
-            let mut sites = BTreeMap::new();
-            for (_, site, _) in &self.virtual_sites {
-                sites.entry(site.as_str()).or_insert_with(Vec::new);
-            }
-            for body in &decoded.ir.geometry.bodies {
-                let id = body.id.as_str();
-                for (at, _) in id.match_indices('@') {
-                    if let Some(bodies) = sites.get_mut(&id[at + 1..]) {
-                        bodies.push(body.id.clone());
-                    }
-                }
-            }
+            let sites = bodies_by_site(
+                &decoded.ir,
+                self.virtual_sites.iter().map(|(_, site, _)| site.as_str()),
+            );
             let mut targets = BTreeMap::new();
             for target in &mut self.definitions {
                 targets.entry(&target.id).or_insert(&mut target.bodies);
@@ -136,6 +188,7 @@ impl AssemblyProjection {
                 )),
             );
         }
+        self.state_changed_components(ctx, &decoded.ir)?;
         if self.keeps_design {
             self.join_root(&mut decoded.ir);
         }
@@ -175,6 +228,13 @@ impl AssemblyProjection {
                 .native
                 .own_mut(token)
                 .set_arena(ctx, mates::ARENA, &self.mates)?;
+        }
+        if !self.flexible_parts.is_empty() {
+            decoded.ir.native.own_mut(token).set_arena(
+                ctx,
+                flexible_shape::ARENA,
+                &self.flexible_parts,
+            )?;
         }
         let root = decoded.ir.state_root_definition(
             ctx,
@@ -242,6 +302,16 @@ impl AssemblyProjection {
             .iter()
             .map(|(_, site, _)| site.clone())
             .collect()
+    }
+
+    /// The sections whose bodies the components own.
+    pub(crate) fn component_sites(&self) -> ComponentSites {
+        let changed = self.changed_components.iter();
+        ComponentSites {
+            documents: self.virtual_site_keys(),
+            changed: (!self.occurrences.is_empty())
+                .then(|| changed.map(|component| component.site.clone()).collect()),
+        }
     }
 
     fn state_listed_mirrors(
@@ -319,15 +389,15 @@ fn type_mirrors(
             continue;
         }
         if let Some(name) = feature.name.clone() {
-            features
-                .entry(name)
-                .and_modify(|feature| *feature = None)
-                .or_insert(Some(feature));
+            insert_unique(&mut features, name, feature);
         }
     }
     let mut names = BTreeMap::<Option<String>, usize>::new();
     for mirror in &mirrors {
-        *names.entry(mirror.feature.name.clone()).or_default() += 1;
+        let count = names.entry(mirror.feature.name.clone()).or_default();
+        if let Some(next) = count.checked_add(1) {
+            *count = next;
+        }
     }
     let mut left = Vec::new();
     for mirror in mirrors {
@@ -369,10 +439,10 @@ fn state_mirrors(
     if mirrors.is_empty() {
         return Ok(());
     }
-    ctx.charge_entities(
-        cadmpeg_core::decode::u64_from_index(mirrors.len()) + 2,
-        "project SolidWorks component mirrors",
-    )?;
+    let mirror_charge = cadmpeg_core::decode::u64_from_index(mirrors.len())
+        .checked_add(2)
+        .ok_or_else(|| CodecError::malformed("mirror entity charge overflow"))?;
+    ctx.charge_entities(mirror_charge, "project SolidWorks component mirrors")?;
     let container: ContainerId = "sldprt:assembly:container#mirrors"
         .to_string()
         .try_into()
@@ -425,14 +495,7 @@ fn listed_mirrors(
 type NamedPayloads<'a> = BTreeMap<String, Option<&'a [u8]>>;
 
 fn keep_payload<'a>(payloads: &mut NamedPayloads<'a>, name: &str, payload: &'a [u8]) {
-    payloads
-        .entry(name.to_string())
-        .and_modify(|kept| {
-            if *kept != Some(payload) {
-                *kept = None;
-            }
-        })
-        .or_insert(Some(payload));
+    insert_consistent(payloads, name.to_string(), payload);
 }
 
 fn mirror_streams<'a>(payloads: &NamedPayloads<'a>, index: Option<usize>) -> mirror::Streams<'a> {
@@ -474,7 +537,10 @@ pub(crate) fn read(
     let mut display = None;
     let mut displays_differ = false;
     let mut keywords = None;
+    let mut keywords_differ = false;
+    let mut flexible_sections = flexible_shape::Sections::default();
     let mut configuration_payloads = NamedPayloads::new();
+    let mut changed_sections = component_bodies::Sections::default();
     for section in scan.sections() {
         let parasolid = !section.ps_streams().is_empty() || section.ps_probe_capped();
         let Some(name) = section.name() else {
@@ -495,6 +561,10 @@ pub(crate) fn read(
                     shared_virtual_names.push(name.to_string());
                 }
             }
+            continue;
+        }
+        if let Some(key) = component_body_section(name) {
+            changed_sections.push(key, section);
             continue;
         }
         carries_parasolid |= parasolid;
@@ -519,9 +589,16 @@ pub(crate) fn read(
                 Some(first) if first != section.payload() => displays_differ = true,
                 Some(_) => {}
             }
+        } else if let Some(name) = unwrapped.strip_prefix(flexible_shape::MESH_PREFIX) {
+            flexible_sections.push_mesh(name, section.payload());
         } else if unwrapped == KEYWORDS_SECTION {
-            keywords.get_or_insert(section.payload());
+            match keywords {
+                None => keywords = Some(section.payload()),
+                Some(first) if first != section.payload() => keywords_differ = true,
+                Some(_) => {}
+            }
         } else if unwrapped == listed::MANAGER_SECTION {
+            flexible_sections.push_manager(section.payload());
             keep_payload(&mut configuration_payloads, unwrapped, section.payload());
         } else if let Some(index) = mate_list_index(unwrapped) {
             is_assembly = true;
@@ -593,6 +670,14 @@ pub(crate) fn read(
         }
         .unwrap_or_else(|| NativeAssembly::structure_lost(unreadable)),
     };
+    native.retain_flexible_parts(&flexible_sections.shaped_instances(ctx)?);
+    let flexible_parts = flexible_sections.read(ctx, &native.root_flexible_parts())?;
+    native.report_flexible_parts(flexible_sections.hold_references());
+    if keywords_differ {
+        native.push_loss(SldprtLossCode::AssemblyMirrorNotTyped.note(format!(
+            "The document holds different `{KEYWORDS_SECTION}` sections. The first one is used."
+        )));
+    }
     if !embedded.is_empty() {
         native.push_loss(
             SldprtLossCode::AssemblyEmbeddedDocumentsNotTransferred.note(format!(
@@ -657,6 +742,14 @@ pub(crate) fn read(
             named(&mates.flips_assumed)
         )));
     }
+    if !mates.classes_assumed.is_empty() {
+        native.push_loss(SldprtLossCode::AssemblyMateReadingAssumed.note(format!(
+            "{} mate class reference(s) above the first class tag are assigned to the only \
+             later declared class without checking the archive class map: {}.",
+            mates.classes_assumed.len(),
+            named(&mates.classes_assumed)
+        )));
+    }
     if !mates.unread.is_empty() {
         native.push_loss(SldprtLossCode::AssemblyMateUnread.note(format!(
             "{} fact(s) of the mate lists are not read: {}.",
@@ -665,6 +758,8 @@ pub(crate) fn read(
         )));
     }
     let mut projection = native.into_projection();
+    nested_visibility::NestedVisibility::read(ctx, flexible_sections.managers())?
+        .apply(&mut projection);
     if ctx.depth() != DecodeDepth::Geometry {
         if let Some(active) = active {
             project_joints(
@@ -677,8 +772,10 @@ pub(crate) fn read(
         }
     }
     projection.mates = mates.records;
+    projection.flexible_parts = flexible_parts;
     projection.carries_parasolid = carries_parasolid;
     projection.keeps_design = keeps_design;
+    changed_sections.resolve(active_configuration_index(scan), &mut projection);
     if ctx.wants(Product::ModelingHistory) {
         let listed = listed_mirrors(ctx, keywords, &mut projection.losses)?;
         projection.state_listed_mirrors(
@@ -854,24 +951,9 @@ fn state_joints(decoded: &mut Decoded, joints: Vec<Feature>) -> Result<(), Codec
         &cadmpeg_ir::identity_namespace!("sldprt", "model", "container"),
         cadmpeg_ir::identity_key!("timeline"),
     ));
-    let container = Container::Ordered {
-        id: id.clone(),
-        name: None,
-        kind: OrderedKind::Timeline,
-        members: joints
-            .iter()
-            .map(|feature| Member::Feature(feature.id.clone()))
-            .collect(),
-        folders: vec![Folder::new(0, last)],
-        rollback: None,
-        placement: None,
-    };
     let ir = &mut decoded.ir;
-    ir.design.containers.push(container);
-    ir.design.features.extend(joints);
-    let scope = ir.scope_entry(&root);
-    scope.roots.push(id);
-    scope.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+    ir.add_scope_timeline(&root, id, joints, vec![Folder::new(0, last)], None);
+    ir.scope_entry(&root).unstated = Some(cadmpeg_ir::topology::Unstated::Members);
     Ok(())
 }
 
@@ -934,6 +1016,7 @@ fn read_mates(
 struct Model<'a> {
     file: Option<&'a str>,
     configuration: Option<&'a str>,
+    configuration_id: Option<&'a str>,
     references: Vec<roxmltree::Node<'a, 'a>>,
 }
 
@@ -1039,6 +1122,7 @@ fn native_project(
                     let model = Model {
                         file: node.attribute("swFileRef"),
                         configuration: node.attribute("swConfigurationName"),
+                        configuration_id: node.attribute("swConfigurationId"),
                         references,
                     };
                     if models.insert(id, model).is_some() {
@@ -1050,10 +1134,10 @@ fn native_project(
             _ => {}
         }
     }
-    ctx.charge_entities(
-        cadmpeg_core::decode::u64_from_index(files.len() + models.len()),
-        "admit SolidWorks component tree models",
-    )?;
+    let model_charge = cadmpeg_core::decode::u64_from_index(files.len())
+        .checked_add(cadmpeg_core::decode::u64_from_index(models.len()))
+        .ok_or_else(|| CodecError::malformed("SolidWorks component tree model count overflows"))?;
+    ctx.charge_entities(model_charge, "admit SolidWorks component tree models")?;
     if let Some((element, id)) = repeated {
         return NativeAssembly::structure_given_up(
             ctx,
@@ -1130,7 +1214,13 @@ fn native_project(
         tally: &mut tally,
     };
     walk.holder_stem = walk.model_name(root_model);
-    let Some(root_definition) = walk.root_definition(root_model)? else {
+    let Some((root_definition, _)) = walk.admit_definition(
+        NativeDefinition::tree_model(root_model, walk.model_name(root_model))
+            .map(NativeDefinition::into_root),
+        Some(root_model),
+        "project SolidWorks assembly model",
+    )?
+    else {
         return NativeAssembly::structure_given_up(
             ctx,
             trees,
@@ -1168,7 +1258,25 @@ fn native_project(
     )?;
     walk.report_links();
     walk.report_given_up()?;
+    let own_shape = models.values().any(|model| {
+        model.references.iter().any(|reference| {
+            let part = reference
+                .attribute("swModelRef")
+                .and_then(|id| models.get(id))
+                .filter(|part| !walk.is_assembly_model(part));
+            part.is_some_and(|part| has_own_shape(*reference, part.configuration_id))
+        })
+    });
     tally.report(&mut native);
+    native.set_instance_names(root_model_names(&models, root_model, &configurations));
+    if own_shape {
+        native.state_own_shape();
+    }
+    if let Some(model) = root.descendants().find(|node| {
+        node.tag_name().name() == "swModel" && node.attribute("id") == Some(root_model)
+    }) {
+        native.set_user_components(component_bodies::user_components(ctx, model)?);
+    }
     Ok(native)
 }
 
@@ -1205,7 +1313,7 @@ impl Tally {
         }
         if !self.unlinked.is_empty() {
             native.push_loss(SldprtLossCode::AssemblyDocumentLinkUnread.note(format!(
-                "{} sub-assembly definition(s) name no readable document path; their document \
+                "{} component or sub-assembly definition(s) name no readable document path; their document \
                  identity is not transferred: {}.",
                 self.unlinked.len(),
                 named(&self.unlinked)
@@ -1306,8 +1414,9 @@ impl<'a> Walk<'_, 'a> {
         };
         stem.match_indices('^').any(|(at, _)| {
             at > 0
-                && stem
-                    .get(at + 1..)
+                && at
+                    .checked_add(1)
+                    .and_then(|start| stem.get(start..))
                     .is_some_and(|assembly| assembly.eq_ignore_ascii_case(holder))
         })
     }
@@ -1357,7 +1466,7 @@ impl<'a> Walk<'_, 'a> {
             .or_else(|| reference.attribute("swName").map(str::to_string))?;
         stem.match_indices('^').find_map(|(at, _)| {
             let name = stem.get(..at).filter(|name| !name.is_empty())?;
-            let assembly = stem.get(at + 1..)?;
+            let assembly = at.checked_add(1).and_then(|start| stem.get(start..))?;
             if !assembly.eq_ignore_ascii_case(holder) {
                 return None;
             }
@@ -1367,70 +1476,39 @@ impl<'a> Walk<'_, 'a> {
         })
     }
 
-    fn virtual_definition(
+    fn admit_definition(
         &mut self,
-        model: &'a str,
-        site: &str,
-    ) -> Result<Option<ProductDefinitionId>, CodecError> {
-        let Some(definition) = NativeDefinition::tree_model(model, self.model_name(model))
-            .map(|definition| definition.with_bodies_from(site.to_string()))
-        else {
+        definition: Option<NativeDefinition>,
+        cache_model: Option<&'a str>,
+        reason: &'static str,
+    ) -> Result<Option<(ProductDefinitionId, bool)>, CodecError> {
+        let Some(definition) = definition else {
             return Ok(None);
         };
         let id = definition.id().clone();
-        if self.definitions.insert(model) {
-            self.ctx
-                .charge_entities(1, "project SolidWorks virtual component")?;
+        let inserted = cache_model.is_none_or(|model| self.definitions.insert(model));
+        if inserted {
+            self.ctx.charge_entities(1, reason)?;
             self.native.push_definition(definition);
         }
-        Ok(Some(id))
+        Ok(Some((id, inserted)))
     }
 
-    fn root_definition(
+    fn subassembly_definition(
         &mut self,
         model: &'a str,
     ) -> Result<Option<ProductDefinitionId>, CodecError> {
-        let Some(definition) = NativeDefinition::tree_model(model, self.model_name(model))
-            .map(NativeDefinition::into_root)
+        let Some((id, inserted)) = self.admit_definition(
+            NativeDefinition::tree_model(model, self.model_name(model)),
+            Some(model),
+            "project SolidWorks assembly model",
+        )?
         else {
             return Ok(None);
         };
-        let id = definition.id().clone();
-        self.definitions.insert(model);
-        self.ctx
-            .charge_entities(1, "project SolidWorks assembly model")?;
-        self.native.push_definition(definition);
-        Ok(Some(id))
-    }
-
-    fn definition(&mut self, model: &'a str) -> Result<Option<ProductDefinitionId>, CodecError> {
-        let Some(definition) = NativeDefinition::tree_model(model, self.model_name(model)) else {
-            return Ok(None);
-        };
-        let id = definition.id().clone();
-        if self.definitions.insert(model) {
-            self.ctx
-                .charge_entities(1, "project SolidWorks assembly model")?;
+        if inserted {
             self.subassemblies.push((model, id.clone()));
-            self.native.push_definition(definition);
         }
-        Ok(Some(id))
-    }
-
-    fn solved_definition(
-        &mut self,
-        model: &str,
-        occurrence: &IdentityKey,
-    ) -> Result<Option<ProductDefinitionId>, CodecError> {
-        let Some(definition) =
-            NativeDefinition::solved_model(model, occurrence, self.model_name(model))
-        else {
-            return Ok(None);
-        };
-        let id = definition.id().clone();
-        self.ctx
-            .charge_entities(1, "project SolidWorks solved assembly model")?;
-        self.native.push_definition(definition);
         Ok(Some(id))
     }
 
@@ -1461,7 +1539,7 @@ impl<'a> Walk<'_, 'a> {
         {
             return Ok(());
         }
-        let Some(definition) = self.definition(child)? else {
+        let Some(definition) = self.subassembly_definition(child)? else {
             return Ok(());
         };
         self.expanded.insert(child);
@@ -1611,16 +1689,20 @@ impl<'a> Walk<'_, 'a> {
             let below = solved.map(|solved| &solved.below);
             let expands = self.is_assembly_model(child_model);
             let own = match below {
-                Some(below) if expands && !below.is_empty() => {
-                    self.solved_definition(child, &instance.0)?
-                }
+                Some(below) if expands && !below.is_empty() => self
+                    .admit_definition(
+                        NativeDefinition::solved_model(child, &instance.0, self.model_name(child)),
+                        None,
+                        "project SolidWorks solved assembly model",
+                    )?
+                    .map(|(id, _)| id),
                 _ => None,
             };
             let own_key = own.as_ref().map(|_| instance.0.clone());
             let prototype = if let Some(definition) = own {
                 NativePrototype::Local(definition)
             } else if expands {
-                let Some(definition) = self.definition(child)? else {
+                let Some(definition) = self.subassembly_definition(child)? else {
                     let mut below = Vec::new();
                     self.orphan(child, path, &mut below)?;
                     self.given_up.push(GivenUpInstance {
@@ -1635,7 +1717,14 @@ impl<'a> Walk<'_, 'a> {
                 NativePrototype::Local(definition)
             } else if reference.attribute("swIsVirtualComponent") == Some("YES") {
                 let definition = match self.virtual_site(child, reference) {
-                    Some(site) => self.virtual_definition(child, &site)?,
+                    Some(site) => self
+                        .admit_definition(
+                            NativeDefinition::tree_model(child, self.model_name(child))
+                                .map(|definition| definition.with_bodies_from(site)),
+                            Some(child),
+                            "project SolidWorks virtual component",
+                        )?
+                        .map(|(id, _)| id),
                     None => None,
                 };
                 match definition {
@@ -1645,11 +1734,28 @@ impl<'a> Walk<'_, 'a> {
                         NativePrototype::Unresolved
                     }
                 }
-            } else {
-                let path = self.file_path(child).unwrap_or_default();
-                self.tally.external += 1;
+            } else if let Some(path) = self.file_path(child).filter(|path| !path.trim().is_empty())
+            {
+                self.tally.external = self.tally.external.checked_add(1).ok_or_else(|| {
+                    CodecError::malformed("SolidWorks external component count overflows")
+                })?;
                 self.tally.external_documents.insert(path.to_string());
                 NativePrototype::external(path, child_model.configuration)
+            } else {
+                let Some((definition, inserted)) = self.admit_definition(
+                    Some(NativeDefinition::unlinked_model(child)),
+                    Some(child),
+                    "project SolidWorks unlinked component",
+                )?
+                else {
+                    return Err(CodecError::malformed(
+                        "SolidWorks unlinked component has no definition",
+                    ));
+                };
+                if inserted {
+                    self.tally.unlinked.push(definition.to_string());
+                }
+                NativePrototype::Local(definition)
             };
             self.ctx
                 .charge_entities(1, "project SolidWorks component occurrence")?;
@@ -1659,6 +1765,16 @@ impl<'a> Walk<'_, 'a> {
             let visible = flag(reference, "swHidden").map(|hidden| !hidden);
             let suppressed = flag(reference, "swSuppressed");
             self.occurrences.insert(instance.1.clone());
+            let root = path.len() == 1;
+            let own_shape = has_own_shape(reference, child_model.configuration_id);
+            if !expands && suppressed != Some(true) && (root || own_shape) {
+                self.native.push_part_instance(native::FlexibleInstance {
+                    occurrence: instance.1.clone(),
+                    name: name.clone(),
+                    root,
+                    own_shape,
+                });
+            }
             let child_definition = match &prototype {
                 NativePrototype::Local(definition) => Some(definition.clone()),
                 NativePrototype::External { .. } | NativePrototype::Unresolved => None,
@@ -1702,6 +1818,55 @@ fn flag(reference: roxmltree::Node<'_, '_>, attribute: &str) -> Option<bool> {
     }
 }
 
+/// The names of the instances that the document's own models place: those of
+/// the active configuration, and those of the other configurations that no
+/// sub-assembly has too.
+fn root_model_names(
+    models: &BTreeMap<&str, Model<'_>>,
+    active: &str,
+    configurations: &[roxmltree::Node<'_, '_>],
+) -> BTreeSet<String> {
+    let names = |model: &Model<'_>| -> BTreeSet<String> {
+        model
+            .references
+            .iter()
+            .copied()
+            .map(instance_name)
+            .collect()
+    };
+    let roots = configurations
+        .iter()
+        .filter_map(|node| node.attribute("swModelRef"))
+        .collect::<BTreeSet<_>>();
+    let mut other = BTreeSet::new();
+    let mut nested = BTreeSet::new();
+    for (id, model) in models {
+        if roots.contains(id) {
+            other.extend(names(model));
+        } else {
+            nested.extend(names(model));
+        }
+    }
+    let mut found = models.get(active).map(names).unwrap_or_default();
+    found.extend(other.difference(&nested).cloned());
+    found
+}
+
+/// Whether a part instance has a shape of its own in the assembly.
+///
+/// The assembly keeps the shape of a flexible part as a configuration that the
+/// part document does not have, and the instance names it by its id. An
+/// instance of the shape in the part document has the id of its model. So has
+/// the first instance of a model when that one is flexible: the model then
+/// takes the id of the shape. The configuration manager names that shape
+/// ([`flexible_shape::Sections::shaped_instances`]).
+fn has_own_shape(reference: roxmltree::Node<'_, '_>, model: Option<&str>) -> bool {
+    match (reference.attribute("swConfigurationId"), model) {
+        (Some(instance), Some(model)) => instance != model,
+        _ => false,
+    }
+}
+
 fn number(reference: roxmltree::Node<'_, '_>, attribute: &str) -> Option<u32> {
     reference.attribute(attribute)?.parse().ok()
 }
@@ -1716,13 +1881,13 @@ fn instance_name(reference: roxmltree::Node<'_, '_>) -> String {
 
 pub(crate) fn placement(text: &str) -> Option<Transform> {
     let mut values = [0.0_f64; 16];
-    let mut count = 0;
+    let mut count = 0_usize;
     for token in text.split_ascii_whitespace() {
         *values.get_mut(count)? = token
             .parse::<f64>()
             .ok()
             .filter(|value| value.is_finite())?;
-        count += 1;
+        count = count.checked_add(1)?;
     }
     if count != 16 {
         return None;
@@ -1737,9 +1902,11 @@ pub(crate) fn placement(text: &str) -> Option<Transform> {
     let mut rows = [[0.0_f64; 4]; 3];
     for (i, row) in rows.iter_mut().enumerate() {
         for (j, cell) in row.iter_mut().take(3).enumerate() {
-            *cell = values[j * 4 + i];
+            let index = j.checked_mul(4)?.checked_add(i)?;
+            *cell = *values.get(index)?;
         }
-        row[3] = values[12 + i] * NATIVE_TO_IR;
+        let translation = 12_usize.checked_add(i)?;
+        row[3] = *values.get(translation)? * NATIVE_TO_IR;
     }
     Transform::affine(rows)?.component_placement(EPS_PLACEMENT_SIMILARITY)
 }

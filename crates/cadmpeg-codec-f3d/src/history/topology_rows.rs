@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Historical topology rows, shell ranks, and body design links.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::body_closures::stable_ref;
 use cadmpeg_f3d_native::history_records::fast_map::FastMap;
 use cadmpeg_f3d_native::history_records::keyed_rows::KeyedRows;
 use cadmpeg_f3d_native::history_records::{
-    AsmHistoricalCarrierBinding, AsmHistoricalCoedge, AsmHistoricalEdge,
-    AsmHistoricalOptionalCarrierBinding, AsmHistoricalPlane, AsmHistoricalPoint,
-    AsmHistoricalRelation, AsmHistoricalRow, AsmHistoricalTopology,
+    AsmHistoricalBodyDesignLink, AsmHistoricalCarrierBinding, AsmHistoricalCoedge,
+    AsmHistoricalEdge, AsmHistoricalFaceSample, AsmHistoricalOptionalCarrierBinding,
+    AsmHistoricalPlane, AsmHistoricalPoint, AsmHistoricalRelation, AsmHistoricalRow,
+    AsmHistoricalTopology, HistoricalFaceSurface,
 };
 use cadmpeg_f3d_native::records::feature::scope_layout::sole;
-use cadmpeg_f3d_native::records::topology::body_recipe::AsmHistoricalEntityKind;
+use cadmpeg_f3d_native::records::topology::body_recipe::{AsmHistoricalEntityKind, DesignBodyLink};
 use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::scalar::UnitVector3;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const EPS_CONE_SLOPE: f64 = 1.0e-9;
@@ -39,11 +43,64 @@ pub(super) fn plane_of_surface(
     )
 }
 
+/// The plane of a planar face, with the normal that points out of the body.
+pub(super) fn outward_plane(sample: &AsmHistoricalFaceSample) -> Option<(Point3, UnitVector3)> {
+    let HistoricalFaceSurface::Plane(plane) = &sample.surface else {
+        return None;
+    };
+    Some((plane.origin().get(), outward(sample, *plane.frame().axis())))
+}
+
+/// The normal `normal` of the surface of a face, turned out of the body.
+pub(super) fn outward(sample: &AsmHistoricalFaceSample, normal: UnitVector3) -> UnitVector3 {
+    if sample.reversed {
+        normal.reversed()
+    } else {
+        normal
+    }
+}
+
 pub(super) fn plane_of_face(
     topology: &AsmHistoricalTopology,
     face: i64,
 ) -> Option<&AsmHistoricalPlane> {
     plane_of_surface(topology, surface_of_face(topology, face)?)
+}
+
+/// Indexed unique surface and plane lookups for one state.
+pub(super) struct FacePlanes<'a> {
+    surfaces: FastMap<i64, Option<i64>>,
+    planes: FastMap<i64, Option<&'a AsmHistoricalPlane>>,
+}
+
+impl<'a> FacePlanes<'a> {
+    pub(super) fn new(topology: &'a AsmHistoricalTopology) -> Self {
+        use cadmpeg_f3d_native::history_records::keyed_rows::sized_unique_rows;
+        Self {
+            surfaces: sized_unique_rows(
+                topology.face_surfaces.len(),
+                topology
+                    .face_surfaces
+                    .iter()
+                    .map(|binding| (binding.entity, binding.carrier)),
+            ),
+            planes: sized_unique_rows(
+                topology.surface_planes.len(),
+                topology
+                    .surface_planes
+                    .iter()
+                    .map(|plane| (plane.surface, plane)),
+            ),
+        }
+    }
+
+    pub(super) fn surface(&self, face: i64) -> Option<i64> {
+        *self.surfaces.get(&face)?
+    }
+
+    pub(super) fn plane(&self, face: i64) -> Option<&'a AsmHistoricalPlane> {
+        *self.planes.get(&self.surface(face)?)?
+    }
 }
 
 pub(super) struct ShellRanks {
@@ -62,7 +119,13 @@ impl ShellRanks {
     }
 
     pub(super) fn start_shell(&mut self) {
-        self.shell += 1;
+        match self.shell.checked_add(1) {
+            Some(next) => self.shell = next,
+            None => {
+                self.visits.fill(0);
+                self.shell = 1;
+            }
+        }
         self.ranks.clear();
     }
 
@@ -308,11 +371,21 @@ pub(super) fn historical_topology(
         let ring = loop_.coedges();
         for (ordinal, coedge) in ring.iter().enumerate() {
             let key = (&loop_.id, coedge);
+            let Some(next_ordinal) =
+                ordinal
+                    .checked_add(1)
+                    .map(|next| if next < ring.len() { next } else { 0 })
+            else {
+                continue;
+            };
+            let Some(prev_ordinal) = ordinal.checked_sub(1).or_else(|| ring.len().checked_sub(1))
+            else {
+                continue;
+            };
 
-            ring_neighbors.entry(key).or_insert((
-                &ring[(ordinal + 1) % ring.len()],
-                &ring[(ordinal + ring.len() - 1) % ring.len()],
-            ));
+            ring_neighbors
+                .entry(key)
+                .or_insert((&ring[next_ordinal], &ring[prev_ordinal]));
         }
     }
 
@@ -643,15 +716,16 @@ pub(super) fn body_design_links(
 ) -> Result<Vec<crate::brep::BodyLinkGroup>, cadmpeg_core::CodecError> {
     let mut links = Vec::new();
     for attribute in &brep.attributes {
-        links.extend(crate::brep::body_link_groups(attribute)?);
+        let (mut groups, _) = crate::brep::body_link_groups(attribute)?;
+        links.append(&mut groups);
     }
     Ok(links)
 }
 
 pub(super) fn last_body_design_links(
     groups: &[crate::brep::BodyLinkGroup],
-) -> Vec<cadmpeg_f3d_native::history_records::AsmHistoricalBodyDesignLink> {
-    let mut last = BTreeMap::<i64, &crate::brep::BodyLinkGroup>::new();
+) -> Vec<AsmHistoricalBodyDesignLink> {
+    let mut by_body = BTreeMap::<i64, Vec<&crate::brep::BodyLinkGroup>>::new();
     for group in groups {
         let cadmpeg_ir::attributes::AttributeTarget::Body(body) = &group.link.target else {
             continue;
@@ -659,23 +733,30 @@ pub(super) fn last_body_design_links(
         let Some(body) = stable_ref(body.as_str()) else {
             continue;
         };
-        last.entry(body)
-            .and_modify(|previous| {
-                if group.link.ordinal > previous.link.ordinal {
-                    *previous = group;
-                }
-            })
-            .or_insert(group);
+        by_body.entry(body).or_default().push(group);
     }
-    last.into_iter()
-        .map(
-            |(body, group)| cadmpeg_f3d_native::history_records::AsmHistoricalBodyDesignLink {
+    by_body
+        .into_iter()
+        .filter_map(|(body, mut groups)| {
+            groups.sort_by_key(|group| group.link.ordinal);
+            let ordinal = groups.last()?.link.ordinal;
+            let at = groups.partition_point(|group| group.link.ordinal < ordinal);
+            let last = *groups.get(at)?;
+            groups.truncate(at);
+            Some(AsmHistoricalBodyDesignLink {
                 body,
-                design_id: group.link.design_id.as_str().to_owned(),
-                design_reference: group.link.design_reference,
-                length_assumed: !group.states_length,
-            },
-        )
+                design_id: last.link.design_id.as_str().to_owned(),
+                design_reference: last.link.design_reference,
+                length_assumed: !last.states_length,
+                earlier: groups
+                    .into_iter()
+                    .map(|group| DesignBodyLink {
+                        design_id: group.link.design_id.as_str().to_owned(),
+                        design_reference: group.link.design_reference,
+                    })
+                    .collect(),
+            })
+        })
         .collect()
 }
 

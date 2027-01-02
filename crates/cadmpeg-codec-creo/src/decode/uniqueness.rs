@@ -4,11 +4,11 @@
 use crate::decode::source_carriers::SourceUnitCarriers;
 
 use crate::container::ContainerScan;
-use crate::uniqueness::exactly_one;
+use cadmpeg_core::decode::exactly_one;
 
 use super::feature_history::axes::section_profile_ref;
 use super::operation::Profile;
-use super::sketch_ids::feature_sketch_record_id_in_scan;
+use super::sketch_ids::feature_sketch_record_id;
 
 pub(super) fn unique_owned_feature_definition(
     definitions: &[crate::feature::definitions::FeatureDefinition],
@@ -69,12 +69,19 @@ pub(super) fn unique_feature_profile_definition<'a>(
     transforms: &'a [crate::placement::FeatureSectionTransform],
     feature_id: u32,
 ) -> Option<&'a crate::feature::definitions::FeatureDefinition> {
+    let places_chain = |transform: &crate::placement::FeatureSectionTransform| {
+        unique_feature_definition_for_transform(definitions, transform)
+            .is_some_and(crate::feature::definitions::FeatureDefinition::is_curve_chain)
+    };
     let mut feature_transforms = transforms
         .iter()
-        .filter(|transform| transform.feature_id == Some(feature_id));
+        .filter(|transform| transform.feature_id == Some(feature_id) && !places_chain(transform));
     match (feature_transforms.next(), feature_transforms.next()) {
         (Some(transform), None) => unique_feature_definition_for_transform(definitions, transform),
-        (None, None) => unique_owned_feature_definition(definitions, feature_id),
+        (None, None) => exactly_one(definitions.iter().filter(|definition| {
+            definition.identity.owner_feature_id() == Some(feature_id)
+                && !definition.is_curve_chain()
+        })),
         _ => None,
     }
 }
@@ -92,7 +99,7 @@ pub(super) fn unique_feature_profile_ref(
     .map_or(Profile::Unread, |definition| {
         section_profile_ref(
             source_carriers,
-            feature_sketch_record_id_in_scan(scan, definition),
+            feature_sketch_record_id(source_carriers.definition_counts(scan), definition),
         )
     })
 }

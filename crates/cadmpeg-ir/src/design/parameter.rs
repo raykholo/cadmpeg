@@ -165,6 +165,33 @@ impl DesignParameter {
     }
 }
 
+/// Outcome of binding a sketch dimension to a parameter of a required quantity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DimensionBinding {
+    /// An existing parameter already has the required quantity.
+    Parameter,
+    /// No parameter exists and a reference dimension should mint a driven one.
+    Mint,
+    /// No parameter matches, or a non-reference dimension names an absent one.
+    Unbound,
+}
+
+/// Decides whether a sketch dimension binds to `held`, mints a driven
+/// parameter for a reference dimension, or remains unbound.
+#[must_use]
+pub fn dimension_binding(
+    held: Option<&ValueKind>,
+    quantity: Quantity,
+    reference: bool,
+) -> DimensionBinding {
+    match held {
+        Some(ValueKind::Quantity(found)) if *found == quantity => DimensionBinding::Parameter,
+        Some(_) => DimensionBinding::Unbound,
+        None if reference => DimensionBinding::Mint,
+        None => DimensionBinding::Unbound,
+    }
+}
+
 /// The record the source lists a parameter under.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, cadmpeg_derive::DeserializeTagged)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -355,10 +382,9 @@ impl Deviations {
     pub fn of_limit(nominal: FiniteReal, limit: FiniteReal) -> Option<FiniteReal> {
         let (nominal, limit) = (nominal.get(), limit.get());
         let difference = limit - nominal;
-        let shortest = (0..17)
-            .filter_map(|digits| format!("{difference:.digits$e}").parse::<f64>().ok())
-            .find(|deviation| (nominal + deviation).to_bits() == limit.to_bits());
-        FiniteReal::new(shortest.unwrap_or(difference))
+        FiniteReal::new(crate::math::shortest_decimal(difference, |deviation| {
+            (nominal + deviation).to_bits() == limit.to_bits()
+        }))
     }
 }
 

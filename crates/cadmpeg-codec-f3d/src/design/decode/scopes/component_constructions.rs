@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use cadmpeg_core::decode::u64_from_index;
 use cadmpeg_f3d_native::bytes::empty_prologue_end;
@@ -27,6 +28,8 @@ use crate::layout::component_insert_scope_283_262_257 as component_scope_283_257
 use crate::layout::component_insert_scope_283_262_385 as component_scope_283_385;
 use crate::layout::component_insert_typed_matrix_scope_584_prefix as typed_insert;
 use crate::layout::component_insert_typed_relation_177 as typed_relation;
+use crate::layout::derived_instance_relation_58 as marked_relation;
+use crate::layout::named_parameter_scope_tail as marked_tail;
 use cadmpeg_core::decode::View;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::ids::native_stream;
@@ -120,6 +123,8 @@ pub(crate) fn tail_form_component_insert_construction(
 
 const IDENTITY_LEN: usize =
     identity_insert::ZERO_AFTER_IDENTITY - identity_insert::OCCURRENCE_IDENTITY;
+const ZERO_WORD_LEN: usize =
+    identity_insert::RELATION_REFERENCE - identity_insert::ZERO_AFTER_IDENTITY;
 const RELATION_ZERO_TAIL_AT: usize =
     identity_insert::ZERO_AFTER_RELATION - identity_insert::RELATION_REFERENCE;
 const RELATION_TARGET_AT: usize =
@@ -129,51 +134,55 @@ const TRANSFORM_LEN: usize = matrix_insert::NULL_GUID - matrix_insert::TRANSFORM
 const ZEROS_BEFORE_TABLE: usize =
     component_scope_283_385::REFERENCE_COUNT - component_scope_283_385::ZERO_AFTER_NULL_GUID;
 
-fn read_insert_prologue(bytes: &[u8], scope: &DesignParameterScope) -> Option<InsertPrologueForm> {
+/// The fields that a `Component Insert` scope stores before its reference table.
+struct InsertPrologue {
+    end: usize,
+    identity_at: usize,
+    typed: bool,
+    matrix: Option<(SketchPlacementMatrix, usize)>,
+}
+
+/// The prologue of a `Component Insert` scope. A zero word can stand before
+/// the occurrence identity; the offset of the reference table decides.
+fn insert_prologue(bytes: &[u8], scope: &DesignParameterScope) -> Option<InsertPrologue> {
     let bytes = bytes.get(..usize::try_from(scope.paired_byte_offset()).ok()?)?;
-    let start = usize::try_from(scope.byte_offset()).ok()?;
+    let end = empty_prologue_end(bytes, usize::try_from(scope.byte_offset()).ok()?)?;
+    let after_zero_word = if View::u32_le_at(bytes, end)? == 0 {
+        end.checked_add(ZERO_WORD_LEN)
+    } else {
+        None
+    };
+    [Some(end), after_zero_word]
+        .into_iter()
+        .flatten()
+        .find_map(|identity_at| {
+            let (typed, matrix) = insert_fields(bytes, scope, identity_at)?;
+            Some(InsertPrologue {
+                end,
+                identity_at,
+                typed,
+                matrix,
+            })
+        })
+}
+
+/// Whether the relation reference after the identity at `identity_at` is
+/// typed, and the stored matrix with its offset.
+fn insert_fields(
+    bytes: &[u8],
+    scope: &DesignParameterScope,
+    identity_at: usize,
+) -> Option<(bool, Option<(SketchPlacementMatrix, usize)>)> {
     let relation_record_index = *scope.reference_members().values().next()?;
     let table_at = usize::try_from(scope.reference_count_offset()).ok()?;
-    let prologue_end = empty_prologue_end(bytes, start)?;
-    let zero_word_to = |end: usize| Some(bytes.get(prologue_end..start + end)? == [0; 4]);
-    let (head, identity_at, relation_at) =
-        if prologue_end == start + component_identity_shifted::OCCURRENCE_IDENTITY {
-            if zero_word_to(identity_insert::OCCURRENCE_IDENTITY)?
-                && bytes.get(start + identity_insert::RELATION_REFERENCE) == Some(&1)
-            {
-                return None;
-            }
-            (
-                InsertPrologueHead::TenZero,
-                component_identity_shifted::OCCURRENCE_IDENTITY,
-                component_identity_shifted::RELATION_MARKER,
-            )
-        } else if zero_word_to(shifted_matrix_insert::OCCURRENCE_IDENTITY)?
-            && bytes.get(
-                start + shifted_matrix_insert::ZERO_AFTER_IDENTITY
-                    ..start + shifted_matrix_insert::RELATION_REFERENCE,
-            )? == [0; 4]
-            && bytes.get(start + shifted_matrix_insert::RELATION_REFERENCE) == Some(&1)
-        {
-            (
-                InsertPrologueHead::MarkedShifted,
-                shifted_matrix_insert::OCCURRENCE_IDENTITY,
-                shifted_matrix_insert::RELATION_REFERENCE,
-            )
-        } else {
-            (
-                InsertPrologueHead::Marked,
-                component_identity_scope::OCCURRENCE_IDENTITY,
-                matrix_insert::RELATION_REFERENCE,
-            )
-        };
-    let relation_at = start + relation_at;
-    if bytes.get(start + identity_at + IDENTITY_LEN..relation_at)? != [0; 4] {
+    let zeros_at = identity_at.checked_add(IDENTITY_LEN)?;
+    let relation_at = zeros_at.checked_add(ZERO_WORD_LEN)?;
+    let rel = |offset: usize| relation_at.checked_add(offset);
+    if bytes.get(zeros_at..relation_at)? != [0; ZERO_WORD_LEN] {
         return None;
     }
     let typed = bytes.get(
-        relation_at + RELATION_ZERO_TAIL_AT
-            ..relation_at + cadmpeg_f3d_native::bytes::PLAIN_LOCAL_REFERENCE_LEN,
+        rel(RELATION_ZERO_TAIL_AT)?..rel(cadmpeg_f3d_native::bytes::PLAIN_LOCAL_REFERENCE_LEN)?,
     )? != [0; 6];
     let flags_at = if typed {
         let (target, type_guid) = typed_local_reference(bytes, relation_at)?;
@@ -183,32 +192,44 @@ fn read_insert_prologue(bytes: &[u8], scope: &DesignParameterScope) -> Option<In
         {
             return None;
         }
-        relation_at + cadmpeg_f3d_native::bytes::TYPED_LOCAL_REFERENCE_LEN
+        rel(cadmpeg_f3d_native::bytes::TYPED_LOCAL_REFERENCE_LEN)?
     } else {
         if bytes.get(relation_at) != Some(&1)
-            || View::u32_le_at(bytes, relation_at + RELATION_TARGET_AT)? != relation_record_index
+            || View::u32_le_at(bytes, rel(RELATION_TARGET_AT)?)? != relation_record_index
         {
             return None;
         }
-        relation_at + cadmpeg_f3d_native::bytes::PLAIN_LOCAL_REFERENCE_LEN
+        rel(cadmpeg_f3d_native::bytes::PLAIN_LOCAL_REFERENCE_LEN)?
     };
-    let transform_at = flags_at + PLACEMENT_MARKERS_LEN;
+    let transform_at = flags_at.checked_add(PLACEMENT_MARKERS_LEN)?;
     let (matrix, null_guid_at) = match bytes.get(flags_at..transform_at)? {
-        [1, 1] => (false, transform_at),
-        [1, 0] => {
-            rigid_transform_at(bytes, transform_at)?;
-            (true, transform_at + TRANSFORM_LEN)
-        }
+        [1, 1] => (None, transform_at),
+        [1, 0] => (
+            Some((rigid_transform_at(bytes, transform_at)?, transform_at)),
+            transform_at.checked_add(TRANSFORM_LEN)?,
+        ),
         _ => return None,
     };
     let after_null_guid = fixed_utf16_ascii_eq(bytes, null_guid_at, NULL_COMPONENT_INSERT_GUID)?;
     (after_null_guid.checked_add(ZEROS_BEFORE_TABLE)? == table_at
         && bytes.get(after_null_guid..table_at)? == [0; ZEROS_BEFORE_TABLE])
-        .then_some(InsertPrologueForm {
-            head,
-            typed,
-            matrix,
-        })
+        .then_some((typed, matrix))
+}
+
+fn read_insert_prologue(bytes: &[u8], scope: &DesignParameterScope) -> Option<InsertPrologueForm> {
+    let start = usize::try_from(scope.byte_offset()).ok()?;
+    let prologue = insert_prologue(bytes, scope)?;
+    let head = match prologue.identity_at.checked_sub(start)? {
+        component_identity_shifted::OCCURRENCE_IDENTITY => InsertPrologueHead::TenZero,
+        shifted_matrix_insert::OCCURRENCE_IDENTITY => InsertPrologueHead::MarkedShifted,
+        _ if prologue.identity_at == prologue.end => InsertPrologueHead::Marked,
+        _ => return None,
+    };
+    Some(InsertPrologueForm {
+        head,
+        typed: prologue.typed,
+        matrix: prologue.matrix.is_some(),
+    })
 }
 
 fn component_insert_construction_as(
@@ -226,23 +247,27 @@ fn component_insert_construction_as(
         {
             return None;
         }
+        let at = |offset: usize| start.checked_add(offset);
+        let slice_at = |from: usize, to: usize| bytes.get(at(from)?..at(to)?);
+        let byte_at = |offset: usize| bytes.get(at(offset)?);
+        let u32_at = |offset: usize| View::u32_le_at(bytes, at(offset)?);
+        let u64_at = |offset: usize| View::u64_le_at(bytes, at(offset)?);
         let prologue_end = empty_prologue_end(bytes, start);
         let mut carrier_form = InsertCarrierForm::Standard;
         let (transform, transform_at, occurrence_identity) =
             match (frame_length, scope.paired_class_tag.as_str()) {
                 (399, _)
-                    if prologue_end
-                        == Some(start + component_identity_scope::OCCURRENCE_IDENTITY)
-                        && bytes.get(start + 33..start + 37)? == [0; 4]
-                        && bytes.get(start + 37) == Some(&1)
-                        && View::u32_le_at(bytes, start + 38)? == relation_record_index
-                        && bytes.get(start + 42..start + 50)? == [0, 0, 0, 0, 0, 0, 1, 0] =>
+                    if prologue_end == at(component_identity_scope::OCCURRENCE_IDENTITY)
+                        && slice_at(33, 37)? == [0; 4]
+                        && byte_at(37) == Some(&1)
+                        && u32_at(38)? == relation_record_index
+                        && slice_at(42, 50)? == [0, 0, 0, 0, 0, 0, 1, 0] =>
                 {
-                    let transform_at = start + 50;
+                    let transform_at = at(50)?;
                     (
                         rigid_transform_at(bytes, transform_at)?,
                         Some(transform_at),
-                        View::u64_le_at(bytes, start + 25)?,
+                        u64_at(25)?,
                     )
                 }
                 (frame @ (393 | 399), _) => {
@@ -256,33 +281,31 @@ fn component_insert_construction_as(
                     (transform, Some(transform_at), occurrence_identity)
                 }
                 (381, _)
-                    if prologue_end
-                        == Some(start + component_identity_scope::OCCURRENCE_IDENTITY)
-                        && bytes.get(start + 33..start + 37)? == [0; 4]
-                        && bytes.get(start + 37) == Some(&1)
-                        && View::u32_le_at(bytes, start + 38)? == relation_record_index
-                        && bytes.get(start + 42..start + 49)? == [0, 0, 0, 0, 0, 0, 1] =>
+                    if prologue_end == at(component_identity_scope::OCCURRENCE_IDENTITY)
+                        && slice_at(33, 37)? == [0; 4]
+                        && byte_at(37) == Some(&1)
+                        && u32_at(38)? == relation_record_index
+                        && slice_at(42, 49)? == [0, 0, 0, 0, 0, 0, 1] =>
                 {
-                    let transform_at = start + 49;
+                    let transform_at = at(49)?;
                     (
                         rigid_transform_at(bytes, transform_at)?,
                         Some(transform_at),
-                        View::u64_le_at(bytes, start + 25)?,
+                        u64_at(25)?,
                     )
                 }
                 (395, _)
-                    if prologue_end
-                        == Some(start + component_identity_shifted::OCCURRENCE_IDENTITY)
-                        && bytes.get(start + 29..start + 33)? == [0; 4]
-                        && bytes.get(start + 33) == Some(&1)
-                        && View::u32_le_at(bytes, start + 34)? == relation_record_index
-                        && bytes.get(start + 38..start + 46)? == [0, 0, 0, 0, 0, 0, 1, 0] =>
+                    if prologue_end == at(component_identity_shifted::OCCURRENCE_IDENTITY)
+                        && slice_at(29, 33)? == [0; 4]
+                        && byte_at(33) == Some(&1)
+                        && u32_at(34)? == relation_record_index
+                        && slice_at(38, 46)? == [0, 0, 0, 0, 0, 0, 1, 0] =>
                 {
-                    let transform_at = start + 46;
+                    let transform_at = at(46)?;
                     (
                         rigid_transform_at(bytes, transform_at)?,
                         Some(transform_at),
-                        View::u64_le_at(bytes, start + 21)?,
+                        u64_at(21)?,
                     )
                 }
                 (400, _) => {
@@ -291,22 +314,26 @@ fn component_insert_construction_as(
                     (transform, Some(transform_at), occurrence_identity)
                 }
                 (404, _)
-                    if prologue_end
-                        == Some(start + component_identity_scope::OCCURRENCE_IDENTITY)
-                        && bytes.get(start + 25..start + 29)? == [0; 4]
-                        && bytes.get(start + 37..start + 41)? == [0; 4]
-                        && bytes.get(start + 41) == Some(&1)
-                        && View::u32_le_at(bytes, start + 42)? == relation_record_index
-                        && bytes.get(start + 46..start + 52)? == [0; 6]
-                        && bytes.get(start + 52..start + 54)? == [1, 0] =>
+                    if prologue_end == at(component_identity_scope::OCCURRENCE_IDENTITY)
+                        && slice_at(25, 29)? == [0; 4]
+                        && slice_at(37, 41)? == [0; 4]
+                        && byte_at(41) == Some(&1)
+                        && u32_at(42)? == relation_record_index
+                        && slice_at(46, 52)? == [0; 6]
+                        && slice_at(52, 54)? == [1, 0] =>
                 {
-                    let transform_at = start + 54;
+                    let transform_at = at(54)?;
                     (
                         rigid_transform_at(bytes, transform_at)?,
                         Some(transform_at),
-                        View::u64_le_at(bytes, start + 29)?,
+                        u64_at(29)?,
                     )
                 }
+                (271, _) if prologue_end == at(component_identity_scope::OCCURRENCE_IDENTITY) => (
+                    SketchPlacementMatrix::IDENTITY,
+                    None,
+                    exact_component_insert_identity_scope(bytes, start, relation_record_index)?,
+                ),
                 (271 | 272 | 275 | 276, _) => {
                     if matches!(frame_length, 271 | 275) {
                         carrier_form = InsertCarrierForm::LegacyTypedPlacement;
@@ -343,7 +370,7 @@ fn component_insert_construction_as(
                     component_insert_scope_283_262_tail(
                         bytes,
                         scope,
-                        start + component_scope_283_257::REFERENCE_COUNT,
+                        at(component_scope_283_257::REFERENCE_COUNT)?,
                         relation_record_index,
                     )?;
                     (SketchPlacementMatrix::IDENTITY, None, identity)
@@ -352,7 +379,7 @@ fn component_insert_construction_as(
                     component_insert_scope_283_262_tail(
                         bytes,
                         scope,
-                        start + component_scope_283_385::REFERENCE_COUNT,
+                        at(component_scope_283_385::REFERENCE_COUNT)?,
                         relation_record_index,
                     )?;
                     exact_legacy_matrix_insert_prefix(bytes, start, relation_record_index)?
@@ -380,22 +407,22 @@ fn component_insert_construction_as(
                 }
                 _ => return None,
             };
-        let relation = insert_relation(
-            bytes,
-            records,
-            scope,
-            if carrier_form == InsertCarrierForm::TypedRepeatedTarget {
-                typed_relation::LEN
-            } else {
-                relation_length(frame_length)
-            },
-        )?;
+        let relation = insert_relation(bytes, records, scope)?;
         let relation_at = relation.at;
+        let length = if carrier_form == InsertCarrierForm::TypedRepeatedTarget {
+            typed_relation::LEN
+        } else {
+            relation_length(frame_length)
+        };
+        if relation.paired != relation_at.checked_add(length)? {
+            return None;
+        }
         let carrier_record_index = u32::try_from(relation.step.carrier.0).ok()?;
         let stores_at = |at: usize| {
             rigid_transform_at(bytes, at).is_some_and(|stored| stored.agrees_with(transform))
         };
         let mut occurrence_key = None;
+        let mut carrier_moved = false;
         let placements = if carrier_form == InsertCarrierForm::TypedRepeatedTarget {
             let carrier_at =
                 unique_indexed_record_before(records, carrier_record_index, relation_at)?;
@@ -467,6 +494,7 @@ fn component_insert_construction_as(
                         })
                     {
                         placements.push((carrier.role, carrier.role_offset, None));
+                        carrier_moved = true;
                     } else {
                         return None;
                     }
@@ -496,19 +524,20 @@ fn component_insert_construction_as(
                     .iter()
                     .filter(|at| frame_length == 404 && **at < relation_at)
                 {
-                    for at in carrier_at + 11..relation_at {
+                    let carrier_body_at = carrier_at.checked_add(11)?;
+                    for at in carrier_body_at..relation_at {
                         let Some(after_role) = fixed_guid_end(bytes, at) else {
                             continue;
                         };
-                        if bytes.get(after_role..after_role + 12)
+                        if bytes.get(after_role..after_role.checked_add(12)?)
                             != Some(&[0, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0])
                         {
                             continue;
                         }
-                        for transform_at in carrier_at + 11..at {
+                        for transform_at in carrier_body_at..at {
                             if stores_at(transform_at) {
                                 let role = lp_utf16_bounded(bytes, at, 36..=36)?.0;
-                                placements.push((role, at + 4, Some(transform_at)));
+                                placements.push((role, at.checked_add(4)?, Some(transform_at)));
                                 if placements.len() > 1 {
                                     break 'carriers;
                                 }
@@ -550,13 +579,13 @@ fn component_insert_construction_as(
                         transform,
                     )?;
                 vec![(role, role_offset, carrier_transform_offset)]
-            } else if let Some((role, role_offset)) = crate::xref::grouped_component_insert_identity(
+            } else if let Some(identity) = crate::xref::grouped_component_insert_identity(
                 bytes,
                 carrier_at,
                 relation_at,
                 carrier_record_index,
             ) {
-                vec![(role.to_string(), role_offset, None)]
+                vec![(identity.role.to_string(), identity.role_offset, None)]
             } else if scope.class_tag.as_str() == "414" && scope.paired_class_tag.as_str() == "264"
             {
                 let (role, role_offset, carrier_transform_offset) =
@@ -574,18 +603,18 @@ fn component_insert_construction_as(
                 vec![(role, role_offset, carrier_transform_offset)]
             } else {
                 let mut placements = Vec::new();
-                for at in carrier_at + 11..relation_at {
+                for at in carrier_at.checked_add(11)?..relation_at {
                     let Some(after_role) = relaxed_guid_end(bytes, at) else {
                         continue;
                     };
-                    if bytes.get(after_role..after_role + 2) != Some(&[0, 0]) {
+                    if bytes.get(after_role..after_role.checked_add(2)?) != Some(&[0, 0]) {
                         continue;
                     }
                     let transform_at = after_role.checked_add(2)?;
                     if stores_at(transform_at) {
                         let role = lp_utf16_bounded(bytes, at, 36..=38)?.0;
 
-                        placements.push((role, at + 4, Some(transform_at)));
+                        placements.push((role, at.checked_add(4)?, Some(transform_at)));
                     }
                 }
                 if frame_length == 381 {
@@ -607,6 +636,15 @@ fn component_insert_construction_as(
         }
         let (neutron_role, neutron_role_offset, carrier_transform_offset) =
             placements.into_iter().next()?;
+        let key_yields = occurrence_key.is_none();
+        if key_yields {
+            occurrence_key =
+                match carrier_occurrence_key(bytes, records, carrier_record_index, relation_at) {
+                    Ok(key) => key,
+                    Err(error) => return Some(Err(error)),
+                };
+        }
+        let key_yields = key_yields && occurrence_key.is_some();
         Some(Ok(DesignComponentInsertConstruction {
             relation_record_index,
             carrier_record_index,
@@ -614,6 +652,8 @@ fn component_insert_construction_as(
             neutron_role,
             neutron_role_offset: u64::try_from(neutron_role_offset).ok()?,
             occurrence_key,
+            carrier_moved,
+            key_yields,
             placement: match (transform_at, carrier_transform_offset) {
                 (Some(offset), carrier_offset) => {
                     Some(assembly_features::DesignComponentInsertMatrix {
@@ -652,29 +692,32 @@ fn exact_typed_insert_scope(
     relation_record_index: u32,
     prologue_variants: bool,
 ) -> Option<(SketchPlacementMatrix, Option<usize>, u64)> {
-    let delta =
-        empty_prologue_end(bytes, start)?.checked_sub(start + typed_insert::OCCURRENCE_IDENTITY)?;
+    let delta = empty_prologue_end(bytes, start)?
+        .checked_sub(start.checked_add(typed_insert::OCCURRENCE_IDENTITY)?)?;
     if delta != 0 && !prologue_variants {
         return None;
     }
-    let at = start + delta;
-    let markers = bytes.get(at + typed_insert::MATRIX_MARKERS..at + typed_insert::TRANSFORM)?;
+    let at = start.checked_add(delta)?;
+    let field = |offset: usize| at.checked_add(offset);
+    let markers =
+        bytes.get(field(typed_insert::MATRIX_MARKERS)?..field(typed_insert::TRANSFORM)?)?;
     let (transform_at, null_guid_at, end) = match markers {
         [1, 0] => (
-            Some(at + typed_insert::TRANSFORM),
-            at + typed_insert::NULL_GUID,
-            at + typed_insert::LEN,
+            Some(field(typed_insert::TRANSFORM)?),
+            field(typed_insert::NULL_GUID)?,
+            field(typed_insert::LEN)?,
         ),
         [1, 1] if prologue_variants => (
             None,
-            at + typed_insert::TRANSFORM,
-            at + typed_insert::LEN - TRANSFORM_LEN,
+            field(typed_insert::TRANSFORM)?,
+            field(typed_insert::LEN - TRANSFORM_LEN)?,
         ),
         _ => return None,
     };
-    if bytes.get(at + typed_insert::ZERO_AFTER_IDENTITY..at + typed_insert::RELATION_REFERENCE)?
+    if bytes
+        .get(field(typed_insert::ZERO_AFTER_IDENTITY)?..field(typed_insert::RELATION_REFERENCE)?)?
         != [0; 4]
-        || typed_local_reference(bytes, at + typed_insert::RELATION_REFERENCE).is_none_or(
+        || typed_local_reference(bytes, field(typed_insert::RELATION_REFERENCE)?).is_none_or(
             |(target, type_guid)| {
                 target != relation_record_index
                     || !type_guid.eq_ignore_ascii_case(
@@ -693,7 +736,7 @@ fn exact_typed_insert_scope(
     Some((
         transform,
         transform_at,
-        View::u64_le_at(bytes, at + typed_insert::OCCURRENCE_IDENTITY)?,
+        View::u64_le_at(bytes, field(typed_insert::OCCURRENCE_IDENTITY)?)?,
     ))
 }
 
@@ -715,48 +758,48 @@ fn exact_component_insert_class_426_relation<'a>(
         return None;
     }
 
-    let child_at = records.first_at_or_after(paired_at + 11, child_record_index)?;
-    let child_end = child_at + component_insert_relation_child_393::LEN;
+    let child_at = records.first_at_or_after(paired_at.checked_add(11)?, child_record_index)?;
+    let child = |offset: usize| child_at.checked_add(offset);
+    let child_end = child(component_insert_relation_child_393::LEN)?;
     let (child_class, child_after_tag) =
         lp_ascii_filtered_view(bytes, child_at, 3..=3, u8::is_ascii_digit)?;
     if child_class != "393"
-        || child_after_tag != child_at + 7
+        || child_after_tag != child(7)?
         || View::u32_le_at(bytes, child_after_tag)? != child_record_index
-        || next_indexed_record_offset(bytes, paired_at + 1)? != child_at
-        || next_indexed_record_offset(bytes, child_at + 1)? != child_end
+        || next_indexed_record_offset(bytes, paired_at.checked_add(1)?)? != child_at
+        || next_indexed_record_offset(bytes, child_at.checked_add(1)?)? != child_end
         || child_end != scope_at
-        || bytes
-            .get(child_at + 11..child_at + component_insert_relation_child_393::RELATION_MARKER)?
+        || bytes.get(child(11)?..child(component_insert_relation_child_393::RELATION_MARKER)?)?
             != [0; 20]
-        || bytes.get(child_at + component_insert_relation_child_393::RELATION_MARKER)
+        || bytes.get(child(component_insert_relation_child_393::RELATION_MARKER)?)
             != Some(&component_insert_relation_child_393::RELATION_MARKER_VALUE)
         || View::u32_le_at(
             bytes,
-            child_at + component_insert_relation_child_393::RELATION_RECORD_INDEX,
+            child(component_insert_relation_child_393::RELATION_RECORD_INDEX)?,
         )? != relation_record_index
         || bytes.get(
-            child_at + component_insert_relation_child_393::RELATION_RECORD_INDEX + 4
-                ..child_at + component_insert_relation_child_393::OPAQUE_TOKEN,
+            child(component_insert_relation_child_393::RELATION_RECORD_INDEX + 4)?
+                ..child(component_insert_relation_child_393::OPAQUE_TOKEN)?,
         )? != [0; 6]
         || View::u64_le_at(
             bytes,
-            child_at + component_insert_relation_child_393::OPAQUE_TOKEN,
+            child(component_insert_relation_child_393::OPAQUE_TOKEN)?,
         )
         .is_none()
-        || bytes.get(child_at + component_insert_relation_child_393::OPAQUE_TOKEN + 8..child_end)?
+        || bytes.get(child(component_insert_relation_child_393::OPAQUE_TOKEN + 8)?..child_end)?
             != [0; 8]
     {
         return None;
     }
 
     let carrier_at = unique_indexed_record_before(records, carrier_record_index, relation_at)?;
-    let (role, role_offset) = crate::xref::grouped_component_insert_identity(
+    let identity = crate::xref::grouped_component_insert_identity(
         bytes,
         carrier_at,
         relation_at,
         carrier_record_index,
     )?;
-    Some((role, role_offset))
+    Some((identity.role, identity.role_offset))
 }
 
 fn exact_component_insert_carrier_334(
@@ -769,33 +812,34 @@ fn exact_component_insert_carrier_334(
         let (class_tag, after_tag) =
             lp_ascii_filtered_view(bytes, carrier_at, 3..=3, u8::is_ascii_digit)?;
         if class_tag != "334"
-            || after_tag != carrier_at + 7
+            || after_tag != carrier_at.checked_add(7)?
             || View::u32_le_at(bytes, after_tag)? != carrier_record_index
         {
             return None;
         }
         fixed_guid_end(
             bytes,
-            carrier_at + component_carrier_334::COMPONENT_IDENTITY,
+            carrier_at.checked_add(component_carrier_334::COMPONENT_IDENTITY)?,
         )?;
 
-        let role_start = carrier_at + component_carrier_334::NEUTRON_ROLE;
+        let role_start = carrier_at.checked_add(component_carrier_334::NEUTRON_ROLE)?;
         Some(role_start)
     })();
     let role_start = parsed?;
     let (role, role_end) = direct_utf16_role_until_tail(bytes, role_start, relation_at)?;
     (|| {
+        let role_off = |offset: usize| role_end.checked_add(offset);
         if !cadmpeg_f3d_native::bytes::is_guid_prefix(&role)
             || role.as_bytes().get(36) != Some(&b'_')
             || !role.get(37..)?.starts_with("urn:")
             || bytes.get(role_end)? != &0
-            || bytes.get(role_end + 1)? == &0
-            || bytes.get(role_end + 2..role_end + 6)? != [0; 4]
-            || View::u32_le_at(bytes, role_end + 6)? == 0
+            || bytes.get(role_off(1)?)? == &0
+            || bytes.get(role_off(2)?..role_off(6)?)? != [0; 4]
+            || View::u32_le_at(bytes, role_off(6)?)? == 0
         {
             return None;
         }
-        fixed_guid_end(bytes, role_end + COMPONENT_CARRIER_ROLE_TAIL_BYTES)?;
+        fixed_guid_end(bytes, role_off(COMPONENT_CARRIER_ROLE_TAIL_BYTES)?)?;
         Some((role, role_start))
     })()
 }
@@ -811,8 +855,8 @@ fn direct_utf16_role_until_tail(
         let mut at = start;
         while at.checked_add(COMPONENT_CARRIER_ROLE_TAIL_BYTES)? <= limit {
             if bytes.get(at)? == &0
-                && bytes.get(at + 2..at + 6)? == [0; 4]
-                && View::u32_le_at(bytes, at + 6).is_some_and(|value| value != 0)
+                && bytes.get(at.checked_add(2)?..at.checked_add(6)?)? == [0; 4]
+                && View::u32_le_at(bytes, at.checked_add(6)?).is_some_and(|value| value != 0)
             {
                 return Some(at);
             }
@@ -846,7 +890,8 @@ fn component_insert_scope_283_262_tail(
 ) -> Option<()> {
     use component_scope_283_257 as layout;
 
-    let marker_at = reference_count_at + (layout::REFERENCE_MARKER - layout::REFERENCE_COUNT);
+    let marker_at =
+        reference_count_at.checked_add(layout::REFERENCE_MARKER - layout::REFERENCE_COUNT)?;
     let previous_history_at = usize::try_from(scope.feature_ordinal_offset())
         .ok()?
         .checked_add(layout::PREVIOUS_HISTORY_STATE_ID - layout::FEATURE_ORDINAL)?;
@@ -861,44 +906,45 @@ fn exact_legacy_matrix_insert_prefix(
     start: usize,
     relation_record_index: u32,
 ) -> Option<(SketchPlacementMatrix, Option<usize>, u64)> {
-    if empty_prologue_end(bytes, start)? != start + component_identity_shifted::OCCURRENCE_IDENTITY
-        || bytes.get(start + 29..start + 33)? != [0; 4]
+    let at = |offset: usize| start.checked_add(offset);
+    if empty_prologue_end(bytes, start)? != at(component_identity_shifted::OCCURRENCE_IDENTITY)?
+        || bytes.get(at(29)?..at(33)?)? != [0; 4]
         || bytes.get(
-            start + component_scope_283_385::TRANSFORM_MARKERS
-                ..start + component_scope_283_385::TRANSFORM,
+            at(component_scope_283_385::TRANSFORM_MARKERS)?
+                ..at(component_scope_283_385::TRANSFORM)?,
         )? != [1, 0]
-        || bytes.get(start + 38..start + 44)? != [0; 6]
+        || bytes.get(at(38)?..at(44)?)? != [0; 6]
         || bytes.get(
-            start + component_scope_283_385::RELATION_MARKER
-                ..start + component_scope_283_385::RELATION_MARKER + 1,
+            at(component_scope_283_385::RELATION_MARKER)?
+                ..at(component_scope_283_385::RELATION_MARKER + 1)?,
         )? != [1]
-        || View::u32_le_at(
-            bytes,
-            start + component_scope_283_385::RELATION_RECORD_INDEX,
-        )? != relation_record_index
+        || View::u32_le_at(bytes, at(component_scope_283_385::RELATION_RECORD_INDEX)?)?
+            != relation_record_index
     {
         return None;
     }
-    let transform_at = start + component_scope_283_385::TRANSFORM;
+    let transform_at = at(component_scope_283_385::TRANSFORM)?;
     let transform = rigid_transform_at(bytes, transform_at)?;
     let after_null_guid = fixed_utf16_ascii_eq(
         bytes,
-        start + component_scope_283_385::NULL_GUID_CODE_UNIT_COUNT,
+        at(component_scope_283_385::NULL_GUID_CODE_UNIT_COUNT)?,
         NULL_COMPONENT_INSERT_GUID,
     )?;
-    if after_null_guid != start + component_scope_283_385::REFERENCE_COUNT - 3 {
+    if after_null_guid != at(component_scope_283_385::REFERENCE_COUNT - 3)? {
         return None;
     }
     Some((
         transform,
         Some(transform_at),
-        View::u64_le_at(bytes, start + component_scope_283_385::OCCURRENCE_IDENTITY)?,
+        View::u64_le_at(bytes, at(component_scope_283_385::OCCURRENCE_IDENTITY)?)?,
     ))
 }
 
 const NULL_COMPONENT_INSERT_GUID: &str = "00000000-0000-0000-0000-000000000000";
 
-pub(super) fn unresolved_component_insert_placement(
+/// The occurrence identity and the insertion matrix that the prologue of an
+/// insert states, whatever its scope tail is.
+pub(crate) fn unresolved_component_insert_placement(
     bytes: &[u8],
     scope: &DesignParameterScope,
 ) -> Option<assembly_features::DesignComponentInsertPlacement> {
@@ -907,111 +953,195 @@ pub(super) fn unresolved_component_insert_placement(
     {
         return None;
     }
-    let start = usize::try_from(scope.byte_offset()).ok()?;
-    let end = usize::try_from(scope.paired_byte_offset()).ok()?;
-    let bytes = bytes.get(..end)?;
-    let relation = *scope.reference_members().values().next()?;
-    let (occurrence_identity, matrix) = match scope.canonical_name_frame_length()? {
-        256 | 257 | 267 => (
-            exact_component_insert_identity_scope_shifted(bytes, start, relation)?,
-            None,
-        ),
-        261 => (
-            exact_component_insert_identity_scope(bytes, start, relation)
-                .or_else(|| exact_identity_insert_scope(bytes, start, relation, false))?,
-            None,
-        ),
-        frame @ (385 | 389 | 399) => {
-            let (value, offset, identity) = if frame == 385 {
-                exact_legacy_matrix_insert_prefix(bytes, start, relation)?
-            } else {
-                exact_component_insert_scope_414_264_389(bytes, start, relation)?
-            };
-            (
-                identity,
-                Some(cadmpeg_f3d_native::records::identity::Located {
-                    value,
-                    offset: u64::try_from(offset?).ok()?,
-                }),
-            )
-        }
-        271 | 272 => (
-            exact_identity_insert_scope(bytes, start, relation, false)?,
-            None,
-        ),
-        275 | 276 => (
-            exact_identity_insert_scope(bytes, start, relation, true)?,
-            None,
-        ),
-        400 | 404 => {
-            let shifted = scope.canonical_name_frame_length()? == 404;
-            let (value, offset, identity) =
-                exact_matrix_insert_scope(bytes, start, relation, shifted)?;
-            (
-                identity,
-                Some(cadmpeg_f3d_native::records::identity::Located {
-                    value,
-                    offset: u64::try_from(offset).ok()?,
-                }),
-            )
-        }
-        _ => return None,
-    };
+    let prologue = insert_prologue(bytes, scope)?;
     Some(assembly_features::DesignComponentInsertPlacement {
-        occurrence_identity,
-        matrix,
+        occurrence_identity: View::u64_le_at(bytes, prologue.identity_at)?,
+        matrix: prologue.matrix.map(|(value, offset)| {
+            cadmpeg_f3d_native::records::identity::Located {
+                value,
+                offset: u64_from_index(offset),
+            }
+        }),
         carrier_record_index: None,
+        occurrence_key: None,
     })
 }
 
-pub(super) fn unresolved_component_insert_carrier(
+type StoredOccurrenceKey = cadmpeg_f3d_native::records::identity::Located<
+    cadmpeg_f3d_native::records::mesh::DesignRelaxedGuidText,
+>;
+
+fn carrier_occurrence_key(
+    bytes: &[u8],
+    records: &IndexedRecordOffsets,
+    carrier_record_index: u32,
+    relation_at: usize,
+) -> Result<Option<StoredOccurrenceKey>, CodecError> {
+    let Some(at) = unique_indexed_record_before(records, carrier_record_index, relation_at) else {
+        return Ok(None);
+    };
+    let Some(body) = at
+        .checked_add(1)
+        .and_then(|after| next_indexed_record_offset(bytes, after))
+        .and_then(|end| bytes.get(at..end))
+    else {
+        return Ok(None);
+    };
+    Ok(
+        crate::xref::placement_occurrence_key(body)?.and_then(|key| {
+            at.checked_add(key.offset)
+                .map(|offset| StoredOccurrenceKey {
+                    value: key.value,
+                    offset: cadmpeg_core::decode::u64_from_index(offset),
+                })
+        }),
+    )
+}
+
+/// The loss for a carrier whose second GUID is assumed to be the occurrence key.
+pub(crate) fn assumed_occurrence_key(
     bytes: &[u8],
     records: &IndexedRecordOffsets,
     scope: &DesignParameterScope,
-) -> Option<u32> {
-    let relation = insert_relation(
-        bytes,
-        records,
-        scope,
-        relation_length(scope.canonical_name_frame_length()?),
-    )?;
-    u32::try_from(relation.step.carrier.0).ok()
+) -> Result<Option<LossNote>, CodecError> {
+    let stored = scope
+        .component_insert_construction()
+        .map(|insert| (Some(insert.carrier_record_index), &insert.occurrence_key))
+        .or_else(|| {
+            scope
+                .component_insert_placement()
+                .map(|insert| (insert.carrier_record_index, &insert.occurrence_key))
+        });
+    let Some((Some(carrier), Some(key))) = stored else {
+        return Ok(None);
+    };
+    let Some(body) = usize::try_from(key.offset).ok().and_then(|key_at| {
+        let at = records
+            .offsets(carrier)
+            .iter()
+            .copied()
+            .filter(|at| *at < key_at)
+            .max()?;
+        bytes.get(at..next_indexed_record_offset(bytes, at.checked_add(1)?)?)
+    }) else {
+        return Ok(None);
+    };
+    Ok(crate::xref::assumes_occurrence_key(body)?.then(|| {
+        F3dLossCode::FeatureComponentInsertKeyAssumed.note(format!(
+            "{}: the second GUID of carrier record {carrier} is assumed to be the occurrence key of the insert (DR-550).",
+            scope.id
+        ))
+    }))
+}
+
+/// The carrier that the relation of an insert names, and its occurrence key. A
+/// stream can store relations of several lengths that name the scope; those of
+/// the length that the scope selects name one carrier.
+pub(crate) fn unresolved_component_insert_carrier(
+    bytes: &[u8],
+    records: &IndexedRecordOffsets,
+    scope: &DesignParameterScope,
+) -> Result<Option<(u32, Option<StoredOccurrenceKey>)>, CodecError> {
+    let Some(relation) = insert_prologue(bytes, scope)
+        .and_then(|prologue| named_relation_length(scope, prologue.typed))
+        .zip(insert_relations(bytes, records, scope))
+        .and_then(|(length, stored)| {
+            let mut named =
+                stored.filter(|relation| relation.at.checked_add(length) == Some(relation.paired));
+            let first = named.next()?;
+            named.try_fold(first, |kept, next| {
+                (next.step.carrier.0 == kept.step.carrier.0).then_some(next)
+            })
+        })
+    else {
+        return Ok(None);
+    };
+    let Ok(carrier) = u32::try_from(relation.step.carrier.0) else {
+        return Ok(None);
+    };
+    let key = carrier_occurrence_key(bytes, records, carrier, relation.at)?;
+    Ok(Some((carrier, key)))
+}
+
+/// Whether the relation of the insert `scope` states its item as neither
+/// suppressed nor rolled back.
+pub(super) fn component_insert_is_active(
+    bytes: &[u8],
+    records: &IndexedRecordOffsets,
+    scope: &DesignParameterScope,
+) -> bool {
+    let Some(index) = scope.reference_members().values().next() else {
+        return false;
+    };
+    sole(relations(bytes, records, *index, bytes.len(), |step| {
+        step.scope.0 == u64::from(scope.record_index)
+    }))
+    .is_some_and(|relation| relation.step.is_settled())
 }
 
 /// The bytes of the relation that a `Component Insert` frame of `frame_length`
 /// bytes with plain references has.
 fn relation_length(frame_length: u64) -> usize {
     match frame_length {
-        272 | 276 | 400 | 404 => crate::layout::derived_instance_relation_58::LEN,
+        272 | 276 | 400 | 404 => marked_relation::LEN,
         _ => component_insert_relation_345::LEN,
     }
 }
 
-/// The relation of a `Component Insert`. It has `length` bytes, precedes the
-/// scope and names it.
+/// The bytes of the relation that an insert names, whatever its frame is: the
+/// typed relation for a `typed` relation reference, else the relation with the
+/// scope-member byte when the scope tail has that byte.
+fn named_relation_length(scope: &DesignParameterScope, typed: bool) -> Option<usize> {
+    const MARKED_TAIL: u64 = u64_from_index(marked_tail::LEN);
+    const MARKED_TAIL_WITH_REFERENCE: u64 =
+        u64_from_index(marked_tail::LEN + cadmpeg_f3d_native::bytes::PLAIN_LOCAL_REFERENCE_LEN - 1);
+    if typed {
+        return Some(typed_relation::LEN);
+    }
+    let label_units = scope
+        .label
+        .as_ref()
+        .map_or(0, |label| label.value.encode_utf16().count());
+    let tail = scope
+        .paired_byte_offset()
+        .checked_sub(scope.feature_ordinal_offset())?
+        .checked_sub(u64_from_index(label_units).checked_mul(2)?)?;
+    Some(match tail {
+        MARKED_TAIL | MARKED_TAIL_WITH_REFERENCE => marked_relation::LEN,
+        _ => component_insert_relation_345::LEN,
+    })
+}
+
+/// The one relation of a `Component Insert`.
 fn insert_relation<'a>(
     bytes: &'a [u8],
     records: &'a IndexedRecordOffsets,
     scope: &'a DesignParameterScope,
-    length: usize,
 ) -> Option<Relation<'a>> {
-    let relation = sole(relations(
+    sole(insert_relations(bytes, records, scope)?)
+}
+
+/// The relations that precede a `Component Insert` and name it.
+fn insert_relations<'a>(
+    bytes: &'a [u8],
+    records: &'a IndexedRecordOffsets,
+    scope: &'a DesignParameterScope,
+) -> Option<impl Iterator<Item = Relation<'a>> + 'a> {
+    Some(relations(
         bytes,
         records,
         *scope.reference_members().values().next()?,
         usize::try_from(scope.byte_offset()).ok()?,
-        |step| {
+        move |step| {
             let (target, type_guid) = step.scope;
-            step.is_settled()
-                && target == u64::from(scope.record_index)
+            target == u64::from(scope.record_index)
                 && type_guid.is_none_or(|guid| {
                     super::parameter_scope::family::from_type_guid(guid)
                         == Some(scope::DesignFeatureKind::ComponentInsert)
                 })
                 && step.names_placement()
         },
-    ))?;
-    (relation.paired == relation.at + length).then_some(relation)
+    ))
 }
 
 /// `start` moved by the length of the property count when `shifted`, if the
@@ -1023,9 +1153,10 @@ fn insert_fields_start(bytes: &[u8], start: usize, shifted: bool) -> Option<usiz
     } else {
         0
     };
-    (prologue_end == start + component_identity_shifted::OCCURRENCE_IDENTITY + shift
+    let base = start.checked_add(shift)?;
+    (prologue_end == base.checked_add(component_identity_shifted::OCCURRENCE_IDENTITY)?
         && View::u32_le_at(bytes, prologue_end)? == 0)
-        .then_some(start + shift)
+        .then_some(base)
 }
 
 fn exact_matrix_insert_scope(
@@ -1035,30 +1166,28 @@ fn exact_matrix_insert_scope(
     shifted: bool,
 ) -> Option<(SketchPlacementMatrix, usize, u64)> {
     let start = insert_fields_start(bytes, start, shifted)?;
-    let transform_at = start + matrix_insert::TRANSFORM;
-    if bytes.get(
-        start + matrix_insert::ZERO_AFTER_IDENTITY..start + matrix_insert::RELATION_REFERENCE,
-    )? != [0; 4]
-        || bytes.get(start + matrix_insert::RELATION_REFERENCE) != Some(&1)
-        || View::u32_le_at(bytes, start + matrix_insert::RELATION_REFERENCE + 1)?
+    let at = |offset: usize| start.checked_add(offset);
+    let transform_at = at(matrix_insert::TRANSFORM)?;
+    if bytes.get(at(matrix_insert::ZERO_AFTER_IDENTITY)?..at(matrix_insert::RELATION_REFERENCE)?)?
+        != [0; 4]
+        || bytes.get(at(matrix_insert::RELATION_REFERENCE)?) != Some(&1)
+        || View::u32_le_at(bytes, at(matrix_insert::RELATION_REFERENCE + 1)?)?
             != relation_record_index
-        || bytes.get(
-            start + matrix_insert::ZERO_AFTER_RELATION..start + matrix_insert::MATRIX_MARKERS,
-        )? != [0; 6]
-        || bytes.get(start + matrix_insert::MATRIX_MARKERS..start + matrix_insert::TRANSFORM)?
-            != [1, 0]
+        || bytes.get(at(matrix_insert::ZERO_AFTER_RELATION)?..at(matrix_insert::MATRIX_MARKERS)?)?
+            != [0; 6]
+        || bytes.get(at(matrix_insert::MATRIX_MARKERS)?..at(matrix_insert::TRANSFORM)?)? != [1, 0]
         || fixed_utf16_ascii_eq(
             bytes,
-            start + matrix_insert::NULL_GUID,
+            at(matrix_insert::NULL_GUID)?,
             "00000000-0000-0000-0000-000000000000",
-        )? != start + matrix_insert::LEN
+        )? != at(matrix_insert::LEN)?
     {
         return None;
     }
     Some((
         rigid_transform_at(bytes, transform_at)?,
         transform_at,
-        View::u64_le_at(bytes, start + matrix_insert::OCCURRENCE_IDENTITY)?,
+        View::u64_le_at(bytes, at(matrix_insert::OCCURRENCE_IDENTITY)?)?,
     ))
 }
 
@@ -1069,26 +1198,28 @@ fn exact_identity_insert_scope(
     shifted: bool,
 ) -> Option<u64> {
     let at = insert_fields_start(bytes, start, shifted)?;
-    if bytes
-        .get(at + identity_insert::ZERO_AFTER_IDENTITY..at + identity_insert::RELATION_REFERENCE)?
-        != [0; 4]
-        || bytes.get(at + identity_insert::RELATION_REFERENCE) != Some(&1)
-        || View::u32_le_at(bytes, at + identity_insert::RELATION_REFERENCE + 1)?
+    let field = |offset: usize| at.checked_add(offset);
+    if bytes.get(
+        field(identity_insert::ZERO_AFTER_IDENTITY)?..field(identity_insert::RELATION_REFERENCE)?,
+    )? != [0; 4]
+        || bytes.get(field(identity_insert::RELATION_REFERENCE)?) != Some(&1)
+        || View::u32_le_at(bytes, field(identity_insert::RELATION_REFERENCE + 1)?)?
             != relation_record_index
         || bytes.get(
-            at + identity_insert::ZERO_AFTER_RELATION..at + identity_insert::IDENTITY_MARKERS,
+            field(identity_insert::ZERO_AFTER_RELATION)?..field(identity_insert::IDENTITY_MARKERS)?,
         )? != [0; 6]
-        || bytes.get(at + identity_insert::IDENTITY_MARKERS..at + identity_insert::NULL_GUID)?
+        || bytes
+            .get(field(identity_insert::IDENTITY_MARKERS)?..field(identity_insert::NULL_GUID)?)?
             != [1, 1]
         || fixed_utf16_ascii_eq(
             bytes,
-            at + identity_insert::NULL_GUID,
+            field(identity_insert::NULL_GUID)?,
             "00000000-0000-0000-0000-000000000000",
-        )? != at + identity_insert::LEN
+        )? != field(identity_insert::LEN)?
     {
         return None;
     }
-    View::u64_le_at(bytes, at + identity_insert::OCCURRENCE_IDENTITY)
+    View::u64_le_at(bytes, field(identity_insert::OCCURRENCE_IDENTITY)?)
 }
 
 fn exact_component_insert_identity_scope(
@@ -1097,34 +1228,30 @@ fn exact_component_insert_identity_scope(
     relation_record_index: u32,
 ) -> Option<u64> {
     const NULL_GUID: &str = "00000000-0000-0000-0000-000000000000";
-    if empty_prologue_end(bytes, start)? != start + component_identity_scope::OCCURRENCE_IDENTITY
-        || bytes.get(start + 33..start + 37)? != [0; 4]
-        || bytes.get(start + 37) != Some(&1)
-        || View::u32_le_at(
-            bytes,
-            start + component_identity_scope::RELATION_RECORD_INDEX,
-        )? != relation_record_index
-        || bytes.get(start + 42..start + 48)? != [0; 6]
+    let at = |offset: usize| start.checked_add(offset);
+    if empty_prologue_end(bytes, start)? != at(component_identity_scope::OCCURRENCE_IDENTITY)?
+        || bytes.get(at(33)?..at(37)?)? != [0; 4]
+        || bytes.get(at(37)?) != Some(&1)
+        || View::u32_le_at(bytes, at(component_identity_scope::RELATION_RECORD_INDEX)?)?
+            != relation_record_index
+        || bytes.get(at(42)?..at(48)?)? != [0; 6]
         || bytes.get(
-            start + component_identity_scope::IDENTITY_MARKERS
-                ..start + component_identity_scope::IDENTITY_MARKERS + 2,
+            at(component_identity_scope::IDENTITY_MARKERS)?
+                ..at(component_identity_scope::IDENTITY_MARKERS + 2)?,
         )? != [1, 1]
-        || View::u32_le_at(
-            bytes,
-            start + component_identity_scope::OPAQUE_CODE_UNIT_COUNT,
-        )? != 36
+        || View::u32_le_at(bytes, at(component_identity_scope::OPAQUE_CODE_UNIT_COUNT)?)? != 36
     {
         return None;
     }
     let after_opaque_guid = fixed_utf16_ascii_eq(
         bytes,
-        start + component_identity_scope::OPAQUE_CODE_UNIT_COUNT,
+        at(component_identity_scope::OPAQUE_CODE_UNIT_COUNT)?,
         NULL_GUID,
     )?;
-    if after_opaque_guid != start + component_identity_scope::OPAQUE_UTF16_PAYLOAD + 72 {
+    if after_opaque_guid != at(component_identity_scope::OPAQUE_UTF16_PAYLOAD + 72)? {
         return None;
     }
-    View::u64_le_at(bytes, start + component_identity_scope::OCCURRENCE_IDENTITY)
+    View::u64_le_at(bytes, at(component_identity_scope::OCCURRENCE_IDENTITY)?)
 }
 
 fn exact_component_insert_identity_scope_shifted(
@@ -1132,33 +1259,31 @@ fn exact_component_insert_identity_scope_shifted(
     start: usize,
     relation_record_index: u32,
 ) -> Option<u64> {
-    if empty_prologue_end(bytes, start)? != start + component_identity_shifted::OCCURRENCE_IDENTITY
-        || bytes.get(start + 29..start + 33)? != [0; 4]
-        || bytes.get(start + component_identity_shifted::RELATION_MARKER) != Some(&1)
+    let at = |offset: usize| start.checked_add(offset);
+    if empty_prologue_end(bytes, start)? != at(component_identity_shifted::OCCURRENCE_IDENTITY)?
+        || bytes.get(at(29)?..at(33)?)? != [0; 4]
+        || bytes.get(at(component_identity_shifted::RELATION_MARKER)?) != Some(&1)
         || View::u32_le_at(
             bytes,
-            start + component_identity_shifted::RELATION_RECORD_INDEX,
+            at(component_identity_shifted::RELATION_RECORD_INDEX)?,
         )? != relation_record_index
-        || bytes.get(start + 38..start + 44)? != [0; 6]
+        || bytes.get(at(38)?..at(44)?)? != [0; 6]
         || bytes.get(
-            start + component_identity_shifted::IDENTITY_MARKERS
-                ..start + component_identity_shifted::IDENTITY_MARKERS + 2,
+            at(component_identity_shifted::IDENTITY_MARKERS)?
+                ..at(component_identity_shifted::IDENTITY_MARKERS + 2)?,
         )? != [1, 1]
     {
         return None;
     }
     let after_null_guid = fixed_utf16_ascii_eq(
         bytes,
-        start + component_identity_shifted::NULL_GUID_CODE_UNIT_COUNT,
+        at(component_identity_shifted::NULL_GUID_CODE_UNIT_COUNT)?,
         NULL_COMPONENT_INSERT_GUID,
     )?;
-    if after_null_guid != start + component_identity_shifted::LEN {
+    if after_null_guid != at(component_identity_shifted::LEN)? {
         return None;
     }
-    View::u64_le_at(
-        bytes,
-        start + component_identity_shifted::OCCURRENCE_IDENTITY,
-    )
+    View::u64_le_at(bytes, at(component_identity_shifted::OCCURRENCE_IDENTITY)?)
 }
 
 fn exact_component_insert_scope_414_264_389(
@@ -1166,33 +1291,34 @@ fn exact_component_insert_scope_414_264_389(
     start: usize,
     relation_record_index: u32,
 ) -> Option<(SketchPlacementMatrix, Option<usize>, u64)> {
-    if empty_prologue_end(bytes, start)? != start + component_identity_scope::OCCURRENCE_IDENTITY
-        || bytes.get(start + 33..start + 37)? != [0; 4]
-        || bytes.get(start + component_matrix_414::RELATION_MARKER) != Some(&1)
-        || View::u32_le_at(bytes, start + component_matrix_414::RELATION_RECORD_INDEX)?
+    let at = |offset: usize| start.checked_add(offset);
+    if empty_prologue_end(bytes, start)? != at(component_identity_scope::OCCURRENCE_IDENTITY)?
+        || bytes.get(at(33)?..at(37)?)? != [0; 4]
+        || bytes.get(at(component_matrix_414::RELATION_MARKER)?) != Some(&1)
+        || View::u32_le_at(bytes, at(component_matrix_414::RELATION_RECORD_INDEX)?)?
             != relation_record_index
-        || bytes.get(start + 42..start + 48)? != [0; 6]
+        || bytes.get(at(42)?..at(48)?)? != [0; 6]
         || bytes.get(
-            start + component_matrix_414::MATRIX_MARKERS
-                ..start + component_matrix_414::MATRIX_MARKERS + 2,
+            at(component_matrix_414::MATRIX_MARKERS)?
+                ..at(component_matrix_414::MATRIX_MARKERS + 2)?,
         )? != [1, 0]
     {
         return None;
     }
-    let transform_at = start + component_matrix_414::TRANSFORM;
+    let transform_at = at(component_matrix_414::TRANSFORM)?;
     let transform = rigid_transform_at(bytes, transform_at)?;
     let after_null_guid = fixed_utf16_ascii_eq(
         bytes,
-        start + component_matrix_414::NULL_GUID_CODE_UNIT_COUNT,
+        at(component_matrix_414::NULL_GUID_CODE_UNIT_COUNT)?,
         NULL_COMPONENT_INSERT_GUID,
     )?;
-    if after_null_guid != start + component_matrix_414::LEN {
+    if after_null_guid != at(component_matrix_414::LEN)? {
         return None;
     }
     Some((
         transform,
         Some(transform_at),
-        View::u64_le_at(bytes, start + component_matrix_414::OCCURRENCE_IDENTITY)?,
+        View::u64_le_at(bytes, at(component_matrix_414::OCCURRENCE_IDENTITY)?)?,
     ))
 }
 
@@ -1209,29 +1335,38 @@ fn legacy_component_insert_placements(
         return Vec::new();
     };
     if class_tag != "288"
-        || after_tag != carrier_at + 7
+        || carrier_at.checked_add(7) != Some(after_tag)
         || View::u32_le_at(bytes, after_tag) != Some(carrier_record_index)
     {
         return Vec::new();
     }
+    let Some(scan_start) = carrier_at.checked_add(11) else {
+        return Vec::new();
+    };
     let mut placements = Vec::new();
-    for first_at in carrier_at + 11..relation_at {
+    for first_at in scan_start..relation_at {
         let Some(role_at) = fixed_guid_end(bytes, first_at) else {
             continue;
         };
         let Some(after_role) = fixed_guid_end(bytes, role_at) else {
             continue;
         };
-        if bytes.get(after_role..after_role + 14)
+        let Some(after_role_flags) = after_role.checked_add(14) else {
+            continue;
+        };
+        if bytes.get(after_role..after_role_flags)
             != Some(&[1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
         {
             continue;
         }
-        let Some(after_asset_guid) = fixed_guid_end(bytes, after_role + 14) else {
+        let Some(after_asset_guid) = fixed_guid_end(bytes, after_role_flags) else {
+            continue;
+        };
+        let Some(asset_identity_at) = after_asset_guid.checked_add(1) else {
             continue;
         };
         let Some((asset_identity, after_asset_identity)) =
-            lp_utf16_bounded(bytes, after_asset_guid + 1, 37..=256)
+            lp_utf16_bounded(bytes, asset_identity_at, 37..=256)
         else {
             continue;
         };
@@ -1245,24 +1380,34 @@ fn legacy_component_insert_placements(
         {
             continue;
         }
-        let carrier_transform_at = after_asset_identity + 1;
-        let after_transform = carrier_transform_at + 16 * 8;
+        let Some(carrier_transform_at) = after_asset_identity.checked_add(1) else {
+            continue;
+        };
+        let Some(after_transform) = carrier_transform_at.checked_add(16 * 8) else {
+            continue;
+        };
+        let Some(repeated_identity_at) = after_transform.checked_add(4) else {
+            continue;
+        };
         let Some((repeated_identity, after_repeated_identity)) =
-            lp_utf16_bounded(bytes, after_transform + 4, 37..=256)
+            lp_utf16_bounded(bytes, repeated_identity_at, 37..=256)
         else {
             continue;
         };
         if rigid_transform_at(bytes, carrier_transform_at)
             .is_some_and(|stored| stored.agrees_with(transform))
             && repeated_identity == asset_identity
-            && bytes.get(after_transform..after_transform + 4) == Some(&[0; 4])
+            && bytes.get(after_transform..repeated_identity_at) == Some(&[0; 4])
             && bytes.get(after_repeated_identity..relation_at)
                 == Some(&[0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         {
             let Some((role, _)) = lp_utf16_bounded(bytes, role_at, 36..=36) else {
                 continue;
             };
-            placements.push((role, role_at + 4, Some(carrier_transform_at)));
+            let Some(role_offset) = role_at.checked_add(4) else {
+                continue;
+            };
+            placements.push((role, role_offset, Some(carrier_transform_at)));
         }
     }
     placements

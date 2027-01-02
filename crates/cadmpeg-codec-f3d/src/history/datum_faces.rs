@@ -5,6 +5,8 @@
 //! The face recipe of a work plane or work axis that stores no history state
 //! of its own is read in the state that the feature before it leaves.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::brep_source::{
     active_brep_face_matches_source, face_in_brep_source, historical_brep_source,
 };
@@ -14,9 +16,10 @@ use super::face_operand_history::{
 use super::feature_states::{last_states, FeatureStates};
 use super::recipe_index::{RecipeTopologyCache, ReferenceJoin};
 use crate::design::decode::own_reference::precedes_closing_table;
+use crate::design::scope_histories::HistoryDraft;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::AsmHistory;
-use cadmpeg_f3d_native::records::entity_header::DesignFeatureTimeline;
+use cadmpeg_f3d_native::records::feature::derived_base::OrderRecords;
 use cadmpeg_f3d_native::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use cadmpeg_f3d_native::records::recipes::{ConstructionRecipe, ConstructionRecipeKind};
 use cadmpeg_f3d_native::records::topology::face::DesignFaceOperand;
@@ -44,14 +47,14 @@ type RecipeCandidates = (Vec<FaceId>, Vec<FaceId>);
 pub(crate) fn bind_datum_face_history(
     operands: &mut [DesignFaceOperand],
     scopes: &[DesignParameterScope],
-    timelines: &[DesignFeatureTimeline],
+    order_records: OrderRecords<'_>,
     recipes: &[ConstructionRecipe],
     histories: &[AsmHistory],
-    scope_histories: &HashMap<String, String>,
+    scope_histories: &HistoryDraft,
     named_blobs: bool,
 ) -> Result<(), CodecError> {
     let kinds = [DesignFeatureKind::WorkPlane, DesignFeatureKind::WorkAxis];
-    let order = crate::design::features::ordinals(scopes, timelines);
+    let order = crate::design::features::ordinals(scopes, order_records);
     let features = FeatureStates::new(scopes, &order.positions, histories, scope_histories);
     let datum_scopes = scopes
         .iter()
@@ -167,7 +170,7 @@ pub(crate) fn bind_datum_face_history(
     let mut resolved = HashMap::<usize, Option<RecipeCandidates>>::new();
     for (position, candidates) in batches.into_iter().flatten() {
         let (faces, unreferenced) = candidates?;
-        if faces.len() == unreferenced.len() + 1 {
+        if Some(faces.len()) == unreferenced.len().checked_add(1) {
             cadmpeg_core::decode::insert_unique(&mut resolved, position, (faces, unreferenced));
         }
     }

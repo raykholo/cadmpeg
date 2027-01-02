@@ -110,7 +110,7 @@ fn mesh_losses_are_emitted() {
 }
 
 #[test]
-fn a_concave_face_with_too_many_vertices_is_reported() {
+fn a_concave_face_past_the_limit_is_triangulated_without_loss() {
     const VERTICES: u32 = 8200;
     let points: Vec<String> = (0..VERTICES)
         .map(|at| {
@@ -120,13 +120,21 @@ fn a_concave_face_with_too_many_vertices_is_reported() {
         })
         .collect();
     let indices: Vec<String> = (0..VERTICES).map(|at| at.to_string()).collect();
-    assert_decode_emits(
-        &mesh(&format!(
-            "int[] faceVertexCounts = [{VERTICES}]\nint[] faceVertexIndices = [{}]\npoint3f[] points = [{}]",
-            indices.join(", "),
-            points.join(", ")
-        )),
-        UsdLossCode::MeshFaceCutApproximated,
+    let decoded = decode(&mesh(&format!(
+        "int[] faceVertexCounts = [{VERTICES}]\nint[] faceVertexIndices = [{}]\npoint3f[] points = [{}]",
+        indices.join(", "),
+        points.join(", ")
+    )));
+    assert!(
+        !emitted(
+            &decoded.report().losses,
+            UsdLossCode::MeshFaceCutApproximated
+        ),
+        "simple concave face past the ear-clip limit should triangulate without loss"
+    );
+    assert_eq!(
+        decoded.ir().model.tessellations[0].triangle_count(),
+        usize::try_from(VERTICES - 2).unwrap()
     );
 }
 
@@ -562,20 +570,25 @@ fn a_rejected_joint_is_given_up_with_its_cause() {
 }
 
 #[test]
-fn design_state_beside_the_joints_is_reported_on_write() {
+fn design_state_beside_the_joints_is_written() {
     let source = decode("#usda 1.0\ndef Xform \"A\"\n{\n}\ndef Xform \"B\"\n{\n}\ndef PhysicsFixedJoint \"J\"\n{\n    rel physics:body0 = </A>\n    rel physics:body1 = </B>\n}\n");
     let (mut ir, _, _) = source.into_parts();
-    let (_, report) = encode(&ir);
+    let (text, _) = encode(&ir);
+    assert!(!text.contains("CadmpegDesign"), "{text}");
+    let first = ir.model.occurrences[0].id.clone();
+    let state = cadmpeg_ir::design::scope::OccurrenceDesign {
+        grounded: Some(true),
+        ..Default::default()
+    };
+    ir.design.scopes[0].occurrences.insert(first.clone(), state);
+    let (text, report) = encode(&ir);
     assert!(!emitted(
         &report.losses,
         UsdLossCode::ExportDesignNotWritten
     ));
-    ir.design.scopes[0].active_arrangements.insert(
-        cadmpeg_ir::design::ids::ArrangementId::mint("test:design:arrangement#open")
-            .expect("identity grammar"),
-    );
-    let (_, report) = encode(&ir);
-    assert!(emitted(&report.losses, UsdLossCode::ExportDesignNotWritten));
+    let back = decode(&text);
+    let scope = &back.ir().design.scopes[0];
+    assert_eq!(scope.occurrences[&first].grounded, Some(true));
 }
 
 #[test]
@@ -952,5 +965,46 @@ fn a_default_prim_loses_its_control_characters_with_a_charge() {
     assert_eq!(
         result.ir().source.as_ref().unwrap().attributes["default_prim"],
         "Frame"
+    );
+}
+
+#[test]
+fn unknown_orientation_and_visibility_tokens_are_reported() {
+    let mesh = format!(
+        "#usda 1.0\ndef Mesh \"M\" {{\n    uniform token orientation = \"LeftHanded\"\n    {TRIANGLE}\n}}\n"
+    );
+    let result = decode(&mesh);
+    assert!(
+        result.report().losses.iter().any(|loss| {
+            loss.code == UsdLossCode::PropertyNotTransferred.kind()
+                && loss.message.contains("orientation")
+                && loss.message.contains("LeftHanded")
+        }),
+        "{:#?}",
+        result.report().losses
+    );
+
+    let patch = "#usda 1.0\ndef NurbsPatch \"P\" {\n    uniform token orientation = \"LeftHanded\"\n    int uVertexCount = 2\n    int vVertexCount = 2\n    int uOrder = 2\n    int vOrder = 2\n    double[] uKnots = [0, 0, 1, 1]\n    double[] vKnots = [0, 0, 1, 1]\n    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]\n}\n";
+    let result = decode(patch);
+    assert!(
+        result.report().losses.iter().any(|loss| {
+            loss.code == UsdLossCode::PropertyNotTransferred.kind()
+                && loss.message.contains("orientation")
+                && loss.message.contains("LeftHanded")
+        }),
+        "{:#?}",
+        result.report().losses
+    );
+
+    let hidden = "#usda 1.0\ndef Xform \"G\" {\n    token visibility = \"hidden\"\n}\n";
+    let result = decode(hidden);
+    assert!(
+        result.report().losses.iter().any(|loss| {
+            loss.code == UsdLossCode::PropertyNotTransferred.kind()
+                && loss.message.contains("visibility")
+                && loss.message.contains("hidden")
+        }),
+        "{:#?}",
+        result.report().losses
     );
 }

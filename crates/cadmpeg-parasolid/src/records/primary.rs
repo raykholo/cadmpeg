@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The node sequence of a partition or plain stream.
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::{
-    base, node_type, own_definition, positive, read_definition, AssumedFieldLists, AssumedSchema,
-    BaseVersion, BorrowedField, DataType, SchemaBase, SchemaField, SchemaPlan,
+    base, node_type, positive, read_definition, AssumedFieldLists, AssumedSchema, BaseVersion,
+    BorrowedField, DataType, SchemaBase, SchemaField, SchemaPlan,
 };
+use crate::xmt::past_escape;
 use crate::xmt::NonNullXmt;
 use cadmpeg_core::decode::View;
 use cadmpeg_core::CodecError;
@@ -56,6 +59,8 @@ pub struct PrimaryRecords<'a> {
     end: PrimaryEnd,
     terminator_required: bool,
     assumed: Option<AssumedSchema>,
+    user_fields: u32,
+    nonzero_user_fields: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +69,7 @@ pub(super) struct Header {
     pub(super) maximum: u16,
     pub(super) embedded: bool,
     pub(super) assumed: Option<AssumedSchema>,
+    pub(super) user_fields: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -105,6 +111,58 @@ pub enum PrimaryRead<'a> {
     NotPrimary,
 }
 
+impl<'a> PrimaryRead<'a> {
+    fn into_framed(self) -> Option<PrimaryRecords<'a>> {
+        match self {
+            Self::Framed(records) => Some(records),
+            Self::UnestablishedBase { .. } | Self::NotPrimary => None,
+        }
+    }
+}
+
+/// What a framed [`PrimaryRecords`] read did not carry over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrimaryReadLosses {
+    /// Declared 4-byte user-field words skipped after each node, when at least
+    /// one skipped byte was nonzero.
+    pub nonzero_user_fields: Option<u32>,
+    /// Byte offset where framing stopped before the terminator.
+    pub stop_offset: Option<usize>,
+    /// Count of complete framed nodes retained before a stop.
+    pub framed_nodes: usize,
+}
+
+impl PrimaryReadLosses {
+    /// Whether any user-field words were nonzero or framing stopped early.
+    #[must_use]
+    pub const fn any(&self) -> bool {
+        self.nonzero_user_fields.is_some() || self.stop_offset.is_some()
+    }
+
+    /// Formats the nonzero user-field trailer warning clause.
+    #[must_use]
+    pub fn user_field_clause(words: u32) -> String {
+        format!(
+            "Parasolid user-field trailer ({words} word(s) per node) contains nonzero bytes not transferred"
+        )
+    }
+
+    /// Formats the partial-stop warning clause without `Option::Debug`.
+    #[must_use]
+    pub fn stop_clause(&self) -> String {
+        match self.stop_offset {
+            Some(offset) => format!(
+                "Parasolid transmit stopped at byte {offset} before its terminator; keeping {} complete node(s)",
+                self.framed_nodes
+            ),
+            None => format!(
+                "Parasolid transmit stopped before its terminator; keeping {} complete node(s)",
+                self.framed_nodes
+            ),
+        }
+    }
+}
+
 /// A neutral-binary primary stream rewritten without its per-node user-field
 /// trailer words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,8 +179,8 @@ pub struct StrippedUserFields {
 /// stream so downstream readers that require zero user fields can decode it.
 ///
 /// Returns `Ok(None)` when the stream already declares zero user fields, lacks
-/// an established primary header, or does not frame cleanly to its terminator
-/// with `user_fields * 4` trailer bytes after each node.
+/// an established primary header, or stops before any complete node frames.
+/// Complete nodes before an early stop are kept in the returned stream.
 pub fn strip_user_fields(stream: &[u8]) -> Result<Option<StrippedUserFields>, CodecError> {
     use crate::stream::{read, DescriptionKind, TransmitForm};
     let Some(parsed) = read(stream, TransmitForm::Transmit) else {
@@ -131,11 +189,8 @@ pub fn strip_user_fields(stream: &[u8]) -> Result<Option<StrippedUserFields>, Co
     let Some(user_fields) = parsed.user_fields.filter(|&uf| uf != 0) else {
         return Ok(None);
     };
-    let Some(description) = std::str::from_utf8(parsed.description).ok() else {
-        return Ok(None);
-    };
     if !matches!(
-        crate::stream::description_kind(description.as_bytes()),
+        crate::stream::description_kind(parsed.description),
         DescriptionKind::Partition | DescriptionKind::Plain | DescriptionKind::Unresolved
     ) {
         return Ok(None);
@@ -155,6 +210,7 @@ pub fn strip_user_fields(stream: &[u8]) -> Result<Option<StrippedUserFields>, Co
         parsed.embedded,
         parsed.maximum,
         parsed.body_offset(),
+        user_fields,
     ) {
         HeaderRead::Framed(header, offset) | HeaderRead::Assumed(header, offset) => {
             (header, offset)
@@ -177,22 +233,37 @@ pub fn strip_user_fields(stream: &[u8]) -> Result<Option<StrippedUserFields>, Co
     out.extend_from_slice(&0_u32.to_be_bytes());
     let mut any_nonzero = false;
 
+    let mut saw_record = false;
+
     loop {
         let start = view.position();
         match step(&mut view, header, &mut schemas)? {
             Step::Record(record) => {
                 let Some(node_bytes) = stream.get(record.range) else {
-                    return Ok(None);
+                    return Ok(saw_record.then_some(StrippedUserFields {
+                        bytes: out,
+                        user_field_words: user_fields,
+                        any_nonzero,
+                    }));
                 };
                 out.extend_from_slice(node_bytes);
+                saw_record = true;
                 let Some(trailer) = view.take(trailer_len) else {
-                    return Ok(None);
+                    return Ok(Some(StrippedUserFields {
+                        bytes: out,
+                        user_field_words: user_fields,
+                        any_nonzero,
+                    }));
                 };
                 any_nonzero |= trailer.iter().any(|&byte| byte != 0);
             }
             Step::Terminator => {
                 let Some(rest) = stream.get(start..) else {
-                    return Ok(None);
+                    return Ok(saw_record.then_some(StrippedUserFields {
+                        bytes: out,
+                        user_field_words: user_fields,
+                        any_nonzero,
+                    }));
                 };
                 out.extend_from_slice(rest);
                 return Ok(Some(StrippedUserFields {
@@ -201,7 +272,13 @@ pub fn strip_user_fields(stream: &[u8]) -> Result<Option<StrippedUserFields>, Co
                     any_nonzero,
                 }));
             }
-            Step::Stop(_) => return Ok(None),
+            Step::Stop(_) => {
+                return Ok(saw_record.then_some(StrippedUserFields {
+                    bytes: out,
+                    user_field_words: user_fields,
+                    any_nonzero,
+                }));
+            }
         }
     }
 }
@@ -211,10 +288,7 @@ pub(super) fn header(stream: &[u8], sequence: Sequence) -> HeaderRead {
     let Some(parsed) = crate::stream::read(stream, crate::stream::TransmitForm::Transmit) else {
         return HeaderRead::NotPrimary;
     };
-    let Some(description) = std::str::from_utf8(parsed.description).ok() else {
-        return HeaderRead::NotPrimary;
-    };
-    let admitted = match crate::stream::description_kind(description.as_bytes()) {
+    let admitted = match crate::stream::description_kind(parsed.description) {
         DescriptionKind::Partition | DescriptionKind::Plain | DescriptionKind::Unresolved => {
             sequence == Sequence::Transmit
         }
@@ -227,9 +301,6 @@ pub(super) fn header(stream: &[u8], sequence: Sequence) -> HeaderRead {
     let Some(user_fields) = parsed.user_fields else {
         return HeaderRead::NotPrimary;
     };
-    if user_fields != 0 {
-        return HeaderRead::NotPrimary;
-    }
     let Some(schema) = parsed.schema else {
         return HeaderRead::NotPrimary;
     };
@@ -238,10 +309,17 @@ pub(super) fn header(stream: &[u8], sequence: Sequence) -> HeaderRead {
         parsed.embedded,
         parsed.maximum,
         parsed.body_offset(),
+        user_fields,
     )
 }
 
-fn schema_header(token: &str, embedded: bool, maximum: Option<u16>, offset: usize) -> HeaderRead {
+fn schema_header(
+    token: &str,
+    embedded: bool,
+    maximum: Option<u16>,
+    offset: usize,
+    user_fields: u32,
+) -> HeaderRead {
     match SchemaBase::parse(token) {
         None => HeaderRead::NotPrimary,
         Some(SchemaBase::Unestablished { base }) => {
@@ -255,6 +333,7 @@ fn schema_header(token: &str, embedded: bool, maximum: Option<u16>, offset: usiz
                             schema: base,
                             lists,
                         }),
+                        user_fields,
                     },
                     offset,
                 ),
@@ -277,6 +356,7 @@ fn schema_header(token: &str, embedded: bool, maximum: Option<u16>, offset: usiz
                     maximum,
                     embedded,
                     assumed: None,
+                    user_fields,
                 },
                 offset,
             )
@@ -323,45 +403,6 @@ fn has_base_layout(version: BaseVersion, record: &PrimaryRecord) -> bool {
             })
 }
 
-const MESH_BODY_FIELDS: [&str; 36] = [
-    "highest_node_id",
-    "attributes_features",
-    "attribute_chains",
-    "lattice",
-    "surface",
-    "curve",
-    "point",
-    "mesh",
-    "polyline",
-    "key",
-    "res_size",
-    "res_linear",
-    "ref_instance",
-    "next",
-    "previous",
-    "state",
-    "owner",
-    "body_type",
-    "nom_geom_state",
-    "shell",
-    "boundary_lattice",
-    "boundary_surface",
-    "boundary_curve",
-    "boundary_point",
-    "boundary_mesh",
-    "boundary_polyline",
-    "region",
-    "edge",
-    "vertex",
-    "index_map_offset",
-    "index_map",
-    "node_id_index_map",
-    "schema_embedding_map",
-    "child",
-    "lowest_node_id",
-    "mesh_offset_data",
-];
-
 fn has_mesh_body_layout(version: BaseVersion, record: &PrimaryRecord) -> bool {
     let kind = record.definition.kind;
     if kind != node_type::BODY {
@@ -377,16 +418,17 @@ fn has_mesh_body_layout(version: BaseVersion, record: &PrimaryRecord) -> bool {
     if (boundary_lattice && !lattice) || (lattice && !mesh_offset_data) {
         return false;
     }
-    let expected = MESH_BODY_FIELDS.iter().filter(|name| match **name {
+    // A mesh body has the schema-35001 BODY, less what it does not declare.
+    let expected = base::v35001::BODY.iter().filter(|field| match field.name {
         "lattice" => lattice,
         "boundary_lattice" => boundary_lattice,
         "mesh_offset_data" => mesh_offset_data,
         _ => true,
     });
     fields.len() == expected.clone().count()
-        && fields.iter().zip(expected).all(|(actual, name)| {
-            actual.name.as_str() == *name
-                && match base.iter().find(|field| field.name == *name) {
+        && fields.iter().zip(expected).all(|(actual, mesh)| {
+            actual.name.as_str() == mesh.name
+                && match base.iter().find(|field| field.name == mesh.name) {
                     Some(base) => {
                         actual.data_type == base.data_type
                             && keeps_pointer_role(kind, actual, base)
@@ -394,11 +436,9 @@ fn has_mesh_body_layout(version: BaseVersion, record: &PrimaryRecord) -> bool {
                             && actual.transmit == base.transmit
                     }
                     None => {
-                        let data_type = match *name {
-                            "index_map_offset" | "lowest_node_id" => DataType::Integer,
-                            _ => DataType::Pointer,
-                        };
-                        actual.data_type == data_type && actual.n_elements == 0 && actual.transmit
+                        actual.data_type == mesh.data_type
+                            && actual.n_elements == 0
+                            && actual.transmit
                     }
                 }
         })
@@ -439,12 +479,45 @@ impl<'a> PrimaryRecords<'a> {
         &self.records
     }
 
+    pub(crate) const fn source_bytes(&self) -> &'a [u8] {
+        self.source
+    }
+
     /// Byte offset where framing stopped, or `None` when a terminator ended the sequence.
     #[must_use]
     pub fn stop_offset(&self) -> Option<usize> {
         match self.end {
             PrimaryEnd::Terminated { .. } => None,
             PrimaryEnd::Stopped { offset, .. } => Some(offset),
+        }
+    }
+
+    /// Declared count of 4-byte user-field words skipped after each node.
+    #[must_use]
+    pub const fn user_field_words(&self) -> u32 {
+        self.user_fields
+    }
+
+    /// Whether any skipped user-field byte was nonzero.
+    #[must_use]
+    pub const fn nonzero_user_fields(&self) -> bool {
+        self.nonzero_user_fields
+    }
+
+    /// Whether this sequence holds complete framed nodes or reached its terminator.
+    #[must_use]
+    pub fn has_records_or_terminated(&self) -> bool {
+        !self.records.is_empty() || self.is_terminated()
+    }
+
+    /// What this primary read did not carry over (nonzero user-field words
+    /// and/or an early stop before the terminator).
+    #[must_use]
+    pub fn unread_losses(&self) -> PrimaryReadLosses {
+        PrimaryReadLosses {
+            nonzero_user_fields: self.nonzero_user_fields.then_some(self.user_fields),
+            stop_offset: self.stop_offset(),
+            framed_nodes: self.records.len(),
         }
     }
 
@@ -459,10 +532,7 @@ impl<'a> PrimaryRecords<'a> {
     ///
     /// Returns an error when an embedded field name is outside printable ASCII.
     pub fn read(stream: &'a [u8]) -> Result<Option<Self>, CodecError> {
-        match Self::read_source(stream)? {
-            PrimaryRead::Framed(records) => Ok(Some(records)),
-            PrimaryRead::UnestablishedBase { .. } | PrimaryRead::NotPrimary => Ok(None),
-        }
+        Ok(Self::read_source(stream)?.into_framed())
     }
 
     pub(crate) fn read_source(stream: &'a [u8]) -> Result<PrimaryRead<'a>, CodecError> {
@@ -480,10 +550,7 @@ impl<'a> PrimaryRecords<'a> {
     ///
     /// Returns an error when an embedded field name is outside printable ASCII.
     pub fn read_mesh_file(stream: &'a [u8]) -> Result<Option<Self>, CodecError> {
-        match Self::read_sequence(stream, Sequence::Mesh)? {
-            PrimaryRead::Framed(records) => Ok(Some(records)),
-            PrimaryRead::UnestablishedBase { .. } | PrimaryRead::NotPrimary => Ok(None),
-        }
+        Ok(Self::read_sequence(stream, Sequence::Mesh)?.into_framed())
     }
 
     /// Report whether `stream` frames at least one node record without
@@ -587,12 +654,32 @@ impl<'a> PrimaryRecords<'a> {
         let Some(()) = view.seek(body_offset) else {
             return Ok(None);
         };
+        let Some(trailer_len) = usize::try_from(header.user_fields)
+            .ok()
+            .and_then(|words| words.checked_mul(4))
+        else {
+            return Ok(None);
+        };
         let mut schemas = BTreeMap::<u16, Rc<SchemaPlan>>::new();
         let mut records = Vec::new();
+        let mut nonzero_user_fields = false;
         let end = loop {
             let start = view.position();
             match step(&mut view, header, &mut schemas)? {
-                Step::Record(record) => records.push(record),
+                Step::Record(record) => {
+                    if trailer_len != 0 {
+                        let Some(trailer) = view.take(trailer_len) else {
+                            let offset = view.position();
+                            records.push(record);
+                            break PrimaryEnd::Stopped {
+                                offset,
+                                reason: StopReason::IncompleteField,
+                            };
+                        };
+                        nonzero_user_fields |= trailer.iter().any(|&byte| byte != 0);
+                    }
+                    records.push(record);
+                }
                 Step::Terminator => {
                     break PrimaryEnd::Terminated {
                         terminator: start..view.position(),
@@ -616,6 +703,8 @@ impl<'a> PrimaryRecords<'a> {
             end,
             terminator_required,
             assumed: header.assumed,
+            user_fields: header.user_fields,
+            nonzero_user_fields,
         }))
     }
 
@@ -677,14 +766,13 @@ fn step(
             let Some(count) = view.u8() else {
                 return Ok(Step::Stop(StopReason::InvalidDefinition));
             };
-            read_definition(view, header.version, kind, count)?
+            read_definition(view, header.version, kind, count)
         } else {
-            match header.assumed {
-                Some(assumed) => base::assumed_fields(assumed.lists, kind),
-                None => base::fields(header.version, kind),
-            }
-            .map(|fields| own_definition(kind, fields))
-            .transpose()?
+            super::base_plan(
+                header.version,
+                header.assumed.map(|assumed| assumed.lists),
+                kind,
+            )?
         };
         let Some(definition) = definition else {
             return Ok(Step::Stop(StopReason::InvalidDefinition));
@@ -743,16 +831,14 @@ fn skip_repeated_marker(
     {
         return true;
     }
-    let at = view.position();
-    match view.u8() {
-        Some(0xff) => true,
-        _ => view.seek(at).is_some(),
-    }
+    let mut next = *view;
+    let escape = next.take(1).and_then(|byte| past_escape(byte, 0));
+    view.skip(escape.unwrap_or(0)).is_some()
 }
 
 /// Consume one transmitted field's bytes.
 ///
-/// A pointer field consumes its cell's own width: a first `i16` of zero is the
+/// A pointer or tag field consumes its cell's own width: a first `i16` of zero is the
 /// two-byte null-like cell that base 11000 admits, `1` through `0x7fff` is the
 /// two-byte small form, and a negative first word is the four-byte extended
 /// form. The extended form starts `0x8001` or above, so a wire-zero cell cannot
@@ -773,7 +859,7 @@ fn consume_field(
         return Ok(());
     }
     let width = match data_type {
-        DataType::Pointer => {
+        DataType::Pointer | DataType::Tag => {
             for _ in 0..count {
                 let Some(value) = crate::pointer::read(view) else {
                     return Err(StopReason::IncompleteField);

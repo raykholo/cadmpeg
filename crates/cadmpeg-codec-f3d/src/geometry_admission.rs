@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Admit straight edge endpoint bounds and cache-first spring support relations.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use crate::loss::F3dLossCode;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::parallelism::Schedule;
 use cadmpeg_core::CodecError;
-use cadmpeg_f3d_native::history_records::fast_map::FastMap;
+use cadmpeg_ir::brep::ProceduralOwners;
 use cadmpeg_ir::geometry::curve_payloads::SpringCurvePayload;
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
 use cadmpeg_ir::geometry::surface_curves::SpringLayout;
@@ -77,9 +78,11 @@ pub(crate) fn admit_noted(
     notes: &mut Vec<Note>,
 ) -> Result<usize, CodecError> {
     let admission = admit_parts(ctx, ir)?;
-    let mut projected = 0;
+    let mut projected = 0_usize;
     for edge in admission.edges {
-        projected += edge.projected;
+        projected = projected
+            .checked_add(edge.projected)
+            .ok_or_else(|| CodecError::malformed("projected edge count overflows"))?;
         notes.extend(edge.notes);
     }
     notes.extend(admission.supports.into_iter().flatten());
@@ -194,12 +197,12 @@ pub(crate) fn spring_supports(
     ir: &CadIr,
 ) -> Result<Vec<(usize, SpringCurvePayload)>, CodecError> {
     let index = ModelIndex::new_model_only(ir);
-    let mut owners = FastMap::default();
-    for curve in &ir.geometry.curves {
-        if let Some(construction) = curve.geometry.procedural_construction() {
-            cadmpeg_core::decode::insert_unique(&mut owners, construction, curve);
-        }
-    }
+    let owners = ProceduralOwners::from_claims(
+        ir.geometry
+            .curves
+            .iter()
+            .filter_map(|curve| Some((curve.geometry.procedural_construction()?.as_str(), curve))),
+    );
     let mut candidates = Vec::new();
     for (slot, curve) in ir.geometry.procedural_curves.iter().enumerate() {
         let ProceduralCurveDefinition::Spring(spring) = curve.definition() else {
@@ -208,7 +211,7 @@ pub(crate) fn spring_supports(
         if !matches!(spring.layout(), SpringLayout::CacheFirst { .. }) {
             continue;
         }
-        let Some(owner) = owners.get(&curve.id).copied().flatten() else {
+        let Some(owner) = owners.get(curve.id.as_str()) else {
             continue;
         };
         candidates.push((slot, curve, owner));
@@ -228,9 +231,11 @@ pub(crate) fn project_line_endpoints(
     ir: &mut CadIr,
     notes: &mut Vec<Note>,
 ) -> Result<usize, CodecError> {
-    let mut projected = 0;
+    let mut projected = 0_usize;
     for edge in project_edges(ir)? {
-        projected += edge.projected;
+        projected = projected
+            .checked_add(edge.projected)
+            .ok_or_else(|| CodecError::malformed("projected edge count overflows"))?;
         notes.extend(edge.notes);
     }
     Ok(projected)
@@ -304,7 +309,7 @@ pub(crate) fn compute_edge_projection(
     let at = |t: f64| Point3::new(origin.x + t * d.x, origin.y + t * d.y, origin.z + t * d.z);
     let stored = range.get();
     let mut parameters = stored;
-    let mut projected = 0;
+    let mut projected = 0_usize;
     let mut off = Vec::new();
     for (end, found) in ends.into_iter().enumerate() {
         let Some((vertex, point)) = found else {
@@ -332,7 +337,9 @@ pub(crate) fn compute_edge_projection(
             }
         }
         parameters[end] = t;
-        projected += 1;
+        if let Some(next) = projected.checked_add(1) {
+            projected = next;
+        }
     }
     let ordered = parameters.iter().all(|t| t.is_finite()) && parameters[0] <= parameters[1];
     if ordered {
@@ -355,7 +362,13 @@ pub(crate) fn record_projected(coverage: &mut cadmpeg_ir::report::decode::Covera
     if count != 0 {
         let key =
             cadmpeg_ir::report::decode::CoverageKey::new("geometry.line-edge-endpoints-projected");
-        let total = coverage.get(key.as_str()).copied().unwrap_or(0) + count;
-        coverage.record(key, total);
+        if let Some(total) = coverage
+            .get(key.as_str())
+            .copied()
+            .unwrap_or(0_usize)
+            .checked_add(count)
+        {
+            coverage.record(key, total);
+        }
     }
 }

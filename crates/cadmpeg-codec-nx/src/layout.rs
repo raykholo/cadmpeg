@@ -250,7 +250,7 @@ pub(crate) mod fastload_structure_envelope {
 /// Spec §9.1. Record length 25 B.
 ///
 /// ```text
-/// Fixed prefix only. `count - 1` occurrences of `e0 + handle:u32 BE` follow at +25, then a closing byte equal to `count`. Note the mixed lane: `n` is big-endian while the four ID slots are little-endian.
+/// Fixed prefix only. `count - 1` occurrences of `e0 + handle:u32 BE` follow at +25, then a closing byte equal to `count`. `count` is the one-byte form of an object-id token; its two-byte form at +24 moves the handles by one byte and stands again behind them. Note the mixed lane: `n` is big-endian while the four ID slots are little-endian.
 /// ```
 pub(crate) mod extrefstream_handle_set_record {
     /// Record length in bytes. Spec §9.1.
@@ -316,34 +316,34 @@ pub(crate) mod named_construction_name_prefix {
     pub(crate) const MAGIC_VALUE: [u8; 5] = [0xa7, 0x01, 0x66, 0x32, 0x03];
 }
 
-/// Byte offsets for the `rmfastload_prefix` record.
+/// Byte offsets for the `om_section_prefix` record.
 ///
-/// Spec §7.1. Record length 35 B.
+/// Spec §3.4. Record length 35 B.
 ///
 /// ```text
-/// Entry-relative. The platform bytes begin after the length word. Their length and the following filename length determine the nine-word header start.
+/// Relative to the start of the section. The platform bytes begin after the length word. Their length and the following file name length determine the start of the nine header words.
 /// ```
-pub(crate) mod rmfastload_prefix {
-    /// Stated value of `signature` (`bytes[8]`). Spec §7.1.
+pub(crate) mod om_section_prefix {
+    /// Stated value of `signature` (`bytes[8]`). Spec §3.4.
     pub(crate) const SIGNATURE_VALUE: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00];
-    /// Offset of `payload_len` (`u32`, big-endian). Spec §7.1.
-    pub(crate) const PAYLOAD_LEN: usize = 8;
-    /// Offset of `marker` (`bytes[4]`). Spec §7.1.
+    /// Offset of `payload_size` (`u32`, big-endian). Spec §3.4.
+    pub(crate) const PAYLOAD_SIZE: usize = 8;
+    /// Offset of `marker` (`bytes[4]`). Spec §3.4.
     pub(crate) const MARKER: usize = 12;
-    /// Stated value of `marker` (`bytes[4]`). Spec §7.1.
+    /// Stated value of `marker` (`bytes[4]`). Spec §3.4.
     pub(crate) const MARKER_VALUE: [u8; 4] = [0x4f, 0x4d, 0x01, 0x01];
-    /// Offset of `platform_length` (`u32`, little-endian). Spec §7.1.
+    /// Offset of `platform_length` (`u32`, little-endian). Spec §3.4.
     pub(crate) const PLATFORM_LENGTH: usize = 31;
 }
 
-/// Byte offsets for the `rmfastload_header` record.
+/// Byte offsets for the `om_section_words` record.
 ///
-/// Spec §7.1. Record length 36 B.
+/// Spec §3.4. Record length 36 B.
 ///
 /// ```text
-/// Offsets are relative to the first byte after both length-prefixed strings.
+/// Relative to the first byte after both length-prefixed texts. Places count from byte 12 of the section.
 /// ```
-pub(crate) mod rmfastload_header {
-    /// Record length in bytes. Spec §7.1.
+pub(crate) mod om_section_words {
+    /// Record length in bytes. Spec §3.4.
     pub(crate) const LEN: usize = 36;
 }

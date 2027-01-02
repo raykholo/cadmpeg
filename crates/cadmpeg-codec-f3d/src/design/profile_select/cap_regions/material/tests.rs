@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::super::{PlaneFrame, Sampled};
-use super::{changed_regions, Change};
+use super::{changed_regions, outlines, Change};
 use crate::design::extrude_travel::{ExtrudeTravel, TravelEnd, TravelSides, TravelStart};
 use crate::design::geometry::{AtomicSketchRegion, ProfileGeometryWork};
+use crate::design::profile_select::ring_names::RingNames;
 use crate::design::profile_select::ScopedExtrudeProfileResolution;
 use crate::design::profiles::{PlanarProfileRef, SketchProfileBoundaryUse, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchGeometry};
@@ -13,27 +14,34 @@ use crate::test_support::history::{delta_state, edge_sample, history, plane_face
 use cadmpeg_f3d_native::history_records::{
     AsmEntityVersion, AsmHistoricalCarrierBinding, AsmHistoricalCoedge, AsmHistoricalCurveAxis,
     AsmHistoricalEdge, AsmHistoricalEntityDelta, AsmHistoricalEnvelope, AsmHistoricalFaceSense,
-    AsmHistoricalOptionalCarrierBinding, AsmHistoricalPlane, AsmHistoricalPoint,
-    AsmHistoricalRelation, AsmHistoricalTopology, AsmHistoricalTopologyDelta,
+    AsmHistoricalOptionalCarrierBinding, AsmHistoricalPickTags, AsmHistoricalPlane,
+    AsmHistoricalPoint, AsmHistoricalRelation, AsmHistoricalTopology, AsmHistoricalTopologyDelta,
 };
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
+use cadmpeg_f3d_native::records::topology::body_recipe::AsmHistoricalEntityKind;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::scalar::DirectedParameterRange;
 use std::collections::BTreeSet;
+
+mod curved_sides;
+mod cylinders;
+mod idle_regions;
+mod islands;
+mod ring_sides;
 
 const TOLERANCE: f64 = 1.0e-6;
 const BODY: i64 = 1;
 const REGION: i64 = 2;
 const SHELL: i64 = 3;
 
-/// A block over `x` and over y from zero to `depth`, from height `bottom` to a
-/// top that runs from `tops[0]` to `tops[1]` along x.
+/// A block over `x` and `y`, from height `bottom` to a top that runs from
+/// `tops[0]` to `tops[1]` along x.
 #[derive(Clone, Copy)]
 pub(in crate::design::profile_select) struct Block {
     pub(in crate::design::profile_select) slot: i64,
     pub(in crate::design::profile_select) x: [f64; 2],
-    pub(in crate::design::profile_select) depth: f64,
+    pub(in crate::design::profile_select) y: [f64; 2],
     pub(in crate::design::profile_select) bottom: f64,
     pub(in crate::design::profile_select) tops: [f64; 2],
 }
@@ -42,7 +50,7 @@ fn block(slot: i64, x: [f64; 2], bottom: f64, top: f64) -> Block {
     Block {
         slot,
         x,
-        depth: 1.0,
+        y: [0.0, 1.0],
         bottom,
         tops: [top, top],
     }
@@ -58,16 +66,16 @@ pub(in crate::design::profile_select) fn body(blocks: &[Block]) -> AsmHistorical
     let mut faces = Vec::new();
     for block in blocks {
         let base = block.slot * 1000;
-        let ([low, high], [top, high_top]) = (block.x, block.tops);
+        let ([low, high], [near, far], [top, high_top]) = (block.x, block.y, block.tops);
         let points = [
-            Point3::new(low, 0.0, block.bottom),
-            Point3::new(high, 0.0, block.bottom),
-            Point3::new(high, block.depth, block.bottom),
-            Point3::new(low, block.depth, block.bottom),
-            Point3::new(low, 0.0, top),
-            Point3::new(high, 0.0, high_top),
-            Point3::new(high, block.depth, high_top),
-            Point3::new(low, block.depth, top),
+            Point3::new(low, near, block.bottom),
+            Point3::new(high, near, block.bottom),
+            Point3::new(high, far, block.bottom),
+            Point3::new(low, far, block.bottom),
+            Point3::new(low, near, top),
+            Point3::new(high, near, high_top),
+            Point3::new(high, far, high_top),
+            Point3::new(low, far, top),
         ];
         for (index, position) in points.into_iter().enumerate() {
             let vertex = base + 100 + i64::try_from(index).unwrap();
@@ -160,24 +168,11 @@ fn sketch() -> Sketch {
     empty_sketch(SketchId::mint("synthetic:test:sketch#changed-material").unwrap())
 }
 
-/// Three unit cells side by side.
-fn cells() -> Vec<SketchEntity> {
-    lines(&[
-        ("bottom", (0.0, 0.0), (3.0, 0.0)),
-        ("right", (3.0, 0.0), (3.0, 1.0)),
-        ("top", (3.0, 1.0), (0.0, 1.0)),
-        ("left", (0.0, 1.0), (0.0, 0.0)),
-        ("first", (1.0, 0.0), (1.0, 1.0)),
-        ("second", (2.0, 0.0), (2.0, 1.0)),
-    ])
-}
+type Segment<'a> = (&'a str, (f64, f64), (f64, f64));
 
-/// The name, the start, and the end of a line.
-type Line<'a> = (&'a str, (f64, f64), (f64, f64));
-
-fn lines(lines: &[Line<'_>]) -> Vec<SketchEntity> {
+fn lines(segments: &[Segment<'_>]) -> Vec<SketchEntity> {
     let sketch = sketch();
-    lines
+    segments
         .iter()
         .map(|(name, start, end)| {
             SketchEntity::new(
@@ -188,6 +183,18 @@ fn lines(lines: &[Line<'_>]) -> Vec<SketchEntity> {
             )
         })
         .collect()
+}
+
+/// Three unit cells side by side.
+fn cells() -> Vec<SketchEntity> {
+    lines(&[
+        ("bottom", (0.0, 0.0), (3.0, 0.0)),
+        ("right", (3.0, 0.0), (3.0, 1.0)),
+        ("top", (3.0, 1.0), (0.0, 1.0)),
+        ("left", (0.0, 1.0), (0.0, 0.0)),
+        ("first", (1.0, 0.0), (1.0, 1.0)),
+        ("second", (2.0, 0.0), (2.0, 1.0)),
+    ])
 }
 
 /// The names of the curves around each picked region.
@@ -238,11 +245,33 @@ fn names(boundary: &[SketchProfileBoundaryUse]) -> BTreeSet<String> {
 
 fn picked_regions(
     entities: &[SketchEntity],
-    [before, after]: [(AsmHistoricalTopology, Vec<AsmEntityVersion>); 2],
+    states: [(AsmHistoricalTopology, Vec<AsmEntityVersion>); 2],
     travel: &ExtrudeTravel,
 ) -> Option<Vec<SketchProfileRegion>> {
-    let states = [(2, after), (1, before)]
-        .into_iter()
+    regions_with_names(entities, states, travel, None).map(|(regions, _)| regions)
+}
+
+/// The picked regions, and how many regions the names rule out.
+fn regions_with_names(
+    entities: &[SketchEntity],
+    states: [(AsmHistoricalTopology, Vec<AsmEntityVersion>); 2],
+    travel: &ExtrudeTravel,
+    names: Option<&RingNames>,
+) -> Option<(Vec<SketchProfileRegion>, usize)> {
+    regions_after(entities, states.into(), travel, names)
+}
+
+/// As [`regions_with_names`], for a step from the first of `states` to the last
+/// one.
+fn regions_after(
+    entities: &[SketchEntity],
+    states: Vec<(AsmHistoricalTopology, Vec<AsmEntityVersion>)>,
+    travel: &ExtrudeTravel,
+    names: Option<&RingNames>,
+) -> Option<(Vec<SketchProfileRegion>, usize)> {
+    let last = i64::try_from(states.len()).unwrap();
+    let states = (1..)
+        .zip(states)
         .map(|(state, (topology, versions))| {
             (
                 delta_state(
@@ -254,13 +283,13 @@ fn picked_regions(
                 versions,
             )
         })
-        .collect();
+        .collect::<Vec<_>>();
     let history = history(
         "synthetic:test:history#changed-material".into(),
         0,
         None,
         false,
-        states,
+        states.into_iter().rev().collect(),
     );
     let shown = crate::test_support::with_decode_context(|ctx| {
         let work = ProfileGeometryWork::new();
@@ -275,15 +304,16 @@ fn picked_regions(
                 profile_work: &work,
                 ctx,
             },
-            (2, 1),
+            (last, 1),
             travel,
+            names,
         )
     })
     .unwrap()?;
-    let PlanarProfileRef::SketchRegions { regions, .. } = shown else {
+    let PlanarProfileRef::SketchRegions { regions, .. } = shown.profile else {
         panic!("sketch regions");
     };
-    Some(regions.as_slice().to_vec())
+    Some((regions.as_slice().to_vec(), shown.ruled_out))
 }
 
 fn middle_cell() -> Vec<BTreeSet<String>> {
@@ -306,11 +336,39 @@ fn a_cut_through_a_body_shows_the_region_whose_material_it_removes() {
 }
 
 #[test]
+fn a_step_after_a_state_that_changes_no_body_shows_its_region() {
+    let before = body(&[block(10, [0.0, 3.0], -1.0, 2.0)]);
+    let after = body(&[
+        block(11, [0.0, 1.0], -1.0, 2.0),
+        block(12, [2.0, 3.0], -1.0, 2.0),
+    ]);
+    let through = travel(
+        DesignExtrudeOperation::Cut,
+        TravelSides::One(TravelEnd::ThroughAll),
+    );
+    let picked_after = |between: AsmHistoricalTopology| {
+        let states = [&before, &between, &after].map(|state| (state.clone(), Vec::new()));
+        regions_after(&cells(), states.into(), &through, None).map(|(regions, _)| regions.len())
+    };
+    let mut tagged = before.clone();
+    tagged.pick_tags.push(AsmHistoricalPickTags {
+        entity_ref: 10_000,
+        entity_kind: AsmHistoricalEntityKind::Face,
+        picks: vec![3],
+    });
+    assert_eq!(picked_after(tagged), Some(1));
+    assert_eq!(
+        picked_after(body(&[block(10, [0.0, 3.0], -1.0, 1.5)])),
+        None
+    );
+}
+
+#[test]
 fn a_slanted_face_shows_the_material_that_a_cut_removes() {
     let slanted = |slot, x: [f64; 2]| Block {
         slot,
         x,
-        depth: 1.0,
+        y: [0.0, 1.0],
         bottom: -1.0,
         tops: [1.0 + x[0], 1.0 + x[1]],
     };
@@ -682,8 +740,8 @@ fn a_revised_carrier_hides_the_change_under_an_unread_face() {
     assert_eq!(shown(1, 2), None);
 }
 
-/// The same faces, with those of block `slot` in a body of their own.
-fn with_own_body(mut topology: AsmHistoricalTopology, slot: i64) -> AsmHistoricalTopology {
+/// The same faces, with those of the blocks `slots` in a body of their own.
+fn with_own_body(mut topology: AsmHistoricalTopology, slots: &[i64]) -> AsmHistoricalTopology {
     let relation = |owner_ref, member_refs| AsmHistoricalRelation {
         owner_ref,
         member_refs,
@@ -692,7 +750,7 @@ fn with_own_body(mut topology: AsmHistoricalTopology, slot: i64) -> AsmHistorica
         .faces
         .iter()
         .copied()
-        .partition::<Vec<_>, _>(|face| face / 1000 == slot);
+        .partition::<Vec<_>, _>(|face| slots.contains(&(face / 1000)));
     let shells = vec![relation(SHELL, others), relation(SHELL + 3, own)];
     topology.shell_faces = shells.into();
     topology.bodies.push(BODY + 3);
@@ -714,7 +772,7 @@ fn two_changed_bodies_with_an_unread_face_show_no_region() {
         TravelSides::One(TravelEnd::ThroughAll),
     );
     let [before, after] = full_and_open([[-1.0, 2.0]; 2]);
-    let before = with_own_body(before, 12);
+    let before = with_own_body(before, &[12]);
     let revised = |record_ref| {
         vec![AsmEntityVersion {
             entity_ref: 11_000,
@@ -738,7 +796,7 @@ fn a_join_that_copies_another_target_body_shows_no_region() {
             block(13, [2.0, 3.0], 0.0, 3.0),
         ];
         let states = [&[target, other][..], &joined]
-            .map(|blocks| (with_own_body(body(blocks), other.slot), Vec::new()));
+            .map(|blocks| (with_own_body(body(blocks), &[other.slot]), Vec::new()));
         let through = travel(operation, TravelSides::One(TravelEnd::ThroughAll));
         picked_between(states, &through).map(|regions| regions.len())
     };
@@ -1177,7 +1235,7 @@ fn a_strip_that_the_step_leaves_inside_a_region_refuses_it() {
     let x = [1.2, 1.3];
     for (depth, y) in [(1.0, 0.0), (5.0, 0.0), (14.0, -9.0)] {
         let long = |slot, bottom, top| Block {
-            depth,
+            y: [0.0, depth],
             ..block(slot, x, bottom, top)
         };
         let solid = vec![long(14, -2.0, 12.0)];
@@ -1408,7 +1466,7 @@ fn picks_beside_a_wall_on_the_shared_edge(opposite: bool) -> bool {
         .collect();
     let before = body(&[block(10, [0.0, 2.0], -1.0, 2.0)]);
     let after = body(&[Block {
-        depth: 0.4,
+        y: [0.0, 0.4],
         ..block(11, [1.0, 2.0], -1.0, 0.5)
     }]);
     let delta = AsmHistoricalTopologyDelta {
@@ -1424,7 +1482,12 @@ fn picks_beside_a_wall_on_the_shared_edge(opposite: bool) -> bool {
     let cut = DesignExtrudeOperation::Cut;
     let through = travel(cut, TravelSides::One(TravelEnd::ThroughAll));
     let work = ProfileGeometryWork::new();
-    super::picked(&change, &through, &sampled, &entities, &work, TOLERANCE).is_some()
+    let outlines = outlines(&sampled, &entities, &work, TOLERANCE).unwrap();
+    let shown = super::picked(&change, &through, (&sampled, &outlines), TOLERANCE);
+    shown.is_some_and(|(shown, _)| {
+        let regions = shown.iter().map(|picked| picked.region).collect::<Vec<_>>();
+        super::holds_corners(&change, &sampled, &regions, (&entities, &work), TOLERANCE)
+    })
 }
 
 #[test]

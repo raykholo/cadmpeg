@@ -28,8 +28,11 @@ pub mod design;
 pub(crate) mod effective;
 #[doc(hidden)]
 pub mod entities;
+pub mod followers;
 pub mod formulas;
 pub mod history;
+pub mod joint_sides;
+pub mod joint_trees;
 pub mod listed;
 pub mod outputs;
 pub mod placed;
@@ -50,7 +53,11 @@ use crate::design::refs::Member;
 use crate::ids::{OccurrenceId, ProductDefinitionId};
 use crate::report::check::{Finding, ValidationReport};
 
-pub use effective::{DisplayQueries, ResolvedOccurrence};
+pub use effective::{
+    CurrentDefinition, CurrentInstance, CurrentOccurrence, CurrentProducts, DisplayQueries,
+    Placement, ResolvedOccurrence, Shows,
+};
+pub(crate) use effective::{Held, Holders};
 pub use entities::{ExtentIndex, GlobalRowHandle, TopologyArena};
 
 /// What drives a parameter whose value cannot be set.

@@ -2,6 +2,9 @@
 //! The geometry that the connector proxies of a product name
 //! (`docs/formats/catia.md` §3.7.8).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+use cadmpeg_core::collections::insert_consistent;
 use std::collections::{HashMap, HashSet};
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
@@ -71,11 +74,7 @@ pub(super) fn read(
             let Some(proxy) = record.entity.inline_body().and_then(proxy) else {
                 continue;
             };
-            proxies
-                .stored
-                .entry(record.entity.entity_id)
-                .and_modify(|stored| *stored = stored.take().filter(|stored| *stored == proxy))
-                .or_insert(Some(proxy));
+            insert_consistent(&mut proxies.stored, record.entity.entity_id, proxy);
         }
     }
     let Some((segment, rows)) = table(data) else {
@@ -155,7 +154,9 @@ fn table(data: &[u8]) -> Option<(SourceExtent, HashMap<u32, u32>)> {
 
 fn row(data: &[u8], at: usize) -> Option<(u32, u32, usize)> {
     let row = data.get(at..)?;
-    let holds = |at: usize, bytes: &[u8]| row.get(at..at + bytes.len()) == Some(bytes);
+    let holds = |at: usize, bytes: &[u8]| {
+        at.checked_add(bytes.len()).and_then(|end| row.get(at..end)) == Some(bytes)
+    };
     let framed = holds(0, &row_header::OPENING_VALUE)
         && holds(row_header::BODY, &row_header::BODY_VALUE)
         && holds(row_header::PROXY_MARKER, &row_header::PROXY_MARKER_VALUE)

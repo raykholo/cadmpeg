@@ -3,6 +3,8 @@
 //! visibility and the material that the record gives to the body (`catia.md`
 //! §3.6, §7.3.2 and §7.4).
 
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -22,6 +24,7 @@ use crate::native::feature_tree::{part_root, CatiaFeatureContainer};
 use crate::native::material::{
     stored_name, Described, StoredDensity, StoredName, StoredRendering, MATERIAL_FIELD,
 };
+use crate::native::named_records::graph_catalogs;
 use crate::native::{CatiaCatalog, CatiaNative};
 use crate::object_graph::ModelingGraphScope;
 
@@ -51,11 +54,9 @@ impl<'n> Part<'n> {
             (_, Some(root)) => root.object_graph.as_str(),
             (_, None) => return None,
         };
-        let catalog = native
-            .object_graphs
-            .iter()
-            .find(|candidate| candidate.id == graph)
-            .and_then(|graph| graph.catalog.as_ref());
+        let catalog = graph_catalogs(&native.catalogs, &native.object_graphs)
+            .get(graph)
+            .copied();
         let containers = native
             .feature_containers
             .iter()
@@ -69,10 +70,7 @@ impl<'n> Part<'n> {
             }
         }
         Some(Self {
-            catalog: native
-                .catalogs
-                .iter()
-                .find(|candidate| Some(&candidate.id) == catalog),
+            catalog,
             entities: native
                 .entity_records
                 .iter()
@@ -185,6 +183,7 @@ pub(crate) fn places(
             let population = families.body_population(&body.id);
             let chain = population
                 .and_then(|population| tree?.chain_at(*families.population_starts.get(population)?))
+                .or_else(|| tree?.chain_for_allocation_end(families.e5_allocation(&body.id)?))
                 .unwrap_or_default();
             let outside =
                 population.is_none() && matches!(body.kind, BodyKind::Solid | BodyKind::Sheet);
@@ -333,7 +332,10 @@ pub(crate) fn materials<'n>(part: &Part<'n>, places: &[Place]) -> Materials<'n> 
             materials.bodies.insert(index, name);
         }
     }
-    materials.untransferred = names.len() - transferred.len();
+    materials.untransferred = names
+        .keys()
+        .filter(|record| !transferred.contains(*record))
+        .count();
     materials
 }
 
@@ -382,7 +384,9 @@ pub(crate) fn state_materials(
             let density = match description.map(|description| description.density) {
                 Some(StoredDensity::Stated(density)) => Some(density),
                 Some(StoredDensity::Unread) => {
-                    lacking.density += 1;
+                    lacking.density = lacking.density.checked_add(1).ok_or_else(|| {
+                        CodecError::malformed("CATIA lacking density count overflow")
+                    })?;
                     None
                 }
                 Some(StoredDensity::Absent) | None => None,
@@ -395,10 +399,24 @@ pub(crate) fn state_materials(
             match description.map(|description| &description.rendering) {
                 Some(StoredRendering::Stated(rendering)) => {
                     bind_material(ctx, ir, index, &physical, rendering)?;
-                    lacking.values += usize::from(rendering.unread);
-                    lacking.texture += usize::from(rendering.textured);
+                    lacking.values = lacking
+                        .values
+                        .checked_add(usize::from(rendering.unread))
+                        .ok_or_else(|| {
+                            CodecError::malformed("CATIA lacking material value count overflow")
+                        })?;
+                    lacking.texture = lacking
+                        .texture
+                        .checked_add(usize::from(rendering.textured))
+                        .ok_or_else(|| {
+                            CodecError::malformed("CATIA lacking texture count overflow")
+                        })?;
                 }
-                Some(StoredRendering::Unread) => lacking.rendering += 1,
+                Some(StoredRendering::Unread) => {
+                    lacking.rendering = lacking.rendering.checked_add(1).ok_or_else(|| {
+                        CodecError::malformed("CATIA lacking rendering count overflow")
+                    })?;
+                }
                 Some(StoredRendering::Absent) | None => {}
             }
             ir.model.physical_materials.push(physical);

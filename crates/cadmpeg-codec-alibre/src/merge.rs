@@ -10,12 +10,13 @@
 //! `alibre:brep:entity#0` apart. A component that an assembly places twice
 //! is decoded and merged once.
 
+use cadmpeg_core::bytes::TextRewrite;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::codec::member::rescoped_def;
 use cadmpeg_ir::ids::{component, is_valid_identity, ProductDefinitionId};
 use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::products::{ProductDefinitionKind, Storage};
+use cadmpeg_ir::schema::rewrite::typed::{IdentityMap, RewriteIdentities};
 use cadmpeg_ir::ExternalDocument;
 use cadmpeg_ir::{CadIr, SourceFidelity};
 
@@ -60,6 +61,37 @@ impl Keyed<'_> {
     }
 }
 
+fn rescope_text(keyed: Keyed<'_>, text: &str) -> Result<String, CodecError> {
+    const PREFIX: &str = "alibre:";
+    let mut out = TextRewrite::new(text);
+    let mut done = 0;
+    for (at, _) in text.match_indices(PREFIX) {
+        let inside_word = text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if at < done || inside_word {
+            continue;
+        }
+        let rest = &text[at..];
+        let end = rest
+            .find(|ch: char| {
+                ch.is_whitespace() || matches!(ch, ',' | ';' | ')' | ']' | '}' | '>' | '\'' | '"')
+            })
+            .unwrap_or(rest.len());
+        done = at + end;
+        let token = rest[..end].trim_end_matches(['.', ':']);
+        if is_valid_identity(token) {
+            if let Some(moved) = keyed.rescope(token) {
+                out.replace(at..at + token.len())
+                    .map_err(CodecError::malformed)?
+                    .push_str(&moved);
+            }
+        }
+    }
+    Ok(out.finish().unwrap_or_else(|| text.to_owned()))
+}
+
 pub(crate) fn scoped(key: &str, text: &str) -> Option<String> {
     is_valid_identity(text)
         .then(|| Keyed { key, root: None }.rescope(text))
@@ -75,9 +107,14 @@ pub(crate) fn scoped_datums(
     let mut out = Datums::new();
     for (signature, mut datum) in datums {
         datum.name = match datum.name {
-            Some(name) => Some(rescoped_def(ctx, &name, "TopoName", &|id| {
-                keyed.rescope(id)
-            })?),
+            Some(name) => {
+                let mut map = IdentityMap::new(|id: &str| {
+                    Ok(keyed.rescope(id).unwrap_or_else(|| id.to_owned()))
+                });
+                let rewritten = name.rewrite_identities(ctx, &mut map)?;
+                map.finish()?;
+                Some(rewritten)
+            }
             None => None,
         };
         out.insert(signature, datum);
@@ -140,11 +177,18 @@ pub(crate) fn merge_component(
             "merge Alibre component native record",
         )?;
     }
-    let body = child
+    let mut body = child
         .rescoped(ctx, &|id| keyed.rescope(id), &|name| {
             Some(keyed.stream(name))
         })?
         .append_to(parent, fidelity, Some(&definition))?;
+    for loss in &mut body.losses {
+        if !cadmpeg_ir::unknown::part::gives_up(&loss.code)
+            && cadmpeg_ir::unknown::part::needs(loss).is_none()
+        {
+            loss.message = rescope_text(keyed, &loss.message)?;
+        }
+    }
     Ok(Merged {
         definition,
         geometry_transferred: body.transfer.geometry_transferred(),
@@ -194,5 +238,66 @@ mod tests {
     fn only_alibre_identities_move() {
         assert_eq!(keyed("m0").rescope("alibrex:brep#0"), None);
         assert_eq!(keyed("m0").rescope("acis:save-format"), None);
+    }
+
+    #[test]
+    fn merge_component_rescopes_ids_in_loss_messages() {
+        use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
+        use cadmpeg_ir::codec::{DecodeBody, Decoded};
+        use cadmpeg_ir::hash::digest::Sha256Digest;
+        use cadmpeg_ir::ids::ProductDefinitionId;
+        use cadmpeg_ir::products::ProductDefinition;
+        use cadmpeg_ir::report::decode::DecodeTransfer;
+        use cadmpeg_ir::{CadIr, ExternalDocument, SourceFidelity};
+
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let ctx = DecodeContext::for_loaded_input(&arena, &policy, 0).unwrap();
+        let token = cadmpeg_ir::codec::Codec::native_token(&crate::AlibreCodec);
+        let mut child_ir = CadIr::empty();
+        let root_id = ProductDefinitionId::mint(ROOT).unwrap();
+        child_ir
+            .model
+            .product_definitions
+            .push(ProductDefinition::root(
+                root_id,
+                ExternalDocument::default(),
+            ));
+        let mut body = DecodeBody::new(DecodeTransfer::at(
+            cadmpeg_core::decode::DecodeDepth::Design,
+            true,
+        ));
+        body.losses.push(
+            crate::loss::AlibreLossCode::GeometrySupportChartUnresolved.note(
+                "Curve alibre:brep:edge#7 support side 0 retains native pcurve; face alibre:brep:face#3, nested alibre:m0@brep:edge#9.",
+            ),
+        );
+        let child = Decoded {
+            ir: child_ir,
+            body,
+            source_fidelity: SourceFidelity::new(Sha256Digest::digest(b"child")),
+        };
+        let mut parent = CadIr::empty();
+        let mut fidelity = SourceFidelity::new(Sha256Digest::digest(b"parent"));
+        let merged = super::merge_component(
+            &ctx,
+            token,
+            &mut parent,
+            &mut fidelity,
+            child,
+            "m1",
+            ExternalDocument::default(),
+        )
+        .unwrap();
+        let message = &merged.losses[0].message;
+        assert!(
+            message.contains("alibre:m1@brep:edge#7")
+                && message.contains("alibre:m1@brep:face#3")
+                && message.contains("alibre:m1/m0@brep:edge#9")
+                && !message.contains("alibre:brep:edge#7")
+                && !message.contains("alibre:brep:face#3")
+                && !message.contains("alibre:m0@brep:edge#9"),
+            "loss message kept old ids: {message}"
+        );
     }
 }

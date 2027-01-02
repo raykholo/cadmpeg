@@ -23,6 +23,8 @@ use crate::decode::operation::{self, Edges, Faces, HoleForm, HolePlacement, Roun
 use super::super::options;
 use super::{selections, swept, Projected, Stated};
 
+const EPS_HOLE_DIRECTION_AGREEMENT: f64 = 1.0e-9;
+
 fn edge_dressup<O: MemberOrder>(
     edges: &Edges,
     length: Option<PositiveLength>,
@@ -30,10 +32,10 @@ fn edge_dressup<O: MemberOrder>(
     stated: &Stated<'_>,
     build: impl FnOnce(Selection<O>, Option<Dimension<PositiveLength>>) -> FeatureOperation,
 ) -> Projected {
-    let edges = selections::edges(edges, holder, stated).unwrap_or_else(selections::unread);
+    let selection = selections::edges(edges, holder, stated).unwrap_or_else(selections::unread);
     Projected {
-        partial: length.is_none(),
-        operation: build(edges, length.map(Dimension::Literal)),
+        partial: super::super::super::coverage::edge_dressup_incomplete(edges, length),
+        operation: build(selection, length.map(Dimension::Literal)),
     }
 }
 
@@ -45,7 +47,8 @@ pub(super) fn round(
 ) -> Projected {
     edge_dressup(&value.edges, value.radius, holder, stated, |edges, size| {
         FeatureOperation::Fillet(Box::new(Fillet {
-            sets: vec![FilletSet::Edges {
+            native_options,
+            ..Fillet::single_set(FilletSet::Edges {
                 edges,
                 section: FilletSection {
                     size: size.map(FilletSize::Radius),
@@ -53,9 +56,7 @@ pub(super) fn round(
                 },
                 spine: None,
                 hold: [None, None],
-            }],
-            native_options,
-            ..Fillet::new(BlendControls::default())
+            })
         }))
     })
 }
@@ -66,22 +67,33 @@ pub(super) fn chamfer(
     stated: &Stated<'_>,
     native_options: NativeOptions,
 ) -> Projected {
-    edge_dressup(
-        &value.edges,
-        value.distance,
-        holder,
-        stated,
-        |edges, size| {
-            FeatureOperation::Chamfer(Box::new(Chamfer {
-                sets: vec![ChamferSet {
-                    size: size.map(ChamferSize::Distance),
-                    ..ChamferSet::new(edges)
-                }],
-                native_options,
-                ..Chamfer::new(BlendControls::default())
-            }))
+    let edges = selections::edges(&value.edges, holder, stated).unwrap_or_else(selections::unread);
+    let length = |length| Some(Dimension::Literal(length));
+    let size = value.size.map(|size| match size {
+        operation::ChamferSize::Distance(distance) => {
+            ChamferSize::Distance(Dimension::Literal(distance))
+        }
+        operation::ChamferSize::Distances(first, second) => ChamferSize::Distances {
+            first: length(first),
+            second: length(second),
         },
-    )
+        operation::ChamferSize::DistanceAngle(distance, angle) => ChamferSize::DistanceAngle {
+            distance: length(distance),
+            angle: Some(Dimension::Literal(angle)),
+        },
+    });
+    Projected {
+        partial: value.is_incomplete(),
+        operation: FeatureOperation::Chamfer(Box::new(Chamfer {
+            sets: vec![ChamferSet {
+                size,
+                reference: selections::faces(&value.reference, holder, stated),
+                ..ChamferSet::new(edges)
+            }],
+            native_options,
+            ..Chamfer::new(BlendControls::default())
+        })),
+    }
 }
 
 fn head(form: HoleForm) -> Option<HoleHead> {
@@ -96,6 +108,9 @@ fn head(form: HoleForm) -> Option<HoleHead> {
 }
 
 fn bottom(value: &operation::Hole) -> Option<HoleBottom> {
+    if value.extent == operation::HoleExtent::ThroughAll {
+        return None;
+    }
     match (value.form, value.flat_bottom) {
         (HoleForm::Drilled { point_angle }, false) => Some(HoleBottom::DrillPoint {
             angle: Some(Dimension::Literal(point_angle)),
@@ -107,13 +122,24 @@ fn bottom(value: &operation::Hole) -> Option<HoleBottom> {
 }
 
 fn hole_direction(placements: &[HolePlacement]) -> Option<cadmpeg_ir::scalar::UnitVector3> {
-    let directions = placements.iter().map(|placement| match placement {
-        HolePlacement::Directed { direction, .. } => {
-            cadmpeg_ir::scalar::UnitVector3::normalized_nonzero((*direction).into())
+    let mut first: Option<cadmpeg_ir::scalar::UnitVector3> = None;
+    for placement in placements {
+        let HolePlacement::Directed { direction, .. } = placement else {
+            return None;
+        };
+        let unit = cadmpeg_ir::scalar::UnitVector3::normalized_nonzero((*direction).into())?;
+        match first {
+            None => first = Some(unit),
+            Some(expected) => {
+                if crate::vecmath::dot((*expected.as_raw()).into(), (*unit.as_raw()).into())
+                    < 1.0 - EPS_HOLE_DIRECTION_AGREEMENT
+                {
+                    return None;
+                }
+            }
         }
-        HolePlacement::Axis { .. } => None,
-    });
-    crate::uniqueness::all_equal(directions).flatten()
+    }
+    first
 }
 
 pub(super) fn hole(
@@ -152,7 +178,11 @@ pub(super) fn hole(
                 .and_then(|entry| selections::faces(entry, holder, stated)),
             direction: hole_direction(&value.placements)
                 .map(|direction| selections::unread_construction(Some(direction))),
-            extent: value.depth.and_then(swept::amount).map(Limit::Amount),
+            extent: if value.extent == operation::HoleExtent::ThroughAll {
+                Some(Limit::ThroughAll)
+            } else {
+                value.depth.and_then(swept::amount).map(Limit::Amount)
+            },
             targets: Some(Targets::unread(Anchor::Input)),
             native_options,
             ..Hole::new(
@@ -234,10 +264,7 @@ pub(super) fn shell(
 ) -> Projected {
     let selection = selections::faces(removed, holder, stated);
     Projected {
-        partial: *removed == Faces::Unread
-            || removed.is_native()
-            || thickness.is_none()
-            || side.is_none(),
+        partial: super::super::super::coverage::shell_incomplete(removed, thickness, side.as_ref()),
         operation: FeatureOperation::Shell(Box::new(
             cadmpeg_ir::design::ops::dressup::ShellFeature {
                 thickness: (thickness.is_some() || side.is_some()).then(|| Thickness::OneSide {

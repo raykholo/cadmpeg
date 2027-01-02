@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The appearances and bindings that a GUI transfer adds to the model.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::collections::{HashMap, HashSet};
 
@@ -7,38 +8,14 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::appearance::{Appearance, AppearanceBinding, AppearanceTarget};
 use cadmpeg_ir::design::configuration::AppearancePrecedence;
 use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::ids::{AppearanceBindingId, AppearanceId, IdentityKey};
-use cadmpeg_ir::topology::Color;
+use cadmpeg_ir::ids::{AppearanceBindingId, AppearanceId, BodyId, IdentityKey};
 
 #[derive(Default)]
 pub(super) struct AppearancePlan {
-    pub(super) body_updates: Vec<BodyUpdate>,
+    pub(super) body_visibility: Vec<(BodyId, bool)>,
     pub(super) appearances: Vec<Appearance>,
     pub(super) bindings: Vec<AppearanceBinding>,
     pub(super) remove_appearances: HashSet<AppearanceId>,
-}
-
-pub(super) struct BodyUpdate {
-    id: cadmpeg_ir::ids::BodyId,
-    visible: Assignment<Option<bool>>,
-    color: Option<Color>,
-}
-
-pub(super) fn push_body_update(
-    plan: &mut AppearancePlan,
-    id: &cadmpeg_ir::ids::BodyId,
-    visible: Assignment<Option<bool>>,
-    color: Result<Option<Color>, CodecError>,
-) -> Result<(), CodecError> {
-    let id = id.clone();
-    let color = color?;
-    plan.body_updates.push(BodyUpdate { id, visible, color });
-    Ok(())
-}
-
-pub(super) enum Assignment<T> {
-    Keep,
-    Set(T),
 }
 
 impl AppearancePlan {
@@ -70,7 +47,7 @@ impl AppearancePlan {
     }
 
     pub(super) fn apply(self, ir: &mut CadIr) {
-        if !self.body_updates.is_empty() {
+        if !self.body_visibility.is_empty() {
             let mut bodies = ir
                 .geometry
                 .bodies
@@ -78,14 +55,10 @@ impl AppearancePlan {
                 .rev()
                 .map(|body| (body.id.clone(), body))
                 .collect::<HashMap<_, _>>();
-            for update in self.body_updates {
-                let Some(body) = bodies.get_mut(&update.id) else {
-                    continue;
-                };
-                if let Assignment::Set(visible) = update.visible {
-                    body.visible = visible;
+            for (id, visible) in self.body_visibility {
+                if let Some(body) = bodies.get_mut(&id) {
+                    body.visible = Some(visible);
                 }
-                body.color = update.color;
             }
         }
         ir.model
@@ -110,7 +83,9 @@ impl Retired {
         let mut bindings_of = HashMap::<AppearanceId, usize>::new();
         for binding in &plan.bindings {
             if let Some(count) = bindings_of.get_mut(&binding.appearance) {
-                *count += 1;
+                if let Some(next) = count.checked_add(1) {
+                    *count = next;
+                }
             } else {
                 bindings_of.insert(binding.appearance.clone(), 1);
             }
@@ -125,12 +100,18 @@ impl Retired {
     pub(super) fn retire(&mut self, id: AppearanceId) {
         let bindings = self.bindings_of.get(&id).copied().unwrap_or(0);
         if self.ids.insert(id) {
-            self.bindings += bindings;
+            if let Some(next) = self.bindings.checked_add(bindings) {
+                self.bindings = next;
+            }
         }
     }
 
     pub(super) fn live_bindings(&self, plan: &AppearancePlan) -> usize {
-        plan.bindings.len() - self.bindings
+        if plan.bindings.len() >= self.bindings {
+            plan.bindings.len().abs_diff(self.bindings)
+        } else {
+            0
+        }
     }
 
     pub(super) fn apply(self, plan: &mut AppearancePlan) {
@@ -190,21 +171,30 @@ pub(super) fn topology_appearance_id(
         super::subelements::Subelement::Edge => EDGE_PREFIX,
         super::subelements::Subelement::Vertex => VERTEX_PREFIX,
     };
-    minted_indexed(prefix, provider, index + 1)
+    let ordinal = index
+        .checked_add(1)
+        .ok_or_else(|| CodecError::Malformed("GUI appearance index overflows".into()))?;
+    minted_indexed(prefix, provider, ordinal)
 }
 
 pub(super) fn shape_material_appearance_id(
     provider: &IdentityKey,
     index: usize,
 ) -> Result<AppearanceId, CodecError> {
-    minted_indexed(SHAPE_MATERIAL_PREFIX, provider, index + 1)
+    let ordinal = index
+        .checked_add(1)
+        .ok_or_else(|| CodecError::Malformed("GUI shape material index overflows".into()))?;
+    minted_indexed(SHAPE_MATERIAL_PREFIX, provider, ordinal)
 }
 
 pub(super) fn tip_material_appearance_id(
     provider: &IdentityKey,
     index: usize,
 ) -> Result<AppearanceId, CodecError> {
-    minted_indexed(TIP_MATERIAL_PREFIX, provider, index + 1)
+    let ordinal = index
+        .checked_add(1)
+        .ok_or_else(|| CodecError::Malformed("GUI tip material index overflows".into()))?;
+    minted_indexed(TIP_MATERIAL_PREFIX, provider, ordinal)
 }
 
 pub(super) fn shape_appearance_provider(id: &AppearanceId) -> Option<&str> {
