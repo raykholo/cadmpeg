@@ -50,6 +50,7 @@ mod pmi;
 mod representations;
 mod sphere_frame;
 mod validation_properties;
+mod whole_revolution;
 mod wire;
 
 const EPS_IDENTITY: f64 = 1.0e-12;
@@ -1332,6 +1333,7 @@ impl<'a> Builder<'a> {
             seam_rings: FastMap::default(),
             placed_spheres: FastMap::default(),
             profile_parts: FastMap::default(),
+            whole_revolutions: FastMap::default(),
             collapsed_curveless_coedges: BTreeSet::new(),
             zero_area_faces: BTreeSet::new(),
             omitted_prototype_bodies: FastSet::default(),
@@ -1480,6 +1482,7 @@ impl<'a> Builder<'a> {
         self.tables.collapsed_curveless_coedges = self
             .tables
             .collapsed_curveless_coedges_parallel(self.context, workers, &support_feet)?;
+        self.tables.whole_revolutions = whole_revolution::whole_revolutions(&self.tables);
         self.tables.implicit_outer_bounds =
             self.implicit_outer_bounds_parallel(workers, &support_feet)?;
         self.tables.seam_rings =

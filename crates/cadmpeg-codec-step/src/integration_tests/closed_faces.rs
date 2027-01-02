@@ -6,18 +6,23 @@ use std::io::Cursor;
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_ir::codec::{Codec, DecodeOptions};
-use cadmpeg_ir::geometry::analytic::{CircleCurve, DegenerateCurve, SphereSurface, TorusSurface};
+use cadmpeg_ir::geometry::analytic::{
+    CircleCurve, DegenerateCurve, EllipseCurve, SphereSurface, TorusSurface,
+};
 use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
 use cadmpeg_ir::geometry::pcurve::{
     Pcurve, PcurveGeometry, PcurveMetadata, PcurveNurbs, PcurveNurbsPoles,
 };
 use cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange;
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction;
 use cadmpeg_ir::geometry::{
-    Curve, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface, SurfaceGeometry,
+    Curve, CurveGeometry, ProceduralSurface, RecordBounds, SolvedCurveGeometry,
+    SolvedSurfaceGeometry, Surface, SurfaceGeometry,
 };
 use cadmpeg_ir::ids::{
-    BodyId, CoedgeId, CurveId, EdgeId, FaceId, LoopId, PcurveId, PointId, RegionId, ShellId,
-    SurfaceId, VertexId,
+    BodyId, CoedgeId, CurveId, EdgeId, FaceId, LoopId, PcurveId, PointId, ProceduralSurfaceId,
+    RegionId, ShellId, SurfaceId, VertexId,
 };
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::topology::{
@@ -309,6 +314,97 @@ fn spheroid_with_two_poles_round_trips_with_polarity() {
         poles(&mut ir);
         round_trip(&ir, &[16.0 * PI]);
     }
+}
+
+/// A solid of one face on `profile` turned about z, stated by its construction
+/// alone.
+fn turned(profile: SolvedCurveGeometry, limits: Option<[f64; 2]>, sense: Sense) -> CadIr {
+    let mut ir = CadIr::empty();
+    solid(
+        &mut ir,
+        vec![(SolvedSurfaceGeometry::Unknown { record: None }, sense)],
+    );
+    let directrix = id(CurveId::mint, "curve", 0);
+    ir.geometry.curves.push(Curve {
+        parameter_range: None,
+        id: directrix.clone(),
+        geometry: CurveGeometry::Solved(profile),
+        source_object: None,
+    });
+    let revolution = AxisRevolutionSurfaceConstruction::try_new(
+        directrix,
+        Point3::new(0.0, 0.0, -7.0),
+        Vector3::new(0.0, 0.0, 1.0),
+    )
+    .expect("axis");
+    ir.geometry
+        .add_procedural_surface(
+            &id(SurfaceId::mint, "surface", 0),
+            ProceduralSurface::new(
+                id(ProceduralSurfaceId::mint, "procedural-surface", 0),
+                ProceduralSurfaceDefinition::AxisRevolution(revolution),
+                limits.map(|[start, end]| {
+                    RecordBounds::try_new([None, Some(start), None, Some(end)]).expect("bounds")
+                }),
+            ),
+        )
+        .expect("construction");
+    ir
+}
+
+/// An ellipse around (`x`, 0, 0) in the plane of x and z, with its radius 3
+/// along z and 2 along x.
+fn upright_ellipse(x: f64) -> SolvedCurveGeometry {
+    SolvedCurveGeometry::Ellipse(
+        EllipseCurve::try_new(
+            Point3::new(x, 0.0, 0.0),
+            Vector3::new(0.0, -1.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            3.0,
+            2.0,
+        )
+        .expect("ellipse"),
+    )
+}
+
+#[test]
+fn a_whole_ellipsoid_of_revolution_round_trips() {
+    for (limits, sense) in [
+        ([0.0, PI], Sense::Reversed),
+        ([PI, 2.0 * PI], Sense::Forward),
+    ] {
+        for stated in [false, true] {
+            let mut ir = turned(upright_ellipse(0.0), Some(limits), sense);
+            if stated {
+                poles(&mut ir);
+            }
+            round_trip(&ir, &[16.0 * PI]);
+        }
+    }
+}
+
+#[test]
+fn a_whole_ring_of_revolution_round_trips() {
+    for limits in [None, Some([0.0, 2.0 * PI])] {
+        let ir = turned(upright_ellipse(5.0), limits, Sense::Forward);
+        round_trip(&ir, &[60.0 * PI * PI]);
+    }
+}
+
+#[test]
+fn a_whole_sphere_of_revolution_round_trips() {
+    let circle = SolvedCurveGeometry::Circle(
+        CircleCurve::try_new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, -1.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            3.0,
+        )
+        .expect("circle"),
+    );
+    let mut ir = turned(circle, Some([PI, 2.0 * PI]), Sense::Forward);
+    poles(&mut ir);
+    round_trip(&ir, &[36.0 * PI]);
 }
 
 #[test]

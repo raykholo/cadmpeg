@@ -55,6 +55,19 @@ impl Builder<'_> {
                 _ => return Ok(None),
             }
         }
+        if let Some(net) = self.tables.whole_revolutions.get(face.surface.as_str()) {
+            let bound = nurbs_bound(
+                EvaluationAdmission::Write(self.context),
+                net,
+                face.sense == Sense::Forward,
+                0.0,
+            )?;
+            return Ok(match bound {
+                Some(ClosedBound::Poles(_)) if vertex_loops => Some(ClosedBound::Stated),
+                Some(ClosedBound::Seams(_)) if vertex_loops => None,
+                bound => bound,
+            });
+        }
         let Some(surface) = self
             .surfaces
             .get(face.surface.as_str())

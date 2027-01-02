@@ -156,6 +156,9 @@ pub(crate) struct ModelTables<'a> {
     /// The part of its closed profile that a revolution is written about, by
     /// surface.
     pub(super) profile_parts: FastMap<&'a str, [f64; 2]>,
+    /// Exact nets written for surfaces of revolution whose faces have no edge,
+    /// by surface.
+    pub(super) whole_revolutions: FastMap<&'a str, NurbsSurface>,
     pub(super) collapsed_curveless_coedges: BTreeSet<&'a str>,
     pub(super) zero_area_faces: BTreeSet<&'a str>,
     pub(super) omitted_prototype_bodies: FastSet<BodyId>,
@@ -2199,6 +2202,14 @@ pub(super) fn emit_surface_with<'a, S: EmitStore<'a>>(
                 )));
             }
             return Some((reference, None, placed.reversed_normal));
+        }
+        if let (Some(net), Some((id, _))) = (
+            s.tables().whole_revolutions.get(surface_id).cloned(),
+            procedural,
+        ) {
+            let reference = geometry::surface(s.emitter(), &SolvedSurfaceGeometry::Nurbs(net))?;
+            s.record_written_procedural_surface(id);
+            return Some((reference, None, false));
         }
         let emitted = procedural.and_then(|(id, definition)| {
             let mark = s.emitter().non_finite_mark();
