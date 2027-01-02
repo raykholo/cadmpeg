@@ -114,7 +114,15 @@ fn project_with(word: u32, operands: &pattern::Operands) -> (Option<Operation>, 
         );
     }
     let projected = parse(&[], |ctx, _| {
-        super::project(ctx, &source, &index, operands, &history, &HashMap::new())
+        super::project(
+            ctx,
+            &source,
+            &index,
+            operands,
+            &history,
+            &HashMap::new(),
+            &pattern::SeedContext::default(),
+        )
     })
     .map(|result| result.expect("synthetic circular projection"));
     let operations = index.operations.borrow().clone();
@@ -184,4 +192,158 @@ fn a_pattern_with_a_differing_count_word_stays_native() {
     let (projected, losses) = project_with_count_word(4);
     assert!(!projected);
     assert_eq!(losses, ["feature.circular-pattern-operands-native"]);
+}
+
+#[test]
+fn circular_pattern_expands_sheet_metal_parents_and_skips_consumed_contour_children() {
+    use crate::feature::sheet_metal::flange::{CONTOUR_TYPE, FACE_TYPE, TYPE};
+    use crate::test_support::test_fixtures::content_at;
+    use cadmpeg_test_support::bytes::push_fields;
+
+    let parent_record = |type_id: [u8; 16], ordinal: u32, children: &[u32]| {
+        let mut bytes = content_at(73, 19, &[]);
+        push_fields(&mut bytes, "i32:-1 u16:2 u16:0x3000");
+        let count = u32::try_from(children.len()).expect("count");
+        bytes.extend_from_slice(&count.to_le_bytes());
+        if count != 0 {
+            for value in [1_u32, 0] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        for child in children {
+            bytes.extend_from_slice(&(0x8000_0000 | (child + 1)).to_le_bytes());
+        }
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        let payload = parse(&bytes, |_, view| {
+            crate::feature::sheet_metal::flange::parse(view, 19)
+        })
+        .expect("sheet-metal parent");
+        Located::new(
+            payload,
+            RecordTypeId::from_bytes(type_id),
+            segment(),
+            ordinal,
+        )
+    };
+
+    let mut slots = vec![reference(0); 6];
+    slots.extend([87, 71, 72, 86].map(reference));
+    let mut source = circular(slots);
+    source.edit(|payload| {
+        payload.participants = reference_list(&[7]);
+    });
+    let id_of = |ordinal: u32| {
+        let mut identity = source.identity.clone();
+        identity.record_ordinal = ordinal;
+        crate::record_identity::history_feature_id(&identity).expect("seed id")
+    };
+    let properties = [
+        test_property(
+            86,
+            PmDcFeaturePropertyKind::RdxVariable {
+                name: String::new(),
+                name_value: 0,
+                nominal_value: 3,
+                model_value: 3,
+            },
+        ),
+        test_property(
+            71,
+            PmDcFeaturePropertyKind::WorkAxis {
+                entity_flags: 0,
+                values: Vec::new(),
+                references: reference_list(&[]),
+                marker: false,
+                origin: [FiniteReal::ZERO; 3],
+                span: [
+                    FiniteReal::ZERO,
+                    FiniteReal::ZERO,
+                    FiniteReal::new(1.0).expect("finite"),
+                ],
+                state: 0,
+            },
+        ),
+        test_property(
+            85,
+            PmDcFeaturePropertyKind::References {
+                family: PmDcFeatureReferenceFamily::ObjectCollection,
+                items: reference_list(&[96]),
+            },
+        ),
+        test_property(
+            95,
+            PmDcFeaturePropertyKind::SurfaceBody {
+                body: reference(97),
+            },
+        ),
+    ];
+    let raw = [raw_parameter(70)];
+    let read = [neutral_parameter(
+        &raw[0],
+        ParameterValue::Angle(Angle::HALF_TURN),
+    )];
+    let mut history = history::History::default();
+    for (record, ordinal) in [(2, 1), (4, 2), (5, 3), (20, 7)] {
+        history.placements.insert(
+            record,
+            history::HistoryPlacement {
+                ordinal,
+                kind: history::HistoryNodeKind::Feature,
+                below_end_of_part: false,
+                model_history: true,
+                model_root: 0,
+                holder: history::WorkGeometryHolder::User,
+            },
+        );
+    }
+    for (type_id, consumed, expected) in [
+        (FACE_TYPE, std::collections::BTreeMap::new(), vec![id_of(2)]),
+        (
+            TYPE,
+            std::collections::BTreeMap::new(),
+            vec![id_of(2), id_of(4), id_of(5)],
+        ),
+        (
+            CONTOUR_TYPE,
+            std::collections::BTreeMap::from([
+                (("generated".to_owned(), 4), id_of(2)),
+                (("generated".to_owned(), 5), id_of(2)),
+            ]),
+            vec![id_of(2)],
+        ),
+    ] {
+        let children: &[u32] = if type_id == FACE_TYPE {
+            &[2]
+        } else {
+            &[2, 4, 5]
+        };
+        let parent = parent_record(type_id, 6, children);
+        let seed_ctx = pattern::SeedContext::new(std::iter::once(&parent), &consumed);
+        let index = test_projection_index(&properties, &raw, &read, &[], &[], &[], &[], &[]);
+        let projected = parse(&[], |ctx, _| {
+            super::project(
+                ctx,
+                &source,
+                &index,
+                &pattern::Operands::default(),
+                &history,
+                &HashMap::new(),
+                &seed_ctx,
+            )
+        });
+        assert!(projected.is_some());
+        let Some(Operation::Pattern { seeds, .. }) =
+            index.operations.borrow().get(&source.id()).cloned()
+        else {
+            panic!("circular pattern")
+        };
+        let ids: Vec<_> = seeds
+            .into_iter()
+            .map(|seed| match seed {
+                crate::feature::operation::Seed::Feature(id) => id,
+                crate::feature::operation::Seed::Bodies(_) => panic!("expected feature seed"),
+            })
+            .collect();
+        assert_eq!(ids, expected);
+    }
 }

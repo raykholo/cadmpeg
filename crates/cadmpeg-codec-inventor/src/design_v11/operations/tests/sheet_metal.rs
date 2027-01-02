@@ -237,3 +237,262 @@ fn a_corner_seam_without_its_edge_producer_is_native_and_charged() {
     };
     assert!(matches!(sheet.kind, SheetMetalKind::Native(_)));
 }
+
+#[test]
+fn sheet_metal_cut_flange_and_rectangular_pattern_lower_together_without_stalling_history() {
+    use crate::feature::operation::{
+        operands::{Bend, BendRelief, EdgeRead, GeneratedEdge, PlateSide},
+        BodyBoolean, Extent, ExtrudeOrigin, Operation, PatternLaw, Seed,
+    };
+    use cadmpeg_ir::design::ops::body::PatternSeeds;
+    use cadmpeg_ir::design::selection::PickTarget;
+    use cadmpeg_ir::scalar::NonNegativeLength;
+
+    let node = |ordinal: u64, key: &str, name: &str, kind: &str| Node {
+        id: feature_id(&format!("inventor:design:feature#{key}")),
+        ordinal,
+        placed: true,
+        below_end: false,
+        flat_pattern: false,
+        holder: crate::feature::history::WorkGeometryHolder::User,
+        name: Some(name.to_owned()),
+        suppressed: Some(false),
+        record: format!("inventor:pmdc:feature#{key}"),
+        kind: NodeKind::Feature(kind.to_owned()),
+        shown: None,
+        inputs: Vec::new(),
+    };
+
+    let base_node = node(1, "base", "Face1", "SheetMetalPlate");
+    let cut_node = node(
+        2,
+        "cut",
+        "Cut1",
+        "InventorClass:55dbdf16d3118c9b6000f2b21d6eefb0",
+    );
+    let plate_node = node(3, "flange-plate", "Plate2", "SheetMetalPlate");
+    let bend_node = node(4, "flange-bend", "Bend1", "SheetMetalBend");
+    let corner_node = node(5, "flange-corner", "Corner1", "SheetMetalCorner");
+    let cut_pattern_node = node(
+        6,
+        "cut-pattern",
+        "Rectangular Pattern1",
+        "RectangularPattern",
+    );
+    let flange_pattern_node = node(
+        7,
+        "flange-pattern",
+        "Rectangular Pattern2",
+        "RectangularPattern",
+    );
+
+    let relief = BendRelief {
+        width: positive(1.0),
+        depth: positive(1.0),
+        minimum_remnant: NonNegativeLength::new(0.5).expect("remnant"),
+        seam_gap: NonNegativeLength::new(0.2).expect("gap"),
+    };
+    let cut_edge = EdgeRead::Generated {
+        edges: vec![GeneratedEdge {
+            feature: cut_node.id.clone(),
+            local_id: cadmpeg_core::nonblank_literal!("edge-cut-1"),
+        }],
+        native: SELECTION.to_owned(),
+    };
+    let linear_law = |dx: f64| PatternLaw::Linear {
+        direction: Some(direction(dx, 0.0, 0.0)),
+        spacing: positive(20.0),
+        count: 3,
+        count_parameter: None,
+        second: None,
+        omitted: Vec::new(),
+        symmetric: false,
+        whole_length: false,
+    };
+
+    let sketch = sketch_read();
+    let entity =
+        cadmpeg_ir::design::ids::SketchEntityId::mint("inventor:design:entity#flange-loop")
+            .expect("entity");
+    let flange_profile = maps::ProfileRead::Regions {
+        sketch: sketch.id.clone(),
+        regions: vec![maps::RegionRead::Loops {
+            outer: vec![entity],
+            holes: Vec::new(),
+        }],
+    };
+    let operations = BTreeMap::from([
+        (
+            base_node.record.clone(),
+            Operation::Wall {
+                profile: native_profile("inventor:pmdc:profile#base"),
+                thickness: positive(2.0),
+                side: PlateSide::Forward,
+            },
+        ),
+        (
+            cut_node.record.clone(),
+            Operation::Extrude {
+                profile_normal: None,
+                profile: native_profile("inventor:pmdc:profile#cut"),
+                direction: unit(0.0, 0.0, -1.0),
+                origin: ExtrudeOrigin::ProfilePlane,
+                extent: Box::new(Extent::One(blind(2.0))),
+                op: BodyBoolean::Cut,
+                solid: true,
+                bodies: maps::BodyOperand::set(Vec::new()),
+            },
+        ),
+        (
+            plate_node.record.clone(),
+            Operation::AttachedPlate {
+                profile: flange_profile,
+                thickness: positive(2.0),
+                side: PlateSide::Forward,
+                attachment: cut_edge.clone(),
+            },
+        ),
+        (
+            bend_node.record.clone(),
+            Operation::Bend(Box::new(Bend {
+                plate: plate_node.id.clone(),
+                attachment: cut_edge,
+                inside_radius: positive(2.0).into(),
+                relief,
+                transition: NonNegativeLength::new(1.0).expect("transition"),
+            })),
+        ),
+        (
+            corner_node.record.clone(),
+            Operation::Corner {
+                bend: bend_node.id.clone(),
+            },
+        ),
+        (
+            cut_pattern_node.record.clone(),
+            Operation::Pattern {
+                seeds: vec![Seed::Feature(cut_node.id.clone())],
+                law: linear_law(1.0),
+            },
+        ),
+        (
+            flange_pattern_node.record.clone(),
+            Operation::Pattern {
+                seeds: vec![
+                    Seed::Feature(plate_node.id.clone()),
+                    Seed::Feature(bend_node.id.clone()),
+                    Seed::Feature(corner_node.id.clone()),
+                ],
+                law: linear_law(1.0),
+            },
+        ),
+    ]);
+
+    let nodes = vec![
+        base_node.clone(),
+        cut_node.clone(),
+        plate_node.clone(),
+        bend_node.clone(),
+        corner_node.clone(),
+        cut_pattern_node.clone(),
+        flange_pattern_node.clone(),
+    ];
+    let mut ir = crate::test_support::root_part_ir();
+    let arena = DecodeArena::new();
+    let (ctx, _) =
+        DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).expect("context");
+    let sketches = crate::sketch::read::SketchReads {
+        sketches: vec![sketch],
+        ..crate::sketch::read::SketchReads::EMPTY
+    };
+    let reads = crate::design_v11::Reads {
+        nodes: Nodes {
+            nodes: &nodes,
+            operations: &operations,
+        },
+        sketches: &sketches,
+        ..crate::design_v11::Reads::EMPTY
+    };
+    let mut losses = Vec::new();
+    crate::design_v11::project_history(&ctx, &mut ir, reads, false, &mut losses).expect("history");
+    let inventory = crate::feature::FeatureInventory::default();
+    let index = crate::design_v11::FinishIndex::new(
+        &inventory,
+        &[],
+        &[],
+        selections::SketchData {
+            sketches: &sketches.sketches,
+            entities: &sketches.entities,
+            arrangements: None,
+        },
+    );
+    project(&ctx, &mut ir, &[], reads.nodes, &index, &mut losses).expect("operations");
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(ir.design.features.len(), 7);
+    let op_of = |id: &FeatureId| {
+        &ir.design
+            .features
+            .iter()
+            .find(|feature| feature.id == *id)
+            .expect("projected feature")
+            .definition
+            .operation
+    };
+    assert!(matches!(
+        op_of(&base_node.id),
+        FeatureOperation::SheetMetal(sheet) if matches!(sheet.kind, SheetMetalKind::Wall { .. })
+    ));
+    assert!(matches!(
+        op_of(&cut_node.id),
+        FeatureOperation::Extrude(extrude)
+            if matches!(
+                extrude.output.boolean,
+                Some(Boolean::Apply { op: cadmpeg_ir::design::options::BooleanOp::Cut, .. })
+            )
+    ));
+    assert!(matches!(
+        op_of(&plate_node.id),
+        FeatureOperation::SheetMetal(sheet) if matches!(sheet.kind, SheetMetalKind::AttachedPlate { .. })
+    ));
+    assert!(matches!(
+        op_of(&bend_node.id),
+        FeatureOperation::SheetMetal(sheet) if matches!(sheet.kind, SheetMetalKind::AttachedBend { .. })
+    ));
+    assert!(matches!(
+        op_of(&corner_node.id),
+        FeatureOperation::SheetMetal(sheet) if matches!(sheet.kind, SheetMetalKind::UnchangedCorner { .. })
+    ));
+    for (pattern_id, expected_seeds) in [
+        (&cut_pattern_node.id, vec![cut_node.id.clone()]),
+        (
+            &flange_pattern_node.id,
+            vec![
+                plate_node.id.clone(),
+                bend_node.id.clone(),
+                corner_node.id.clone(),
+            ],
+        ),
+    ] {
+        let FeatureOperation::Pattern(pattern) = op_of(pattern_id) else {
+            panic!("expected pattern for {pattern_id}");
+        };
+        assert!(matches!(pattern.layout, PatternLayout::Linear(_)));
+        let PatternSeeds::Features { features, .. } = &pattern.seeds else {
+            panic!("expected feature seeds for {pattern_id}");
+        };
+        let Picks::Named(picks) = &features.picks else {
+            panic!("expected named picks");
+        };
+        let ids: Vec<_> = picks
+            .as_slice()
+            .iter()
+            .map(|pick| match &pick.target {
+                PickTarget::FeatureResult(id) => id.clone(),
+                other => panic!("unexpected target {other:?}"),
+            })
+            .collect();
+        assert_eq!(ids, expected_seeds);
+    }
+    let findings = validate(&ir);
+    assert!(findings.is_empty(), "{findings:?}");
+}
