@@ -8627,6 +8627,7 @@ pub(crate) fn dimtext(reader: &mut Reader<'_>) -> Res<V> {
         position: [x, y, z],
         format,
         on_path: false,
+        path: None,
     };
     reader.u32()?;
     reader.u32()?;
@@ -8666,10 +8667,12 @@ pub(crate) fn dimtext(reader: &mut Reader<'_>) -> Res<V> {
         reader.texts.push(text);
         return Ok(V::map([("text", V::Str(kind)), ("pos", pos)]));
     }
+    let from = reader.p;
     reader.st.sk.set_byref(true);
     let path = reader.ptr(None);
     reader.st.sk.set_byref(false);
     let path = path?;
+    text.path = reader.sketch_curve_in(&(from..reader.p));
     let (body, form) = text_path_body(reader, reader.p)?;
     if form == PathBlock::Searched {
         reader.layout_assumptions.push(
