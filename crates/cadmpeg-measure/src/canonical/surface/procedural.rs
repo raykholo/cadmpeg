@@ -40,6 +40,15 @@ pub(crate) struct DirectrixMap {
 }
 
 impl DirectrixMap {
+    pub(crate) fn subset(offset: f64, reversed: bool) -> Self {
+        Self {
+            carrier_start: 0.0,
+            directrix_start: if reversed { -offset } else { offset },
+            derivative: 1.0,
+            reversed,
+        }
+    }
+
     fn apply(self, u: f64) -> Option<f64> {
         let raw = (u - self.carrier_start).mul_add(self.derivative, self.directrix_start);
         let t = if self.reversed { -raw } else { raw };
