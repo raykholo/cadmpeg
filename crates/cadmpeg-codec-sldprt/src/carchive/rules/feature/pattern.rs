@@ -889,6 +889,11 @@ fn pattern_fields(
                 reader.slice(reader.p, z).iter().all(|&b| b <= 1) && objat(reader, end)
             });
             let Some(z) = short else {
+                if let Some(end) = flags_end(reader, reader.p) {
+                    // An early file writes no values behind the flag bytes.
+                    reader.p = end;
+                    return Ok(count);
+                }
                 return Err(bad(format!("cirpattern end at +{}", reader.p)));
             };
             reader.skip(z);
@@ -1051,6 +1056,15 @@ fn cirpattern_end_at(r: &Reader<'_>, at: usize) -> Res<bool> {
     Ok(end <= r.len() && r.pu32(at)? <= 1 && r.byte(flag_at)? <= 1 && r.eq(bytes_at, &[1, 0, 0]))
 }
 
+/// Where the flag bytes of a circular pattern's end, each `0` or `1`, stop at `at` before the next
+/// object.
+fn flags_end(r: &Reader<'_>, at: usize) -> Option<usize> {
+    (CIRPATTERN_FLAGS_MIN..=CIRPATTERN_FLAGS_MAX)
+        .filter_map(|len| Some((len, at.checked_add(len)?)))
+        .find(|&(len, end)| r.slice(at, len).iter().all(|&byte| byte <= 1) && objat(r, end))
+        .map(|(_, end)| end)
+}
+
 const CIRPATTERN_END_OVERLAP: usize = 3;
 
 const CIRPATTERN_FLAGS_MIN: usize = 8;
@@ -1064,6 +1078,22 @@ mod tests {
     use super::*;
     use cadmpeg_core::decode::test_support::service_decode_context;
     use std::collections::HashMap;
+
+    /// An early circular pattern ends with flag bytes before the next object, without values.
+    #[test]
+    fn a_circular_pattern_can_end_at_its_flag_bytes() {
+        let end = |flags: &[u8]| {
+            let mut bytes = flags.to_vec();
+            bytes.extend([1, 0x80, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
+            let ctx = service_decode_context();
+            let known = HashMap::from([(1, "suObList".into())]);
+            let reader = Reader::new(&ctx, &bytes, 0, known, 2, None);
+            flags_end(&reader, 0)
+        };
+        assert_eq!(end(&[1, 0, 0, 0, 0, 0, 0, 0, 0]), Some(9));
+        assert_eq!(end(&[1, 0, 0, 0, 0, 0, 2, 0, 0]), None);
+        assert_eq!(end(&[1, 0, 0]), None);
+    }
 
     /// `docs/formats/sldprt.md`, feature patterns: the block before the fourth `suObList`.
     #[test]

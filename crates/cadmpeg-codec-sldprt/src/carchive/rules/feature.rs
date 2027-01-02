@@ -2578,20 +2578,32 @@ pub(crate) fn object_after_zeros(r: &Reader<'_>, at: usize, most: usize) -> Opti
 const CYLINDER_REFERENCE_VALUES: usize = 11;
 const CONE_REFERENCE_VALUES: usize = 12;
 
-/// Steps over the last four of the twelve zero bytes that a two-handle block can write behind its
-/// version, where the `values` f64 of a reference, u16 `0` and the next object stand only behind them.
-fn skip_wide_version_gap(r: &mut Reader<'_>, values: usize) {
+/// Puts the reader at the first of the `values` f64 of a reference, which u16 `0` and the next
+/// object follow: behind the last four of the twelve zero bytes that a two-handle block can write
+/// behind its version, or, in an early file, at the version's end, where the first value is zero
+/// and read as the eight zero bytes of a later file.
+fn find_reference_values(r: &mut Reader<'_>, values: usize) {
     const MORE: usize = 4;
-    let ends_behind = |lead: usize| {
-        values
-            .checked_mul(8)
-            .and_then(|len| r.p.checked_add(lead)?.checked_add(len))
+    const LESS: usize = 8;
+    let ends_from = |start: Option<usize>| {
+        start
+            .zip(values.checked_mul(8))
+            .and_then(|(start, len)| start.checked_add(len))
             .is_some_and(|end| {
                 r.zeros(end, 2) && end.checked_add(2).is_some_and(|next| objat(r, next))
             })
     };
-    if r.zeros(r.p, MORE) && !ends_behind(0) && ends_behind(MORE) {
+    if ends_from(Some(r.p)) {
+        return;
+    }
+    if r.zeros(r.p, MORE) && ends_from(r.p.checked_add(MORE)) {
         r.skip(MORE);
+        return;
+    }
+    if let Some(start) = r.p.checked_sub(LESS).filter(|&start| {
+        sketch::before_handle_gap(r) && r.zeros(start, LESS) && ends_from(Some(start))
+    }) {
+        r.p = start;
     }
 }
 
@@ -2602,13 +2614,13 @@ pub(crate) fn refgeo(r: &mut Reader<'_>, kind: &str) -> Res<()> {
     }
     refblock(r)?;
     if kind == "moCylinderRef_w" {
-        skip_wide_version_gap(r, CYLINDER_REFERENCE_VALUES);
+        find_reference_values(r, CYLINDER_REFERENCE_VALUES);
         for _ in 0..CYLINDER_REFERENCE_VALUES {
             r.f64()?;
         }
         r.expect_bytes(&[0, 0], "cylinder u16 0")?;
     } else if kind == "moConeRef_w" {
-        skip_wide_version_gap(r, CONE_REFERENCE_VALUES);
+        find_reference_values(r, CONE_REFERENCE_VALUES);
         for _ in 0..CONE_REFERENCE_VALUES {
             r.f64()?;
         }

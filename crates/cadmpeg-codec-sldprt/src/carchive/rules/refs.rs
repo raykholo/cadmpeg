@@ -638,15 +638,13 @@ pub(crate) fn face_handle_start(r: &mut Reader<'_>) {
     }
 }
 
-/// Whether a box without a size stands at `at`: the f64 `-1`, `1`, `1` and `-1`.
-fn empty_box_at(r: &Reader<'_>, at: usize) -> bool {
-    [-1.0, 1.0, 1.0, -1.0]
-        .into_iter()
-        .zip([0_usize, 8, 16, 24])
-        .all(|(side, delta)| {
-            at.checked_add(delta)
-                .is_some_and(|p| r.pf64(p).is_ok_and(|value| value == side))
-        })
+/// Whether a value of a reference stands at `at`: an f64 that is not zero, from `1e-9` to `1000`
+/// in magnitude.
+fn value_at(r: &Reader<'_>, at: usize) -> bool {
+    const SMALLEST: f64 = 1e-9;
+    const LARGEST: f64 = 1e3;
+    r.pf64(at)
+        .is_ok_and(|value| (SMALLEST..=LARGEST).contains(&value.abs()))
 }
 
 pub(crate) fn refblock(r: &mut Reader<'_>) -> Res<()> {
@@ -719,8 +717,8 @@ pub(crate) fn refblock(r: &mut Reader<'_>) -> Res<()> {
     if two_handle_at(r, r.p) {
         r.skip(TWO_HANDLE_RUN);
         r.u32()?;
-        if super::sketch::before_handle_gap(r) && empty_box_at(r, r.p) {
-            // The box of a face without a size follows the version at once in an early file.
+        if super::sketch::before_handle_gap(r) && value_at(r, r.p) {
+            // The values of the reference follow the version at once in an early file.
             return Ok(());
         }
         return r.expect_zeros(8, "ref block 8 zero after the version");

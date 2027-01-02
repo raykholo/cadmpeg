@@ -176,6 +176,16 @@ pub(crate) fn rep(r: &mut Reader<'_>) -> Res<V> {
             {
                 break;
             }
+            if i != 0
+                && super::feature::before_named_string(r)
+                && r.zeros(r.p, 4)
+                && r.p.checked_add(4).is_some_and(|p| {
+                    super::feature::isclass(r, p, &["moEdgeRef_c"]).unwrap_or(false)
+                })
+            {
+                // The four zero bytes that end the edge of an early file: no second tail word.
+                break;
+            }
             tail.push(V::from(r.u32()?));
         }
         let ids = r.fr_ids_of(&f);

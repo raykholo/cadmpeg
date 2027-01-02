@@ -86,8 +86,8 @@ fn a_handle_block_can_hold_a_number_before_its_run() {
     }
 }
 
-/// A face reference takes four zero bytes of its handle block, and the box of a face without a
-/// size follows the version at once in an early file.
+/// A face reference takes four zero bytes of its handle block, and the box of the face follows the
+/// version at once in an early file.
 #[test]
 fn a_face_handle_block_starts_in_the_padding_of_its_reference() {
     let end = |version: u32, gap: &str, side: f64| {
@@ -107,9 +107,57 @@ fn a_face_handle_block_starts_in_the_padding_of_its_reference() {
     };
     assert_eq!(end(6000, "", -1.0), Ok(32));
     assert_eq!(end(9000, "00*8", -1.0), Ok(32));
-    for (version, side) in [(9000, -1.0), (6000, -2.0)] {
+    for (version, side) in [(9000, -1.0), (6000, 1e9)] {
         assert!(matches!(end(version, "", side), Err(Stop::Bad(_))));
     }
+}
+
+/// A hop that a circular pattern repeats writes one word where the edge ends behind it in an early
+/// file: the four zero bytes before the next edge are the end of this one.
+#[test]
+fn a_repeated_hop_leaves_the_end_of_an_early_edge() {
+    let left = |version: u32| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            "01 80 00 00 02 80 00 00 u32:67 u32:99 00 00 u32:2 00*4 03 80 11*8",
+        );
+        let classes = HashMap::from([
+            (1, "moCirPatternSurfIdRep_c".into()),
+            (2, "moFR_c".into()),
+            (3, "moEdgeRef_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            reader.obj(None).map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(7000), Ok(14));
+    assert_eq!(left(12_000), Ok(10));
+}
+
+/// The values of a cylinder follow the version at once in an early file.
+#[test]
+fn an_early_cylinder_reference_writes_its_values_behind_the_version() {
+    let left = |version: u32, gap: &str, first: f64| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00*10 u32:101 00*4 ff*4 00*4 i32:-12345 i32:-12345 00*4 u32:{version} {gap} \
+                 f64:{first} f64:0.25 f64:1 f64:-1 00*8 f64:0.25 00*16 f64:-1 00*8 f64:0.5 00*2 \
+                 03 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(3, "moPointRef_w".into())]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            super::super::feature::refgeo(reader, "moCylinderRef_w")
+                .map(|()| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(6000, "", 0.0), Ok(10));
+    assert_eq!(left(6000, "", 0.125), Ok(10));
+    assert_eq!(left(9000, "00*8", 0.0), Ok(10));
+    assert_eq!(left(9000, "00*12", 0.125), Ok(10));
 }
 
 /// A reference to a sketch of the source part ends after the closing words of the sketch's plane.
