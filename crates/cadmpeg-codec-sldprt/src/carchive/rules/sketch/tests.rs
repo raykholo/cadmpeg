@@ -99,3 +99,22 @@ fn the_name_of_an_edge_stands_nearer_to_a_zero_version_before_9000() {
         assert_eq!(named(file, zeros), expected, "{file} {zeros}");
     }
 }
+
+/// `docs/formats/sldprt.md` §2.3: the five f64 behind the box of a loft's guide. The words that end
+/// the loft can stand there, and the next feature behind them.
+#[test]
+fn small_words_behind_the_box_of_a_loft_guide_are_no_values() {
+    use cadmpeg_test_support::bytes::push_fields;
+    let lead = |fields: &str| {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, fields);
+        crate::test_support::carchive::read_with(&bytes, None, |reader| {
+            super::loft_values_lead(reader, 0)
+        })
+    };
+    let values = "00*56 f64:0.5 f64:-0.25 f64:3 f64:-7e-18 f64:0.125 00*16";
+    assert_eq!(lead(values), Some(56));
+    let words = "00*56 u32:1 u32:1 u32:1 u32:1 u32:2 01 01 01 01 01";
+    let feature = "05 80 04 80 ff fe ff 03 41 00 42 00 43 00 00*64";
+    assert_eq!(lead(&format!("{words} {feature}")), None);
+}
