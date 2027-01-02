@@ -1986,20 +1986,35 @@ fn conic_interval(
         if pts.is_empty() {
             return Err("the sketch-region intersection is not a solved ellipse endpoint".into());
         }
-        let mut params = Vec::with_capacity(pts.len());
+        let mut params: Vec<(f64, f64)> = Vec::with_capacity(pts.len());
         for point in pts.drain(..) {
             let (norm_u, norm_v) = project_ellipse(point)?;
             let angle_param = f64::rem_euclid(sign * norm_v.atan2(norm_u), std::f64::consts::TAU);
-            if params.iter().all(|prev: &f64| {
+            if params.iter().all(|(_, prev)| {
                 let gap = (angle_param - prev)
                     .abs()
                     .min(std::f64::consts::TAU - (angle_param - prev).abs());
                 gap > angular_tol
             }) {
-                params.push(angle_param);
+                // The crossings of an ellipse count from the sketch x axis, not from an axis of
+                // the ellipse.
+                let rank = if is_ellipse {
+                    let world = (point[1] - cy)
+                        .atan2(point[0] - cx)
+                        .rem_euclid(std::f64::consts::TAU);
+                    if std::f64::consts::TAU - world <= angular_tol {
+                        0.0
+                    } else {
+                        world
+                    }
+                } else {
+                    angle_param
+                };
+                params.push((rank, angle_param));
             }
         }
-        params.sort_by(f64::total_cmp);
+        params.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let params: Vec<f64> = params.into_iter().map(|(_, param)| param).collect();
         let parameter = match (params.as_slice(), order) {
             ([], _) => {
                 return Err(

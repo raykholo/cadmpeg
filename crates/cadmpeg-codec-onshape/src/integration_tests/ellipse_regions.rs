@@ -219,6 +219,40 @@ fn cut_ellipse_region(response: &mut Value, oval: &Value, left: [u8; 2], right: 
 }
 
 #[test]
+fn the_crossings_of_an_ellipse_count_from_the_sketch_x_axis() {
+    // The same oval in each form that states it. The numbers of its crossings do not depend on
+    // the form.
+    for (radius, minor, x, y) in [
+        (0.010, 0.005, 1.0, 0.0),
+        (0.010, 0.005, -1.0, 0.0),
+        (0.005, 0.010, 0.0, 1.0),
+        (0.005, 0.010, 0.0, -1.0),
+    ] {
+        let oval = json!({"btType":"BTCurveGeometryEllipse-1189","radius":radius,
+            "minorRadius":minor,"xDir":x,"yDir":y});
+        let (model, report) = read(&changed(|response| {
+            cut_ellipse_region(response, &oval, [1, 0], [1, 0]);
+        }))
+        .unwrap();
+        assert_resolved_ellipse_region(&model, &report);
+        let sides: Vec<[f64; 2]> = extrude_region(&model)
+            .outer
+            .iter()
+            .filter(|edge| edge.entity.as_str().ends_with("/oval"))
+            .map(|edge| {
+                let ends = edge.fragment.and_then(|piece| piece.ends);
+                ends.expect("the ends of a cut ellipse piece")
+                    .map(|end| end.get().u.signum())
+            })
+            .collect();
+        // One piece joins the two lines on the left and one on the right.
+        assert_eq!(sides.len(), 2);
+        assert!(sides.contains(&[-1.0, -1.0]), "{oval}: {sides:?}");
+        assert!(sides.contains(&[1.0, 1.0]), "{oval}: {sides:?}");
+    }
+}
+
+#[test]
 fn an_ellipse_stored_smaller_radius_first_keeps_its_geometry() {
     for (oval, left, right) in [
         (
@@ -228,8 +262,8 @@ fn an_ellipse_stored_smaller_radius_first_keeps_its_geometry() {
         ),
         (
             json!({"btType":"BTCurveGeometryEllipse-1189","radius":0.005,"minorRadius":0.010,"xDir":0.0,"yDir":-1.0}),
-            [1, 1],
-            [0, 0],
+            [1, 0],
+            [1, 0],
         ),
     ] {
         let (model, report) = read(&changed(|response| {

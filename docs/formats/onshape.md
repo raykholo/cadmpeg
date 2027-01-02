@@ -2123,7 +2123,9 @@ boundaries and supply no trimming intersections; degenerate or
 ambiguous intersections and overlapping interiors are refused. Repeated region
 deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
-records `sketch.region-crossing-order-assumed`.
+records `sketch.region-crossing-order-assumed`. `ORDER` numbers the crossings
+of an ellipse by the counterclockwise angle about its center from the sketch
+x axis; the directions of the ellipse axes do not change the numbers.
 
 The `INTERSECT` side tag of a vertex states which end of the directed curve the
 vertex is: `-1` the start and `1` the end. A circle or arc runs counterclockwise
