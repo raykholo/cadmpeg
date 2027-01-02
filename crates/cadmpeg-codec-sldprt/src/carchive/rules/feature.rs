@@ -2569,7 +2569,25 @@ pub(crate) fn object_after_zeros(r: &Reader<'_>, at: usize, most: usize) -> Opti
     (at..=at.checked_add(r.zero_run(at, most))?).find(|&q| objat(r, q))
 }
 
+const CYLINDER_REFERENCE_VALUES: usize = 11;
 const CONE_REFERENCE_VALUES: usize = 12;
+
+/// Steps over the last four of the twelve zero bytes that a two-handle block can write behind its
+/// version, where the `values` f64 of a reference, u16 `0` and the next object stand only behind them.
+fn skip_wide_version_gap(r: &mut Reader<'_>, values: usize) {
+    const MORE: usize = 4;
+    let ends_behind = |lead: usize| {
+        values
+            .checked_mul(8)
+            .and_then(|len| r.p.checked_add(lead)?.checked_add(len))
+            .is_some_and(|end| {
+                r.zeros(end, 2) && end.checked_add(2).is_some_and(|next| objat(r, next))
+            })
+    };
+    if r.zeros(r.p, MORE) && !ends_behind(0) && ends_behind(MORE) {
+        r.skip(MORE);
+    }
+}
 
 pub(crate) fn refgeo(r: &mut Reader<'_>, kind: &str) -> Res<()> {
     if objat(r, r.p) {
@@ -2578,11 +2596,13 @@ pub(crate) fn refgeo(r: &mut Reader<'_>, kind: &str) -> Res<()> {
     }
     refblock(r)?;
     if kind == "moCylinderRef_w" {
-        for _ in 0..11 {
+        skip_wide_version_gap(r, CYLINDER_REFERENCE_VALUES);
+        for _ in 0..CYLINDER_REFERENCE_VALUES {
             r.f64()?;
         }
         r.expect_bytes(&[0, 0], "cylinder u16 0")?;
     } else if kind == "moConeRef_w" {
+        skip_wide_version_gap(r, CONE_REFERENCE_VALUES);
         for _ in 0..CONE_REFERENCE_VALUES {
             r.f64()?;
         }
@@ -5853,40 +5873,6 @@ fn pmark_faces(r: &mut Reader<'_>) -> Res<()> {
     Ok(())
 }
 
-const FILLET_BEFORE_FF_GAP: usize = 1024;
-const FILLET_BEFORE_FF_REACH: usize = 1 << 20;
-
-/// Reads a fillet's values and objects up to its eight `ff` bytes: each object through its rule, the
-/// bytes between them as they stand.
-fn fillet_values_before_ff(r: &mut Reader<'_>) -> Res<V> {
-    let limit =
-        r.p.checked_add(FILLET_BEFORE_FF_REACH)
-            .map_or(r.len(), |end| end.min(r.len()));
-    let mut parts = Vec::new();
-    while !r.ffs(r.p, 8) {
-        if r.p >= limit {
-            return Err(bad(format!("fillet ff block reach at +{}", r.p)));
-        }
-        if objat(r, r.p) {
-            parts.push(V::from(r.ptr(None)?));
-            continue;
-        }
-        let gap_end =
-            r.p.checked_add(FILLET_BEFORE_FF_GAP)
-                .map_or(limit, |end| end.min(limit));
-        let start = add_or(r.p, 1, "fillet ff offset")?;
-        let Some(next) = (start..gap_end).find(|&q| objat(r, q) || r.ffs(q, 8)) else {
-            return Err(bad(format!("fillet ff block at +{}", r.p)));
-        };
-        let len = next
-            .checked_sub(r.p)
-            .ok_or_else(|| bad("fillet ff length"))?;
-        parts.push(V::Bytes(r.slice(r.p, len).to_vec()));
-        r.jump(next)?;
-    }
-    Ok(V::List(parts))
-}
-
 pub(crate) const FILLET_END: [u8; 40] = [
     0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x52, 0x00, 0x00, 0x19, 0x00, //
     0x00, 0x00, 0x2d, 0x5b, 0x00, 0x00, 0xb7, 0x58, 0x00, 0x00, 0xd1, 0x59, //
@@ -6296,7 +6282,7 @@ pub(crate) fn fillet(r: &mut Reader<'_>) -> Res<V> {
     }
     if !at_ffs(r, r.p, z, 8) {
         // Values and objects between the lists and the `ff` block.
-        n.set("before ff", fillet_values_before_ff(r)?);
+        n.set("before ff", fillet_tail::values_before_ff(r)?);
         z = 0;
     }
     let skip_ff = z.checked_add(8).ok_or_else(|| bad("fillet ff skip"))?;
@@ -8240,7 +8226,9 @@ pub(crate) fn holewzd(reader: &mut Reader<'_>) -> Res<V> {
         // Bytes of `0` and `1` before the mark record.
         reader.jump(at)?;
     }
-    reader.ptr(Some(PMARK))?;
+    if reader.ptr(Some(PMARK))?.is_null() {
+        hole_data::skip_empty_mark_range(reader);
+    }
     let data_header = if hole_data::read_face_form(reader)? {
         None
     } else {

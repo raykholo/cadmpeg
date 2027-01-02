@@ -986,6 +986,60 @@ fn plane_geom_values_at(r: &Reader<'_>, at: usize) -> bool {
         || plane_geom_blob_offset(r, at).is_some()
 }
 
+/// Whether a nonzero u32 and u32 `0` stand at the reader before a run of three i32 `-12345` or a
+/// two-handle run.
+fn word_before_handle_run(r: &Reader<'_>) -> bool {
+    r.pu32(r.p).is_ok_and(|word| word != 0)
+        && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4))
+        && r.p
+            .checked_add(8)
+            .is_some_and(|at| r.eq(at, &M12345) || two_handle_at(r, at))
+}
+
+/// Whether the values of a curved reference stand at `at`: its box, point and unit normal (ten f64),
+/// an f64, u16 `0`, five f64 and a flag byte before the next object.
+fn curved_reference_at(r: &Reader<'_>, at: usize) -> bool {
+    /// How far the length of a stored unit normal can be from one.
+    const UNIT_NORMAL_TOLERANCE: f64 = 1e-9;
+    const PLANE: usize = 8 * 10;
+    const NORMAL: usize = 8 * 7;
+    const GAP: usize = PLANE + 8;
+    const FLAG: usize = GAP + 2 + 8 * PLANE_GEOM_CURVE_VALUES;
+    let value = |offset: usize| at.checked_add(offset).and_then(|p| r.pf64(p).ok());
+    let [Some(x), Some(y), Some(z)] = [NORMAL, NORMAL + 8, NORMAL + 16].map(value) else {
+        return false;
+    };
+    let (Some(gap_at), Some(flag_at), Some(next)) = (
+        at.checked_add(GAP),
+        at.checked_add(FLAG),
+        at.checked_add(const { FLAG + 1 }),
+    ) else {
+        return false;
+    };
+    (x.hypot(y).hypot(z) - 1.0).abs() < UNIT_NORMAL_TOLERANCE
+        && value(PLANE).is_some_and(f64::is_normal)
+        && r.zeros(gap_at, 2)
+        && r.byte(flag_at).is_ok_and(|flag| flag <= 1)
+        && objat(r, next)
+}
+
+/// The zero bytes between the version of a plane geometry's two-handle block and its values from
+/// `swVersion` 9000: eight, or twelve where a box and its plane, or the values of a curved
+/// reference, stand only behind twelve.
+fn plane_version_gap(r: &Reader<'_>) -> usize {
+    const WIDE_GAP: usize = PLANE_GEOM_VERSION_GAP + 4;
+    let plane_behind = |gap: usize| {
+        r.p.checked_add(gap).is_some_and(|at| {
+            sketch::box_plane_at(r, at).unwrap_or(false) || curved_reference_at(r, at)
+        })
+    };
+    if r.zeros(r.p, WIDE_GAP) && !plane_behind(PLANE_GEOM_VERSION_GAP) && plane_behind(WIDE_GAP) {
+        WIDE_GAP
+    } else {
+        PLANE_GEOM_VERSION_GAP
+    }
+}
+
 fn skip_context_geo_frame(
     r: &mut Reader<'_>,
     reach: usize,
@@ -1080,11 +1134,8 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
         r.u32()?;
         let z = r.zero_run(r.p, 32);
         r.skip(z);
-        if r.pu32(r.p).is_ok_and(|w| w != 0)
-            && r.p.checked_add(4).is_some_and(|at| r.zeros(at, 4))
-            && r.p.checked_add(8).is_some_and(|at| r.eq(at, &M12345))
-        {
-            // A u32 and u32 `0` before the three i32 `-12345`.
+        if word_before_handle_run(r) {
+            // A u32 and u32 `0` before the i32 `-12345` run.
             r.u32()?;
             r.skip(4);
         }
@@ -1100,7 +1151,10 @@ pub(crate) fn planegeom(r: &mut Reader<'_>) -> Res<V> {
             r.skip(TWO_HANDLE_RUN);
             r.u32()?;
             if !sketch::before_handle_gap(r) {
-                r.expect_zeros(8, "plane geom 8 zero after the version")?;
+                r.expect_zeros(
+                    plane_version_gap(r),
+                    "plane geom zero bytes after the version",
+                )?;
             } else if r.zeros(r.p, PLANE_GEOM_VERSION_GAP)
                 && r.p
                     .checked_add(PLANE_GEOM_VERSION_GAP)
@@ -1445,7 +1499,10 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{byref_refs, point_surface_plane, refplndata, BLOB_MARK};
+    use super::{
+        byref_refs, plane_version_gap, point_surface_plane, refplndata, word_before_handle_run,
+        BLOB_MARK,
+    };
     use crate::carchive::reader::{Stop, Trace, V};
     use crate::test_support::carchive::{read_with_classes, reader_over};
     use cadmpeg_test_support::bytes::push_fields;
@@ -1468,6 +1525,69 @@ mod tests {
             });
             refplndata(reader).map(|_| bytes.len() - reader.p)
         })
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the words before the handle block of a geometry object.
+    #[test]
+    fn a_word_can_stand_before_a_run_of_two_or_three_handles() {
+        const TWO: &str = "i32:-12345 i32:-12345 u32:0 u32:12000 00*12";
+        const THREE: &str = "i32:-12345 i32:-12345 i32:-12345 u32:0 u32:12000 00*12";
+        for (fields, expected) in [
+            (format!("u32:3 u32:0 {TWO}"), true),
+            (format!("u32:3 u32:0 {THREE}"), true),
+            (format!("u32:0 u32:0 {TWO}"), false),
+            (format!("u32:3 u32:1 {TWO}"), false),
+            (
+                "u32:3 u32:0 i32:-12345 u32:0 u32:12000 00*12".to_owned(),
+                false,
+            ),
+        ] {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &fields);
+            let read = read_with_classes(&bytes, HashMap::new(), 2, Some(12_000), |reader| {
+                word_before_handle_run(reader)
+            });
+            assert_eq!(read, expected, "{fields}");
+        }
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the zero bytes before the box and the plane of a geometry
+    /// object.
+    #[test]
+    fn a_plane_geometry_can_write_twelve_zero_bytes_behind_its_version() {
+        const PLANE: &str = "f64:-1 f64:1 f64:1 f64:-1 f64:0.5 f64:0 f64:0.25 f64:1 f64:0 f64:0";
+        for (gap, zeros) in [(8, 8), (12, 12)] {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, &format!("00*{zeros} {PLANE}"));
+            push_fields(&mut bytes, "00 f64:0 f64:0 f64:0 f64:1 00*64");
+            let read = read_with_classes(&bytes, HashMap::new(), 2, Some(12_000), |reader| {
+                plane_version_gap(reader)
+            });
+            assert_eq!(read, gap);
+        }
+    }
+
+    #[test]
+    fn the_values_of_a_curved_reference_can_stand_behind_twelve_zero_bytes() {
+        let gap = |zeros: usize, normal: f64, flag: u8| {
+            let mut bytes = vec![0; zeros];
+            let plane = [0.0, -0.5, 1.0, -1.0, 0.0, 0.25, 0.0, 0.0, normal, 0.0];
+            bytes.extend(plane.map(f64::to_le_bytes).concat());
+            push_fields(
+                &mut bytes,
+                "f64:0.125 00 00 f64:4.5 f64:-0.5 f64:0.25 f64:0.5 f64:0.75",
+            );
+            bytes.extend([flag, 0x01, 0x80]);
+            bytes.extend([0; 64]);
+            let classes = HashMap::from([(1, "moPointRef_w".into())]);
+            read_with_classes(&bytes, classes, 2, Some(12_000), |reader| {
+                plane_version_gap(reader)
+            })
+        };
+        assert_eq!(gap(12, -1.0, 0), 12);
+        assert_eq!(gap(8, -1.0, 0), 8);
+        assert_eq!(gap(12, 0.5, 0), 8);
+        assert_eq!(gap(12, -1.0, 7), 8);
     }
 
     #[test]

@@ -5710,16 +5710,13 @@ fn comprefplane_body(r: &mut Reader<'_>) -> Res<V> {
             r.pu32(p)
                 .is_ok_and(|zero| zero == plane_box_9000::ZERO_VALUE)
         }) {
-        PLANE_BOX_LEADS
-            .into_iter()
-            .find(|&lead| off(r.p, lead).is_some_and(|p| box_plane_at(r, p).unwrap_or(false)))
-            .or_else(|| {
-                (before_handle_gap(r)
-                    && off(r.p, plane_box_9000::VERSION).is_some_and(|p| isver(r, p))
-                    && off(r.p, plane_box_9000::LEN)
-                        .is_some_and(|p| box_plane_at(r, p).unwrap_or(false)))
-                .then_some(plane_box_9000::LEN)
-            })
+        two_sentinel_box_lead(r).or_else(|| {
+            (before_handle_gap(r)
+                && off(r.p, plane_box_9000::VERSION).is_some_and(|p| isver(r, p))
+                && off(r.p, plane_box_9000::LEN)
+                    .is_some_and(|p| box_plane_at(r, p).unwrap_or(false)))
+            .then_some(plane_box_9000::LEN)
+        })
     } else if !off(r.p, 30).is_some_and(|p| r.eq(p, &M12345))
         && off(r.p, 42).is_some_and(|p| r.zeros(p, 4))
         && off(r.p, 46).is_some_and(|p| isver(r, p))
@@ -6062,7 +6059,17 @@ fn comprefplane_body(r: &mut Reader<'_>) -> Res<V> {
 const CONTEXT_PLANE_NAME_LEAD: usize = 16;
 const CONTEXT_PLANE_SHORT_TAIL: usize = 25;
 
-const PLANE_BOX_LEADS: [usize; 2] = [54, 52];
+/// The bytes from a plane reference's time stamp to its box after a two-handle run, u32 `0` and the
+/// version: eight zero bytes stand behind the version, or six, or twelve.
+const PLANE_BOX_LEADS: [usize; 3] = [54, 52, 58];
+
+/// The first of [`PLANE_BOX_LEADS`] with a box and its plane behind it.
+pub(super) fn two_sentinel_box_lead(r: &Reader<'_>) -> Option<usize> {
+    PLANE_BOX_LEADS
+        .into_iter()
+        .find(|&lead| off(r.p, lead).is_some_and(|p| box_plane_at(r, p).unwrap_or(false)))
+}
+
 /// A box-form plane frame: four f64 (the box), a point and a normal, a flag
 /// byte, three or twelve f64 and f64 `1`; returns the point and normal.
 pub(crate) fn box_plane(r: &mut Reader<'_>) -> Res<V> {
@@ -7074,8 +7081,9 @@ fn chooser_word_one_at(r: &Reader<'_>) -> bool {
 }
 
 /// Whether a small u32 (at least `2`) stands at the reader's position in place of a chooser's two
-/// hop lists, with a handle block's i32 `-12345` run after it and no object between them.
-fn chooser_word_before_handle_block_at(r: &Reader<'_>) -> bool {
+/// hop lists, with a handle block's run of two or three i32 `-12345` after it and no object between
+/// them.
+pub(super) fn chooser_word_before_handle_block_at(r: &Reader<'_>) -> bool {
     let Some(start) = r.p.checked_add(4) else {
         return false;
     };
@@ -7084,7 +7092,7 @@ fn chooser_word_before_handle_block_at(r: &Reader<'_>) -> bool {
     };
     r.pu32(r.p)
         .is_ok_and(|w| (2..=CHOOSER_WORD_MAX).contains(&w))
-        && r.find(&M12345, start, reach)
+        && r.find(&M12345[..8], start, reach)
             .is_some_and(|run| !(start..run).any(|q| objat(r, q)))
 }
 

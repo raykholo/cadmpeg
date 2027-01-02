@@ -274,3 +274,113 @@ fn a_radius_between_the_ends_of_an_edge_is_kept_with_its_edge_and_its_point() {
     assert!(!read(64, 8, 0.5).0);
     assert!(!read(66, 8, f64::NAN).0);
 }
+
+/// `docs/formats/sldprt.md` §2.3: the objects between the lists and the `ff` block of a fillet. The
+/// class tag of the face has `81` as its first byte; with the zero byte before it, it reads as the
+/// tag of another class.
+#[test]
+fn a_zero_byte_before_the_face_of_a_fillet_is_no_part_of_its_class_tag() {
+    use super::fillet_tail::next_fillet_object;
+    use std::collections::HashMap;
+    let next = |tag: [u8; 2]| {
+        let bytes = [&[0; 12][..], &tag, &[0; 20][..], &[0xff; 8][..]].concat();
+        let known = HashMap::from([(0x181, "moCompFace_c".into()), (0x100, "moFR_c".into())]);
+        crate::test_support::carchive::read_with_classes(&bytes, known, 0x200, None, |reader| {
+            next_fillet_object(reader, 1..bytes.len())
+        })
+    };
+    assert_eq!(next([0x81, 0x81]), Some(12));
+    assert_eq!(next([0x00, 0x81]), Some(12));
+    assert_eq!(next([0x00, 0x00]), Some(34));
+}
+
+/// `docs/formats/sldprt.md` §2.3: an empty mark record before the data header of a hole, with and
+/// without its range. The range is taken only where the data header follows it.
+#[test]
+fn the_data_header_of_a_hole_can_follow_the_range_of_an_empty_mark() {
+    use super::hole_data::skip_empty_mark_range;
+    const HEADER: &str = "u32:2 00 00 f64:0 u32:1 ff fe ff 00";
+    for (fields, end) in [
+        (format!("00*62 {HEADER}"), 62),
+        (format!("00*28 u32:17000 00*30 {HEADER}"), 62),
+        (HEADER.to_owned(), 0),
+        (format!("00*61 01 {HEADER}"), 0),
+        (format!("00*58 {HEADER} 00*8"), 0),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, &fields);
+        let read = crate::test_support::carchive::read_with(&bytes, Some(12_000), |reader| {
+            skip_empty_mark_range(reader);
+            reader.p
+        });
+        assert_eq!(read, end, "{fields}");
+    }
+}
+
+/// `docs/formats/sldprt.md` §2.3: the face form of a hole's data record after an empty mark record.
+#[test]
+fn the_face_form_of_a_hole_can_follow_the_range_of_an_empty_mark() {
+    use super::hole_data::skip_empty_mark_range;
+    let classes = [(1, "moSingleFaceRef_w".into()), (2, "moCompEdge_c".into())];
+    for (fields, end) in [
+        ("00*62 u32:0 01 80 00*40", 62),
+        ("00*62 u32:0 02 80 00*40", 0),
+        ("00*62 u32:12 01 80 00*40", 0),
+        ("00*60 u32:0 01 80 00*40", 0),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        let read = crate::test_support::carchive::read_with_classes(
+            &bytes,
+            classes.clone().into(),
+            3,
+            Some(19_000),
+            |reader| {
+                skip_empty_mark_range(reader);
+                reader.p
+            },
+        );
+        assert_eq!(read, end, "{fields}");
+    }
+}
+
+/// `docs/formats/sldprt.md` §2.3: the next object behind the values of a framed feature. The zero
+/// byte before a face component is no part of its class tag.
+#[test]
+fn a_zero_byte_before_a_component_is_no_part_of_its_class_tag() {
+    use super::next_object_within;
+    use std::collections::HashMap;
+    let known = HashMap::from([
+        (0x181, "moCompFace_c".into()),
+        (0x100, "moDirectionLight_c".into()),
+        (0xba, "moUnitComponent_c".into()),
+    ]);
+    let bytes = [&[0; 12][..], &[0x81, 0x81, 0xba, 0x80], &[0; 20][..]].concat();
+    crate::test_support::carchive::read_with_classes(&bytes, known, 0x200, None, |reader| {
+        assert_eq!(next_object_within(reader, 0, 30), Ok(Some(12)));
+    });
+}
+
+/// The values of a cylinder reference can follow twelve zero bytes behind the version of a
+/// two-handle block, of which the block's own reading takes eight.
+#[test]
+fn a_reference_steps_over_four_more_zero_bytes_only_before_its_whole_values() {
+    const VALUES: usize = 11;
+    let stepped = |lead: usize, values: usize, first: f64| {
+        let mut bytes = vec![0; lead];
+        bytes.extend(first.to_le_bytes());
+        bytes.extend((1..values).flat_map(|_| 0.25_f64.to_le_bytes()));
+        bytes.extend([0, 0]);
+        bytes.extend(b"\xff\xff\x01\x00\x06\x00moFR_c");
+        bytes.extend([0; 8]);
+        crate::test_support::carchive::read_with(&bytes, None, |reader| {
+            super::skip_wide_version_gap(reader, VALUES);
+            reader.p
+        })
+    };
+    assert_eq!(stepped(4, VALUES, 0.5), 4);
+    assert_eq!(stepped(0, VALUES, 0.5), 0);
+    // A first value of zero is no gap, and neither are four zero bytes before other values.
+    assert_eq!(stepped(0, VALUES, 0.0), 0);
+    assert_eq!(stepped(4, VALUES - 1, 0.5), 0);
+}

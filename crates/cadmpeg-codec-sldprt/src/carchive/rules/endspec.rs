@@ -135,6 +135,21 @@ fn surface_target_end(r: &Reader<'_>) -> Option<usize> {
     })
 }
 
+/// The zero bytes before the four gaps of an up-to-face block: none, two, or the last four of the
+/// twelve that a two-handle block writes behind its version.
+fn gaps_lead(reader: &Reader<'_>) -> usize {
+    [2, 4]
+        .into_iter()
+        .find(|&lead| {
+            reader.zeros(reader.p, lead)
+                && reader
+                    .p
+                    .checked_add(lead)
+                    .is_some_and(|at| reader.pf64(at).is_ok_and(|v| v.abs() == 1.0))
+        })
+        .unwrap_or(0)
+}
+
 /// The face that a sweep takes as its section: the face reference, its reference block, four f64,
 /// u32 `0` and two u32.
 pub(crate) fn face_section(reader: &mut Reader<'_>) -> Res<Ptr> {
@@ -176,14 +191,7 @@ pub(crate) fn uptoface(reader: &mut Reader<'_>) -> Res<()> {
             return Ok(());
         }
     }
-    if reader.zeros(reader.p, 2)
-        && reader
-            .p
-            .checked_add(2)
-            .is_some_and(|at| reader.pf64(at).is_ok_and(|v| v.abs() == 1.0))
-    {
-        reader.skip(2); // a u16 0 can stand before the four gaps
-    }
+    reader.skip(gaps_lead(reader));
     for _ in 0..4 {
         reader.f64()?;
     }
@@ -1249,11 +1257,21 @@ pub(crate) fn id_list_box_end(r: &Reader<'_>, values: &[V]) -> Res<Option<V>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{end_references, end_target, endspec, face_section};
+    use super::{end_references, end_target, endspec, face_section, gaps_lead};
     use crate::carchive::reader::{Stop, Trace, WalkedEndTarget, WalkedEntity, V};
     use crate::test_support::carchive::{declaration, read_with, read_with_classes};
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
+
+    /// `docs/formats/sldprt.md` §2.3: the zero bytes before the four values of an up-to-face block.
+    #[test]
+    fn the_four_values_of_an_up_to_face_block_can_follow_two_or_four_zero_bytes() {
+        for lead in [0, 2, 4] {
+            let mut bytes = vec![0; lead];
+            push_fields(&mut bytes, "f64:-1 f64:1 f64:1 f64:-1");
+            assert_eq!(read_with(&bytes, None, |reader| gaps_lead(reader)), lead);
+        }
+    }
 
     const TWO_DIRECTIONS: &str = "00*16";
     const ONE_DIRECTION: &str = "00*2 u32:1 00*10";
