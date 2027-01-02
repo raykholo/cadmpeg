@@ -3,7 +3,7 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
-use crate::om::header_references::{HeaderReferences, OperationHeader};
+use crate::om::header_references::{HeaderReferences, HeaderStart, OperationHeader};
 use crate::om::reference_index::FeatureReferenceToken;
 use crate::om::UnlabeledOperationRecord;
 use cadmpeg_core::decode::u64_from_index;
@@ -62,7 +62,8 @@ impl FeatureUnlabeledOperationRecord {
         record: UnlabeledOperationRecord<'_>,
     ) -> Option<Self> {
         let header_offset = crate::om::checked_relocate(entry_offset, record.header().offset())?;
-        let header = OperationHeader::<u64>::new(header_offset, record.header().objects())?;
+        let source = record.header();
+        let header = OperationHeader::<u64>::new(header_offset, source.start(), source.objects())?;
         let payload_byte_len = u64_from_index(record.payload().len());
         header.end_offset().checked_add(payload_byte_len)?;
         Some(Self {
@@ -135,7 +136,12 @@ impl TryFrom<UnlabeledRecordWire> for FeatureUnlabeledOperationRecord {
                     .ok_or_else(|| format!("object_indices/object_index_source_offsets[{slot}]: invalid value or token width"))?),
             };
         }
-        let header = OperationHeader::<u64>::new(wire.source_offset, HeaderReferences(tokens))
+        let start = wire.object_index_source_offsets[0]
+            .checked_sub(wire.source_offset)
+            .and_then(HeaderStart::of_len)
+            .ok_or("object_index_source_offsets: positions disagree with header")?;
+        let objects = HeaderReferences(tokens);
+        let header = OperationHeader::<u64>::new(wire.source_offset, start, objects)
             .ok_or("source_offset: operation header end overflows")?;
         if header.object_offsets() != wire.object_index_source_offsets {
             return Err("object_index_source_offsets: positions disagree with header".into());
@@ -216,6 +222,36 @@ mod tests {
                 json::from_value::<FeatureUnlabeledOperationRecord>(invalid).is_err(),
                 "{field}"
             );
+        }
+    }
+
+    #[test]
+    fn unlabeled_record_wire_accepts_each_form_of_a_header() {
+        // The widths of the marker and of the real in front of the slots.
+        let with_start = |len: u64| {
+            let mut wire: serde_json::Value = serde_json::from_str(WIRE).unwrap();
+            wire["object_index_source_offsets"] =
+                cadmpeg_core::json!([100 + len, 101 + len, 102 + len, 104 + len]);
+            wire["payload_source_offset"] = cadmpeg_core::json!(107 + len);
+            wire["byte_len"] = cadmpeg_core::json!(10 + len);
+            wire
+        };
+        for (marker, real, flagged) in [
+            (5, 1, false),
+            (5, 4, false),
+            (5, 8, false),
+            (6, 1, true),
+            (6, 4, true),
+            (6, 8, true),
+        ] {
+            let wire = with_start(marker + real + 2);
+            let record: FeatureUnlabeledOperationRecord = json::from_value(wire.clone()).unwrap();
+            assert_eq!(record.header.has_status_bit(), flagged);
+            assert_eq!(json::to_value(record).unwrap(), wire);
+        }
+        for len in [7, 10, 13, 14, 17] {
+            let wire = with_start(len);
+            assert!(json::from_value::<FeatureUnlabeledOperationRecord>(wire).is_err());
         }
     }
 

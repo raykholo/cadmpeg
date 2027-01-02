@@ -77,6 +77,11 @@ cadmpeg_ir::loss_codes! {
     /// The body records select the current bodies, and the reading of a record
     /// value or of an image without a record is an assumption.
     BodyRecordStateAssumed => ("history.body-record-state-assumed", Warning, FeatureHistoryRetained),
+    /// An operation whose header has another form is not in the feature history.
+    OperationHeaderUnread => ("history.operation-header-unread", Warning, FeatureHistoryRetained),
+    /// The features of a history stand in an order that the history does not
+    /// state.
+    OperationOrderAssumed => ("history.operation-order-assumed", Warning, FeatureHistoryRetained),
     PlainHistoryImagesWithheld => ("history.plain-images-withheld", Warning, FeatureHistoryRetained),
     AttributeValueUnresolved => ("attribute.value-unresolved", Warning, AttributesNotTransferred),
     /// The color of a body or face record is not decoded, or its face is not in the stream.
@@ -415,6 +420,8 @@ mod tests {
                 "deltas.selection-unresolved",
                 "history.sub-body-composition-unresolved",
                 "history.body-record-state-assumed",
+                "history.operation-header-unread",
+                "history.operation-order-assumed",
                 "history.plain-images-withheld",
                 "attribute.value-unresolved",
                 "attribute.display-color-unresolved",

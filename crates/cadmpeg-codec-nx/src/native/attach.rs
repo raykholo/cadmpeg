@@ -1475,6 +1475,10 @@ fn attach_feature_operations(
         |identity: u32| body_alias_roots.get(&identity).copied().unwrap_or(identity);
     let chronological_labels =
         crate::native::features::feature_operation_chronological_labels(labels);
+    losses.extend(crate::native::features::operation_order_losses(
+        &scan.container,
+        labels,
+    )?);
     let operation_positions = chronological_labels
         .iter()
         .enumerate()

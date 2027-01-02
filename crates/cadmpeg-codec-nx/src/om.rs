@@ -28,7 +28,9 @@ pub(crate) mod operation_record;
 pub(crate) mod plane_descriptor;
 pub(crate) mod reference_index;
 pub(crate) mod sketch_references;
-use header_references::{HeaderReferences, OperationHeader};
+use header_references::{
+    header_marker_len, HeaderReferences, HeaderStart, OperationHeader, HEADER_KIND,
+};
 use operation_record::{OperationBodyInput, OperationPayload, OperationRecord};
 use sketch_references::SketchReferenceField;
 pub(crate) mod block_construction;
@@ -674,6 +676,8 @@ pub(crate) struct Section<'a> {
     pub(crate) record_area: Option<RecordArea<'a>>,
     operation_headers: Arc<[OperationHeader]>,
     cached_operation_labels: Arc<[OperationLabel<'a>]>,
+    /// The number of operations whose header does not read.
+    pub(crate) unread_operations: usize,
 }
 
 /// The class that a section with a feature history declares.
@@ -1111,6 +1115,12 @@ impl<'a> Section<'a> {
         self.cached_operation_labels.to_vec()
     }
 
+    /// The number of operations whose status has the bit 128.
+    pub(crate) fn operations_with_status_bit(&self) -> usize {
+        let headers = self.operation_headers.iter();
+        headers.filter(|header| header.has_status_bit()).count()
+    }
+
     fn with_record_area<T>(&self, f: impl FnOnce(&'a [u8], usize) -> Vec<T>) -> Vec<T> {
         let Some((base_offset, bytes)) = self.record_area_parts() else {
             return Vec::new();
@@ -1345,39 +1355,54 @@ fn operation_labels<'a>(
     labels
 }
 
+#[cfg(test)]
 fn validated_operation_headers(bytes: &[u8], base_offset: usize) -> Vec<OperationHeader> {
-    const PREFIX: &[u8] = &[0x80, 0xcd, 0x01, 0x04, 0x01];
-    const SCALAR_LEN: usize = 8;
+    operation_headers(bytes, base_offset).0
+}
 
+/// The operation headers of a record area, and the places of the headers that
+/// do not read.
+fn operation_headers(bytes: &[u8], base_offset: usize) -> (Vec<OperationHeader>, Vec<usize>) {
     let mut headers = Vec::new();
+    let mut unread = Vec::new();
     let mut at: usize = 0;
-    while let Some(marker) = cadmpeg_core::bytes::find_from(bytes, PREFIX, at) {
+    while let Some(marker) = cadmpeg_core::bytes::find_from(bytes, &HEADER_KIND, at) {
         let Some(next_marker) = marker.checked_add(1) else {
             break;
         };
-        let header = (|| {
-            let scalar_at = marker.checked_add(PREFIX.len())?;
-            let scalar_end = scalar_at.checked_add(SCALAR_LEN)?;
-            let marker_end = scalar_end.checked_add(2)?;
-            let raw_scalar = bytes.get(scalar_at..scalar_end)?;
-            if ShiftedBinary64::read(raw_scalar).is_none()
-                || bytes.get(scalar_end..marker_end) != Some(&[0xff, 0xff])
-            {
-                return None;
-            }
-            let objects = HeaderReferences::read(bytes.get(marker_end..)?)?;
-            let header = OperationHeader::<usize>::new(base_offset.checked_add(marker)?, objects)?;
-            let end = header.end_offset().checked_sub(base_offset)?;
-            Some((header, end))
-        })();
-        if let Some((header, end)) = header {
-            at = end.max(next_marker);
+        at = next_marker;
+        let rest = bytes.get(marker..).unwrap_or_default();
+        let header = |marker_len| {
+            let start = HeaderStart::read(rest, marker_len)?;
+            let objects = HeaderReferences::read(rest.get(usize::from(start.len())..)?)?;
+            OperationHeader::<usize>::new(base_offset.checked_add(marker)?, start, objects)
+        };
+        if let Some(marker_len) = header_marker_len(rest) {
+            let Some(header) = header(marker_len) else {
+                unread.push(marker);
+                continue;
+            };
+            let end = header.end_offset().checked_sub(base_offset);
+            at = end.map_or(next_marker, |end| end.max(next_marker));
             headers.push(header);
-        } else {
-            at = next_marker;
+        } else if shorts_marker_len(rest)
+            .and_then(header)
+            .is_some_and(|header| operation_label_at(bytes, base_offset, header).is_some())
+        {
+            // Without a label, these bytes can be any others.
+            unread.push(marker);
         }
     }
-    headers
+    (headers, unread)
+}
+
+/// The length of the kind of an operation and the three shorts behind it.
+fn shorts_marker_len(bytes: &[u8]) -> Option<u8> {
+    let mut end = HEADER_KIND.len();
+    for _ in 0..3 {
+        number_token::read_short(bytes, &mut end)?;
+    }
+    u8::try_from(end).ok()
 }
 
 fn operation_label_at(
@@ -3646,13 +3671,13 @@ pub(crate) fn sections(bytes: &[u8]) -> Result<Vec<Section<'_>>, CodecError> {
                 })
             })
             .transpose()?;
-        let (operation_headers, cached_operation_labels) = match record_area {
+        let (operation_headers, unread_operations, cached_operation_labels) = match record_area {
             Some(area) => {
-                let headers = validated_operation_headers(area.bytes, area.offset);
+                let (headers, unread) = operation_headers(area.bytes, area.offset);
                 let labels = operation_labels(area.bytes, area.offset, &headers);
-                (headers, labels)
+                (headers, unread.len(), labels)
             }
-            None => (Vec::new(), Vec::new()),
+            None => (Vec::new(), 0, Vec::new()),
         };
         let byte_len = end
             .checked_sub(offset)
@@ -3665,6 +3690,7 @@ pub(crate) fn sections(bytes: &[u8]) -> Result<Vec<Section<'_>>, CodecError> {
             type_registry_complete: field_owner_count.is_some(),
             record_area,
             operation_headers: operation_headers.into(),
+            unread_operations,
             cached_operation_labels: cached_operation_labels.into(),
         });
     }

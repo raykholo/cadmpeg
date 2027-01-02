@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::container::Container;
+use crate::loss::NxLossCode;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_parasolid::xt::grouping::group_pairs;
 
 pub(super) mod construction_records;
@@ -162,6 +164,56 @@ pub(super) fn feature_operation_chronological_labels(
             .then_with(|| right.source_offset.cmp(&left.source_offset))
     });
     ordered
+}
+
+/// The losses of the operations that do not read or have a status bit whose
+/// meaning is not known, and of the histories whose operations are in the
+/// assumed order of [`feature_operation_chronological_labels`].
+pub(super) fn operation_order_losses(
+    container: &Container,
+    labels: &[FeatureOperationLabel],
+) -> Result<Vec<LossNote>, CodecError> {
+    let mut unread = Vec::new();
+    let mut flagged = Vec::new();
+    visit_feature_history_sections(container, |section, _, _| {
+        unread.push(section.unread_operations);
+        flagged.push(section.operations_with_status_bit());
+        Ok(())
+    })?;
+    let flagged = flagged.into_iter().sum::<usize>();
+    let unread = unread.into_iter().sum::<usize>();
+    let mut places = BTreeMap::<&str, Vec<Option<u32>>>::new();
+    for label in labels {
+        let places = places.entry(&label.section_link).or_default();
+        places.push(label.chain_place);
+    }
+    let assumed = places
+        .into_values()
+        .filter(|places| places.len() > 1 && places.iter().all(Option::is_none))
+        .map(|places| places.len())
+        .collect::<Vec<_>>();
+    let mut losses = Vec::new();
+    if unread != 0 {
+        losses.push(NxLossCode::OperationHeaderUnread.note(format!(
+            "The decoder does not read {unread} NX feature operation(s), because their headers \
+             have another form."
+        )));
+    }
+    if flagged != 0 {
+        losses.push(NxLossCode::FeatureStateOmitted.note(format!(
+            "The header of {flagged} NX feature operation(s) has the status bit 128. The decoder \
+             does not know its meaning."
+        )));
+    }
+    if !assumed.is_empty() {
+        losses.push(NxLossCode::OperationOrderAssumed.note(format!(
+            "The links between the {} operation(s) of {} NX feature history section(s) do not give \
+             their order. The decoder assumes the reverse of the order in the file.",
+            assumed.iter().sum::<usize>(),
+            assumed.len()
+        )));
+    }
+    Ok(losses)
 }
 
 /// A checked body-write frame or serialized ordered-list pair.

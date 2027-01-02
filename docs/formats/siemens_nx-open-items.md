@@ -695,6 +695,14 @@ assigns control geometry, continuity, or terminal semantics.
 
 **Conflict.** The operation label, input blocks, and body-write relation identify the family, but the bounded block and payload lanes do not assign unique input, objective, or result-mode roles.
 
+### OM-71. Status bit of an operation header
+
+**Question.** What does the bit 128 of the status of an operation header state?
+
+**Known.** `siemens_nx.md` §2 "A size-framed OM section can identify its internal record area with a" gives the header of an operation. Its status is 3, or 131 with this bit. Only a `SKETCH` is known to have the bit. Its parameter object and the fields behind it have the same form as those of another `SKETCH` of the part.
+
+**Need.** Save a part with one sketch before and after each setting of the sketch and of its reference curves, and compare the status.
+
 ### OM-69. `LINE` construction roles
 
 **Question.** Which serialized fields define the start and end references, their placement modes, and the limits of an associative `LINE` operation?

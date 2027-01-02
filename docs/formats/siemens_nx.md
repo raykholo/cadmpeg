@@ -276,9 +276,15 @@ semantic feature-history section; the complete segment-link set remains raw
 container linkage. A part that declares `UGS::FEATURE_RECORD` and gives no operation
 charges `nx/feature.history-unread`. This includes a section whose frame does not read. Operations within a section retain record order.
 Within a feature-history record area, an operation header is encoded as the
-marker `80 cd 01 04 01, shifted-f64, ff ff`, four object-index slots, then
-an optional `03 length:u8 name 00` label frame. The shifted binary64 value is
-finite and uses the common shifted-IEEE encoding. An index below 128 is one byte. Values
+marker `80 cd 01 status 01, real, ff ff`, four object-index slots, then
+an optional `03 length:u8 name 00` label frame. The first four fields are shorts (§3.4): the
+kind of the object, 205, then 0, the status, and 0. The status is `04` (3), or `80 83`
+(131), which is 3 and the bit 128. Only a `SKETCH` is known to have this bit. The entities of a
+sketch have the same field as `attr` (§7.1). The bit does not change the other fields.
+Its meaning is not known, and the decoder charges `feature.state-omitted` for it. The
+real is finite and has any form of a scalar atom (§2.3), such as `2f a4 7a e1 47 ae 14 7b` for 0.04 or
+`03` for 0.5. A labeled operation with other numbers, and a header that does not read behind
+this marker, charge `history.operation-header-unread`. An index below 128 is one byte. Values
 through 4095 use `80..8f low:u8` and decode as `(prefix - 80) * 256 + low`.
 Larger values use `90 value:u16 BE`; `ff` is null. The four slots retain their
 decoded values and exact serialized tokens. When present, `name` contains printable
@@ -1367,7 +1373,7 @@ Exact native records and labels retain source order, and each label retains its 
 the chain. Neutral feature ordinals and dependency precedence follow the chain. Where the
 table or the links do not give one chain of all operations but the stand-in, also where
 a `DELETE` that names a body stands outside it, they order the labels by
-descending absolute source offset. Record areas are ordered by the ascending absolute
+descending absolute source offset, and charge `history.operation-order-assumed`. Record areas are ordered by the ascending absolute
 source offset of their first label.
 
 **Edge names.** An object of the section can be the name record of an edge. The record
@@ -1660,7 +1666,8 @@ supply a Boolean suppression value or a unique operation-to-state-object binding
 
 The object state-counter map is the contiguous suffix
 `05, row_kind:u8, object_index, introduced_state, modified_state, 4e`.
-Modern row kinds are `01` and `02`. `object_index` is the object id and
+Its rows are those of the external-object link table below, and `row_kind` is the
+`section_kind` of that table. `object_index` is the object id and
 `introduced_state` and `modified_state` are the two save numbers of a row (§3.4).
 The map retains every row and its exact trailing bytes. A section
 without the field-declared group table may carry message records directly before
@@ -1684,7 +1691,7 @@ A `SKETCH` operation carries one ordered counted-reference field beginning `01 0
 
 Cross-section projection from `feature_history` into the `model` and `expressions` OM sections uses three framing structures:
 
-- **Extended `feature_history` external-object link table.** At the end of a `feature_history` OM section (immediately before the 16-byte section trailer ending in `c0 d1 f1 ed`), a contiguous sequence of rows `05, section_kind:u8, object_id, introduced, modified, 4e` maps each zero-based `f0`/`f1` feature reference index to `(section_kind, object_id)`. `section_kind` is `01` or `02`; `object_id` uses the 1..4-byte state-index encoding (`01..7f`, `80..8f lo`, `90|f1 hi lo`, `a0..af hi lo`, `c0..df b1 b2 b3`). The one-byte form is the id plus one, so it holds the ids 0 to 126, and the longer forms start at 127; `introduced` and `modified` are the two save numbers of a row (§3.4).
+- **Extended external-object link table.** At the end of an OM section with links, such as the `feature_history` (immediately before the 16-byte section trailer ending in `c0 d1 f1 ed`), a contiguous sequence of rows `05, section_kind:u8, object_id, introduced, modified, 4e` maps each zero-based `f0`/`f1` feature reference index to `(section_kind, object_id)`. `section_kind` is the number of the section that holds the object. It counts the entries of the `EXTREFSTREAM` record whose ID is that of the segment, from 1, and the section is in this part where slot zero of its entry is 0 (§9.1). An object of another part can have the id of an object of this part, so a row to a section of another part, or to a number without an entry, names no object of this part. It keeps its index. Where the segment has no such record, the decoder takes the numbers 1 and 2 as sections of this part, and a row with a higher number names no object. The header of the section states the number of rows and the place of the first one (§3.4); a table with another number of readable rows has no known indices. `object_id` uses the 1..4-byte state-index encoding (`01..7f`, `80..8f lo`, `90|f1 hi lo`, `a0..af hi lo`, `c0..df b1 b2 b3`). The one-byte form is the id plus one, so it holds the ids 0 to 126, and the longer forms start at 127; `introduced` and `modified` are the two save numbers of a row (§3.4).
 - **`model` OM section indexed object table.** Inside a framed `OM` section (`ff ff ff ff 00 00 00 00, payload_len:u32 BE, "OM"`), the table is the end of the array of places of §3.4: `00 00 00 00`, one place for each object in ascending order, `count:u32 LE`, and `object_ids[count]:u32 LE`. An object starts at its place, with its two save numbers (§3.4), and ends at the next place. The table holds more places than object IDs, because the classes of the layout caches do not have `UGS::OM::TaggedObject` among their bases: there is one `UGS::LAYOUT_layout_cache` for each layout with a cache, and one `UGS::LAYOUT_view_cache` for each view in it. A part whose drawing is open has a cache for each view of the sheet. An object reference selects a place, also behind the last object ID. The first object without an object ID is a layout cache. The reader finds it as the first cache that a layout lists (**Named views**) and knows the object IDs of the objects before it only: a join by the object ID of a later object does not resolve.
 - **`expressions` OM section indexed object table.** Inside a framed `OM` section declaring `UGS::EXP_expression`, the index table has the same structure, and the number of places can equal `count`. The forms below follow the two save numbers of the object. Named expressions begin `04, len:u8, name[len-2], 00` and carry either a direct numeric literal formula `04, len:u8, text[len-2], 00` or an evaluated OM scalar after `ff 00 (0a|0b) 00*10 11 <number> <b1> <b2> (01 00 | <number> 01 [00])` before `ff`, `00 00 ff`, or `f0 00`; unnamed constant scalar expressions begin `00 00 ff 00 00 21 01 01 01`, followed by `01 01 00` or `41 01`, one OM scalar, and a terminating `ff` (with optional zero padding).
 

@@ -80,6 +80,7 @@ mod extract_face;
 mod extrude_profiles;
 mod extrude_spans;
 mod intersection;
+mod link_rows;
 mod nurbs;
 mod operation_order;
 mod part_images;
