@@ -253,19 +253,22 @@ impl Read<'_> {
         )
     }
 
-    /// [`chain_curves`] of `lane`, or, where it holds no curve of the sketch, of the one other lane
-    /// of its configuration that holds some.
+    /// [`chain_curves`] of `lane`, or, where it holds no record of the sketch, of the one other lane
+    /// of its configuration that names all curves.
     fn chain_curves<'s>(
         &'s self,
         lane: &'s FeatureInputLane,
         chain: &[u32],
         sketch: &records::Feature,
     ) -> Option<Vec<&'s str>> {
-        if holds_curves(lane, &sketch.id) {
+        let holds = |marker: &records::SketchInputEntity| {
+            marker.feature_ref.as_deref() == Some(sketch.id.as_str())
+        };
+        if lane.sketch_entities.iter().any(holds) {
             return chain_curves(lane, chain, sketch);
         }
         let others = self.lanes.iter().filter(|other| {
-            other.configuration == lane.configuration && holds_curves(other, &sketch.id)
+            other.configuration == lane.configuration && other.sketch_entities.iter().any(holds)
         });
         chain_curves(crate::sole::sole(others)?, chain, sketch)
     }
@@ -291,7 +294,7 @@ impl Read<'_> {
         let exact = self.objects.witnessed.exact_profiles;
         let selection = |lane: &FeatureInputLane| exact.selection(&lane.id, &record.name);
         let lane = self
-            .lane(|lane| holds_curves(lane, &base.id) && selection(lane).is_some())
+            .lane(|lane| holds_sketch(lane, &base.id) && selection(lane).is_some())
             .or_else(|| self.lane(|lane| selection(lane).is_some()))?;
         Some((selection(lane)?, owned_curves(lane, self.lanes, &base.id)))
     }
@@ -1378,18 +1381,10 @@ fn chain_curves<'l>(
         .collect()
 }
 
-/// Whether `lane` holds a curve record of the sketch feature `owner`. A stream that names a sketch
-/// object of another stream can hold point records of its own for that sketch.
-fn holds_curves(lane: &FeatureInputLane, owner: &str) -> bool {
+/// Whether the sketch feature `owner` owns a marker of `lane`.
+fn holds_sketch(lane: &FeatureInputLane, owner: &str) -> bool {
     let mut markers = lane.sketch_entities.iter();
-    markers.any(|marker| {
-        marker.feature_ref.as_deref() == Some(owner)
-            && crate::resolved_features::sketch_lists::chain_identifier(
-                &lane.native_payload,
-                marker.offset(),
-            )
-            .is_some()
-    })
+    markers.any(|marker| marker.feature_ref.as_deref() == Some(owner))
 }
 
 /// The chain identifier and the record of each curve of the sketch feature `owner`. Where the
@@ -1400,7 +1395,7 @@ fn owned_curves<'a>(
     lanes: &'a [FeatureInputLane],
     owner: &str,
 ) -> Vec<(u32, &'a str)> {
-    let lanes = if holds_curves(lane, owner) {
+    let lanes = if holds_sketch(lane, owner) {
         std::slice::from_ref(lane)
     } else {
         lanes
@@ -1439,11 +1434,7 @@ mod tests {
         let mut holder = feature_lane("config", payload);
         let kind = SketchInputKind::LineOrCircle;
         holder.sketch_entities = vec![lane_marker("line", "sketch", 0, lines[1], kind, None)];
-        let mut lanes = [feature_lane("resolved", Vec::new()), holder];
-        assert_eq!(owned_curves(&lanes[0], &lanes, "sketch"), [(24, "line")]);
-        // A point record of the sketch in the stream that names it is no curve.
-        let point = lane_marker("point", "sketch", 0, 0, SketchInputKind::Point, None);
-        lanes[0].sketch_entities = vec![point];
+        let lanes = [feature_lane("resolved", Vec::new()), holder];
         assert_eq!(owned_curves(&lanes[0], &lanes, "sketch"), [(24, "line")]);
         assert_eq!(owned_curves(&lanes[1], &lanes, "sketch"), [(24, "line")]);
         assert_eq!(owned_curves(&lanes[0], &lanes, "other"), []);
