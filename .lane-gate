@@ -1,0 +1,2 @@
+-p cadmpeg-registry -p cadmpeg-tessellate -p cadmpeg-test-support
+all
