@@ -779,9 +779,19 @@ that gate.
   position or replaces a coaxial geometric placement and its assumed sense.
   A conflicting axis retains the geometric placement and records
   `feature.hole-placement-conflict`. When a generated directed bore has another
-  start, its entry face is left out and its depth is measured from the stored
+  start, its entry face gives way to the named start, or is left out when the
+  entry names none, and its depth is measured from the stored
   start to the far end of the bore. An operand that is left out records
   `feature.hole-start-operands-unread`.
+  Instructions 5 and 26 name the start face and the start plane of a hole that
+  has no generated start face. A type-29 frame of the same geometry must agree
+  with the start and the drilling direction. A start plane and a mirrored hole
+  need that frame. A pattern copy without that frame must start in the plane
+  through the start of its leader, normal to the same drilling direction. A start
+  on a datum plane names its earlier datum step. A face that no visible row has
+  stays a native pick. A null or reserved identifier or a second start
+  instruction names no start. A named start that is not confirmed is left out and
+  records `feature.hole-start-operands-unread`.
   Stored sense carries no direction assumption. Without an agreeing stored
   placement, the compact-cylinder sense retains `feature.hole-direction-assumed`.
   Holes without current visible geometry or an admitted model feature state
@@ -791,6 +801,9 @@ that gate.
   origins along −z. The last two use profile length 45 and diameter 20 to
   move from the wall origin to starts (−30, −125, −25) and (30, −125, −25)
   along +y. These values come from a byte-level script, independently of the decoder.
+  The first four name datum plane 335 and its agreeing frame. The last two name
+  face 240, which is also the start face that the generated geometry of hole 2078
+  gives.
 - Class-911 hole cap planes retain their stored surface-row order. Before keyed-placement reconciliation, the first
   complete outline-backed plane is the placement face, and the second defines
   the signed blind direction and depth.
@@ -1135,7 +1148,9 @@ that gate.
    fillets, chamfers, and drafts are counted separately. Hole coverage
    partitions missing location, unresolved and native profiles, unresolved and
    native placement faces, direction, kind, diameter, and incomplete
-   termination operands. Fillet and chamfer coverage partitions unresolved and
+   termination operands. The placement-face counts follow the projected start: a
+   hole without a start is unresolved, and a start that names no model entity is
+   native. Fillet and chamfer coverage partitions unresolved and
    native edge selections from unresolved radius or dimensional specifications.
    Unresolved fillet radii are further partitioned by whether the feature owns
    any generated surface row, separating absent radius carriers from generated

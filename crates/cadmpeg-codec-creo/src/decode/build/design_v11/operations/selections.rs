@@ -69,18 +69,9 @@ pub(super) fn profile(
     })
 }
 
-fn by_ids<O: MemberOrder>(
-    ids: impl Iterator<Item = Option<u32>>,
-    kind: NameKind,
-    native: &str,
-    holder: &FeatureId,
-    stated: &Stated<'_>,
-) -> Selection<O> {
+/// The selection that a record of the file states, with the picks read from it.
+fn recorded<O: MemberOrder>(native: &str, picks: Option<Selection<O>>) -> Selection<O> {
     let record = unread_record(native);
-    let picks = ids
-        .map(|id| Some(stated.names.pick(kind, id?, holder)))
-        .collect::<Option<Vec<_>>>()
-        .and_then(named::<O>);
     match picks {
         Some(picks) => Selection {
             picks: picks.picks,
@@ -88,6 +79,20 @@ fn by_ids<O: MemberOrder>(
         },
         None => record,
     }
+}
+
+fn by_ids<O: MemberOrder>(
+    ids: impl Iterator<Item = Option<u32>>,
+    kind: NameKind,
+    native: &str,
+    holder: &FeatureId,
+    stated: &Stated<'_>,
+) -> Selection<O> {
+    let picks = ids
+        .map(|id| Some(stated.names.pick(kind, id?, holder)))
+        .collect::<Option<Vec<_>>>()
+        .and_then(named);
+    recorded(native, picks)
 }
 
 /// An entity the model no longer names keeps the feature that made it.
@@ -143,6 +148,20 @@ fn operand_selection<T, O: MemberOrder>(
             holder,
             stated,
         ),
+        Operand::Hidden { id, datum, native } => {
+            let target = match datum {
+                Some(feature) if stated.names.precedes(feature, holder) => PickTarget::Datum {
+                    feature: feature.clone(),
+                    part: None,
+                },
+                _ => PickTarget::Native { within: None },
+            };
+            let pick = Picked {
+                native: Some(names::native(*id)),
+                ..Picked::new(target)
+            };
+            recorded(native, named(vec![pick]))
+        }
         Operand::Native(native) => match native_prefix {
             Some(prefix) => by_ids(
                 std::iter::once(crate::identity::numbered_identity(native, prefix)),

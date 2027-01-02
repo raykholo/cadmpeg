@@ -52,6 +52,13 @@ pub(super) enum Operand<I> {
         ids: Vec<u32>,
         native: NonBlankString,
     },
+    /// An entity that no visible row states, with the earlier datum plane that
+    /// it is.
+    Hidden {
+        id: u32,
+        datum: Option<FeatureId>,
+        native: String,
+    },
     Native(String),
     Unread,
 }
@@ -71,20 +78,29 @@ impl<I> Operand<I> {
     }
 
     pub(super) fn is_native(&self) -> bool {
-        matches!(self, Self::Partial { .. } | Self::Native(_))
+        matches!(
+            self,
+            Self::Partial { .. } | Self::Hidden { datum: None, .. } | Self::Native(_)
+        )
     }
 
     pub(super) fn producers(&self) -> impl Iterator<Item = &FeatureId> {
+        let datum = match self {
+            Self::Hidden { datum, .. } => datum.as_ref(),
+            _ => None,
+        };
         match self {
             Self::Generated { entities, .. } => entities.as_slice(),
             Self::Current { .. }
             | Self::Input { .. }
             | Self::Partial { .. }
+            | Self::Hidden { .. }
             | Self::Native(_)
             | Self::Unread => &[],
         }
         .iter()
         .map(|(feature, _)| feature)
+        .chain(datum)
     }
 }
 
