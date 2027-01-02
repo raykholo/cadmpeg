@@ -371,8 +371,14 @@ fn between([first, last]: [f64; 2], share: f64) -> f64 {
 /// The shares of `on_edge` at which a pcurve is compared with its edge. An edge
 /// of chords is compared at the points that it states: source files give both
 /// curves of an intersection there, and between them only the pcurve follows the
-/// surface.
-fn compared_shares(curve: &SolvedCurveGeometry, on_edge: [f64; 2]) -> Vec<f64> {
+/// surface. On any other edge the knots of the pcurve on `range` are compared
+/// too, because a spline turns there.
+fn compared_shares(
+    curve: &SolvedCurveGeometry,
+    on_edge: [f64; 2],
+    pcurve: &PcurveGeometry,
+    range: [f64; 2],
+) -> Vec<f64> {
     let stated = match curve {
         SolvedCurveGeometry::Nurbs(nurbs) if nurbs.degree() == 1 => nurbs.knots().to_vec(),
         SolvedCurveGeometry::Polyline(polyline) => polyline
@@ -391,6 +397,11 @@ fn compared_shares(curve: &SolvedCurveGeometry, on_edge: [f64; 2]) -> Vec<f64> {
     if shares.is_empty() {
         (1..=INTERIOR_SAMPLES)
             .map(|sample| f64::from(sample) / (f64::from(INTERIOR_SAMPLES) + 1.0))
+            .chain(
+                pcurve
+                    .breaks_between(range[0].min(range[1]), range[0].max(range[1]))
+                    .map(|knot| (knot - range[0]) / (range[1] - range[0])),
+            )
             .collect()
     } else {
         shares
@@ -407,7 +418,7 @@ fn largest_miss(
     on_edge: [f64; 2],
 ) -> Result<Option<f64>, ResourceLimit> {
     let mut largest = 0.0_f64;
-    for share in compared_shares(curve, on_edge) {
+    for share in compared_shares(curve, on_edge, pcurve, range) {
         let (on_pcurve, on_edge) = (between(range, share), between(on_edge, share));
         let Some(miss) = miss_at(pcurve, surface, curve, on_pcurve, on_edge)? else {
             return Ok(None);
@@ -580,4 +591,40 @@ fn cubic_through(nodes: &[(f64, [f64; 2], [f64; 2])]) -> Option<PcurveNurbs> {
     }
     knots.push(last.0);
     PcurveNurbs::new(3, knots, PcurveNurbsPoles::Polynomial { points }, false).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::largest_miss;
+    use cadmpeg_ir::geometry::analytic::{LineCurve, PlaneSurface};
+    use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs, PcurveNurbsPoles};
+    use cadmpeg_ir::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry};
+    use cadmpeg_ir::math::{Point2, Point3, Vector3};
+
+    #[test]
+    fn a_miss_at_a_pcurve_knot_between_two_shares_is_measured() {
+        let (x, z) = (Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let surface = SolvedSurfaceGeometry::Plane(PlaneSurface::try_new(origin, z, x).unwrap());
+        let curve = SolvedCurveGeometry::Line(LineCurve::try_new(origin, x).unwrap());
+        let points =
+            [(0.0, 0.0), (0.05, 2.0), (0.1, 0.0), (1.0, 0.0)].map(|(u, v)| Point2::new(u, v));
+        let pcurve = PcurveGeometry::Nurbs {
+            nurbs: PcurveNurbs::new(
+                1,
+                vec![0.0, 0.0, 0.05, 0.1, 1.0, 1.0],
+                PcurveNurbsPoles::Polynomial {
+                    points: points.to_vec(),
+                },
+                false,
+            )
+            .unwrap(),
+        };
+
+        let miss = largest_miss(&pcurve, &surface, &curve, [0.0, 1.0], [0.0, 1.0])
+            .unwrap()
+            .unwrap();
+
+        assert!((miss - 2.0).abs() < 1e-9, "{miss}");
+    }
 }
