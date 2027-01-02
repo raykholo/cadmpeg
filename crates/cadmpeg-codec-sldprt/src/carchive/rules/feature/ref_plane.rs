@@ -1648,9 +1648,10 @@ mod tests {
     fn the_stream_can_end_behind_the_plane_of_an_axis() {
         let read = |tail: &str| {
             let mut bytes = Vec::new();
-            push_fields(&mut bytes, "00*112 03 80");
+            push_fields(&mut bytes, "00*112 03 80 ff fe ff 00");
             push_fields(&mut bytes, tail);
-            read_with_classes(&bytes, HashMap::new(), 4, Some(8000), |reader| {
+            let classes = HashMap::from([(3, "moCStringHandle_c".into())]);
+            read_with_classes(&bytes, classes, 4, Some(8000), |reader| {
                 planeinteraxis(reader).map(|_| reader.len() - reader.p)
             })
         };
