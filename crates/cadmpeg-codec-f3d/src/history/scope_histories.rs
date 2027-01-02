@@ -101,6 +101,12 @@ pub(crate) fn bind_scope_histories(
             .copied()
             .flat_map(crate::records::topology::body_recipe::DesignBodyRecipeOperand::references)
             .flat_map(|reference| &reference.candidate_faces);
+        if let Some(history_id) = stored_result_history(scope, group, candidates)
+            .or_else(|| combine_body_node_history(scope, group, candidates))
+        {
+            insert_scope_history_binding(&mut resolved, &scope.id, history_id);
+            continue;
+        }
         let stepped = output_bindings.peek().is_none().then(|| {
             let faces = candidate_faces.clone().collect::<Vec<_>>();
             history_past_direct_pairs(scope, &faces, candidates, &lookup, histories)
@@ -116,12 +122,6 @@ pub(crate) fn bind_scope_histories(
         }
         if candidates.len() == 1 {
             insert_scope_history_binding(&mut resolved, &scope.id, &candidates[0].id);
-            continue;
-        }
-        if let Some(history_id) = stored_result_history(scope, group, candidates)
-            .or_else(|| combine_body_node_history(scope, group, candidates))
-        {
-            insert_scope_history_binding(&mut resolved, &scope.id, history_id);
             continue;
         }
         if let Some(binding) = output_bindings.next() {

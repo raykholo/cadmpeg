@@ -6,11 +6,18 @@ use crate::history::scope_histories::bind_scope_histories;
 use crate::history_records::{AsmDeltaState, AsmHistoricalTopology, AsmHistory};
 use crate::loss::F3dLossCode;
 use crate::records::bodies::{DesignBodyBinding, DesignBodyBindingWire};
-use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+use crate::records::feature::combine::{
+    BooleanKind, DesignCombineBodyNode, DesignCombineBodySelection, DesignCombineDestination,
+    DesignCombineForm, DesignCombineOperation, DesignCombineTools,
+};
+use crate::records::feature::scope::{
+    DesignFeatureKind, DesignParameterScope, DesignScopePayloadMut,
+};
 use crate::records::topology::body_recipe::{
     DesignBodyRecipeOperand, DesignBodyRecipeOperandDraft, DesignBodyRecipeReference,
     DesignOperandOwner,
 };
+use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::ids::FaceId;
 
 const STREAM: &str = "f3d:Design/BulkStream.dat";
@@ -44,13 +51,10 @@ fn history(source: &str, chain: &[i64]) -> AsmHistory {
     crate::test_support::history::history(id.clone(), 0, None, false, states)
 }
 
-/// An `Extrude` whose tail states the pair `4 -> 10`.
-fn scope() -> DesignParameterScope {
-    let mut scope = DesignParameterScope::empty(
-        &format!("{STREAM}:design-parameter-scope#100"),
-        DesignFeatureKind::Extrude,
-        100,
-    );
+/// A scope of the family `kind` whose tail states the pair `4 -> 10`.
+fn scope(kind: DesignFeatureKind) -> DesignParameterScope {
+    let mut scope =
+        DesignParameterScope::empty(&format!("{STREAM}:design-parameter-scope#100"), kind, 100);
     scope
         .try_edit(|draft| {
             draft.history_state_id = Some(10);
@@ -106,6 +110,10 @@ fn operand(faces: &[&str]) -> DesignBodyRecipeOperand {
 
 /// A body that the document makes between the scope and the next one.
 fn result_body(blob: &str) -> DesignBodyBinding {
+    stored_body(blob, 150)
+}
+
+fn stored_body(blob: &str, entity_suffix: u64) -> DesignBodyBinding {
     DesignBodyBinding::try_from(DesignBodyBindingWire {
         component_owner: None,
         component_owner_unresolved: false,
@@ -118,7 +126,7 @@ fn result_body(blob: &str) -> DesignBodyBinding {
         pair_ordinal: 0,
         asm_body_key: 1,
         asm_body_key_offset: 0,
-        entity_suffix: 150,
+        entity_suffix,
         entity_suffix_offset: 8,
         blob_name: format!("BREP.{blob}.smbh"),
         blob_name_offset: 16,
@@ -133,10 +141,18 @@ fn bind(
     bodies: &[DesignBodyBinding],
     faces: &[&str],
 ) -> (Option<String>, usize) {
-    let scope = scope();
+    bind_scope(&scope(DesignFeatureKind::Extrude), histories, bodies, faces)
+}
+
+fn bind_scope(
+    scope: &DesignParameterScope,
+    histories: &[AsmHistory],
+    bodies: &[DesignBodyBinding],
+    faces: &[&str],
+) -> (Option<String>, usize) {
     let mut losses = Vec::new();
     let bound = bind_scope_histories(
-        std::slice::from_ref(&scope),
+        std::slice::from_ref(scope),
         bodies,
         &[operand(faces)],
         Default::default(),
@@ -195,4 +211,73 @@ fn a_result_body_of_the_scope_keeps_the_direct_state_pair() {
         bind(&histories, &[result_body("direct")], &IN_STEPPED),
         (Some(histories[0].id.clone()), 0)
     );
+}
+
+#[test]
+fn stored_result_bodies_and_combine_body_nodes_keep_the_direct_state_pair() {
+    let histories = [
+        history("direct", &[2, 4, 10]),
+        history("stepped", &[2, 4, 7, 10]),
+    ];
+    let mut base = scope(DesignFeatureKind::BaseFeature);
+    let DesignScopePayloadMut::BaseFeature(slot) = base.payload_mut() else {
+        panic!("Base Feature payload");
+    };
+    *slot = Some(
+        json::from_value(cadmpeg_core::json!({
+            "body_entity_fields": ["000000000000"],
+            "body_entity_suffix_offsets": [24],
+            "body_entity_suffixes": [80],
+            "body_reference_fields": ["000000000000"],
+            "body_reference_record_offsets": [39],
+            "body_reference_records": [90],
+            "metadata_field": "000000000000",
+            "metadata_record": 104,
+            "metadata_record_offset": 81,
+            "repeated_reference_fields": ["000000000000"],
+            "result_fields": ["000000000000"],
+            "result_record_offsets": [100],
+            "result_records": [108]
+        }))
+        .unwrap(),
+    );
+    let mut combine = scope(DesignFeatureKind::Combine);
+    let DesignScopePayloadMut::Combine(slot) = combine.payload_mut() else {
+        panic!("Combine payload");
+    };
+    slot.operation = Some(DesignCombineOperation {
+        form: DesignCombineForm::OperandLists,
+        target_record_index: 101,
+        target_body_node: Some(DesignCombineBodyNode {
+            record_index: 201,
+            body_entity_suffix: 80,
+            creating_scope_record_index: 50,
+        }),
+        operation: BooleanKind::Join,
+        operation_offset: 8,
+        keep_tools: false,
+        keep_tools_offset: 12,
+        destination: DesignCombineDestination::TargetComponent,
+        tools: DesignCombineTools {
+            first: DesignCombineBodySelection {
+                record_index: 102,
+                external_identity: None,
+                legacy_external_identity: None,
+                body_node: None,
+            },
+            additional: Vec::new(),
+        },
+        created_body_nodes: Vec::new(),
+        consumed_body_nodes: Vec::new(),
+    });
+    for scope in [&base, &combine] {
+        assert_eq!(
+            bind_scope(scope, &histories, &[stored_body("direct", 80)], &IN_STEPPED),
+            (Some(histories[0].id.clone()), 0)
+        );
+        assert_eq!(
+            bind_scope(scope, &histories, &[], &IN_STEPPED),
+            (Some(histories[1].id.clone()), 1)
+        );
+    }
 }

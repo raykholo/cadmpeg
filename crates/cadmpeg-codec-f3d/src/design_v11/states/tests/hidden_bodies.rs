@@ -761,9 +761,8 @@ fn a_body_that_several_items_select_lasts_until_the_last_of_them() {
     );
     let mut consumed = Consumed::default();
     // A join into the body, a cut that keeps it, and the join that takes it.
-    consumed.select(7, [3, 1, 2].into_iter());
-    consumed.select(7, std::iter::empty());
-    consumed.select(8, std::iter::empty());
+    consumed.select(7, &BTreeSet::from([3, 1, 2]), |_| true);
+    consumed.select(8, &BTreeSet::new(), |_| true);
     assert_eq!(consumed.placed, BTreeMap::from([(7, Some(3)), (8, None)]));
     let plan = plan_of(&entries, &stored);
     let held = super::super::wants(&entries, &plan.planned, &[consumed])

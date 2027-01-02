@@ -4,6 +4,7 @@
 
 use crate::design::components::HistoryPairOwner;
 
+use super::independent_stops::{binding, BULK};
 use super::*;
 
 /// The owner of a history-only pair placed with the current bodies
@@ -309,4 +310,64 @@ fn a_consumed_body_prefers_its_proven_container_owner_without_a_fallback_loss() 
         "unexpected losses: {:?}",
         outcome.losses
     );
+}
+
+#[test]
+fn a_body_ends_at_the_last_item_of_the_current_state_that_selects_it() {
+    let mut design = design(
+        &["a", "active", "suppressed", "b", "rolled"],
+        "b",
+        Vec::new(),
+    );
+    design.ir.design.features[2].suppressed =
+        Some(cadmpeg_ir::design::dimension::Dimension::Literal(true));
+    for (stream, _) in design.scope.items.values_mut() {
+        BULK.clone_into(stream);
+    }
+    let histories = histories(&[Stored {
+        name: "BREP.x",
+        states: &[1],
+    }]);
+    let owners = [Some(design.scope.definition.clone())];
+    let current = design
+        .ir
+        .resolved_current_state_view(&design.scope.definition, &design.scope.at)
+        .expect("the current state");
+    // The scope records of the timeline start at 10.
+    let bindings = [
+        binding(1, histories[0].name, 80, &[11, 12, 14]),
+        binding(2, histories[0].name, 81, &[12, 14]),
+    ];
+    let fidelity = no_fidelity();
+    crate::test_support::with_decode_context(|ctx| {
+        let mut losses = Vec::new();
+        let mut head_consumed = BTreeMap::new();
+        let reader = Reader {
+            workers: 1,
+            projected_ends: 0,
+            ctx,
+            ir: &design.ir,
+            fidelity: &fidelity,
+            scope: &design.scope,
+            tails: &Tails::new(),
+            pairs: &std::collections::HashMap::new(),
+            bindings: &bindings,
+            body_states: &BTreeSet::new(),
+            shared_ids: &crate::design_v11::states::SharedDocumentIds::default(),
+            digests: crate::design_v11::states::DigestCache::default(),
+            losses: &mut losses,
+            head_consumed: &mut head_consumed,
+        };
+        let [consumed] = reader
+            .consumed(&histories, &owners, &current, |position| {
+                reader.built(position, 3, None)
+            })
+            .try_into()
+            .ok()
+            .expect("one history");
+        assert_eq!(
+            consumed.placed,
+            BTreeMap::from([(1, Some(1)), (2, Some(4))])
+        );
+    });
 }

@@ -1393,11 +1393,15 @@ fn history_owners(
 
 impl Consumed {
     /// The items at `positions` select the body of `key`. The body exists at
-    /// each of them, so the last of all consumes it and the earlier ones name
-    /// it as a target or as a kept tool.
-    fn select(&mut self, key: u64, positions: impl Iterator<Item = usize>) {
-        let last = self.placed.entry(key).or_default();
-        *last = (*last).max(positions.max());
+    /// each of them that is `built`, so the last of those consumes it and the
+    /// earlier ones name it as a target or as a kept tool. Where none is
+    /// built, the last of all consumes it.
+    fn select(&mut self, key: u64, positions: &BTreeSet<usize>, built: impl Fn(usize) -> bool) {
+        let consumer = positions
+            .iter()
+            .rfind(|position| built(**position))
+            .or(positions.last());
+        self.placed.insert(key, consumer.copied());
     }
 
     /// Records the history-only body-map pair `id` of `key`, whose selector
@@ -2215,7 +2219,9 @@ impl<'r> Reader<'r, '_> {
         let inferred = resolve(&mut entries, &heads, &histories);
         mark_current(&mut entries, &heads, &others, end);
         let owners = history_owners(&held, &current);
-        let consumed = self.consumed(&histories, &owners, &current);
+        let consumed = self.consumed(&histories, &owners, &current, |position| {
+            self.built(position, end, configuration)
+        });
         let blobs = histories
             .iter()
             .map(|history| history.name)
@@ -2362,6 +2368,13 @@ impl<'r> Reader<'r, '_> {
         }
     }
 
+    /// Whether the item at `position` is part of the current state, which is
+    /// the one after the item at `end`: it is not later, and no suppression
+    /// in `configuration` takes its change out.
+    fn built(&self, position: usize, end: usize, configuration: Option<&ConfigurationId>) -> bool {
+        position <= end && !self.stateless(&self.scope.members[position], configuration)
+    }
+
     /// The entry of a member that is a feature of the root document.
     fn entry(
         &self,
@@ -2414,12 +2427,14 @@ impl<'r> Reader<'r, '_> {
     /// The consumed bodies of the head of each of `histories`: the
     /// history-only bodies of the root document's body maps that name its
     /// blob, with their owners in `current`, where `owners` holds the one
-    /// owner of the current bodies of each history.
+    /// owner of the current bodies of each history. `built` tells whether the
+    /// item at a position of the timeline is part of the current state.
     fn consumed(
         &self,
         histories: &[History<'_>],
         owners: &[Option<ProductDefinitionId>],
         current: &ResolvedStateView<'_>,
+        built: impl Fn(usize) -> bool,
     ) -> Vec<Consumed> {
         let mut out = histories
             .iter()
@@ -2436,6 +2451,7 @@ impl<'r> Reader<'r, '_> {
             >::new();
             histories.len()
         ];
+        let mut selecting = vec![BTreeMap::<u64, BTreeSet<usize>>::new(); histories.len()];
         let positions = self
             .scope
             .members
@@ -2470,13 +2486,17 @@ impl<'r> Reader<'r, '_> {
                 entry.1.extend(&pair.definition);
                 entry.2.extend(&pair.container_owner);
             }
-            out[at].select(
-                key,
+            selecting[at].entry(key).or_default().extend(
                 binding
                     .consumers
                     .iter()
                     .filter_map(|consumer| positions.get(&(stream, *consumer)).copied()),
             );
+        }
+        for (consumed, selecting) in out.iter_mut().zip(&selecting) {
+            for (&key, positions) in selecting {
+                consumed.select(key, positions, &built);
+            }
         }
         let defined = self
             .ir
