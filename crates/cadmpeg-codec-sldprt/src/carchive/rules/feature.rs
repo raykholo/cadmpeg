@@ -4166,11 +4166,29 @@ fn scaled_bodies(r: &mut Reader<'_>) -> Res<Option<Vec<u32>>> {
 }
 
 /// A body head's `g == 1` continuation: u32 count and that many body ids,
-/// then X, two u32, e and the u16 `x`, which it returns.
+/// then X, two u32, e and the u16 `x`, which it returns. Four zero bytes can
+/// stand before the count.
 fn body_ids(r: &mut Reader<'_>) -> Res<u16> {
+    if let Some(at) = body_ids_after_zero_word(r) {
+        r.p = at;
+    }
     body_selector(r)?;
     r.u32()?;
     r.u16()
+}
+
+/// Where the body identifiers start behind four zero bytes. The words that end
+/// them tell that form from a count of `0`: e and `x` are `1`, and the u16 count
+/// of the per-body units and a unit follow.
+fn body_ids_after_zero_word(r: &Reader<'_>) -> Option<usize> {
+    const LAST_WORDS: [u8; 6] = [1, 0, 0, 0, 1, 0];
+    let at = r.p.checked_add(4).filter(|_| r.zeros(r.p, 4))?;
+    let last = at.checked_add(body_selector_len(r, at)?)?;
+    let count = last.checked_add(LAST_WORDS.len())?;
+    (r.eq(last, &LAST_WORDS)
+        && r.pu16(count).is_ok_and(|units| units != 0)
+        && at_class(r, count, 2, PER_BODY_CHOOSERS).unwrap_or(false))
+    .then_some(at)
 }
 
 /// A list of body identifiers: a u32 count and that many u32.

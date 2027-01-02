@@ -34,6 +34,33 @@ fn a_block_head_can_open_with_a_long_back_reference() {
     }
 }
 
+/// Four zero bytes before the identifiers of a head's bodies are no count of `0` where the
+/// identifiers, the words after them and the per-body units follow.
+#[test]
+fn the_identifiers_of_a_heads_bodies_can_follow_four_zero_bytes() {
+    let classes = HashMap::from([
+        (1, "moPerBodyChooserData_c".into()),
+        (2, "moCompSolidBody_c".into()),
+    ]);
+    let read = |fields: &str| {
+        let mut bytes = Vec::new();
+        push_fields(&mut bytes, fields);
+        read_with_classes(&bytes, classes.clone(), 3, None, |reader| {
+            feature::body_ids(reader).map(|x| (x, reader.p))
+        })
+    };
+    let ids = "u32:3 u32:12 u32:11 u32:10 u32:21 u32:22 u32:23";
+    let units = "u32:1 u16:1 u16:1 01 80";
+    assert_eq!(read(&format!("{ids} {units}")), Ok((1, 34)));
+    assert_eq!(read(&format!("00*4 {ids} {units}")), Ok((1, 38)));
+    // A count of `0`: three words, e and `x`.
+    assert_eq!(read(&format!("00*4 {ids} u32:1 u16:0 00*4")), Ok((21, 22)));
+    assert_eq!(
+        read(&format!("00*4 {ids} u32:1 u16:1 u16:1 02 80")),
+        Ok((21, 22))
+    );
+}
+
 #[test]
 fn a_matrix_helper_can_hold_more_than_64_bodies() {
     let mut bytes = vec![0, 0];
