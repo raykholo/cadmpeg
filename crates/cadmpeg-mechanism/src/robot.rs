@@ -8,6 +8,7 @@
 mod joint;
 mod pose;
 mod shape;
+mod velocity;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,9 +36,10 @@ use crate::mass::{Properties, Stated};
 use crate::parts::{Assembly, Part};
 use crate::{complete, hold_still, parts_of, still, MechanismError};
 
-pub use joint::{Drive, Freedom, Joint, Motion};
+pub use joint::{Drive, Freedom, Joint, Motion, Speed};
 pub use pose::Pose;
 pub use shape::{Contact, Form, Mesh, Shape};
+pub use velocity::Velocity;
 
 /// Metres per millimetre.
 const METRE: f64 = 1e-3;
@@ -88,6 +90,9 @@ pub struct Link {
     pub inertial: Inertial,
     /// The geometry of the link in its coordinates.
     pub shapes: Vec<Shape>,
+    /// The starting linear and angular velocity of the link's origin in world
+    /// coordinates, in metres and radians per second.
+    pub velocity: Velocity,
 }
 
 /// What holds a link.
@@ -220,6 +225,27 @@ impl Robot {
         ctx: &DecodeContext<'_>,
         ir: &CadIr,
     ) -> Result<(Self, Vec<LossNote>), MechanismError> {
+        Self::of_with(ctx, ir, true)
+    }
+
+    /// The robot model of `ir` with every link starting at rest, reporting all
+    /// bodies that state a speed in `mechanism/body.velocity-omitted`.
+    ///
+    /// # Errors
+    ///
+    /// Refuses what [`complete`] refuses.
+    pub fn of_at_rest(
+        ctx: &DecodeContext<'_>,
+        ir: &CadIr,
+    ) -> Result<(Self, Vec<LossNote>), MechanismError> {
+        Self::of_with(ctx, ir, false)
+    }
+
+    fn of_with(
+        ctx: &DecodeContext<'_>,
+        ir: &CadIr,
+        keep_velocities: bool,
+    ) -> Result<(Self, Vec<LossNote>), MechanismError> {
         let mut ir = ir.clone();
         let mut losses = complete(ctx, &mut ir, None)?;
         let assembly = Assembly::of(&ir).map_err(MechanismError::Placement)?;
@@ -227,7 +253,7 @@ impl Robot {
         hold_still(&mut ir, &assembly, &still);
         // The links of a robot hold each other by either side of a joint.
         losses.retain(|loss| !MechanismLossCode::JointOutsideTree.names(loss));
-        let robot = Self::of_complete(&ir, &assembly, still, &mut losses);
+        let robot = Self::of_complete(&ir, &assembly, still, keep_velocities, &mut losses);
         Ok((robot, losses))
     }
 
@@ -235,6 +261,7 @@ impl Robot {
         ir: &CadIr,
         assembly: &Assembly,
         still: BTreeSet<usize>,
+        keep_velocities: bool,
         losses: &mut Vec<LossNote>,
     ) -> Self {
         let (world, gravity) = gravity(ir);
@@ -290,12 +317,11 @@ impl Robot {
             builder.robot.fixed.extend(shapes.of(part, world));
         }
         builder.robot.meshes = shapes.meshes;
-        let moving = ir.model.rigid_bodies.iter().filter(|body| {
-            let speeds = [body.linear_velocity, body.angular_velocity];
-            let mut speeds = speeds.iter().flatten();
-            body.enabled && speeds.any(|speed| speed.get().norm() > 0.0)
-        });
-        let moving: Vec<_> = moving.map(|body| body.id.as_str()).collect();
+        let moving = if keep_velocities {
+            velocity::solve(ir, assembly, &builder.at, world, &mut builder.robot)
+        } else {
+            velocity::all_moving(ir)
+        };
         let materials = ir.model.physical_materials.iter();
         let responses = materials.filter(|material| shape::loses_response(material));
         let responses: Vec<_> = responses.map(|material| material.id.as_str()).collect();
@@ -662,6 +688,7 @@ impl<'ir> Builder<'ir> {
             held,
             inertial: Inertial::ball(LIGHT),
             shapes: Vec::new(),
+            velocity: Velocity::default(),
         });
     }
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use cadmpeg_mechanism::robot::{
     Contact, Drive, Follower, Form, Freedom, Held, Hold, Inertial, Joint, Link, Mesh, Motion, On,
-    Pose, Robot, Shape,
+    Pose, Robot, Shape, Speed, Velocity,
 };
 
 use super::{nested, write, MOST_NESTED};
@@ -25,6 +25,7 @@ fn freedom(name: &str) -> Freedom {
         point: [0.0; 3],
         along: [0.0, 0.0, 1.0],
         drives: Vec::new(),
+        speed: Speed::default(),
     }
 }
 
@@ -53,6 +54,7 @@ fn link(name: &str, held: Held) -> Link {
             moments: [3.0, 4.0, 5.0],
         },
         shapes: Vec::new(),
+        velocity: Velocity::default(),
     }
 }
 
@@ -359,6 +361,7 @@ fn serial_chain(n: usize) -> Robot {
             moments: [1.0, 1.0, 1.0],
         },
         shapes: Vec::new(),
+        velocity: Velocity::default(),
     });
     for i in 1..n {
         let jname = format!("j{}", i - 1);
@@ -371,6 +374,7 @@ fn serial_chain(n: usize) -> Robot {
             point: [0.0; 3],
             along: [0.0, 1.0, 0.0],
             drives: Vec::new(),
+            speed: Speed::default(),
         };
         links.push(Link {
             name: format!("l{i}"),
@@ -389,6 +393,7 @@ fn serial_chain(n: usize) -> Robot {
                 moments: [1.0, 1.0, 1.0],
             },
             shapes: Vec::new(),
+            velocity: Velocity::default(),
         });
     }
     Robot {
@@ -816,4 +821,118 @@ fn deep_chain_with_closing_loops_respects_depth_and_mass_sharing() {
         .collect();
     assert!(welds.contains(&("l495:j494".to_owned(), "l495".to_owned())));
     assert!(welds.contains(&("l495:end_loop".to_owned(), "l495".to_owned())));
+}
+
+/// Counts total `MuJoCo` velocity DOFs (`nv`) directly from emitted XML elements.
+fn count_nv(model: &roxmltree::Document<'_>) -> usize {
+    let mut nv = 0;
+    for node in model.descendants() {
+        if node.has_tag_name("freejoint") {
+            nv += 6;
+        } else if node.has_tag_name("joint") && !node.has_attribute("polycoef") {
+            nv += match node.attribute("type") {
+                Some("ball") => 3,
+                Some("free") => 6,
+                _ => 1,
+            };
+        }
+    }
+    nv
+}
+
+#[test]
+fn starting_speeds_write_qvel_in_initial_keyframe_with_correct_frames() {
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+
+    // Rotated free body (+90 deg about X): world linear velocity stays in world
+    // frame, while angular velocity converts to body-local frame (R^T * w).
+    let mut cube = link(
+        "cube",
+        Held::Free(Pose {
+            position: [0.0, 0.0, 0.5],
+            rotation: [FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0, 0.0],
+        }),
+    );
+    cube.velocity = Velocity {
+        linear: [1.0, 2.0, 3.0],
+        angular: [0.0, 0.0, FRAC_PI_2],
+    };
+    let robot = Robot {
+        name: "spin".to_owned(),
+        links: vec![cube],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let key = find(&model, "key", "name", "initial");
+    assert_eq!(key.attribute("ctrl"), None);
+    assert_eq!(key.attribute("qpos"), None);
+    let qvel = numbers(key, "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    let expected = [1.0, 2.0, 3.0, 0.0, FRAC_PI_2, 0.0];
+    for (found, want) in qvel.iter().zip(expected) {
+        assert!((found - want).abs() < 1e-12, "{qvel:?} != {expected:?}");
+    }
+
+    // Combined drives (ctrl) and starting speeds (qvel) share one `initial` key.
+    let [mut first, mut second] = hinges();
+    first.drives.push(Drive {
+        position: 0.5,
+        velocity: 0.0,
+        stiffness: 10.0,
+        damping: 1.0,
+        limit: None,
+    });
+    first.speed = Speed::Scalar(1.25);
+    second.motion = Motion::Ball;
+    second.speed = Speed::Ball([0.1, -0.2, 0.3]);
+    let mut combined = row([first, second]);
+    combined.loops.push((
+        2,
+        hold(
+            Some(0),
+            5.0,
+            vec![Freedom {
+                speed: Speed::Scalar(2.5),
+                ..freedom("closing")
+            }],
+        ),
+    ));
+    let text = write(&combined);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let keys: Vec<_> = model
+        .descendants()
+        .filter(|node| node.has_tag_name("key"))
+        .collect();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(numbers(keys[0], "ctrl"), [0.5]);
+    let qvel = numbers(keys[0], "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    assert_eq!(qvel, [1.25, 0.1, -0.2, 0.3, 2.5]);
+
+    // Deep-chain cut (510 links) keeps qvel length equal to total MuJoCo nv,
+    // writing the cut link's world linear and local angular velocity on its
+    // detached freejoint and the joint speed on its shadow body.
+    let mut deep = serial_chain(510);
+    deep.links[495].velocity = Velocity {
+        linear: [0.5, -0.25, 0.0],
+        angular: [0.0, 2.0, 0.0],
+    };
+    if let Held::By(ref mut h) = deep.links[495].held {
+        h.joint.freedoms[0].speed = Speed::Scalar(2.0);
+    }
+    let text = write(&deep);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let key = find(&model, "key", "name", "initial");
+    let qvel = numbers(key, "qvel");
+    assert_eq!(qvel.len(), count_nv(&model));
+    assert!(qvel.iter().any(|&v| (v - 0.5).abs() < 1e-12));
+    assert!(qvel.iter().any(|&v| (v - 2.0).abs() < 1e-12));
+
+    // Model without speeds or drives emits no keyframe and no qvel.
+    let resting = row(hinges());
+    let text = write(&resting);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    assert!(model.descendants().all(|n| !n.has_tag_name("keyframe")));
 }

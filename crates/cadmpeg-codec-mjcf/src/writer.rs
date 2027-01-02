@@ -11,7 +11,7 @@
 //! The coordinates of the joints are those of the document, so that limits and
 //! targets keep their values. A drive is an actuator, whose control is the
 //! position that it holds, or the speed where it has no stiffness. The
-//! keyframe `initial` has the controls of the document.
+//! keyframe `initial` has the controls and starting speeds of the document.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -247,10 +247,11 @@ fn write_with(robot: &Robot, layout: &Layout) -> String {
         0.0 - robot.gravity
     );
     assets(robot, &mut out);
-    bodies(robot, layout, &mut out);
+    let qvel = bodies(robot, layout, &mut out);
     excludes(robot, &mut out);
     equalities(robot, layout, &mut out);
-    drives(robot, &mut out);
+    let controls = drives(robot, &mut out);
+    keyframe(&controls, &qvel, &mut out);
     out.push_str("</mujoco>\n");
     out
 }
@@ -282,7 +283,7 @@ fn second(link: &Link, hold: &Hold) -> String {
     format!("{}:{}", link.name, hold.joint.name)
 }
 
-fn bodies(robot: &Robot, layout: &Layout, out: &mut String) {
+fn bodies(robot: &Robot, layout: &Layout, out: &mut String) -> Vec<f64> {
     let count = robot.links.len();
     let mut within: Vec<Vec<Step<'_>>> = std::iter::repeat_with(Vec::new).take(count + 1).collect();
     let mut shares: Vec<f64> = robot.links.iter().map(|_| 1.0).collect();
@@ -359,6 +360,7 @@ fn bodies(robot: &Robot, layout: &Layout, out: &mut String) {
     let mut steps = std::mem::take(&mut within[count]);
     steps.reverse();
     let mut indent = "    ".to_owned();
+    let mut qvel = Vec::new();
     while let Some(step) = steps.pop() {
         let Step::Open {
             name,
@@ -376,10 +378,16 @@ fn bodies(robot: &Robot, layout: &Layout, out: &mut String) {
         put!(out, "{indent}<body name=\"{name}\"{}>\n", placed(&place));
         indent.push_str("  ");
         match hold {
-            None => put!(out, "{indent}<freejoint name=\"{name}:free\"/>\n"),
+            None => {
+                put!(out, "{indent}<freejoint name=\"{name}:free\"/>\n");
+                let clean = |value: f64| if value == 0.0 { 0.0 } else { value };
+                qvel.extend(link.velocity.linear.map(clean));
+                qvel.extend(place.unturned(link.velocity.angular).map(clean));
+            }
             Some(hold) => {
                 for freedom in &hold.joint.freedoms {
                     joint(freedom, &indent, out);
+                    freedom.push_speeds(&mut qvel);
                 }
             }
         }
@@ -393,6 +401,7 @@ fn bodies(robot: &Robot, layout: &Layout, out: &mut String) {
         }
     }
     out.push_str("  </worldbody>\n");
+    qvel
 }
 
 fn placed(place: &Pose) -> String {
@@ -566,7 +575,7 @@ fn equalities(robot: &Robot, layout: &Layout, out: &mut String) {
     out.push_str("  </equality>\n");
 }
 
-fn drives(robot: &Robot, out: &mut String) {
+fn drives(robot: &Robot, out: &mut String) -> Vec<f64> {
     let trees = robot.links.iter().filter_map(|link| match &link.held {
         Held::By(hold) => Some(hold),
         Held::Free(_) => None,
@@ -609,15 +618,25 @@ fn drives(robot: &Robot, out: &mut String) {
         actuators.push_str("/>\n");
         controls.push(control);
     }
-    if controls.is_empty() {
+    if !controls.is_empty() {
+        put!(out, "  <actuator>\n{actuators}  </actuator>\n");
+    }
+    controls
+}
+
+fn keyframe(controls: &[f64], qvel: &[f64], out: &mut String) {
+    let has_speed = qvel.iter().any(|&speed| speed != 0.0);
+    if controls.is_empty() && !has_speed {
         return;
     }
-    put!(out, "  <actuator>\n{actuators}  </actuator>\n");
-    put!(
-        out,
-        "  <keyframe>\n    <key name=\"initial\" ctrl=\"{}\"/>\n  </keyframe>\n",
-        list(controls)
-    );
+    out.push_str("  <keyframe>\n    <key name=\"initial\"");
+    if !controls.is_empty() {
+        put!(out, " ctrl=\"{}\"", list(controls));
+    }
+    if has_speed {
+        put!(out, " qvel=\"{}\"", list(qvel));
+    }
+    out.push_str("/>\n  </keyframe>\n");
 }
 
 #[cfg(test)]

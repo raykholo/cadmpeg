@@ -285,3 +285,66 @@ fn encoder_plan_splits_visual_and_hulls_or_reports_oversized_collision_mesh() {
     assert!(loss.message.contains("217140"));
     assert!(loss.message.contains("200000"));
 }
+
+#[test]
+fn urdf_omits_starting_speeds_with_mechanism_loss_and_keeps_xml_unchanged() {
+    use cadmpeg_ir::math::Vector3;
+    use cadmpeg_ir::scalar::FiniteVector3;
+
+    let base = two_cubes();
+    let base_plan = Encoder::plan(&UrdfCodec, EncodeInput::new(&base, None)).expect("base plan");
+    let mut base_xml = Vec::new();
+    base_plan
+        .write_each(|output, bytes| {
+            if output.name.is_none() {
+                base_xml = bytes.to_vec();
+            }
+            Ok(())
+        })
+        .expect("write base");
+
+    let mut spinning = base;
+    let root_id = spinning
+        .model
+        .product_definitions
+        .iter()
+        .find(|def| def.is_root())
+        .expect("root")
+        .id
+        .clone();
+    spinning.model.rigid_bodies.push(RigidBody {
+        angular_velocity: FiniteVector3::new(Vector3::new(0.0, 0.0, std::f64::consts::FRAC_PI_2)),
+        ..RigidBody::new(
+            RigidBodyId::mint("test:model:rigid_body#spin").unwrap(),
+            PhysicsTarget::Definition {
+                definition: root_id,
+            }
+            .into(),
+            false,
+            true,
+            false,
+        )
+    });
+    spinning.finalize();
+
+    let spin_plan =
+        Encoder::plan(&UrdfCodec, EncodeInput::new(&spinning, None)).expect("spin plan");
+    assert!(
+        spin_plan.report().losses.iter().any(|loss| {
+            loss.code.namespace() == "mechanism"
+                && loss.code.local_code() == "body.velocity-omitted"
+        }),
+        "{:?}",
+        spin_plan.report().losses
+    );
+    let mut spin_xml = Vec::new();
+    spin_plan
+        .write_each(|output, bytes| {
+            if output.name.is_none() {
+                spin_xml = bytes.to_vec();
+            }
+            Ok(())
+        })
+        .expect("write spin");
+    assert_eq!(spin_xml, base_xml);
+}

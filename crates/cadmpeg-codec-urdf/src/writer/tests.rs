@@ -4,7 +4,7 @@ use std::f64::consts::FRAC_PI_2;
 
 use cadmpeg_mechanism::robot::{
     Contact, Drive, Follower, Form, Freedom, Held, Hold, Inertial, Joint, Link, Mesh, Motion, On,
-    Pose, Robot, Shape,
+    Pose, Robot, Shape, Speed, Velocity,
 };
 
 use super::hull::{convex_hull_within, MAX_STL_TRIANGLES};
@@ -37,6 +37,7 @@ fn freedom(name: &str) -> Freedom {
         point: [0.0; 3],
         along: [0.0, 0.0, 1.0],
         drives: Vec::new(),
+        speed: Speed::default(),
     }
 }
 
@@ -63,6 +64,7 @@ fn link(name: &str, held: Held) -> Link {
             moments: [3.0, 4.0, 5.0],
         },
         shapes: Vec::new(),
+        velocity: Velocity::default(),
     }
 }
 

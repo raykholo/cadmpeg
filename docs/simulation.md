@@ -99,6 +99,7 @@ A mate relates a plane, a line, or a point of two components, such as two faces 
 - On a stretched part, a connector frame takes the stretched origin. Where the joint leaves one free axis, that axis takes its stretched direction at unit length, and the other two axes are at right angles to it and nearest to their stretched directions. The joint coordinate is measured on these frames, so limits and couplings count from that zero. A joint with more than one free axis whose stretched free axes are no longer at right angles, or a rigid joint whose stretched axes are no longer at right angles, is left out and reported (`mechanism/joint.not-in-model`).
 - A joint that closes a loop is beside the tree. Each writer states it as its format can.
 - A coordinate that a coupling ties to another follows it, also where one of the joints closes a loop. No coordinate follows a ball.
+- Starting speeds of bodies that the joints allow are carried into the link model: MJCF writes them to `qvel` of the keyframe `initial`, which the caller must load (for example with `mj_resetDataKeyframe`) for the simulation to start with those speeds. URDF has no initial-velocity field and omits them with `mechanism/body.velocity-omitted`.
 - Gravity acts against z. The world of a document with another up axis is turned to it.
 - Values are in metres, kilograms, seconds, and radians.
 - A body is one mesh, with the tolerance that the body or the document states for its display. A body whose faces have no surface takes the mesh of the source.
@@ -139,7 +140,7 @@ A link model adds these:
 | `mechanism/joint.not-in-model` | A joint has a motion or a component that a link model does not state. The joint holds nothing. |
 | `mechanism/joint.limit-omitted` | A limit other than zero is on an axis that the joint does not leave, or a limit is a parameter. The joint moves further. |
 | `mechanism/joint.drive-omitted` | A drive states an acceleration, or is on an axis that the joint does not leave. |
-| `mechanism/body.velocity-omitted` | A body states a speed. It starts at rest. |
+| `mechanism/body.velocity-omitted` | A body states a speed that the format or the joints cannot represent. It starts at rest. |
 | `mechanism/face.unmeshed` | A face has no mesh. |
 | `mechanism/mass.assumed` | A link has no mass. It takes 1 g. |
 | `mechanism/inertia.raised` | The sum of two moments of inertia of a link is less than the third, which no body has. The two are raised. |

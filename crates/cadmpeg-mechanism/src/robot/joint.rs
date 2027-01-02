@@ -44,6 +44,43 @@ pub enum Motion {
     Ball,
 }
 
+/// The starting speed of a [`Freedom`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Speed {
+    /// Speed about a turn (radians per second) or along a slide (metres per
+    /// second).
+    Scalar(f64),
+    /// Angular velocity of a ball in the coordinates of the held link, in
+    /// radians per second.
+    Ball([f64; 3]),
+}
+
+impl Default for Speed {
+    fn default() -> Self {
+        Self::Scalar(0.0)
+    }
+}
+
+impl Speed {
+    /// The zero speed for `motion`.
+    #[must_use]
+    pub const fn zero(motion: Motion) -> Self {
+        match motion {
+            Motion::Turn | Motion::Slide => Self::Scalar(0.0),
+            Motion::Ball => Self::Ball([0.0; 3]),
+        }
+    }
+
+    /// Whether every component of the speed is zero.
+    #[must_use]
+    pub fn is_zero(self) -> bool {
+        match self {
+            Self::Scalar(speed) => speed == 0.0,
+            Self::Ball(speeds) => speeds == [0.0; 3],
+        }
+    }
+}
+
 /// One freedom of a joint, in radians or metres.
 #[derive(Debug, Clone)]
 pub struct Freedom {
@@ -65,6 +102,8 @@ pub struct Freedom {
     pub along: [f64; 3],
     /// What drives the coordinate.
     pub drives: Vec<Drive>,
+    /// The starting speed of the coordinate.
+    pub speed: Speed,
 }
 
 /// The least range of a freedom. Simulators take a range without a length for
@@ -80,6 +119,18 @@ impl Freedom {
         let low = least.unwrap_or(-unreached);
         let high = most.unwrap_or(unreached).max(low + LEAST_RANGE);
         (self.limits != [None; 2]).then_some([low, high])
+    }
+
+    /// Appends the starting speed entries of this freedom in `MuJoCo` order:
+    /// one value for a turn or slide, three for a ball.
+    pub fn push_speeds(&self, out: &mut Vec<f64>) {
+        let clean = |value: f64| if value == 0.0 { 0.0 } else { value };
+        match (self.motion, self.speed) {
+            (Motion::Turn | Motion::Slide, Speed::Scalar(speed)) => out.push(clean(speed)),
+            (Motion::Turn | Motion::Slide, Speed::Ball([speed, ..])) => out.push(clean(speed)),
+            (Motion::Ball, Speed::Ball(speeds)) => out.extend(speeds.map(clean)),
+            (Motion::Ball, Speed::Scalar(_)) => out.extend([0.0; 3]),
+        }
     }
 }
 
@@ -367,6 +418,11 @@ impl<'ir> Builder<'ir> {
             let turning = freedom.is_rotation();
             let unit = if turning { 1.0 } else { METRE };
             let mut stated = limits.iter().filter(|limit| limit.freedom() == *freedom);
+            let motion = match (turning, ball) {
+                (true, true) => Motion::Ball,
+                (true, false) => Motion::Turn,
+                (false, _) => Motion::Slide,
+            };
             let mut freedom = Freedom {
                 name: if free.len() == 1 {
                     name.clone()
@@ -375,11 +431,7 @@ impl<'ir> Builder<'ir> {
                     let name = format!("{name}_{kind}");
                     self.joint_names.unique(Some(&name), kind)
                 },
-                motion: match (turning, ball) {
-                    (true, true) => Motion::Ball,
-                    (true, false) => Motion::Turn,
-                    (false, _) => Motion::Slide,
-                },
+                motion,
                 axis: axis(*freedom),
                 limits: stated.next().map_or([None; 2], bounds),
                 at: coordinate * unit,
@@ -390,6 +442,7 @@ impl<'ir> Builder<'ir> {
                     .filter(|drive| drive.axis == *freedom)
                     .filter_map(|drive| Drive::of(drive, unit))
                     .collect(),
+                speed: Speed::zero(motion),
             };
             if child_side == 0 {
                 freedom.axis = freedom.axis.map(|value| 0.0 - value);

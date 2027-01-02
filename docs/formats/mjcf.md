@@ -48,6 +48,7 @@ The writer states a [link model](../simulation.md#link-models) in one file. Leng
 | Coordinate that follows another | `equality/joint` |
 | Joint that closes a loop | A second body, and `equality/weld` |
 | Drive | `actuator/general` |
+| Starting speed | `qvel` of the keyframe `initial` |
 
 **Loops.** The joints of MuJoCo make trees. Where a joint closes a loop, the link has a second body on that joint, with the name `LINK:JOINT`, and a weld holds the two together. The mass of the link is divided equally between its bodies, because MuJoCo refuses a moving body without a mass. A closing joint without a freedom needs no second body: the weld is between the two links.
 
@@ -55,7 +56,7 @@ The writer states a [link model](../simulation.md#link-models) in one file. Leng
 
 **Stiffness.** MuJoCo holds `weld` and `equality/joint` softly, and sizes each by the masses of the two bodies that it joins, not by the load that they carry. With the defaults, a light link lets go of a heavy load. Each is thus written with `solref="0.004 1"`, two steps of the default simulation and the least that MuJoCo takes, and with a `solimp` of 0.9999, its maximum. Two bodies of a loop are then near each other, not at one place exactly.
 
-**Drives.** An actuator has the force k·(u − q) + d·(v − q̇), with u its control, q the coordinate, k the stiffness, d the damping, and v the target speed. Without a stiffness, the control is the target speed: d·(u − q̇). `forcerange` is the greatest force. The control of an actuator is zero at the start of a simulation. The keyframe `initial` has the targets of the source as controls. Load it to start with them. `option integrator="implicitfast"` keeps a stiff drive stable; the default integrator of MuJoCo does not.
+**Drives.** An actuator has the force k·(u − q) + d·(v − q̇), with u its control, q the coordinate, k the stiffness, d the damping, and v the target speed. Without a stiffness, the control is the target speed: d·(u − q̇). `forcerange` is the greatest force. The control of an actuator is zero at the start of a simulation. The keyframe `initial` has the targets of the source as controls and any realizable starting speeds as `qvel` (world linear velocity and body-local angular velocity for a free body, and joint coordinate speeds for bodies on joints). Load the key `initial` (for example with `mj_resetDataKeyframe`) to start with them. `option integrator="implicitfast"` keeps a stiff drive stable; the default integrator of MuJoCo does not.
 
 **Contacts.** MuJoCo collides a mesh as its convex hull. The hull of a bearing has no hole for its shaft, so `contact/exclude` leaves out the contacts of each two links that a joint connects. A flat mesh has no hull and does not collide.
 
