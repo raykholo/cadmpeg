@@ -165,12 +165,12 @@ fn a_repeated_hop_leaves_the_end_of_an_early_external_edge() {
 /// The identifier of a face's handle block stands twenty bytes behind the last hop in an early file.
 #[test]
 fn a_repeated_hop_leaves_the_end_of_an_early_face() {
-    let left = |zeros: usize| {
+    let left = |zeros: usize, between: &str| {
         let mut bytes = Vec::new();
         push_fields(
             &mut bytes,
             &format!(
-                "01 80 00 00 02 80 00 00 u32:67 u32:99 00 00 u32:2 00*{zeros} u32:733 00*12 \
+                "01 80 00 00 02 80 00 00 u32:67 u32:99 00 00 u32:2 00*{zeros} u32:733 {between} \
                  i32:-12345 i32:-12345 00*4 u32:6000 11*8"
             ),
         );
@@ -180,10 +180,13 @@ fn a_repeated_hop_leaves_the_end_of_an_early_face() {
         })
     };
     let behind = 4 + 12 + 8 + 4 + 4 + 8;
-    assert_eq!(left(20), Ok(behind + 20));
-    // A vertex has two bytes less.
-    assert_eq!(left(18), Ok(behind + 18));
-    assert_eq!(left(24), Ok(behind + 20));
+    for between in ["00*12", "00*4 ff*4 00*4"] {
+        assert_eq!(left(20, between), Ok(behind + 20), "{between}");
+        // A vertex has two bytes less.
+        assert_eq!(left(18, between), Ok(behind + 18), "{between}");
+        assert_eq!(left(24, between), Ok(behind + 20), "{between}");
+    }
+    assert_eq!(left(20, "00*4 fe*4 00*4"), Ok(behind + 16));
 }
 
 /// The values of a cylinder follow the version at once in an early file.

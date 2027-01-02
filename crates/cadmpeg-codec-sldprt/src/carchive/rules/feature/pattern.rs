@@ -834,7 +834,12 @@ fn pattern_fields(
                 display_objects(reader)?;
             }
         }
-        if !held_axis && !cirpattern_end_at(reader, reader.p)? {
+        if !held_axis && flags_end(reader, reader.p) == Some(reader.len()) {
+            // The flag bytes end the stream behind the reference: no axis values.
+            if !ax.is_null() {
+                reader.note_pattern_axis_reference(axis_at, axis_entity.clone());
+            }
+        } else if !held_axis && !cirpattern_end_at(reader, reader.p)? {
             let tail = axistail(reader)?;
             let flag = reader.u8()?;
             if flag > 1 {

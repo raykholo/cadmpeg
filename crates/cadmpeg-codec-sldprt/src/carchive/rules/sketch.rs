@@ -4724,20 +4724,21 @@ fn early_vertex_point(r: &Reader<'_>, at: usize) -> Option<usize> {
 }
 
 /// Whether the face reference (twenty zero bytes) or the vertex reference (eighteen) of a file below
-/// `swVersion` 10000 ends at `at`, before the identifier of its handle block, twelve zero bytes and
-/// two i32 `-12345`.
+/// `swVersion` 10000 ends at `at`, before the identifier of its handle block, twelve bytes and two
+/// i32 `-12345`. The twelve bytes are zero, or i32 `-1` between two u32 `0`.
 pub(crate) fn face_end_before_short_block(r: &Reader<'_>, at: usize) -> bool {
     const FACE_ZEROS: usize = 20;
     const VERTEX_ZEROS: usize = 18;
     const ID: usize = 4;
     const ID_ZEROS: usize = 12;
+    const ID_FRAMED: [u8; ID_ZEROS] = [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
     let block = |zeros: usize| {
         let id = off(at, zeros)?;
         let pair = off(id, ID + ID_ZEROS)?;
         Some(
             r.zeros(at, zeros)
                 && r.pu16(id).is_ok_and(|low| low != 0)
-                && r.zeros(off(id, ID)?, ID_ZEROS)
+                && (r.zeros(off(id, ID)?, ID_ZEROS) || r.eq(off(id, ID)?, &ID_FRAMED))
                 && r.eq(pair, &M12345[..8]),
         )
     };
