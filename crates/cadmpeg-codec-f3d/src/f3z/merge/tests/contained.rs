@@ -1146,3 +1146,73 @@ fn a_member_boundary_moves_the_nested_insertion_in_each_placement_of_its_holder(
         [&F3dLossCode::XrefContainedPose.kind(); 2]
     );
 }
+
+/// The carrier's frame is the insertion's stored placement times the child's
+/// stored pose, and the insertion has moved since. The child stands where the
+/// carrier states it and does not follow the insertion.
+#[test]
+fn a_contained_pose_places_its_child_when_it_equals_the_source_composition() {
+    const TURN: [[f64; 4]; 4] = [
+        [0.0, -1.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let turned_at = |x: f64, y: f64| {
+        let mut rows = TURN;
+        rows[0][3] = x;
+        rows[1][3] = y;
+        rows
+    };
+    let mut chain = 2_u32.to_le_bytes().to_vec();
+    chain.extend(inline_local(8506, PLACEMENT));
+    chain.extend(inline_typed_cross_document_reference(496, PLACEMENT, ROLE));
+    let bytes = carrier_record(
+        b"257",
+        12,
+        &[
+            element(
+                inline_typed_cross_document_reference(250, ROOT_COMPONENT, ROLE),
+                20,
+            ),
+            element(
+                inline_typed_cross_document_reference(496, PLACEMENT, ROLE),
+                4,
+            ),
+            element(inline_local(8506, PLACEMENT), 0),
+        ],
+        // The child is stored 3 cm along the turned insertion's first axis.
+        Some(turned_at(5.0, 3.0)),
+        &chain,
+    );
+    assert!(crate::xref::component_path_names_contained(
+        &bytes, 8506, 496
+    ));
+    let mut reference = reference(vec![nested_pose(bytes)]);
+    reference.transform = Some(turned_at(5.0, 0.0).try_into().unwrap());
+    reference.current_pose = Some(cadmpeg_f3d_native::records::xref::XrefCurrentPose {
+        carrier_record_index: 13,
+        frame_bytes: Vec::new().into(),
+        transform: Some(turned_at(10.0, 20.0).try_into().unwrap()),
+        last_operation_record_index: None,
+        superseded: false,
+    });
+    let (ir, losses, _) = placed_reference_edit(reference, 100.0, |ir, parents| {
+        parents[3].1 = parents[0].1.clone();
+        ir.model.occurrences[3].transform = Transform::affine([
+            [0.0, -1.0, 0.0, 100.0],
+            [1.0, 0.0, 0.0, 200.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]);
+    });
+    let insertion = ir.model.occurrences[3].transform.unwrap();
+    let part = insertion
+        .compose(ir.model.occurrences[5].transform.unwrap())
+        .unwrap();
+    for (frame, expected) in [(insertion, [100.0, 200.0, 0.0]), (part, [50.0, 30.0, 0.0])] {
+        for (row, expected) in frame.rows().iter().zip(expected) {
+            assert!((row[3] - expected).abs() < 1e-9, "{frame:?}");
+        }
+    }
+    assert_eq!(losses, [F3dLossCode::XrefContainedPose.kind()]);
+}
