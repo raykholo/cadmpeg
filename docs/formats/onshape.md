@@ -2292,6 +2292,16 @@ differ. The reading of an ellipse and of a clockwise arc follows the stored
 direction of the curve in the same way and records
 `sketch.region-arc-sense-assumed` (ONSHAPE-061).
 
+The `ORDER` of two points where a curve meets an ellipse counts along the parameter of
+the ellipse. Where this count leaves the boundary of the region open, and the count
+against the parameter closes it, the reader takes the second count. One count applies to
+all ellipses of a query.
+
+A query can list whole circles and ellipses in parts, all on side `-1`. Where the listed
+parts bound no region by themselves, the region is the one around the whole curves, with
+these curves as holes. The query does not have to list every part. The region refuses
+where another curve leaves such a hole, because that curve can divide the region.
+
 A region query can name a curve that is construction geometry in the solved
 sketch, as a boundary or as a trimming partner: the curve was changed after the
 pick. Such a curve no longer cuts the sketch, so the stored boundary does not

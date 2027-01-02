@@ -199,9 +199,56 @@ struct FaceRegion {
     arrangement_assumed: bool,
 }
 
+/// The count that an `ORDER` takes over the two points where a line meets an ellipse.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EllipseOrder {
+    /// By the parameter of the ellipse.
+    Along,
+    /// Against the parameter of the ellipse.
+    Against,
+}
+
+/// The region that one resolved face query describes by its directed boundary. Where the count
+/// along an ellipse leaves the boundary open, the count against it can close it.
 fn face_region(
     resolved: &Value,
     sketches: &[SolvedSketch],
+    recovery: &mut Recovery,
+) -> Mapping<FaceRegion> {
+    let mut read = |order| ordered_region(resolved, sketches, order, recovery);
+    match read(EllipseOrder::Along) {
+        Err(reason) if reason == OPEN_BOUNDARY => match read(EllipseOrder::Against) {
+            Err(other) if other == reason => Err(reason),
+            Err(other) if other != BUDGET_LOSS => Err(format!("{reason}; {other}")),
+            closed => closed,
+        },
+        region => region,
+    }
+}
+
+/// The curves of a boundary that whole circles and ellipses bound from outside, each as one
+/// whole edge. `wholes` are the curves that the query lists in parts. None where the boundary
+/// has another edge.
+fn from_outside(edges: &[Edge], wholes: &BTreeMap<SketchEntityId, Edge>) -> Option<Vec<Edge>> {
+    let mut found: Vec<Edge> = Vec::new();
+    for edge in edges {
+        let whole = wholes
+            .get(&edge.id)
+            .or_else(|| edge.closed.then_some(edge))
+            .filter(|_| edge.side == -1)?;
+        if !found.iter().any(|known| known.id == whole.id) {
+            let mut whole = whole.clone();
+            whole.side = -1;
+            found.push(whole);
+        }
+    }
+    Some(found)
+}
+
+fn ordered_region(
+    resolved: &Value,
+    sketches: &[SolvedSketch],
+    ellipse_order: EllipseOrder,
     recovery: &mut Recovery,
 ) -> Mapping<FaceRegion> {
     if resolved.get("queryType").is_none() {
@@ -233,6 +280,7 @@ fn face_region(
     let mut selected = BTreeSet::new();
     let mut edges = Vec::new();
     let mut joins: Vec<Option<[Join; 2]>> = Vec::new();
+    let mut wholes = BTreeMap::new();
     let mut outside = true;
     let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
@@ -289,8 +337,9 @@ fn face_region(
             let env = ConicTrimEnv {
                 solved,
                 peers: &peers,
+                ellipse_order,
             };
-            Some(conic_interval(
+            let range = conic_interval(
                 edge,
                 native,
                 source_id,
@@ -298,7 +347,11 @@ fn face_region(
                 &base,
                 &env,
                 &mut crossing_order_assumed,
-            )?)
+            )?;
+            if base.closed {
+                wholes.insert(curve.clone(), base.clone());
+            }
+            Some(range)
         } else {
             None
         };
@@ -431,7 +484,18 @@ fn face_region(
         for edge in &edges {
             recovery.budget.boundary(edge)?;
         }
-        region(edges)?
+        let around = from_outside(&edges, &wholes);
+        match (region(edges), around) {
+            (Err(reason), Some(around)) => exterior_region(&sketch_id, &around, sketches, recovery)
+                .map_err(|refused| {
+                    if refused == BUDGET_LOSS {
+                        refused
+                    } else {
+                        reason
+                    }
+                })?,
+            (region, _) => region?,
+        }
     };
     // A query that lists the complete boundary is stated as it is (ONSHAPE-073).
     let part = if outside || boundary_inferred {
@@ -2489,6 +2553,7 @@ fn on_segment(line: &Edge, point: [f64; 2]) -> bool {
 struct ConicTrimEnv<'a> {
     solved: &'a SolvedSketch,
     peers: &'a BTreeMap<SketchEntityId, BTreeSet<SketchEntityId>>,
+    ellipse_order: EllipseOrder,
 }
 
 fn conic_interval(
@@ -2500,7 +2565,11 @@ fn conic_interval(
     env: &ConicTrimEnv<'_>,
     crossing_order_assumed: &mut bool,
 ) -> Mapping<[f64; 2]> {
-    let &ConicTrimEnv { solved, peers } = env;
+    let &ConicTrimEnv {
+        solved,
+        peers,
+        ellipse_order,
+    } = env;
     let refused = "the sketch-region intersection trimming is not supported yet";
     let (is_ellipse, cx, cy, major, minor) = match &solved_entity.geometry {
         SolvedGeometry::Ellipse {
@@ -2644,7 +2713,8 @@ fn conic_interval(
                     return Err("the sketch-region intersection order is ambiguous".into());
                 }
                 *crossing_order_assumed = true;
-                if index == 0 {
+                let against = is_ellipse && ellipse_order == EllipseOrder::Against;
+                if (index == 0) ^ against {
                     *a
                 } else {
                     *b
