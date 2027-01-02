@@ -3,12 +3,16 @@
 #![allow(clippy::indexing_slicing)]
 
 use super::bundle::{changed, read};
+use crate::reader::Model;
 use crate::test_support::fixture;
 use crate::test_support::regions as region_fixture;
 use crate::test_support::review;
+use crate::test_support::Report;
 use cadmpeg_core::json;
-#[test]
-fn trimmed_listed_line_keeps_its_interval_when_an_unlisted_line_closes_the_boundary() {
+use serde_json::Value;
+
+/// Read a frame whose region lists three of its four sides, with `more` lines in its sketch.
+fn three_listed_sides(more: impl Fn(&mut Vec<Value>)) -> (Model, Report) {
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if !path.ends_with("features.json") {
             return;
@@ -25,6 +29,7 @@ fn trimmed_listed_line_keeps_its_interval_when_an_unlisted_line_closes_the_bound
             "startParam":0.0,"endParam":0.005,"geometry":{"btType":"BTCurveGeometryLine-117",
             "pntX":0.02,"pntY":0.01,"dirX":-1.0,"dirY":0.0}}),
         );
+        more(entities);
         let native = value["features"][0]["featureId"].as_str().unwrap();
         let source = |name: &str| {
             json!({"entityType":"EDGE","historyType":"CREATION",
@@ -51,7 +56,12 @@ fn trimmed_listed_line_keeps_its_interval_when_an_unlisted_line_closes_the_bound
         value["features"][1]["parameters"][2]["queries"][0]["queryString"] =
             json!(region_fixture::query_string(&query));
     });
-    let (model, report) = read(&bytes).unwrap();
+    read(&bytes).unwrap()
+}
+
+#[test]
+fn trimmed_listed_line_keeps_its_interval_when_an_unlisted_line_closes_the_boundary() {
+    let (model, report) = three_listed_sides(|_| {});
     let operation = review::design_operation(&model.ir, "raised-plate");
     assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
     assert!(report
@@ -76,4 +86,41 @@ fn trimmed_listed_line_keeps_its_interval_when_an_unlisted_line_closes_the_bound
     assert!(outer
         .iter()
         .any(|edge| edge.get("fragment").is_some_and(|f| !f.is_null())));
+}
+
+/// A copy of the line `entities[at]`, drawn from its end to its start.
+fn drawn_back(entities: &[Value], at: usize, name: &str) -> Value {
+    let mut copy = entities[at].clone();
+    copy["entityId"] = json!(name);
+    let length = copy["endParam"].as_f64().unwrap();
+    for (point, direction) in [("pntX", "dirX"), ("pntY", "dirY")] {
+        let along = copy["geometry"][direction].as_f64().unwrap();
+        let from = copy["geometry"][point].as_f64().unwrap();
+        copy["geometry"][point] = json!(from + along * length);
+        copy["geometry"][direction] = json!(-along);
+    }
+    copy
+}
+
+#[test]
+fn a_line_drawn_twice_closes_the_boundary_once() {
+    let region = |more: &dyn Fn(&mut Vec<Value>)| {
+        let (model, report) = three_listed_sides(more);
+        let operation = review::design_operation(&model.ir, "raised-plate");
+        assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
+        operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"].clone()
+    };
+    let once = region(&|_| {});
+    // The side that closes the boundary, drawn again after the first copy.
+    let again = |entities: &mut Vec<Value>| {
+        let copy = drawn_back(entities, 3, "again");
+        entities.push(copy);
+    };
+    assert_eq!(region(&again), once);
+    // A listed side, drawn again before the listed copy.
+    let before = |entities: &mut Vec<Value>| {
+        let copy = drawn_back(entities, 1, "before");
+        entities.insert(0, copy);
+    };
+    assert_eq!(region(&before), once);
 }

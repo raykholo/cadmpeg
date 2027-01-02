@@ -1425,6 +1425,23 @@ fn walk_boundary(
     if !remaining.is_empty() {
         return Ok(false);
     }
+    // A second copy of a line bounds no area of its own. It stands aside for the listed copy, or
+    // for the first one.
+    let named: BTreeSet<&SketchEntityId> = edges.iter().map(|edge| &edge.id).collect();
+    let mut points = PointGrid::<_, 2>::new(roundoff);
+    let mut span = |entity: &SolvedEntity| {
+        let line = Edge::from_solved(entity, None)
+            .ok()
+            .filter(|line| line.kind == EdgeKind::Line)?;
+        let mut ends = [line.a, line.b].map(|end| points.weld(end));
+        ends.sort_unstable();
+        Some(ends)
+    };
+    let mut spans: BTreeSet<[usize; 2]> = solved
+        .all_entities()
+        .filter(|entity| named.contains(&entity.id))
+        .filter_map(&mut span)
+        .collect();
     let mut by_id = BTreeMap::new();
     let mut entities = Vec::new();
     for entity in solved.all_entities() {
@@ -1438,6 +1455,9 @@ fn walk_boundary(
             ArrangedEntity::from(&planar).role(),
             EntityRole::Construction | EntityRole::Point | EntityRole::NonCurve
         ) {
+            continue;
+        }
+        if !named.contains(&entity.id) && span(entity).is_some_and(|ends| !spans.insert(ends)) {
             continue;
         }
         by_id.insert(&entity.id, entity);
