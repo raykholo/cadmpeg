@@ -1668,7 +1668,8 @@ fn okat(r: &Reader<'_>, q: usize) -> Res<bool> {
     Ok(r.zeros(w_at, 4))
 }
 
-fn isdim(r: &Reader<'_>, q: usize) -> Res<bool> {
+/// Whether a dimension object of a sketch stands at `q`.
+pub(crate) fn isdim(r: &Reader<'_>, q: usize) -> Res<bool> {
     Ok(class_name_at(r, q)?
         .is_some_and(|nm| nm.starts_with("sg") && (nm.ends_with("Dist") || nm.ends_with("Dim"))))
 }
