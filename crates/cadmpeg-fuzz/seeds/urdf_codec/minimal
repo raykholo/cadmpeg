@@ -1,0 +1,1 @@
+<robot name="seed"><link name="a"/><link name="b"/><joint name="c" type="fixed"><parent link="a"/><child link="b"/></joint></robot>
