@@ -159,8 +159,10 @@ impl<'ir> Couplings<'ir> {
     ///
     /// A coupling that picks no joints relates its two connectors. It acts on
     /// the joints that hold the components of the connectors to one part, each
-    /// about or along the axis of the connector. The rate is that of the
-    /// components about these axes, so the joints can have other senses.
+    /// about or along the axis of the connector, or, for a screw, on one
+    /// cylindrical joint between those two parts along that axis. The rate is
+    /// that of the components about these axes, so the joints can have other
+    /// senses.
     #[must_use]
     pub fn of(&self, feature: &'ir Feature) -> Option<Coupled<'ir>> {
         let (coupling, joints) = coupling(feature)?;
@@ -244,12 +246,39 @@ impl<'ir> Couplings<'ir> {
             orders.push([second, first]);
         }
         let mut found = Vec::new();
+        let mut direct = BTreeSet::new();
         for [one, two] in orders {
             // The thread of a screw has the same sense about either direction
             // of its axis, so one axis measures both parts.
             let across = if screw { one.1 .1 } else { two.1 .1 };
             let mut bases = BTreeSet::new();
             for (first, base, along) in motions.holding(one, turns[0]) {
+                if screw && base == two.0 {
+                    let JointKind::Motion {
+                        motion: motion @ JointMotion::Cylindrical { .. },
+                        ..
+                    } = &first.joint.kind
+                    else {
+                        continue;
+                    };
+                    if let Some(slide) = motion
+                        .sole(false)
+                        .filter(|_| direct.insert(&first.feature.id))
+                    {
+                        let second = Coordinate {
+                            freedom: slide,
+                            ..first
+                        };
+                        // Both coordinates of one cylindrical joint move the
+                        // second side about and along the same axis, so a
+                        // right-handed thread advances with the turn.
+                        found.push(Coupled {
+                            ends: [first, second],
+                            rate: rate(self.ir, coupling),
+                        });
+                    }
+                    continue;
+                }
                 let mut seconds = motions.holding(two, turns[1]);
                 let Some((second, _, over)) = seconds.find(|(_, other, _)| *other == base) else {
                     continue;
@@ -471,7 +500,9 @@ fn rate(ir: &CadIr, coupling: &Coupling) -> Option<f64> {
             ratio: None,
             pitch_radius,
         } => length(pitch_radius),
-        Coupling::Screw { pitch } => length(pitch).map(|pitch| pitch / TAU),
+        Coupling::Screw { pitch } => length(pitch)
+            .filter(|pitch| *pitch != 0.0)
+            .map(|pitch| pitch / TAU),
         Coupling::Linear { ratio, .. } => Some(ratio.get()),
         Coupling::Cam(_) | Coupling::Native(_) => None,
     };

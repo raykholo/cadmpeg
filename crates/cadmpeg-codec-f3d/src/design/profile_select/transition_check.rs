@@ -17,9 +17,7 @@ use crate::design::geometry::{
     boundary_use_carrier, boundary_use_samples, detached_curves, entities_share_carrier,
     profile_nesting, run_together, sketch_entity_endpoints, sketch_geometry_parameter_range,
 };
-use crate::design::profiles::{
-    PlanarProfileRef, RegionRing, SketchProfileBoundaryUse, SketchProfileRegion,
-};
+use crate::design::profiles::{PlanarProfileRef, RegionRing, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
@@ -28,6 +26,7 @@ use cadmpeg_f3d_native::records::topology::sketch_profile::DesignSketchProfileOp
 use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::design::regions::nesting::Nesting;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
 use cadmpeg_ir::numeric::planar::{encloses, polygon_area_twice};
@@ -1053,7 +1052,7 @@ pub(super) fn shows_part_of(
 
 /// Whether the middle of `use_` lies inside `region` and not on its boundary.
 fn runs_inside(
-    use_: &SketchProfileBoundaryUse,
+    use_: &TrimmedBoundaryUse,
     region: &SketchProfileRegion,
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
@@ -1702,7 +1701,7 @@ fn boundary_rings(
     region: &SketchProfileRegion,
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
-) -> Option<Vec<Vec<SketchProfileBoundaryUse>>> {
+) -> Option<Vec<Vec<TrimmedBoundaryUse>>> {
     let whole_loop = |index: u32| {
         sketch
             .profiles
@@ -1718,7 +1717,7 @@ fn boundary_rings(
                     }
                     geometry => sketch_geometry_parameter_range(geometry)?,
                 };
-                Some(SketchProfileBoundaryUse {
+                Some(TrimmedBoundaryUse {
                     entity: use_.entity.clone(),
                     parameter_range: DirectedParameterRange::new(range).ok()?,
                     reversed: use_.reversed,

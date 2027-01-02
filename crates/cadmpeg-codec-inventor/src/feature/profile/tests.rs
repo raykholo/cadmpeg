@@ -3,11 +3,12 @@ use cadmpeg_core::serde_erase::json;
 use cadmpeg_test_support::ids::mint;
 use std::collections::HashMap;
 
-use crate::feature::maps::{BoundaryPiece, ProfileRead, RegionRead};
+use crate::feature::maps::{ProfileRead, RegionRead};
 use crate::sketch::read::{CurveUse, PlaneFrame, ReadCurve, ReadEntity, ReadSketch};
 use cadmpeg_ir::attributes::AttributeValue;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::scalar::DirectedParameterRange;
 use cadmpeg_ir::scalar::FinitePoint2;
@@ -807,7 +808,7 @@ fn a_ring_along_parts_of_curves_is_a_trimmed_region() {
         )
         .expect("resolved profile");
     let regions = regions_of(profile);
-    let boundary_use = |ordinal: u32, range: [f64; 2]| BoundaryPiece {
+    let boundary_use = |ordinal: u32, range: [f64; 2]| TrimmedBoundaryUse {
         entity: SketchEntityId::mint(format!("inventor:design:sketch-entity#segment-{ordinal}"))
             .expect("entity id"),
         parameter_range: DirectedParameterRange::new(range).expect("range"),
@@ -827,8 +828,8 @@ fn a_ring_along_parts_of_curves_is_a_trimmed_region() {
     );
 }
 
-fn boundary_use(ordinal: u32, range: [f64; 2], reversed: bool) -> BoundaryPiece {
-    BoundaryPiece {
+fn boundary_use(ordinal: u32, range: [f64; 2], reversed: bool) -> TrimmedBoundaryUse {
+    TrimmedBoundaryUse {
         entity: SketchEntityId::mint(format!("inventor:design:sketch-entity#segment-{ordinal}"))
             .expect("entity id"),
         parameter_range: DirectedParameterRange::new(range).expect("range"),
@@ -840,7 +841,7 @@ fn trimmed_boundary(
     sketch: &ReadSketch,
     entities: &[ReadEntity],
     edges: Vec<ProfileEdge>,
-) -> Vec<BoundaryPiece> {
+) -> Vec<TrimmedBoundaryUse> {
     let bodies = [ProfileBody {
         segment_token: cadmpeg_ir::identity_key!("segment"),
         record_ordinal: BODY_ORDINAL,
@@ -1603,4 +1604,65 @@ fn malformed_profile_body_records_token_ordinal_and_detail() {
         "expected LossNote with segment token, ordinal, and parse error detail"
     );
     assert!(decoded.bounded[0].message.contains(":0:"));
+}
+
+#[test]
+fn a_point_of_a_circle_is_the_same_on_every_platform() {
+    let center = Point2::new(3.0, -7.0);
+    let circle = LoopCurve::Circle {
+        center,
+        radius: PositiveLength::new(1.5).unwrap(),
+    };
+    for step in 0..4096 {
+        let angle = f64::from(step) * 0.01;
+        assert_eq!(
+            super::polar_point(circle, angle),
+            cadmpeg_ir::numeric::planar::segment::on_circle(center, 1.5, angle),
+            "{angle}"
+        );
+    }
+}
+
+#[test]
+fn trimmed_material_over_an_unselected_circle_is_a_reported_refusal() {
+    let (sketch, mut entities) = square_with_hole();
+    entities.push(entity(
+        16,
+        PlanarCurve::Line {
+            start: point(10.0, 0.0),
+            end: point(10.0, 20.0),
+        },
+    ));
+    let bodies = [ProfileBody {
+        segment_token: cadmpeg_ir::identity_key!("segment"),
+        record_ordinal: BODY_ORDINAL,
+        wires: vec![ProfileWire {
+            key: 9,
+            edges: vec![
+                edge(1, (0.0, 0.0), (10.0, 0.0)),
+                edge(6, (10.0, 0.0), (10.0, 20.0)),
+                edge(3, (10.0, 20.0), (0.0, 20.0)),
+                edge(4, (0.0, 20.0), (0.0, 0.0)),
+            ],
+        }],
+    }];
+    let links = [kernel_link(20, 9)];
+    let index = index(&bodies, &links, &entities);
+    index
+        .select(
+            "segment",
+            SKETCH_ORDINAL,
+            &sketch,
+            &[20],
+            super::ProfileMode::Material,
+        )
+        .expect("resolved profile");
+    assert_eq!(
+        index
+            .split_losses()
+            .iter()
+            .map(|loss| loss.code.local_code())
+            .collect::<Vec<_>>(),
+        ["feature.profile-split-refused"]
+    );
 }

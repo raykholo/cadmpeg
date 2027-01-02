@@ -30,7 +30,7 @@ use super::read::Read;
 use super::sketch::points::AmbiguousText;
 use super::sketch::{DimensionCircle, Sketches};
 use super::tree::Timeline;
-use super::{break_corner, ops, sheet_metal, sketch, swept};
+use super::{break_corner, copied, ops, sheet_metal, sketch, swept};
 use crate::design_read::relations::RowRelations;
 use crate::design_read::DesignRead;
 use crate::history::extrude_direction::Evidence;
@@ -230,6 +230,15 @@ pub(super) fn project<'a>(
             }
         }
     }
+    let sketch_of = timeline
+        .features
+        .iter()
+        .filter_map(|feature| match &feature.definition.operation {
+            FeatureOperation::Sketch(sketch) => Some((feature.id.clone(), sketch.clone())),
+            _ => None,
+        })
+        .collect();
+    let spatial_of = copied::spatial_of(&timeline.features);
     let mut context = swept::Context {
         read,
         compare_keywords: scope.active.is_some(),
@@ -243,14 +252,10 @@ pub(super) fn project<'a>(
         sketch_aliases: sketch_aliases(active_nodes, &stated.sketches),
         drawn_by,
         spatial: &sketches.spatial,
-        sketch_of: timeline
-            .features
-            .iter()
-            .filter_map(|feature| match &feature.definition.operation {
-                FeatureOperation::Sketch(sketch) => Some((feature.id.clone(), sketch.clone())),
-                _ => None,
-            })
-            .collect(),
+        copied: copied::Copied::new(active_nodes, &sketch_of, &spatial_of),
+        chain_identifiers: copied::chain_identifiers(read.lanes),
+        sketch_of,
+        spatial_of,
         entities: &sketches.entities,
         evaluated_ends: &sketches.evaluated_ends,
         merged: &sketches.merged,
@@ -561,6 +566,7 @@ fn configure_context<'c>(
     let nodes = stated.configuration_nodes.get(id).unwrap_or(&stated.nodes);
     context.stated_profiles = stated_profiles(nodes);
     context.sketch_aliases = sketch_aliases(nodes, &stated.sketches);
+    context.copied = copied::Copied::new(nodes, &context.sketch_of, &context.spatial_of);
 }
 
 fn sketch_aliases(

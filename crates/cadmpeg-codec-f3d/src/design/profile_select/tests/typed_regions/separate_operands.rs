@@ -4,13 +4,14 @@
 use super::*;
 use crate::design::geometry::profile_notes::ProfileNotes;
 use crate::design::profile_select::separate_operands::{close, read, OperandProfiles};
-use crate::design::profiles::{PlanarProfileRef, SketchProfileBoundaryUse};
+use crate::design::profiles::PlanarProfileRef;
 use crate::loss::F3dLossCode;
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_f3d_native::records::feature::scope::{
     DesignExtrudeScope, DesignParameterScope, DesignScopePayload,
 };
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
@@ -207,7 +208,7 @@ fn read_all(operands: Vec<DesignSketchProfileOperand>) -> (OperandProfiles, Vec<
     (profiles, codes)
 }
 
-fn curves_of(boundary: &[SketchProfileBoundaryUse]) -> BTreeSet<u64> {
+fn curves_of(boundary: &[TrimmedBoundaryUse]) -> BTreeSet<u64> {
     let sketch = neutral_sketch_id(&placement());
     curves()
         .iter()

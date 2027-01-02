@@ -293,6 +293,7 @@ impl Expansion<'_> {
             None,
             None,
             DigestReaders::None,
+            &[],
         );
         let document = match loaded {
             Ok(document) => document,

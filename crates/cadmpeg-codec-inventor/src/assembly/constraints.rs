@@ -195,6 +195,40 @@ impl ConstraintNode<'_> {
             .iter()
             .any(|holder| holder.role >> 8 == ROLE_LOWER || holder.role >> 8 == ROLE_UPPER)
     }
+
+    /// The lower and upper limit parameters of `unit`, when any limit holder is
+    /// present. Returns `Err` when a limit holder names another unit or repeats
+    /// a lower or upper role.
+    pub(crate) fn limit_bounds(
+        &self,
+        unit: u16,
+    ) -> Result<Option<[Option<&AssemblyParameter>; 2]>, &'static str> {
+        let mut lower = None;
+        let mut upper = None;
+        for holder in &self.holders {
+            let role_kind = holder.role >> 8;
+            if role_kind != ROLE_LOWER && role_kind != ROLE_UPPER {
+                continue;
+            }
+            if holder.role & 0xff != unit {
+                return Err("a limit parameter names another unit");
+            }
+            let slot = if role_kind == ROLE_LOWER {
+                &mut lower
+            } else {
+                &mut upper
+            };
+            if slot.is_some() {
+                return Err("the constraint stores duplicate limit parameters");
+            }
+            *slot = Some(&holder.parameter);
+        }
+        if lower.is_none() && upper.is_none() {
+            Ok(None)
+        } else {
+            Ok(Some([lower, upper]))
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1110,7 +1144,221 @@ mod tests {
         assert_eq!(value.name, "V");
         assert_eq!(value.value, 0.5);
         assert!(!node.has_limits());
+        assert_eq!(node.limit_bounds(ROLE_LENGTH), Ok(None));
         assert!(!node.suppressed());
+    }
+
+    #[test]
+    fn limit_bounds_separates_lower_upper_and_rejects_mismatches() {
+        let holder = |role: u16, value: f64| ParameterHolder {
+            role,
+            parameter: AssemblyParameter {
+                name: "P".to_owned(),
+                nominal: value,
+                value,
+                unit_reference: 0,
+                formula_reference: 0,
+            },
+        };
+        let make = |holders: Vec<ParameterHolder>| ConstraintNode {
+            segment_token: "t".to_owned(),
+            record_ordinal: 1,
+            type_id: CONSTRAINT_NODE_TYPE,
+            header_value: 0,
+            header_id: 9,
+            label_reference: 0,
+            flags: 0,
+            owner_reference: 0,
+            index: 0,
+            invariant: 0,
+            group_reference: 0,
+            kind: KIND_MATE,
+            sides: Vec::new(),
+            holders,
+            status: 0,
+            number: 1,
+            bits: 0,
+            suffix: View::over_retained(&[]),
+        };
+        let both = make(vec![
+            holder(ROLE_LENGTH, 0.2),
+            holder((ROLE_LOWER << 8) | ROLE_LENGTH, 0.0),
+            holder((ROLE_UPPER << 8) | ROLE_LENGTH, 0.5),
+        ]);
+        assert!(both.has_limits());
+        let [Some(lo), Some(hi)] = both.limit_bounds(ROLE_LENGTH).unwrap().unwrap() else {
+            panic!("both bounds expected");
+        };
+        assert_eq!((lo.value, hi.value), (0.0, 0.5));
+
+        let lower_only = make(vec![holder((ROLE_LOWER << 8) | ROLE_ANGLE, 0.1)]);
+        let [Some(lo), None] = lower_only.limit_bounds(ROLE_ANGLE).unwrap().unwrap() else {
+            panic!("lower bound expected");
+        };
+        assert_eq!(lo.value, 0.1);
+        assert_eq!(
+            lower_only.limit_bounds(ROLE_LENGTH),
+            Err("a limit parameter names another unit")
+        );
+
+        let dup = make(vec![
+            holder((ROLE_LOWER << 8) | ROLE_LENGTH, 0.0),
+            holder((ROLE_LOWER << 8) | ROLE_LENGTH, 0.1),
+        ]);
+        assert_eq!(
+            dup.limit_bounds(ROLE_LENGTH),
+            Err("the constraint stores duplicate limit parameters")
+        );
+    }
+
+    #[test]
+    fn binary_limited_mate_node_parses_and_projects_distance_limits() {
+        let epoch = Epoch::of(Some(22)).expect("epoch");
+        // 0: folder, 1: group, 2-3: occurrence groundings, 4-5: contexts, 6: unit
+        let mut records: Vec<([u8; 16], Vec<u8>)> = vec![
+            (CONSTRAINT_FOLDER_TYPE, Vec::new()),
+            (CONSTRAINT_GROUP_TYPE, Vec::new()),
+            (super::super::OCCURRENCE_GROUNDING_TYPE, vec![0u8; 12]),
+            (super::super::OCCURRENCE_GROUNDING_TYPE, vec![0u8; 12]),
+            (CONTEXT_TYPE, context("1")),
+            (CONTEXT_TYPE, context("2")),
+            (PARAMETER_UNIT_TYPE, Vec::new()),
+        ];
+        // 7: lower limit param (0.0 cm), 8: upper limit param (0.5 cm)
+        for (name, val) in [("L", 0.0_f64), ("U", 0.5_f64)] {
+            let mut bytes = vec![0u8; 22];
+            push_utf16(&mut bytes, name);
+            push_u32(&mut bytes, 0);
+            push_u32(&mut bytes, reference(6));
+            push_fields(&mut bytes, "u32:0");
+            bytes.extend_from_slice(&val.to_le_bytes());
+            bytes.extend_from_slice(&val.to_le_bytes());
+            records.push((ASSEMBLY_PARAMETER_TYPE, bytes));
+        }
+        // 9: lower holder, 10: upper holder
+        for (role, param_ord) in [
+            ((ROLE_LOWER << 8) | ROLE_LENGTH, 7),
+            ((ROLE_UPPER << 8) | ROLE_LENGTH, 8),
+        ] {
+            let mut bytes = Vec::new();
+            push_u32(&mut bytes, 0);
+            push_u16(&mut bytes, 3);
+            push_u16(&mut bytes, role);
+            push_u32(&mut bytes, reference(param_ord));
+            push_u32(&mut bytes, 0);
+            records.push((PARAMETER_HOLDER_TYPE, bytes));
+        }
+        // 11, 12: sides pointing to copies 13, 14
+        for (occ_ord, copy_ord) in [(2, 13), (3, 14)] {
+            let mut bytes = Vec::new();
+            push_u32(&mut bytes, 0);
+            push_u16(&mut bytes, 7);
+            push_u32(&mut bytes, reference(occ_ord));
+            push_u32(&mut bytes, reference(copy_ord));
+            push_u32(&mut bytes, 0);
+            records.push((CONSTRAINT_SIDE_TYPE, bytes));
+        }
+        // 13, 14: plane copies at z = 0.0 cm and z = 0.2 cm
+        records.push((
+            COPY_PLANE_TYPE,
+            plane_copy(
+                110,
+                4,
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                epoch,
+            ),
+        ));
+        records.push((
+            COPY_PLANE_TYPE,
+            plane_copy(
+                110,
+                5,
+                [0.0, 0.0, 0.2],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                epoch,
+            ),
+        ));
+        // 15: mate constraint node (opposed via TURNED_SECOND_FLAG) with lower + upper holders
+        records.push((CONSTRAINT_NODE_TYPE, {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "u32:0 u16:9 u32:0");
+            push_u32(&mut bytes, TURNED_SECOND_FLAG);
+            push_u32(&mut bytes, reference(0));
+            push_u32(&mut bytes, 0);
+            push_u32(&mut bytes, 0xFFFF_FFFF);
+            push_u32(&mut bytes, reference(1));
+            bytes.push(KIND_MATE);
+            push_fields(&mut bytes, "u16:2 u16:0x3000 u32:2 u32:0 u32:0");
+            push_u32(&mut bytes, reference(11));
+            push_u32(&mut bytes, reference(12));
+            push_fields(&mut bytes, "u16:2 u16:0x3000 u32:2 u32:0 u32:0");
+            push_u32(&mut bytes, reference(9));
+            push_u32(&mut bytes, reference(10));
+            bytes.push(0);
+            push_u32(&mut bytes, 1);
+            push_u32(&mut bytes, 0);
+            bytes
+        }));
+        let segment = SegmentRecords::new(
+            "t",
+            19,
+            (0..)
+                .zip(&records)
+                .map(|(ordinal, (type_id, payload))| StoredRecord {
+                    ordinal,
+                    type_id: *type_id,
+                    payload: View::over_retained(payload),
+                }),
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).expect("context");
+        let partial = parse_node_header(&segment, segment.by_ordinal[&15], epoch).expect("header");
+        let node = join_node(
+            &ctx,
+            &segment,
+            &partial,
+            epoch,
+            &mut HashMap::new(),
+            &mut HashMap::new(),
+        )
+        .expect("joined node");
+        assert!(node.has_limits());
+
+        let mut ir = crate::test_support::assembly_ir("inventor:assembly:constraint#t-15");
+        let mut losses = Vec::new();
+        crate::design_v11::assembly::constraints::project(&ctx, &mut ir, &[node], &mut losses)
+            .expect("projection");
+        assert!(losses.is_empty(), "{losses:?}");
+        assert_eq!(ir.design.features.len(), 1);
+        let cadmpeg_ir::design::feature::FeatureOperation::Joint(joint) =
+            &ir.design.features[0].definition.operation
+        else {
+            panic!("joint expected");
+        };
+        let cadmpeg_ir::design::ops::shared::JointKind::Distance {
+            distance: None,
+            limits: Some(bounds),
+        } = &joint.kind
+        else {
+            panic!("distance joint with limits expected, got {:?}", joint.kind);
+        };
+        assert_eq!(
+            bounds.min,
+            Some(cadmpeg_ir::design::dimension::Dimension::Literal(
+                cadmpeg_ir::scalar::Length::new(0.0).unwrap()
+            ))
+        );
+        assert_eq!(
+            bounds.max,
+            Some(cadmpeg_ir::design::dimension::Dimension::Literal(
+                cadmpeg_ir::scalar::Length::new(5.0).unwrap()
+            ))
+        );
+        assert!(cadmpeg_test_support::design::design_errors(&ir).is_empty());
     }
 
     #[test]

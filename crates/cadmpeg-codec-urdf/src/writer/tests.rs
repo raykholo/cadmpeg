@@ -4,7 +4,7 @@ use std::f64::consts::FRAC_PI_2;
 
 use cadmpeg_mechanism::robot::{
     Contact, Drive, Follower, Form, Freedom, Held, Hold, Inertial, Joint, Link, Mesh, Motion, On,
-    Pose, Robot, Shape,
+    Pose, Robot, Shape, Speed, Velocity,
 };
 
 use super::hull::{convex_hull_within, MAX_STL_TRIANGLES};
@@ -37,6 +37,7 @@ fn freedom(name: &str) -> Freedom {
         point: [0.0; 3],
         along: [0.0, 0.0, 1.0],
         drives: Vec::new(),
+        speed: Speed::default(),
     }
 }
 
@@ -63,6 +64,7 @@ fn link(name: &str, held: Held) -> Link {
             moments: [3.0, 4.0, 5.0],
         },
         shapes: Vec::new(),
+        velocity: Velocity::default(),
     }
 }
 
@@ -340,6 +342,35 @@ fn a_follower_mimics_its_leader() {
             "link.free-omitted"
         ])
     );
+}
+
+#[test]
+fn a_freedom_mimics_another_freedom_of_the_same_joint() {
+    let rate = 0.005 / std::f64::consts::TAU;
+    let slide = Freedom {
+        motion: Motion::Slide,
+        at: 0.003,
+        ..freedom("lead_slide")
+    };
+    let turn = Freedom {
+        at: 0.4,
+        ..freedom("lead_turn")
+    };
+    let offset = slide.at - rate * turn.at;
+    let mut robot = pair(Held::Free(Pose::default()), vec![slide, turn]);
+    robot.followers.push(Follower {
+        follower: (On::Link(1), 0),
+        leader: (On::Link(1), 1),
+        rate,
+        offset,
+    });
+    let (text, losses) = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let mimic = inside(named(&model, "joint", "lead_slide"), "mimic");
+    assert_eq!(mimic.attribute("joint"), Some("lead_turn"));
+    assert!((numbers(mimic, "multiplier")[0] - rate).abs() < 1e-12);
+    assert!((numbers(mimic, "offset")[0] - offset).abs() < 1e-12);
+    assert!(!losses.contains("coupling.omitted"), "{losses:?}");
 }
 
 #[test]

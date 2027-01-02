@@ -21,6 +21,7 @@ mod body_targets;
 mod break_corner;
 mod configurations;
 mod convert;
+mod copied;
 mod corner_relief;
 mod driven;
 mod edge_flange;

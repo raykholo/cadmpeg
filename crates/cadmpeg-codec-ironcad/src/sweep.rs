@@ -6,6 +6,8 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 use cadmpeg_ir::index::records::TopologyRecords;
+use cadmpeg_ir::numeric::planar::segment::{on_circle, PlanarSegment};
+use cadmpeg_ir::scalar::PositiveLength;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
@@ -25,8 +27,7 @@ use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, VertexId};
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::numeric::planar::rings::{loop_crosses_itself, loop_lies_inside, loops_cross};
-use cadmpeg_ir::numeric::planar::segment::PlanarSegment;
-use cadmpeg_ir::scalar::{FinitePoint3, PositiveLength, UnitVector3};
+use cadmpeg_ir::scalar::{FinitePoint3, UnitVector3};
 use cadmpeg_ir::topology::{BodyKind, Edge, EdgeCarrier, Sense};
 use cadmpeg_ir::transform::Transform;
 
@@ -40,8 +41,6 @@ const SEMICIRCLE: f64 = 0.5;
 const SIMILARITY_TOLERANCE: f64 = 1.0e-9;
 /// The angle up to which the arcs of a circle make one turn.
 const TURN_SLACK: f64 = 1.0e-6;
-/// The chords that stand for an arc where loops are nested.
-const ARC_CHORDS: u32 = 16;
 /// Profile segments, and circles, that are compared with each other and with
 /// the faces of a body.
 // resource-cap: MAX_PROFILE_SEGMENTS = 4
@@ -274,15 +273,11 @@ impl Segment {
     /// right of the direction there.
     fn at(&self, t: f64) -> ([f64; 2], [f64; 2]) {
         if let Some(arc) = self.arc() {
-            let (sin, cos) = arc.turn.mul_add(t, arc.start).portable_sin_cos();
+            let angle = arc.turn.mul_add(t, arc.start);
+            let point = on_circle(Point2::new(arc.center[0], arc.center[1]), arc.radius, angle);
+            let (sin, cos) = angle.portable_sin_cos();
             let side = arc.turn.signum();
-            return (
-                [
-                    arc.radius.mul_add(cos, arc.center[0]),
-                    arc.radius.mul_add(sin, arc.center[1]),
-                ],
-                [side * cos, side * sin],
-            );
+            return ([point.u, point.v], [side * cos, side * sin]);
         }
         let [dx, dy] = [self.end[0] - self.start[0], self.end[1] - self.start[1]];
         let length = dx.portable_hypot(dy);
@@ -399,16 +394,18 @@ impl Outline {
     }
 
     fn closed(segments: &[Segment]) -> Self {
-        let polygon: Vec<[f64; 2]> = segments
+        let about = segments.first().map_or(Point2::new(0.0, 0.0), |segment| {
+            Point2::new(segment.start[0], segment.start[1])
+        });
+        let side = segments
             .iter()
-            .flat_map(|segment| {
-                let chords = if segment.bulge == 0.0 { 1 } else { ARC_CHORDS };
-                (0..chords).map(move |at| segment.at(f64::from(at) / f64::from(chords)).0)
+            .map(|segment| {
+                segment
+                    .planar()
+                    .map_or(f64::NAN, |segment| segment.doubled_area(about))
             })
-            .collect();
-        let area = cadmpeg_ir::numeric::planar::polygon_area_twice(&polygon)
-            .map_or(f64::NAN, cadmpeg_ir::scalar::FiniteReal::get);
-        let side = area.signum();
+            .sum::<f64>()
+            .signum();
         Self {
             sides: segments
                 .iter()

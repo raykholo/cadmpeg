@@ -604,6 +604,7 @@ fn walk_feature_in_scope(
         stream,
         scope_record_index,
         asm_move_face_slots: env.inputs.bound_move_faces.contains(&feature.id),
+        is_datum: matches!(feature.definition.operation, FeatureOperation::Datum(_)),
         datum_picks: DatumPicks::Other,
         datum_face_normal: None,
         assumed_datum: std::cell::Cell::new(false),
@@ -2310,29 +2311,6 @@ impl<'a> OperandSlots<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum PosKey {
-    Start(ContainerId),
-    AfterFeature(FeatureId),
-    AfterContainer(ContainerId),
-}
-
-impl PosKey {
-    fn of(position: &Position) -> Self {
-        match position {
-            Position::Start(id) => Self::Start(id.clone()),
-            Position::After(Member::Feature(id)) => Self::AfterFeature(id.clone()),
-            Position::After(Member::Container(id)) => Self::AfterContainer(id.clone()),
-        }
-    }
-}
-
-impl From<&Position> for PosKey {
-    fn from(position: &Position) -> Self {
-        Self::of(position)
-    }
-}
-
 const PAGE_WORDS: usize = 64;
 const PAGE_BITS: usize = PAGE_WORDS * 64;
 
@@ -2644,15 +2622,15 @@ struct ScopeStates<'a> {
     pool: EntityPool,
     topo: TopoIndex<'a>,
     owned_features: FastSet<FeatureId>,
-    entering: FastMap<FeatureId, PosKey>,
-    rollbacks: FastMap<ContainerId, Option<PosKey>>,
+    entering: FastMap<FeatureId, Position>,
+    rollbacks: FastMap<ContainerId, Option<Position>>,
     order: super::read::FeatureOrder,
     configurations: Vec<Option<ConfigurationId>>,
     active_configuration: Option<ConfigurationId>,
     stateless: FastSet<(FeatureId, usize)>,
-    extents: FastMap<PosKey, LiveState>,
+    extents: FastMap<Position, LiveState>,
     current_union: Option<LiveState>,
-    evaluations: FastMap<(PosKey, Option<ConfigurationId>), Vec<LiveState>>,
+    evaluations: FastMap<(Position, Option<ConfigurationId>), Vec<LiveState>>,
 }
 
 fn stores_no_state(
@@ -2716,8 +2694,8 @@ fn charge_loft_sections_without_states<'a>(
 
 struct ScopeMeta {
     owned_features: FastSet<FeatureId>,
-    entering: FastMap<FeatureId, PosKey>,
-    rollbacks: FastMap<ContainerId, Option<PosKey>>,
+    entering: FastMap<FeatureId, Position>,
+    rollbacks: FastMap<ContainerId, Option<Position>>,
     order: super::read::FeatureOrder,
     configurations: Vec<Option<ConfigurationId>>,
     active_configuration: Option<ConfigurationId>,
@@ -2756,16 +2734,16 @@ impl ScopeMeta {
                     ..
                 } => {
                     if rollback.is_some() {
-                        let at = container.rollback_position().as_ref().map(PosKey::of);
+                        let at = container.rollback_position();
                         rollbacks.insert(id.clone(), at);
                     }
-                    let mut before = PosKey::Start(id.clone());
+                    let mut before = Position::Start(id.clone());
                     for member in members {
                         match member {
                             Member::Feature(fid) => {
                                 owned_features.insert(fid.clone());
                                 entering.entry(fid.clone()).or_insert(before);
-                                before = PosKey::AfterFeature(fid.clone());
+                                before = Position::After(Member::Feature(fid.clone()));
                             }
                             Member::Container(child) => stack.push(child),
                         }
@@ -2872,8 +2850,8 @@ impl<'a> ScopeStates<'a> {
             let live = reach.extent(&state.bodies, &mut pool);
             merge_live(&mut current_union, &live);
             has_current = true;
-            if extents.insert(PosKey::of(&state.at), live).is_some() {
-                twice.push(PosKey::of(&state.at));
+            if extents.insert(state.at.clone(), live).is_some() {
+                twice.push(state.at.clone());
             }
         }
         for at in &twice {
@@ -2953,7 +2931,7 @@ impl<'a> ScopeStates<'a> {
                     }
                 }
                 None => match root {
-                    Some(at) => extents.get(&PosKey::of(at)).cloned(),
+                    Some(at) => extents.get(at).cloned(),
                     None => Some(LiveState::default()),
                 },
             };
@@ -2969,7 +2947,7 @@ impl<'a> ScopeStates<'a> {
             resolved_evals[idx] = Some(live);
         }
 
-        let mut evaluations: FastMap<(PosKey, Option<ConfigurationId>), Vec<LiveState>> =
+        let mut evaluations: FastMap<(Position, Option<ConfigurationId>), Vec<LiveState>> =
             FastMap::default();
         for (eval, live) in scope_evals.into_iter().zip(resolved_evals) {
             let Some(live) = live else {
@@ -2977,7 +2955,7 @@ impl<'a> ScopeStates<'a> {
             };
             if let Evaluated::State(pos) = &eval.of {
                 evaluations
-                    .entry((PosKey::of(pos), eval.configuration.clone()))
+                    .entry((pos.clone(), eval.configuration.clone()))
                     .or_default()
                     .push(live);
             }
@@ -3242,16 +3220,16 @@ struct FeatureStates<'s, 'a> {
 }
 
 impl<'s> AnchoredStates<'_> for FeatureStates<'s, '_> {
-    type Position = PosKey;
+    type Position = Position;
     type Configuration = usize;
     type State = &'s LiveState;
 
-    fn entering(&self) -> Option<PosKey> {
+    fn entering(&self) -> Option<Position> {
         self.states.entering.get(self.feature).cloned()
     }
 
-    fn rollback_position(&self, position: PosKey) -> Option<PosKey> {
-        let PosKey::AfterContainer(id) = &position else {
+    fn rollback_position(&self, position: Position) -> Option<Position> {
+        let Position::After(Member::Container(id)) = &position else {
             return Some(position);
         };
         match self.states.rollbacks.get(id) {
@@ -3260,8 +3238,8 @@ impl<'s> AnchoredStates<'_> for FeatureStates<'s, '_> {
         }
     }
 
-    fn before_stateless(&self, position: &PosKey, configuration: usize) -> Option<PosKey> {
-        let PosKey::AfterFeature(id) = position else {
+    fn before_stateless(&self, position: &Position, configuration: usize) -> Option<Position> {
+        let Position::After(Member::Feature(id)) = position else {
             return None;
         };
         self.states.stateless.get(&(id.clone(), configuration))?;
@@ -3284,11 +3262,11 @@ impl<'s> AnchoredStates<'_> for FeatureStates<'s, '_> {
         self.states.current_union.as_ref()
     }
 
-    fn current_at(&self, position: &PosKey) -> Option<&'s LiveState> {
+    fn current_at(&self, position: &Position) -> Option<&'s LiveState> {
         self.states.extents.get(position)
     }
 
-    fn current_states(&self) -> impl Iterator<Item = (PosKey, &'s LiveState)> {
+    fn current_states(&self) -> impl Iterator<Item = (Position, &'s LiveState)> {
         self.states
             .extents
             .iter()
@@ -3297,7 +3275,7 @@ impl<'s> AnchoredStates<'_> for FeatureStates<'s, '_> {
 
     fn evaluations(
         &self,
-        position: &PosKey,
+        position: &Position,
         configuration: usize,
     ) -> impl Iterator<Item = &'s LiveState> {
         let configuration = self.states.configurations[configuration].clone();
@@ -3501,6 +3479,7 @@ struct FeatureWalker<'a, 'b> {
     stream: &'a str,
     scope_record_index: u32,
     asm_move_face_slots: bool,
+    is_datum: bool,
     datum_picks: DatumPicks,
     /// The direction of the solved axis that the face of the input is normal
     /// to.
@@ -3531,6 +3510,13 @@ struct FeatureWalker<'a, 'b> {
 }
 
 impl FeatureWalker<'_, '_> {
+    /// Whether `pick` selects in another component by a context that replaces the
+    /// readings of its record. An input of a datum states the component that
+    /// those readings give.
+    fn is_elsewhere(&self, pick: &Picked) -> bool {
+        pick.context.is_some() && !self.is_datum
+    }
+
     fn datum_element(&self) -> bool {
         self.datum_picks == DatumPicks::Element
     }
@@ -3548,7 +3534,7 @@ impl FeatureWalker<'_, '_> {
                            seen: &mut FastSet<u32>,
                            out: &mut Vec<(F3dLossCode, String, String)>| {
             if pick.resolved.is_some()
-                || pick.context.is_some()
+                || self.is_elsewhere(pick)
                 || pick.target != (PickTarget::Native { within: None })
             {
                 return;
@@ -3828,7 +3814,7 @@ impl FeatureWalker<'_, '_> {
         ranked: bool,
     ) -> Option<(Vec<EntityRef>, Exactness)> {
         if pick.resolved.is_some()
-            || pick.context.is_some()
+            || self.is_elsewhere(pick)
             || pick.target != (PickTarget::Native { within: None })
         {
             return None;
@@ -3965,7 +3951,7 @@ impl FeatureWalker<'_, '_> {
         let component_body = tail_key
             .filter(|_| !names_several)
             .and_then(|key| self.slots.component_bodies.get(&key).copied().flatten());
-        if pick.context.is_some() && component_body.is_none() {
+        if self.is_elsewhere(pick) && component_body.is_none() {
             return self.component_face(stored, limit?);
         }
         let slot_resolution = if asm_slot_direct {
@@ -4359,7 +4345,7 @@ impl FeatureWalker<'_, '_> {
     ) -> Option<PickResolution> {
         if asm_slot_direct
             || pick.resolved.is_some()
-            || pick.context.is_some()
+            || self.is_elsewhere(pick)
             || !matches!(pick.target, PickTarget::Native { within: None })
         {
             return None;
@@ -4784,7 +4770,7 @@ impl FeatureWalker<'_, '_> {
             return false;
         };
         if pick.resolved.is_some()
-            || pick.context.is_some()
+            || self.is_elsewhere(pick)
             || pick.target != (PickTarget::Native { within: None })
             || integer_native_record(pick).is_none()
             || !matches!(
@@ -4818,6 +4804,7 @@ impl FeatureWalker<'_, '_> {
             self.changed = true;
         } else {
             updated[0].native = None;
+            updated[0].context = None;
             if let Some(witness) = own.and_then(|own| own_parent(&updated[0], &solved, own)) {
                 updated[0].witness = Some(witness);
             }

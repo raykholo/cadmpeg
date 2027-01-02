@@ -1874,7 +1874,7 @@
               "namespace": "nx"
             }
           },
-          "message": "The decoder reads no suppression state of the 12 NX feature operation(s).",
+          "message": "The decoder does not know whether 12 NX feature operation(s) are suppressed. They have a record that does not fit a known form (12).",
           "severity": "warning"
         },
         {

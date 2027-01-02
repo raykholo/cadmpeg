@@ -1,29 +1,179 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Unit tests for the state frame of an operation record.
+//! Unit tests for the state in the object of an operation.
 
-use super::{operation_state, OperationState};
-use crate::om::operation_record::OperationPayload;
+use super::{operation_states, OperationState, OperationStates};
+use crate::om::TypeDefinition;
+use crate::test_support::test_sections::SectionFixture;
 
-/// A payload whose state frame holds `state`, with bytes on both sides.
-fn payload_with_state(state: u8) -> Vec<u8> {
-    let mut payload = vec![0x2a, 0x00, 0x00, 0x01, 0x00];
-    payload.extend_from_slice(&[
-        0x00, 0x00, 0xff, 0x1e, 0xa1, 0xff, 0xfd, 0x01, 0x00, 0x00, 0x80, 0xf0, 0x80, 0x8f, 0x01,
-        0x03, 0x01,
-    ]);
-    payload.push(state);
-    payload.extend_from_slice(&[
-        0x02, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x47, 0x47, 0x41, 0x00,
-    ]);
-    payload
+const OLDEST: [u8; 4] = [0xf1, 0x65, 0x41, 0x11];
+const NEWER: [[u8; 4]; 2] = [[0xdb, 0xc2, 0xcc, 0xf7], [0xae, 0x8b, 0xd4, 0x30]];
+const NEWEST: [u8; 4] = [0x60, 0x3b, 0x4c, 0x73];
+const UNKNOWN: [u8; 4] = [0xee; 4];
+
+/// The states of the operations in `records`, whose class states `signature`.
+fn read_all(names: &[&str], signature: [u8; 4], records: &[Vec<u8>]) -> OperationStates {
+    let tail = [
+        &[0x05, 0x00, 0xaa, 0xaa, 0xaa, 0xaa][..],
+        &signature,
+        &[0x01],
+    ]
+    .concat();
+    let types = names
+        .iter()
+        .enumerate()
+        .map(|(offset, name)| TypeDefinition {
+            offset,
+            name,
+            registry_tail: &tail,
+        });
+    let types = types.collect::<Vec<_>>();
+    let root = b"root".to_vec();
+    let objects = [&[root][..], records, &[b"last".to_vec()]].concat();
+    let section = SectionFixture {
+        classes: &["UGS::OM::RootObject", "UGS::FEATURE_RECORD"],
+        objects: &objects,
+        rows: &[(1, 7)],
+        // The data of a class behind the last record is no part of it.
+        class_data: Some((records.len() + 1, b"shared".to_vec())),
+        // The last object has no object ID, as in many histories.
+        without_id: 1,
+    };
+    let section = section.bytes();
+    // The records stand one behind the other.
+    let all = records.concat();
+    let mut place = section
+        .windows(all.len())
+        .position(|window| window == all)
+        .expect("the records");
+    let mut headers = Vec::new();
+    for record in records {
+        headers.push(place + 1);
+        place += record.len();
+    }
+    let read = operation_states(&types, &section, &headers);
+    // The first of these places is in the data of the class, and the second one
+    // in front of the objects.
+    let outside = operation_states(&types, &section, &[place + 1, 1]);
+    assert_eq!(outside.states, [None, None]);
+    read
 }
 
-fn read(payload: &[u8]) -> Option<OperationState> {
-    operation_state(OperationPayload::new(payload, 0, "EXTRUDE").expect("a payload"))
+/// The state of the one operation in `object`.
+fn read_as(names: &[&str], signature: [u8; 4], object: &[u8]) -> Option<OperationState> {
+    let read = read_all(names, signature, &[object.to_vec()]);
+    let [state] = read.states.as_slice() else {
+        panic!("one operation: {read:?}");
+    };
+    *state
+}
+
+fn read(signature: [u8; 4], object: &[u8]) -> Option<OperationState> {
+    read_as(&["UGS::FEATURE_RECORD"], signature, object)
+}
+
+/// A record of the oldest form with the state `state` of a `SKETCH`.
+fn oldest(state: u8) -> Vec<u8> {
+    vec![0x2a, 0x00, 0xff, 0x03, state, 0x02, 0x04, 0, 1, 0, 0, 1]
+}
+
+fn newer(state: u8) -> Vec<u8> {
+    vec![
+        0x2a, 0x00, 0xff, 0x03, 0x02, state, 0x02, 0x04, 0, 1, 0, 0, 1,
+    ]
+}
+
+fn newest(state: u8) -> Vec<u8> {
+    [newer(state), vec![0]].concat()
 }
 
 #[test]
-fn the_state_byte_tells_an_active_operation_from_a_suppressed_one() {
+fn each_form_of_the_record_states_the_state_before_its_last_fields() {
+    for state in [0x01, 0x02, 0x03, 0x05, 0x06, 0x0d, 0x11, 0x12] {
+        let stated = Some(OperationState(state));
+        assert_eq!(read(OLDEST, &oldest(state)), stated);
+        for form in NEWER {
+            assert_eq!(read(form, &newer(state)), stated);
+        }
+        assert_eq!(read(NEWEST, &newest(state)), stated);
+    }
+}
+
+/// The records of a part have one form, so the layout of an unknown signature is
+/// the one that fits all of them.
+#[test]
+fn an_unknown_signature_takes_the_one_layout_that_fits_every_record() {
+    let read = |records: &[Vec<u8>]| read_all(&["UGS::FEATURE_RECORD"], UNKNOWN, records);
+    let states = [0x01, 0x02].map(|state| Some(OperationState(state)));
+    for form in [oldest, newer, newest] {
+        let read = read(&[form(0x01), form(0x02)]);
+        assert_eq!(read.states, states);
+        assert!(read.form_assumed);
+    }
+    let none = |count| OperationStates {
+        states: vec![None; count],
+        form_assumed: false,
+    };
+    // One record that does not fit takes the states of all others away.
+    assert_eq!(read(&[newer(0x01), newest(0x01)]), none(2));
+    assert_eq!(read(&[newer(0x01), newer(0x80)]), none(2));
+    // With the number 1, a newer record fits the oldest layout too.
+    let mut both = newer(0x01);
+    both[4] = 0x01;
+    assert_eq!(read(&[both.clone()]), none(1));
+    // The other record tells them apart.
+    let read_both = read(&[both, newer(0x02)]);
+    assert_eq!(
+        (read_both.states, read_both.form_assumed),
+        (states.to_vec(), true)
+    );
+}
+
+/// The last field is a number, of which the known objects have 0 and 1.
+#[test]
+fn a_known_signature_accepts_each_last_number_of_one_byte() {
+    let last = |mut object: Vec<u8>, number| {
+        object.pop();
+        [object, vec![number]].concat()
+    };
+    let known = [
+        (OLDEST, oldest(0x02)),
+        (NEWER[0], newer(0x02)),
+        (NEWER[1], newer(0x02)),
+        (NEWEST, newest(0x02)),
+    ];
+    for (form, object) in known {
+        for number in [0x00, 0x01, 0x02, 0x7f] {
+            let stated = read(form, &last(object.clone(), number));
+            assert_eq!(stated, Some(OperationState(0x02)), "{number:02x}");
+        }
+        assert_eq!(read(form, &last(object.clone(), 0x80)), None);
+        // The values choose the layout of an unknown signature.
+        let one = last(object.clone(), 0x01);
+        assert_eq!(read(UNKNOWN, &one), Some(OperationState(0x02)));
+        assert_eq!(read(UNKNOWN, &last(object, 0x02)), None);
+    }
+}
+
+#[test]
+fn a_known_signature_takes_no_other_layout() {
+    let class = ["UGS::FEATURE_RECORD"];
+    for (form, records) in [
+        (OLDEST, [newest(0x01), newest(0x02)]),
+        (NEWER[0], [oldest(0x01), oldest(0x02)]),
+        (NEWER[1], [newest(0x01), newest(0x02)]),
+        (NEWEST, [newer(0x01), newer(0x02)]),
+    ] {
+        let read = read_all(&class, form, &records);
+        assert_eq!((read.states, read.form_assumed), (vec![None; 2], false));
+    }
+    // A record that does not fit leaves the others as they are.
+    let read = read_all(&class, NEWER[0], &[newer(0x01), newest(0x01)]);
+    let first = Some(OperationState(0x01));
+    assert_eq!((read.states, read.form_assumed), (vec![first, None], false));
+}
+
+#[test]
+fn the_state_tells_an_active_operation_from_a_suppressed_one() {
     for (value, suppressed, follows, failed) in [
         (0x01, Some(false), false, false),
         (0x02, Some(true), false, false),
@@ -35,117 +185,48 @@ fn the_state_byte_tells_an_active_operation_from_a_suppressed_one() {
         (0x12, Some(true), true, false),
         (0x21, None, false, false),
     ] {
-        let state = read(&payload_with_state(value)).expect("a state frame");
-        assert_eq!(state, OperationState(value));
+        let state = OperationState(value);
         assert_eq!(state.suppressed(), suppressed);
         assert_eq!(state.follows_current_feature(), follows);
         assert_eq!(state.failed(), failed);
     }
 }
 
+/// A field around the state with another value than in the known records can
+/// mean that the state is not at this place.
 #[test]
-fn a_state_frame_admits_each_form_of_its_tokens() {
-    // A payload reference as object, a second tagged value, the form 03 02.
-    let frame = [
-        0x00, 0x00, 0xf0, 0x0f, 0x09, 0xa1, 0xff, 0xfd, 0xc0, 0x01, 0x02, 0x03, 0x00, 0x00, 0x7c,
-        0x80, 0xf0, 0x80, 0xad, 0x03, 0x02, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x80,
-        0xf0, 0x81, 0x5e,
-    ];
-    assert_eq!(read(&frame), Some(OperationState(0x02)));
-    for end in 0..frame.len() {
-        assert_eq!(read(&frame[..end]), None, "{end} bytes");
+fn a_record_with_another_value_beside_the_state_states_no_state() {
+    let newer = newer(0x01);
+    for (back, values) in [
+        (1, &[0x80, 0xff][..]),
+        (2, &[0x02]),
+        (5, &[0x02]),
+        (6, &[0x00, 0x05]),
+        (7, &[0x00, 0x05]),
+        (8, &[0x80, 0xff]),
+        (9, &[0x00, 0x03]),
+        (10, &[0x02, 0x04]),
+    ] {
+        for value in values {
+            let mut object = newer.clone();
+            let place = object.len() - back;
+            object[place] = *value;
+            assert_eq!(read(NEWER[0], &object), None, "{back} {value:02x}");
+        }
     }
-}
-
-#[test]
-fn an_operation_without_exactly_one_state_frame_states_no_state() {
-    let one = payload_with_state(0x01);
-    let mut two = one.clone();
-    two.extend_from_slice(&payload_with_state(0x02));
-    assert_eq!(read(&two), None);
-    let mut other_kind = one;
-    let kind = other_kind
-        .windows(3)
-        .position(|window| window == [0x01, 0x03, 0x01])
-        .expect("the kind of the frame");
-    other_kind[kind + 1] = 0x05;
-    assert_eq!(read(&other_kind), None);
-}
-
-#[test]
-fn two_object_state_frames_read_seven_and_eight_byte_tails() {
-    // Seven-byte flag tail with two-object prefix (active, state 0x01).
-    let seven = [
-        0x00, 0x00, 0xff, 0x00, 0xff, 0x01, 0xc0, 0x1f, 0xff, 0xfd, 0x01, 0x00, 0x00, 0x81, 0x40,
-        0x80, 0x98, 0x01, 0x03, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x02,
-    ];
-    assert_eq!(read(&seven), Some(OperationState(0x01)));
-    for end in 0..seven.len() {
-        assert_eq!(read(&seven[..end]), None, "seven-byte truncated at {end}");
+    for len in 1..10 {
+        let short = &newer[newer.len() - len..];
+        assert_eq!(read(NEWER[0], short), None, "{len}");
     }
-
-    // Seven-byte flag tail with payload object reference and state 0x0d.
-    let seven_ref = [
-        0x00, 0x00, 0xff, 0x00, 0xf0, 0x12, 0x07, 0xc0, 0x1f, 0xff, 0xff, 0x01, 0x00, 0x00, 0x01,
-        0x01, 0x01, 0x03, 0x02, 0x0d, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x20, 0x20,
-    ];
-    assert_eq!(read(&seven_ref), Some(OperationState(0x0d)));
-
-    // Eight-byte flag tail: disambiguated from the overlapping seven-byte parse
-    // because only the eight-byte parse has equal ordinals (0x2a, 0x2a).
-    let eight_failed = [
-        0x00, 0x00, 0xff, 0x00, 0xff, 0x19, 0xc0, 0x1f, 0xff, 0xff, 0x01, 0x00, 0x00, 0x81, 0x73,
-        0x80, 0xb4, 0x01, 0x03, 0x02, 0x05, 0x01, 0x03, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x2a,
-        0x2a,
-    ];
-    assert_eq!(read(&eight_failed), Some(OperationState(0x05)));
-    assert!(read(&eight_failed).expect("failed").failed());
-
-    // Eight-byte flag tail with expression-suppressed state 0x03.
-    let eight_suppressed = [
-        0x00, 0x00, 0xff, 0x00, 0xff, 0x06, 0xc0, 0x1f, 0xff, 0xff, 0x01, 0x01, 0x02, 0x81, 0x72,
-        0x80, 0x86, 0x01, 0x03, 0x02, 0x03, 0x01, 0x03, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x21,
-        0x21,
-    ];
-    assert_eq!(
-        read(&eight_suppressed).and_then(OperationState::suppressed),
-        Some(true)
-    );
-
-    // With unequal ordinals, the seven-byte parse still ends in `00`, which
-    // states no save.
-    let mut unequal = eight_failed;
-    let tail_len = unequal.len();
-    unequal[tail_len - 1] = 0x2b;
-    assert_eq!(read(&unequal), Some(OperationState(0x05)));
-
-    // Ambiguous overlapping seven- and eight-byte tails (both unequal ordinals)
-    // must be refused.
-    let mut ambiguous = unequal;
-    ambiguous[tail_len - 3] = 0x01;
-    assert_eq!(read(&ambiguous), None);
-
-    // `7f` and `80 7f` are the saves 126 and 127, no equal pair.
-    let wide = [&ambiguous[..tail_len - 2], &[0x7f, 0x80, 0x7f]].concat();
-    assert_eq!(read(&wide), None);
-
-    // A non-zero separator between the two objects must be refused.
-    let mut bad_sep = seven;
-    bad_sep[3] = 0x01;
-    assert_eq!(read(&bad_sep), None);
+    let mut kind = oldest(0x01);
+    kind[3] = 0x02;
+    assert_eq!(read(OLDEST, &kind), None);
 }
 
 #[test]
-fn single_object_state_frame_admits_nonzero_split_tracking_low_byte() {
-    let mut payload = payload_with_state(0x01);
-    let split_low = payload.len() - 6;
-    assert_eq!(payload[split_low], 0x00);
-    payload[split_low] = 0x01;
-    assert_eq!(read(&payload), Some(OperationState(0x01)));
-    assert_eq!(
-        read(&payload).and_then(OperationState::suppressed),
-        Some(false)
-    );
-    payload[split_low] = 0x02;
-    assert_eq!(read(&payload), None);
+fn a_record_of_an_undeclared_class_states_no_state() {
+    assert_eq!(read_as(&["UGS::A"], NEWER[0], &newer(0x01)), None);
+    let twice = ["UGS::FEATURE_RECORD"; 2];
+    assert_eq!(read_as(&twice, NEWER[0], &newer(0x01)), None);
+    assert_eq!(read_as(&twice, UNKNOWN, &newer(0x01)), None);
 }

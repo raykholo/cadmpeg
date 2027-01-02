@@ -59,7 +59,7 @@ pub(crate) fn plan(
     ir: &CadIr,
     stem: Option<&str>,
 ) -> Result<ExportBody, CodecError> {
-    let (robot, mut losses) = Robot::of(ctx, ir)?;
+    let (robot, mut losses) = Robot::of_at_rest(ctx, ir)?;
     let meshes = plan_meshes(&robot, stem);
     let mut writer = Writer::new(&robot, &meshes);
     writer.write();

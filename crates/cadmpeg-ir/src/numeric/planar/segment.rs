@@ -475,23 +475,13 @@ impl PlanarSegment {
     /// origin.
     pub fn doubled_area(&self, about: Point2) -> f64 {
         match self {
-            Self::Line { start, end } => {
-                (start.u - about.u) * (end.v - about.v) - (end.u - about.u) * (start.v - about.v)
-            }
+            Self::Line { start, end } => line_doubled_area(*start, *end, about),
             Self::Arc {
                 center,
                 radius,
                 start_angle,
                 end_angle,
-            } => {
-                let radius = radius.get();
-                let (from_sin, from_cos) = start_angle.portable_sin_cos();
-                let (to_sin, to_cos) = end_angle.portable_sin_cos();
-                radius * radius * (end_angle - start_angle)
-                    + radius
-                        * ((center.u - about.u) * (to_sin - from_sin)
-                            - (center.v - about.v) * (to_cos - from_cos))
-            }
+            } => arc_doubled_area(*center, radius.get(), [*start_angle, *end_angle], about),
         }
     }
 
@@ -584,6 +574,38 @@ fn crossing_allowance(center: Point2, radius: f64, [first, second]: [Point2; 2])
 
 fn gap(a: Point2, b: Point2) -> f64 {
     (a.u - b.u).portable_hypot(a.v - b.v)
+}
+
+/// [`PlanarSegment::doubled_area`] of the line from `start` to `end`.
+pub(crate) fn line_doubled_area(start: Point2, end: Point2, about: Point2) -> f64 {
+    (start.u - about.u) * (end.v - about.v) - (end.u - about.u) * (start.v - about.v)
+}
+
+/// [`PlanarSegment::doubled_area`] of the arc between two angles of a circle.
+pub(crate) fn arc_doubled_area(
+    center: Point2,
+    radius: f64,
+    [from, to]: [f64; 2],
+    about: Point2,
+) -> f64 {
+    let (from_sin, from_cos) = from.portable_sin_cos();
+    let (to_sin, to_cos) = to.portable_sin_cos();
+    radius * radius * (to - from)
+        + radius
+            * ((center.u - about.u) * (to_sin - from_sin)
+                - (center.v - about.v) * (to_cos - from_cos))
+}
+
+/// [`PlanarSegment::doubled_area`] of an arc of an ellipse whose parameter
+/// runs over `sweep`, with `chord` from its first point to its last.
+pub fn elliptical_arc_doubled_area(
+    center: Point2,
+    [along, across]: [f64; 2],
+    sweep: f64,
+    [du, dv]: [f64; 2],
+    about: Point2,
+) -> f64 {
+    along * across * sweep + (center.u - about.u) * dv - (center.v - about.v) * du
 }
 
 /// The point of the circle at `angle`.

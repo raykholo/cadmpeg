@@ -2046,42 +2046,33 @@ byte is the Boolean `m_modifiesParasolidData`. For either Boolean field, `00` is
 false, `01` is true, and another value retains the state lane without a typed
 Boolean value. The sixth and seventh state bytes are the exact two-byte
 `m_splitTrackingData` representation. The eighth state byte is the unsigned
-`m_groupCount`. The first state byte is the state of the operation. The second
-and third state bytes have no assigned meaning.
+`m_groupCount`. The first state byte is the state of the operation, and the second
+and third state bytes follow its kind (**The state of an operation.**).
 
-The state byte is the first byte of `state[8]` in every operation payload. A
-payload holds one state frame:
-
-```text
-00 00  object  feature_number  tagged_value  (01 | tagged_value)  u8[2]
-compact_index[3]  (01 | 03)  (01 | 02)  state[8]  ordinal[2]
-```
-
-Earlier feature records insert a second nullable object separated by `00` and
-carry either `state[8]` or a nine-byte state lane before `ordinal[2]`:
+**The state of an operation.** The object of an operation is a `UGS::FEATURE_RECORD` (§3.4). The
+list of its own fields is not known. Four signatures of the class are known. Each object ends
+with these fields, behind a field that is `01` or `03`:
 
 ```text
-00 00  object  00  object  feature_number  tagged_value  (01 | tagged_value)  u8[2]
-compact_index[3]  (01 | 03)  (01 | 02)  (state[8] | state[9])  ordinal[2]
+signature                     last fields
+f1654111                                 state  kind[2]  u8[5]
+dbc2ccf7  ae8bd430            (01 | 02)  state  kind[2]  u8[5]
+603b4c73                      (01 | 02)  state  kind[2]  u8[6]
 ```
 
-In the two-object form, each `object` is `ff` or a payload reference. In
-`state[9]`, the first five bytes and the last byte keep the bounds of
-`state[8]`, the sixth byte is at most `01`, and the seventh and eighth bytes
-are at most `0f`. When both `state[8]` and `state[9]` match at one offset,
-only the layout whose two `ordinal` references are equal is accepted.
+`kind[2]` are two shorts from `01` to `04`. They follow the kind of the operation, such as `01 01`
+for a `DATUM_CSYS`, `02 01` for a `BLEND`, and `02 03` or `03 03` for a `SIMPLE HOLE`, and do not
+state suppression. Each byte of `u8[5]` and `u8[6]` is 0 or 1 in every known object. The last byte of
+`u8[5]` is the unsigned `m_groupCount` of a common frame. In `u8[6]`, it is not known which byte is
+the count. For a known signature, the decoder accepts each number below `80` in the last byte of
+both, and only 0 and 1 in the others. The meaning of the field in front
+of the state is not known, and the oldest form `f1654111` does not have it. The `state[8]` of a
+common frame are the state, `kind[2]`, and `u8[5]`.
 
-`object` is `ff`, a payload reference or a feature reference. `feature_number` is
-a compact index. `tagged_value` has the forms of the operation-state tagged
-integers. The two `ordinal` are the save numbers of the next object of the section (§3.4),
-in the forms of a canonical feature reference: the bounds of a payload reach into that
-object. The sixth and the
-eighth state byte, the second and the third state byte and `u8[2]` are at most
-`0f`, and the seventh state byte (`m_splitTrackingData` low byte) is `00` or
-`01`. Earlier feature records carry only `state[1..8]` (seven bytes after
-`(01 | 02)`) with no leading operation-state byte, so they do not state
-suppression. The common frame above is the end of this frame in its two exact
-layouts.
+The signature of another release can be unknown. Where exactly one of the three layouts fits
+every labeled operation of the section, with 0 or 1 also in the last byte of each object,
+the decoder takes the states from it and charges `feature.suppression-form-assumed`. A known
+signature takes no other layout.
 
 | State byte | Operation |
 | ---: | --- |
@@ -2095,12 +2086,15 @@ The high digit `1` says that the operation follows the current feature, and the 
 digit is its state: `11` is active and `12` is suppressed.
 
 A feature takes `suppressed` from the low digit: false for `1` and `5`, true for `2` and
-`3`. The decoder does not read which expression suppresses a feature. Another value, or
-a payload without exactly one state frame, does not state whether the feature is
-suppressed and charges `feature.suppression-unresolved`. The decoder does not state that
+`3`. The decoder does not read which expression suppresses a feature. Another value, an
+object with another value in the fields beside the state, and an unknown signature without the
+one layout do not state whether the feature is suppressed, and charge
+`feature.suppression-unresolved`. The decoder does not state that
 a feature failed or that it follows the current feature, and charges
 `feature.state-omitted` for them. Operations that belong to one feature, such as the
 sketch inside an extrude, each have a state byte of their own.
+The two local ordinals of a common frame are the save numbers of the next object of the section
+(§3.4): the bounds of a payload reach into that object.
 The object index after the ordinal pair, in a common frame and in a terminal suffix,
 belongs to the next object too. It is the link of that operation to the operation after it
 (**The operation chain**), `ff` at the end of the chain, and the `00` behind it is the

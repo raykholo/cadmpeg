@@ -36,7 +36,7 @@ pub(crate) struct Operation {
     pub(crate) label: String,
     pub(crate) native_ref: String,
     pub(crate) definition: Definition,
-    /// `None` where the operation has no single state frame.
+    /// `None` where the object of the operation states no state in a known form.
     pub(crate) state: Option<OperationState>,
     pub(crate) outputs: Vec<BodyId>,
     pub(crate) parents: Vec<FeatureId>,

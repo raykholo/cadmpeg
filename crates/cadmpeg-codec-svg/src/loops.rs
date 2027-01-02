@@ -11,8 +11,9 @@ use cadmpeg_ir::geometry::nurbs::crossings::PlanarSpans;
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::Point2;
-use cadmpeg_ir::numeric::planar::rings::{polygon_sides, ChordLoop};
+use cadmpeg_ir::numeric::planar::rings::ChordLoop;
 use cadmpeg_ir::numeric::planar::segment::{loop_winding, PlanarSegment};
+use cadmpeg_ir::scalar::PositiveLength;
 
 use crate::css::FillRule;
 
@@ -80,11 +81,8 @@ const CROSSING_CHORD_RELATIVE_ERROR: f64 = 1e-4;
 // resource-cap: MAX_CROSSING_CHORDS = 4
 const MAX_CROSSING_CHORDS: usize = 4_096;
 
-/// Tolerance for degenerate loop area or point-on-edge tests.
+/// Tolerance for degenerate loop area tests.
 const AREA_EPS: f64 = 1e-12;
-
-/// Minimum spacing between consecutive flattened polyline vertices.
-const DISTINCT_PT_EPS: f64 = 1e-12;
 
 /// Topological role assigned to a closed loop after `fill-rule` classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,9 +92,8 @@ pub(crate) enum LoopRole {
     Hole,
 }
 
-#[derive(Debug, Clone)]
 struct LoopMetrics {
-    polygon: Vec<[f64; 2]>,
+    segments: Vec<PlanarSegment>,
     bbox: [f64; 4], // [min_x, min_y, max_x, max_y]
     signed_area: f64,
     abs_area: f64,
@@ -121,8 +118,7 @@ pub(crate) fn classify_and_orient_loops(
     // always an outer contour oriented CCW.
     if loops.len() == 1 || loops.len() > MAX_CLASSIFIED_LOOPS {
         for lp in loops.iter_mut() {
-            let poly = flatten_loop(curves, lp);
-            let area = signed_polygon_area(&poly);
+            let area = signed_area(&loop_segments(curves, lp));
             lp.role = LoopRole::Outer;
             if area < -AREA_EPS {
                 reverse_loop(lp);
@@ -134,11 +130,11 @@ pub(crate) fn classify_and_orient_loops(
     let metrics: Vec<LoopMetrics> = loops
         .iter()
         .map(|lp| {
-            let polygon = flatten_loop(curves, lp);
-            let bbox = polygon_bbox(&polygon);
-            let signed_area = signed_polygon_area(&polygon);
+            let segments = loop_segments(curves, lp);
+            let bbox = segments_bbox(&segments);
+            let signed_area = signed_area(&segments);
             LoopMetrics {
-                polygon,
+                segments,
                 bbox,
                 signed_area,
                 abs_area: signed_area.abs(),
@@ -150,16 +146,17 @@ pub(crate) fn classify_and_orient_loops(
     // zero where it does not hold it.
     let winding_about = |outer: usize, inner: usize| {
         let (holder, held) = (&metrics[outer], &metrics[inner]);
-        if held.polygon.is_empty()
+        if held.segments.is_empty()
             || held.abs_area <= AREA_EPS
-            || holder.polygon.len() < 3
+            || holder.segments.is_empty()
             || holder.abs_area <= held.abs_area + AREA_EPS
             || !bbox_contains(holder.bbox, held.bbox)
         {
             return 0;
         }
-        pick_test_point(&held.polygon, &holder.polygon)
-            .map_or(0, |point| winding_number(point, &holder.polygon))
+        pick_test_point(&held.segments, &holder.segments).map_or(0, |point| {
+            loop_winding(point, holder.segments.iter().copied())
+        })
     };
     let nesting = Nesting::new(metrics.len(), |outer, inner| {
         winding_about(outer, inner) != 0
@@ -204,11 +201,11 @@ pub(crate) fn classify_and_orient_loops(
 /// Whether a curve of `loops` passes through one of the same or another loop.
 /// An outline of more than [`MAX_CROSSING_CHORDS`] chords is not tested.
 fn outline_crosses(curves: &[LoweredCurve], loops: &[LoweredLoop]) -> bool {
-    let corners: Vec<[f64; 2]> = loops
+    let segments: Vec<_> = loops
         .iter()
-        .flat_map(|lp| flatten_loop(curves, lp))
+        .flat_map(|lp| loop_segments(curves, lp))
         .collect();
-    let [min_x, min_y, max_x, max_y] = polygon_bbox(&corners);
+    let [min_x, min_y, max_x, max_y] = segments_bbox(&segments);
     let extent = (max_x - min_x).max(max_y - min_y);
     let mut budget = MAX_CROSSING_CHORDS;
     let Some(outlines) = loops
@@ -298,20 +295,17 @@ fn chord_run(
     spans.chord_run(None, error, limit, reversed)
 }
 
-/// Computes the signed shoelace area of a closed polygon in CAD XY coordinates.
+/// The signed area that a closed loop bounds, in CAD XY coordinates.
 /// Positive means counterclockwise (CCW); negative means clockwise (CW).
-pub(crate) fn signed_polygon_area(poly: &[[f64; 2]]) -> f64 {
-    let n = poly.len();
-    if n < 3 {
+pub(crate) fn signed_area(segments: &[PlanarSegment]) -> f64 {
+    let Some(first) = segments.first() else {
         return 0.0;
-    }
-    let mut sum = 0.0;
-    for (idx, p) in poly.iter().enumerate() {
-        let next_idx = idx.checked_add(1).map_or(0, |v| if v == n { 0 } else { v });
-        let q = poly[next_idx];
-        sum += p[0] * q[1] - q[0] * p[1];
-    }
-    0.5 * sum
+    };
+    let about = first.ends().0;
+    0.5 * segments
+        .iter()
+        .map(|segment| segment.doubled_area(about))
+        .sum::<f64>()
 }
 
 /// Reverses a closed loop's edge order and toggles each edge's `reversed` flag.
@@ -322,32 +316,44 @@ fn reverse_loop(lp: &mut LoweredLoop) {
     }
 }
 
-/// Flattens a loop's referenced curves in traversal order into a closed polygon.
-pub(crate) fn flatten_loop(curves: &[LoweredCurve], lp: &LoweredLoop) -> Vec<[f64; 2]> {
-    let mut pts = Vec::new();
+/// The segments of a loop in traversal order: lines and circular arcs as they
+/// are, and chords for the other curves.
+pub(crate) fn loop_segments(curves: &[LoweredCurve], lp: &LoweredLoop) -> Vec<PlanarSegment> {
+    let mut segments = Vec::new();
     for edge in &lp.edges {
         let Some(curve) = curves.get(edge.curve_index) else {
             continue;
         };
-        append_curve_points(curve, edge.reversed, &mut pts);
-    }
-    pts
-}
-
-fn append_curve_points(curve: &LoweredCurve, reversed: bool, out: &mut Vec<[f64; 2]>) {
-    match *curve {
-        LoweredCurve::Line { start, end } => {
-            let p0 = if reversed { end } else { start };
-            push_distinct(out, p0);
-        }
-        LoweredCurve::Circle { center, radius } => {
-            for k in 0..CURVE_FLATTEN_SEGMENTS {
-                let frac = f64::from(k) / f64::from(CURVE_FLATTEN_SEGMENTS);
-                let theta = if reversed { -frac * TAU } else { frac * TAU };
-                let (s, c) = theta.portable_sin_cos();
-                push_distinct(out, [center[0] + radius * c, center[1] + radius * s]);
+        let from = segments.len();
+        append_curve_segments(curve, &mut segments);
+        if edge.reversed {
+            segments[from..].reverse();
+            for segment in &mut segments[from..] {
+                *segment = segment.reversed();
             }
         }
+    }
+    segments
+}
+
+fn append_curve_segments(curve: &LoweredCurve, out: &mut Vec<PlanarSegment>) {
+    let point = |[u, v]: [f64; 2]| Point2::new(u, v);
+    let mut arc = |center, radius, [start_angle, end_angle]: [f64; 2]| {
+        if let Some(radius) = PositiveLength::new(radius) {
+            out.push(PlanarSegment::Arc {
+                center: point(center),
+                radius,
+                start_angle,
+                end_angle,
+            });
+        }
+    };
+    match *curve {
+        LoweredCurve::Line { start, end } => out.push(PlanarSegment::Line {
+            start: point(start),
+            end: point(end),
+        }),
+        LoweredCurve::Circle { center, radius } => arc(center, radius, [0.0, TAU]),
         LoweredCurve::Arc {
             center,
             radius,
@@ -357,14 +363,7 @@ fn append_curve_points(curve: &LoweredCurve, reversed: bool, out: &mut Vec<[f64;
             let t0 = f64::rem_euclid(start, TAU);
             let span = f64::rem_euclid(end - start, TAU);
             let span = if span > 0.0 { span } else { TAU };
-            let steps = ARC_FLATTEN_SEGMENTS;
-            for k in 0..steps {
-                let frac = f64::from(k) / f64::from(steps);
-                let u = if reversed { 1.0 - frac } else { frac };
-                let theta = t0 + u * span;
-                let (s, c) = theta.portable_sin_cos();
-                push_distinct(out, [center[0] + radius * c, center[1] + radius * s]);
-            }
+            arc(center, radius, [t0, t0 + span]);
         }
         LoweredCurve::Ellipse {
             center,
@@ -381,73 +380,64 @@ fn append_curve_points(curve: &LoweredCurve, reversed: bool, out: &mut Vec<[f64;
                     (s0, if sp > 0.0 { sp } else { TAU }, ARC_FLATTEN_SEGMENTS)
                 }
             };
-            for k in 0..steps {
-                let frac = f64::from(k) / f64::from(steps);
-                let u = if reversed { 1.0 - frac } else { frac };
-                let theta = t0 + u * span;
-                let (s, c) = theta.portable_sin_cos();
-                let pt = [
+            append_chords(out, steps, |frac| {
+                let (s, c) = (t0 + frac * span).portable_sin_cos();
+                [
                     center[0] + radii[0] * c * major[0] + radii[1] * s * minor[0],
                     center[1] + radii[0] * c * major[1] + radii[1] * s * minor[1],
-                ];
-                push_distinct(out, pt);
-            }
+                ]
+            });
         }
-        LoweredCurve::QuadraticBezier { poles } => {
-            let steps = 8u32;
-            for k in 0..steps {
-                let frac = f64::from(k) / f64::from(steps);
-                let t = if reversed { 1.0 - frac } else { frac };
-                let mt = 1.0 - t;
-                let x = mt * mt * poles[0][0] + 2.0 * mt * t * poles[1][0] + t * t * poles[2][0];
-                let y = mt * mt * poles[0][1] + 2.0 * mt * t * poles[1][1] + t * t * poles[2][1];
-                push_distinct(out, [x, y]);
-            }
-        }
-        LoweredCurve::CubicBezier { poles } => {
-            let steps = 10u32;
-            for k in 0..steps {
-                let frac = f64::from(k) / f64::from(steps);
-                let t = if reversed { 1.0 - frac } else { frac };
-                let mt = 1.0 - t;
-                let mt2 = mt * mt;
-                let t2 = t * t;
-                let x = mt2 * mt * poles[0][0]
-                    + 3.0 * mt2 * t * poles[1][0]
-                    + 3.0 * mt * t2 * poles[2][0]
-                    + t2 * t * poles[3][0];
-                let y = mt2 * mt * poles[0][1]
-                    + 3.0 * mt2 * t * poles[1][1]
-                    + 3.0 * mt * t2 * poles[2][1]
-                    + t2 * t * poles[3][1];
-                push_distinct(out, [x, y]);
-            }
-        }
+        LoweredCurve::QuadraticBezier { poles } => append_chords(out, 8, |t| {
+            let mt = 1.0 - t;
+            [0, 1].map(|axis| {
+                mt * mt * poles[0][axis] + 2.0 * mt * t * poles[1][axis] + t * t * poles[2][axis]
+            })
+        }),
+        LoweredCurve::CubicBezier { poles } => append_chords(out, 10, |t| {
+            let mt = 1.0 - t;
+            let mt2 = mt * mt;
+            let t2 = t * t;
+            [0, 1].map(|axis| {
+                mt2 * mt * poles[0][axis]
+                    + 3.0 * mt2 * t * poles[1][axis]
+                    + 3.0 * mt * t2 * poles[2][axis]
+                    + t2 * t * poles[3][axis]
+            })
+        }),
     }
 }
 
-fn push_distinct(out: &mut Vec<[f64; 2]>, pt: [f64; 2]) {
-    if let Some(last) = out.last() {
-        let d = (pt[0] - last[0]).portable_hypot(pt[1] - last[1]);
-        if d <= DISTINCT_PT_EPS {
-            return;
-        }
-    }
-    out.push(pt);
+fn append_chords(out: &mut Vec<PlanarSegment>, steps: u32, at: impl Fn(f64) -> [f64; 2]) {
+    let points = (0..=steps)
+        .map(|step| {
+            let [u, v] = at(f64::from(step) / f64::from(steps));
+            Point2::new(u, v)
+        })
+        .collect::<Vec<_>>();
+    out.extend(points.windows(2).map(|ends| PlanarSegment::Line {
+        start: ends[0],
+        end: ends[1],
+    }));
 }
 
-fn polygon_bbox(poly: &[[f64; 2]]) -> [f64; 4] {
-    let mut min_x = f64::INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for p in poly {
-        min_x = min_x.min(p[0]);
-        min_y = min_y.min(p[1]);
-        max_x = max_x.max(p[0]);
-        max_y = max_y.max(p[1]);
-    }
-    [min_x, min_y, max_x, max_y]
+fn segments_bbox(segments: &[PlanarSegment]) -> [f64; 4] {
+    segments.iter().map(PlanarSegment::bounds).fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |[min_u, min_v, max_u, max_v], [low, high]| {
+            [
+                min_u.min(low.u),
+                min_v.min(low.v),
+                max_u.max(high.u),
+                max_v.max(high.v),
+            ]
+        },
+    )
 }
 
 fn bbox_contains(outer: [f64; 4], inner: [f64; 4]) -> bool {
@@ -458,32 +448,16 @@ fn bbox_contains(outer: [f64; 4], inner: [f64; 4]) -> bool {
         && outer[3] >= inner[3] - EPS
 }
 
-fn pick_test_point(inner: &[[f64; 2]], outer: &[[f64; 2]]) -> Option<[f64; 2]> {
-    // Prefer an edge midpoint of `inner` not lying on `outer`'s boundary.
+/// A point of `inner` that does not lie on `outer`, a middle of a segment
+/// where one does not.
+fn pick_test_point(inner: &[PlanarSegment], outer: &[PlanarSegment]) -> Option<Point2> {
     const EPS: f64 = 1e-9;
-    let boundary = sides(outer);
-    let n = inner.len();
-    for (idx, p) in inner.iter().enumerate() {
-        let next_idx = idx.checked_add(1).map_or(0, |v| if v == n { 0 } else { v });
-        let q = inner[next_idx];
-        let mid = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
-        if boundary
-            .iter()
-            .all(|side| side.distance(Point2::from(mid)) > EPS)
-        {
-            return Some(mid);
-        }
-    }
-    inner.first().copied()
-}
-
-/// The winding number of the closed polygon `poly` about `pt`.
-pub(crate) fn winding_number(pt: [f64; 2], poly: &[[f64; 2]]) -> i32 {
-    loop_winding(Point2::from(pt), sides(poly))
-}
-
-fn sides(poly: &[[f64; 2]]) -> Vec<PlanarSegment> {
-    polygon_sides(&poly.iter().copied().map(Point2::from).collect::<Vec<_>>())
+    let off = |point: &Point2| outer.iter().all(|segment| segment.distance(*point) > EPS);
+    inner
+        .iter()
+        .map(PlanarSegment::middle)
+        .find(off)
+        .or_else(|| inner.first().map(|segment| segment.ends().0))
 }
 
 /// Builds a closed loop helper with default `Outer` role.

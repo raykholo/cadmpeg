@@ -53,6 +53,9 @@ pub(crate) enum MechanismLossCode {
     InertiaRaised,
     /// A body collides as its convex hull and states another collider.
     ColliderHull,
+    /// A body has a convex hull much larger than itself and takes a convex
+    /// decomposition.
+    ColliderConcave,
     /// A body without a volume does not collide.
     ColliderFlat,
     /// A placement stretches a primitive collider to a shape that is none.
@@ -93,6 +96,7 @@ impl MechanismLossCode {
             Self::MassAssumed => "mass.assumed",
             Self::InertiaRaised => "inertia.raised",
             Self::ColliderHull => "collider.hull",
+            Self::ColliderConcave => "collider.concave",
             Self::ColliderFlat => "collider.flat",
             Self::ColliderStretched => "collider.stretched",
             Self::CouplingNotInModel => "coupling.not-in-model",
@@ -111,5 +115,10 @@ impl MechanismLossCode {
     pub(crate) fn note(self, message: impl Into<String>) -> LossNote {
         let kind = NamespacedLossKind::new(NAMESPACE, self.code(), LossTaxonomy::DecodeDiagnostic);
         LossNote::new(kind, message).with_severity(Severity::Warning)
+    }
+
+    pub(crate) fn info(self, message: impl Into<String>) -> LossNote {
+        let kind = NamespacedLossKind::new(NAMESPACE, self.code(), LossTaxonomy::CarrierSummary);
+        LossNote::new(kind, message).with_severity(Severity::Info)
     }
 }

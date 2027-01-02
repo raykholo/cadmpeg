@@ -163,13 +163,6 @@ impl CanonicalFeatureReferenceToken {
     pub(crate) fn value(self) -> u32 {
         self.0.value()
     }
-    /// The number that the token states. `00` states none.
-    pub(crate) fn number(self) -> Option<u32> {
-        match self.raw() {
-            [_] => self.value().checked_sub(1),
-            _ => Some(self.value()),
-        }
-    }
     pub(crate) fn byte_len(self) -> u8 {
         self.0.byte_len()
     }

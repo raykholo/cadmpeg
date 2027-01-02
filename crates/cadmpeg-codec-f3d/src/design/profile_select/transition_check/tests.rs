@@ -3,13 +3,14 @@
 use super::{compare, lies_on, shows_part_of, Checked, ShownBy, Stored, StoredRegion};
 use crate::design::geometry::ProfileGeometryWork;
 use crate::design::profile_select::{ExtrudeProfileResolution, ScopedExtrudeProfileResolution};
-use crate::design::profiles::{PlanarProfileRef, SketchProfileBoundaryUse, SketchProfileRegion};
+use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::scope_histories::ScopeHistories;
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::design::regions::TrimmedBoundaryUse;
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::scalar::DirectedParameterRange;
@@ -37,7 +38,7 @@ fn circle(index: usize) -> SketchEntityId {
 
 fn region(outer: usize, holes: &[usize]) -> SketchProfileRegion {
     let ring = |index| {
-        vec![SketchProfileBoundaryUse {
+        vec![TrimmedBoundaryUse {
             entity: circle(index),
             parameter_range: DirectedParameterRange::new([0.0, std::f64::consts::TAU]).unwrap(),
             reversed: false,
@@ -303,7 +304,7 @@ fn an_unlisted_region_with_its_own_boundary_is_no_lost_hole() {
 /// The part of circle 7 outside circle 6 lies in circle 8.
 #[test]
 fn a_region_that_touches_a_stored_hole_from_outside_can_lie_in_another_part_of_it() {
-    let arc = |index, end: f64, reversed| SketchProfileBoundaryUse {
+    let arc = |index, end: f64, reversed| TrimmedBoundaryUse {
         entity: circle(index),
         parameter_range: DirectedParameterRange::new([-end, end]).unwrap(),
         reversed,
@@ -339,7 +340,7 @@ fn a_region_that_touches_a_stored_hole_from_outside_can_lie_in_another_part_of_i
 #[test]
 fn a_ring_with_a_reversed_curve_is_measured_along_the_ring() {
     let half = |reversed: bool| {
-        let use_ = |from: f64, to: f64| SketchProfileBoundaryUse {
+        let use_ = |from: f64, to: f64| TrimmedBoundaryUse {
             entity: circle(3),
             parameter_range: DirectedParameterRange::new([from, to]).unwrap(),
             reversed,
@@ -460,7 +461,7 @@ fn a_second_curve_along_an_outline_curve_states_its_side_too() {
         )
     };
     let boundary = (0..4)
-        .map(|side| SketchProfileBoundaryUse {
+        .map(|side| TrimmedBoundaryUse {
             entity: circle(side),
             parameter_range: DirectedParameterRange::new([0.0, 1.0]).unwrap(),
             reversed: true,

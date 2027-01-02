@@ -36,6 +36,8 @@
 //! - A tag naming an index the map does not hold, followed by the unique body
 //!   opening of a declared class, names that class's index. The class and the
 //!   classes declared after it move to it on the same evidence.
+//! - The enclosure of a `moTransRefPlaneData_c` holds f64 values only, so no
+//!   word in it opens an object.
 //! - The root class has one object, so a tag naming it never opens one.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
@@ -52,6 +54,10 @@ type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 
 use crate::container::ContainerScan;
 use crate::declaration::{declarations, Declaration};
+use crate::layout::{
+    transformed_reference_enclosure_extent as enclosure_extent,
+    transformed_reference_plane_metadata as trans_plane,
+};
 use crate::word::{
     class_tag_at, class_tag_before, word_at, Word, CLASS_TAG_BIT, LONG_TAG_WORD, TAG_LEN,
 };
@@ -74,6 +80,7 @@ const HIGHEST_NAME_TAG_INDEX: u8 = 0x10;
 const NAME_CLASS_ABOVE_FIRST_INDEX: i64 = 2;
 const FALLBACK_FIRST_INDEX: i64 = 2;
 const NAME_CLASS: &str = "moNodeName_c";
+const TRANSFORMED_PLANE_CLASS: &str = "moTransRefPlaneData_c";
 pub(crate) const DECLARATION_INDICES: i64 = 2;
 const HIGHEST_DECLARED_FIRST_INDEX: i64 = 0x7e;
 const LARGEST_MOVE_DOWN: i64 = 50;
@@ -617,7 +624,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
             {
                 declaration = declaration.checked_add(1).ok_or_else(count_overflow)?;
                 self.declare(found)?;
-                at = found.body().ok_or_else(count_overflow)?;
+                at = objects_from(payload, found).ok_or_else(count_overflow)?;
                 continue;
             }
             let Some(word) = View::u16_le_at(payload, at) else {
@@ -837,7 +844,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
         self.charge(u64_from_index(passed.len()))?;
         let mut free = start;
         for site in passed {
-            if site < free || self.in_declaration(site) {
+            if site < free || self.in_opening(site) {
                 continue;
             }
             let body_at = site.checked_add(TAG_LEN).ok_or_else(count_overflow)?;
@@ -849,7 +856,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
         Ok(())
     }
 
-    fn in_declaration(&self, at: usize) -> bool {
+    fn in_opening(&self, at: usize) -> bool {
         let after = self
             .index
             .declarations
@@ -857,7 +864,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
         after
             .checked_sub(1)
             .and_then(|last| self.index.declarations.get(last))
-            .is_some_and(|found| found.body().is_some_and(|body| at < body))
+            .is_some_and(|&found| objects_from(self.payload, found).is_some_and(|end| at < end))
     }
 
     fn classes(&self) -> std::collections::BTreeMap<u32, String> {
@@ -1215,6 +1222,23 @@ pub(crate) fn first_map_index(payload: &[u8]) -> u32 {
 fn class_declarations(payload: &[u8]) -> impl Iterator<Item = Declaration<'_>> {
     declarations(payload)
         .filter(|declaration| declaration.schema < SCHEMA_LIMIT && declaration.is_distinct())
+}
+
+/// Where the first object after the declaration `found` can start: the start of its body, or the
+/// end of the enclosure of a `moTransRefPlaneData_c`, whose words and f64 values are no tags.
+fn objects_from(payload: &[u8], found: Declaration<'_>) -> Option<usize> {
+    let body = found.body()?;
+    if found.name != TRANSFORMED_PLANE_CLASS {
+        return Some(body);
+    }
+    let presence = body.checked_add(trans_plane::EXTENT_PRESENT)?;
+    let enclosure = body.checked_add(trans_plane::LEN)?;
+    let end = match payload.get(presence) {
+        Some(0) => enclosure,
+        Some(1) => enclosure.checked_add(enclosure_extent::LEN)?,
+        _ => return Some(body),
+    };
+    Some(if end <= payload.len() { end } else { body })
 }
 
 fn opening(payload: &[u8], body: usize) -> &[u8] {

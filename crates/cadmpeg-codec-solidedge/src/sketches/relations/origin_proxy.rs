@@ -29,7 +29,9 @@ use cadmpeg_ir::geometry::analytic::CircleCurve;
 use cadmpeg_ir::geometry::nurbs::NurbsCurve;
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::geometry::InlineCurve;
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::numeric::planar::segment::on_circle;
 use cadmpeg_ir::scalar::{Angle, FinitePoint2, FinitePoint3, PositiveLength, UnitVector3};
 
 use super::{point_position, PointKind};
@@ -204,7 +206,7 @@ impl RefPlaneLine {
 
     pub(super) fn line_parallel(&self, (u0, v0): (f64, f64), (u1, v1): (f64, f64)) -> bool {
         let (dx, dy) = (u1 - u0, v1 - v0);
-        let len = dx.hypot(dy);
+        let len = dx.portable_hypot(dy);
         len > EPS_LINE_LEN_MM && ((dx * self.nx + dy * self.ny) / len).abs() <= EPS_LINE_PARALLEL
     }
 }
@@ -479,7 +481,7 @@ fn embedded_curve_2d(bytes: &[u8]) -> Option<ProjectedCurve2d> {
             let [u0, v0, u1, v1] = View::finite_f64s_le_at::<4>(bytes, at)?;
             let start = (u0 * MM_PER_M, v0 * MM_PER_M);
             let end = (u1 * MM_PER_M, v1 * MM_PER_M);
-            ((end.0 - start.0).hypot(end.1 - start.1) > EPS_LINE_LEN_MM)
+            ((end.0 - start.0).portable_hypot(end.1 - start.1) > EPS_LINE_LEN_MM)
                 .then_some(ProjectedCurve2d::Line { start, end })
         }
         [Hit::None, Hit::One(at), Hit::None, Hit::None, Hit::None] => {
@@ -631,7 +633,8 @@ fn model_operand(witness: Witness) -> Operand<Planar> {
 }
 
 fn arc_point((cu, cv): (f64, f64), radius: f64, angle: f64) -> (f64, f64) {
-    (cu + radius * angle.cos(), cv + radius * angle.sin())
+    let point = on_circle(Point2::new(cu, cv), radius, angle);
+    (point.u, point.v)
 }
 
 fn circle_witness(

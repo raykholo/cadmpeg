@@ -91,17 +91,26 @@ impl<'a> Unread<'a> {
         parameters: &Parameters,
         losses: &mut Vec<LossNote>,
     ) {
-        let unstated = history
-            .operations
-            .iter()
-            .filter(|operation| {
-                let state = operation.state;
-                state.and_then(OperationState::suppressed).is_none()
-            })
-            .count();
-        if unstated != 0 {
+        // The operations without a state, and those with each unknown state.
+        let states = history.operations.iter().map(|operation| operation.state);
+        let mut unstated = states
+            .filter(|state| state.and_then(OperationState::suppressed).is_none())
+            .collect::<Vec<_>>();
+        unstated.sort_unstable();
+        if !unstated.is_empty() {
+            let count = unstated.len();
+            let reasons = unstated
+                .chunk_by(|first, second| first == second)
+                .filter_map(|same| Some((same.first()?, same.len())))
+                .map(|(state, count)| match state {
+                    Some(OperationState(state)) => format!("the state {state:02x} ({count})"),
+                    None => format!("a record that does not fit a known form ({count})"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             losses.push(NxLossCode::FeatureSuppressionUnresolved.note(format!(
-                "The decoder reads no suppression state of the {unstated} NX feature operation(s)."
+                "The decoder does not know whether {count} NX feature operation(s) are \
+                 suppressed. They have {reasons}."
             )));
         }
         let counted = |test: fn(OperationState) -> bool| {

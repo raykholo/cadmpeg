@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The relation that a relation record of a planar sketch states.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::ScalarDimension;
@@ -15,7 +15,7 @@ use cadmpeg_ir::design::ops::sketch::{
     SketchPatternLayout, SketchRelation,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
-use cadmpeg_ir::design::parameter::DesignParameter;
+use cadmpeg_ir::design::parameter::{name_is_free, DesignParameter};
 use cadmpeg_ir::design::selection::Anchor;
 use cadmpeg_ir::design::stated_relation::{
     CurvePoint, EntityClass, Place, SketchPlaces, StatedRelation, Statement, StoredOperand,
@@ -35,7 +35,6 @@ pub(super) type Binding = (ParameterId, Quantity, Option<DesignParameter>);
 pub(super) struct Minted {
     pub(super) parameters: Vec<DesignParameter>,
     kinds: HashMap<ParameterId, ValueKind>,
-    names: HashSet<NonBlankString>,
 }
 
 impl Minted {
@@ -61,7 +60,6 @@ impl Minted {
         if let Some(kind) = &parameter.kind {
             self.kinds.insert(parameter.id.clone(), kind.clone());
         }
-        self.names.extend(parameter.name.clone());
         self.parameters.push(parameter);
     }
 }
@@ -166,14 +164,13 @@ impl Relations<'_> {
             constraint.driving,
             minted,
         );
-        let Some(binding) = binding else {
-            let value = source
-                .and_then(|source| source.stored(quantity))
-                .and_then(|value| ScalarDimension::literal(value, quantity));
-            return (value, None, true);
-        };
-        let value = ScalarDimension::bound(binding.0.clone(), quantity);
-        (value, Some(binding), false)
+        let value = ScalarDimension::or_stored(
+            binding.as_ref().map(|binding| &binding.0),
+            quantity,
+            source.and_then(|source| source.stored(quantity)),
+        );
+        let unbound = binding.is_none();
+        (value, binding, unbound)
     }
 
     fn record(&self, operand: &StoredOperand<'_>) -> Option<SketchEntityId> {
@@ -216,7 +213,9 @@ pub(super) fn binding(
     let name = source
         .and_then(|source| NonBlankString::new(source.name.clone()))
         .filter(|name| {
-            context.entries.owned(owner, name.as_str()).is_none() && !minted.names.contains(name)
+            let minted = minted.parameters.iter();
+            let held = minted.filter_map(DesignParameter::feature_name);
+            name_is_free(name, owner, context.entries.feature_names().chain(held))
         });
     let made = crate::design_v11::driven::parameter(
         parameter,
@@ -390,6 +389,7 @@ mod tests {
     use crate::records::FeatureHistory;
     use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
     use cadmpeg_test_support::ids::mint;
+    use std::collections::HashSet;
 
     #[test]
     fn length_dimension_does_not_bind_existing_angle_parameter() {

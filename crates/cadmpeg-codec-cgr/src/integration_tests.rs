@@ -26,6 +26,12 @@ fn detect_bytes(bytes: &[u8]) -> Confidence {
     confidence
 }
 
+fn decode_bytes(bytes: &[u8]) -> DecodeResult {
+    CgrCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .expect("decode")
+}
+
 fn attr<'a>(decoded: &'a DecodeResult, key: &str) -> Option<&'a str> {
     decoded
         .ir()
@@ -140,16 +146,6 @@ fn inspects_and_decodes_opaque_zlib_cgr_deterministically() {
         .losses
         .iter()
         .any(|l| CgrLossCode::SceneGraphPending.matches(l)));
-    assert!(decoded_a
-        .report()
-        .losses
-        .iter()
-        .any(|l| CgrLossCode::MeshPending.matches(l)));
-    assert!(decoded_a
-        .report()
-        .losses
-        .iter()
-        .any(|l| CgrLossCode::MaterialPending.matches(l)));
 }
 
 #[test]
@@ -407,6 +403,81 @@ fn a_damaged_preview_is_reported_and_an_empty_one_is_not() {
 }
 
 #[test]
+fn main_data_scene_tree_decodes_into_meshes_owned_by_a_definition() {
+    use cadmpeg_cgr::test_support::{square_span, tree, SQUARE_TRIANGLES};
+    use cadmpeg_ir::tessellation::Meshed;
+
+    let mut main = vec![0x62, 0x00];
+    main.extend_from_slice(&tree(true, &[square_span([255, 0, 0, 255])])[6..]);
+    let bytes = build_v5_container(
+        &[
+            StreamSpec::single("SceneGraph", b"property-block"),
+            StreamSpec::single("MainDataStream", &main),
+        ],
+        &[],
+        0xff,
+        true,
+        &[],
+    );
+    assert_eq!(detect_bytes(&bytes), Confidence::High);
+    let decoded = decode_bytes(&bytes);
+    let ir = decoded.ir();
+
+    let surfaces: Vec<_> = ir
+        .model
+        .tessellations
+        .iter()
+        .filter(|mesh| mesh.triangle_count() > 0)
+        .collect();
+    let [surface] = surfaces.as_slice() else {
+        panic!("one surface: {:?}", decoded.report().losses);
+    };
+    assert_eq!(surface.triangle_count(), SQUARE_TRIANGLES);
+    assert_eq!(surface.vertex_normals().len(), 4);
+    assert_eq!(
+        surface
+            .chordal_deflection()
+            .map(cadmpeg_ir::scalar::NonNegativeReal::get),
+        Some(0.25)
+    );
+    assert!(matches!(
+        &surface.of,
+        Meshed::Definition { visible: None, .. }
+    ));
+    // The edge of the surface's own points is a second, triangle-free mesh.
+    assert_eq!(ir.model.tessellations.len(), 2);
+    assert_eq!(ir.model.product_definitions.len(), 1);
+    assert!(ir.model.product_definitions[0].is_root());
+    assert_eq!(ir.model.appearances.len(), 1);
+}
+
+#[test]
+fn empty_scene_emits_no_product_definition_and_overlapping_cfv2_extent_is_rejected() {
+    let empty = simple_cgr(b"opaque-scene-graph");
+    let decoded = decode_bytes(&empty);
+    assert!(decoded.ir().model.tessellations.is_empty());
+    assert!(decoded.ir().model.product_definitions.is_empty());
+
+    let mut bad = build_v5_container(
+        &[StreamSpec::single("SceneGraph", b"opaque-scene-graph")],
+        &[],
+        0xff,
+        true,
+        &[],
+    );
+    let dir_off = u32::from_be_bytes(bad[8..12].try_into().expect("dir_off"));
+    let dir_slice = &mut bad[usize::try_from(dir_off).expect("usize")..];
+    // Locate the sole extent record (phys_off == 64) and point it into the directory.
+    let marker = 64_u32.to_be_bytes();
+    let pos = dir_slice
+        .windows(4)
+        .position(|w| w == marker)
+        .expect("phys_off 64");
+    dir_slice[pos..pos + 4].copy_from_slice(&dir_off.to_be_bytes());
+    assert_eq!(detect_bytes(&bad), Confidence::No);
+}
+
+#[test]
 fn truncated_prefixes_never_panic_and_zero_input_limit_refuses_session() {
     use cadmpeg_core::decode::LimitScope;
 
@@ -460,4 +531,132 @@ fn unreadable_property_stream_does_not_abort_preview_or_scene_graph() {
     assert_eq!(attr(&decoded, "cgr.preview.width"), Some("32"));
     assert_eq!(attr(&decoded, "cgr.preview.height"), Some("24"));
     assert_eq!(attr(&decoded, "cgr.author"), None);
+}
+
+#[test]
+fn damaged_scene_graph_extent_decodes_ok_with_metadata_and_single_loss() {
+    let preview = minimal_jpeg_stream(32, 24, 3);
+    let props = build_property_sets(
+        false,
+        &[("CATSummaryInformation", &[("Author", 14, b"Writer")])],
+    );
+    let mut cgr = build_v5_container(
+        &[
+            StreamSpec::single("Header", b"hdr"),
+            StreamSpec::single("CATPropertySets", &props),
+            StreamSpec::single("CATPreview", &preview),
+            StreamSpec::single("SceneGraph", &[0xaa; 128]),
+        ],
+        &[],
+        0xff,
+        true,
+        &[],
+    );
+    // Replace the SceneGraph single extent with overlapping extents whose
+    // combined logical length exceeds the container length while each extent
+    // remains physically inside the body.
+    let dir_off = usize::try_from(u32::from_be_bytes(cgr[8..12].try_into().expect("dir_off")))
+        .expect("usize");
+    let dir_len = usize::try_from(u32::from_be_bytes(cgr[12..16].try_into().expect("dir_len")))
+        .expect("usize");
+    let needle = "SceneGraph"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .chain([0, 0, 0])
+        .collect::<Vec<_>>();
+    let rel = cgr[dir_off..dir_off + dir_len]
+        .windows(needle.len())
+        .position(|w| w == needle.as_slice())
+        .expect("SceneGraph descriptor");
+    let ds = dir_off + rel + needle.len();
+    let chunk_len = u32::try_from(dir_off - 64).expect("chunk_len");
+    let net_per_extent = usize::try_from(chunk_len).expect("usize") - 20;
+    let ext_count = u32::try_from((cgr.len() / net_per_extent) + 2).expect("ext_count");
+    let new_log_len = chunk_len * ext_count;
+    cgr[ds + 12..ds + 16].copy_from_slice(&new_log_len.to_be_bytes());
+    cgr[ds + 80..ds + 84].copy_from_slice(&ext_count.to_be_bytes());
+    let mut ext_bytes = Vec::new();
+    for i in 0..ext_count {
+        ext_bytes.extend_from_slice(&64_u32.to_be_bytes());
+        ext_bytes.extend_from_slice(&chunk_len.to_be_bytes());
+        ext_bytes.extend_from_slice(&chunk_len.to_be_bytes());
+        ext_bytes.extend_from_slice(&(i * chunk_len).to_be_bytes());
+        ext_bytes.extend_from_slice(&0_u32.to_be_bytes());
+    }
+    let old_end = ds + 84 + 20;
+    cgr.splice(ds + 84..old_end, ext_bytes);
+    let new_dir_len = u32::try_from(dir_len + usize::try_from(ext_count - 1).expect("u") * 20)
+        .expect("new_dir_len");
+    cgr[12..16].copy_from_slice(&new_dir_len.to_be_bytes());
+    assert!(usize::try_from(new_log_len).expect("u") > cgr.len());
+
+    let decoded = CgrCodec
+        .decode(&mut Cursor::new(cgr.as_slice()), &DecodeOptions::default())
+        .expect("damaged SceneGraph extent must decode Ok");
+    assert_eq!(attr(&decoded, "cgr.author"), Some("Writer"));
+    assert_eq!(attr(&decoded, "cgr.preview.width"), Some("32"));
+    assert_eq!(attr(&decoded, "cgr.preview.height"), Some("24"));
+    let dir_losses = decoded
+        .report()
+        .losses
+        .iter()
+        .filter(|l| CgrLossCode::DirectoryUnreadable.matches(l))
+        .count();
+    assert_eq!(dir_losses, 1, "losses: {:?}", decoded.report().losses);
+    assert!(
+        !decoded
+            .report()
+            .losses
+            .iter()
+            .any(|l| l.message.contains("no scene tree")),
+        "unexpected no-scene-tree loss: {:?}",
+        decoded.report().losses
+    );
+    assert_eq!(
+        decoded
+            .report()
+            .losses
+            .iter()
+            .filter(|l| CgrLossCode::SceneGraphPending.matches(l))
+            .count(),
+        0,
+        "unexpected extra scene-graph loss: {:?}",
+        decoded.report().losses
+    );
+}
+
+#[test]
+fn duplicate_scene_graph_descriptors_emit_single_directory_loss() {
+    let dup = build_v5_container(
+        &[
+            StreamSpec::single("Header", b"hdr-payload"),
+            StreamSpec::single("SceneGraph", b"first-sg"),
+            StreamSpec::single("SceneGraph", b"other-sg"),
+        ],
+        &[],
+        0xff,
+        true,
+        &[],
+    );
+    let decoded = decode_bytes(&dup);
+    assert_eq!(
+        decoded
+            .report()
+            .losses
+            .iter()
+            .filter(|l| CgrLossCode::DirectoryUnreadable.matches(l))
+            .count(),
+        1,
+        "losses: {:?}",
+        decoded.report().losses
+    );
+    assert!(
+        !decoded
+            .report()
+            .losses
+            .iter()
+            .any(|l| l.message.contains("no scene tree")),
+        "unexpected no-scene-tree loss: {:?}",
+        decoded.report().losses
+    );
 }

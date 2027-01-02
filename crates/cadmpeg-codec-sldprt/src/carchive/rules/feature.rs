@@ -3296,13 +3296,20 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
     };
     if r.zeros(r.p, 62) && tagword(w) {
         r.skip(62);
+    } else if me.as_deref() == Some("moCompEdge_c")
+        && before_named_string(r)
+        && in_chamfer_list(r)
+        && r.zeros(r.p, LISTED_EDGE_ZEROS_BEFORE_10000)
+        && at_obj(r, r.p, LISTED_EDGE_ZEROS_BEFORE_10000)
+    {
+        r.skip(LISTED_EDGE_ZEROS_BEFORE_10000);
     } else if r.st.sk.handle_units() && me.as_deref() == Some("moCompEdge_c") {
         if let Some(tail) = dimension::edge_entity_tail(r) {
             r.skip(tail);
         }
     }
     if me.as_deref() == Some("moCompLoop_c")
-        && r.eq(r.p, &LOOP_TAIL)
+        && (r.eq(r.p, &LOOP_TAIL) || (in_list(r) && r.eq(r.p, &LISTED_LOOP_TAIL)))
         && at_obj(r, r.p, LOOP_TAIL.len())
     {
         r.skip(LOOP_TAIL.len());
@@ -3312,6 +3319,25 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
 
 /// The u32 `1` and u32 `0` a loop component can write after its reference.
 const LOOP_TAIL: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
+/// The u32 `2` and u32 `0` in their place that a loop component in a list can write. After a loop
+/// outside a list the same bytes lead a chamfer's next edge or its display objects.
+const LISTED_LOOP_TAIL: [u8; 8] = [2, 0, 0, 0, 0, 0, 0, 0];
+
+/// Whether the object being read is an entry of a `suObList`.
+fn in_list(r: &Reader<'_>) -> bool {
+    let holder = r.open.iter().rev().nth(1);
+    holder.is_some_and(|(class, _)| SUOBLIST.contains(&&**class))
+}
+
+/// The zero bytes left of the 62 after a listed edge of a chamfer below `swVersion` 10000: the
+/// edge reference ends with four zero bytes there, and its rule reads eight.
+const LISTED_EDGE_ZEROS_BEFORE_10000: usize = 58;
+
+/// Whether the object being read is an entry of a `suObList` of a chamfer.
+fn in_chamfer_list(r: &Reader<'_>) -> bool {
+    let holder = r.open.iter().rev().nth(2);
+    in_list(r) && holder.is_some_and(|(class, _)| &**class == "Chamfer_c")
+}
 
 const MULTI_EDGE_EDGES: u32 = 4096;
 
@@ -7809,6 +7835,22 @@ fn framed_end_at(r: &Reader<'_>, owner: Option<&str>, reach: usize) -> Option<us
     frame
 }
 
+/// The members of a framed block whose body opens with their `moUnitComponent_c`, written in place.
+const COMPONENT_MEMBERS: &[&str] = &[
+    "moCompEntGroup_c",
+    "moCompProfile_c",
+    "moCompEdge_c",
+    "moCompFace_c",
+];
+
+/// Whether an object of one of the classes `members` stands at `at`. The bytes of a value can equal
+/// the class tag of a component, so an object has to follow that tag.
+fn framed_member_at(r: &Reader<'_>, at: usize, members: &[&str]) -> bool {
+    isclass(r, at, members).unwrap_or(false)
+        && (!isclass(r, at, COMPONENT_MEMBERS).unwrap_or(false)
+            || r.body_at(at).is_ok_and(|body| objat(r, body)))
+}
+
 fn framed_members(
     r: &mut Reader<'_>,
     parts: &mut Vec<Ptr>,
@@ -7826,7 +7868,7 @@ fn framed_members(
             }
             return Err(bad(format!("framed block: no next object at +{}", r.p)));
         };
-        if let Some(at) = (r.p..frame).find(|&q| isclass(r, q, members).unwrap_or(false)) {
+        if let Some(at) = (r.p..frame).find(|&q| framed_member_at(r, q, members)) {
             r.jump(at)?;
             let part = r.ptr(None)?;
             let last = closes && part.obj_class() == members.last().copied();

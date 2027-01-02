@@ -66,13 +66,18 @@ pub(super) fn history(operations: Vec<Operation>) -> History {
 #[test]
 fn a_feature_states_the_suppression_of_its_operation() {
     let mut ir = CadIr::empty();
-    let mut operations = vec![native("a", "A"), native("b", "B"), native("c", "C")];
+    let mut operations = ["a", "b", "c", "d", "e"]
+        .map(|key| native(key, "A"))
+        .to_vec();
     operations[0].state = Some(OperationState(0x12));
     operations[1].state = Some(OperationState(0x05));
+    operations[3].state = Some(OperationState(0x0d));
+    operations[4].state = Some(OperationState(0x0d));
     let losses = project_history(&mut ir, &history(operations));
-    assert!(losses
-        .iter()
-        .any(|loss| loss.code == NxLossCode::FeatureSuppressionUnresolved.kind()));
+    assert_eq!(
+        charged_kind(&losses, &NxLossCode::FeatureSuppressionUnresolved.kind()),
+        ["The decoder does not know whether 3 NX feature operation(s) are suppressed. They have a record that does not fit a known form (1), the state 0d (2)."]
+    );
     assert_eq!(
         charged_kind(&losses, &NxLossCode::FeatureStateOmitted.kind()),
         ["1 NX feature operation(s) failed or give a warning, and 1 follow the current feature. The decoder states neither."]
@@ -86,6 +91,8 @@ fn a_feature_states_the_suppression_of_its_operation() {
         [
             Some(Dimension::Literal(true)),
             Some(Dimension::Literal(false)),
+            None,
+            None,
             None
         ]
     );

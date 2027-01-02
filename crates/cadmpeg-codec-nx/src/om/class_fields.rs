@@ -131,7 +131,15 @@ fn parse(row: &'static str) -> Option<Vec<Field>> {
 }
 
 /// The second half of the signature of a class.
-type Signature = [u8; 4];
+pub(super) type Signature = [u8; 4];
+
+/// The second half of the signature that `types` state for the class `name`.
+/// `None` for a class that is not declared once.
+pub(super) fn stated_signature(types: &[TypeDefinition<'_>], name: &str) -> Option<Signature> {
+    let class = super::unique_candidate(types.iter().filter(|class| class.name == name))?;
+    let layout = class_registry_layout(class.registry_tail)?;
+    layout.schema_fingerprint.last_chunk().copied()
+}
 
 /// The hash of the own fields of a class: the XXH32 of a run of words for each
 /// field.

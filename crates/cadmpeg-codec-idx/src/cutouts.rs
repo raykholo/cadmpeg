@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use cadmpeg_ir::math::portable::Portable;
 use std::f64::consts::TAU;
 
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, LineCurve, PlaneSurface};
@@ -20,7 +21,7 @@ use cadmpeg_ir::ids::{
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::numeric::planar::merged_bounds;
 use cadmpeg_ir::numeric::planar::rings::{loop_is_simple, loops_apart, loops_meet};
-use cadmpeg_ir::numeric::planar::segment::{loop_winding, PlanarSegment};
+use cadmpeg_ir::numeric::planar::segment::{loop_winding, on_circle, PlanarSegment};
 use cadmpeg_ir::scalar::{FinitePoint3, PositiveLength};
 use cadmpeg_ir::topology::{
     Body, BodyKind, Coedge, Edge, EdgeCarrier, EdgeEnds, Face, FaceLoops, Loop, LoopBoundary,
@@ -121,10 +122,10 @@ impl Seg2d {
     }
 
     fn point_at_angle(center: Point2Mm, radius: f64, angle: f64) -> Point2Mm {
-        let (s, c) = angle.sin_cos();
+        let point = on_circle(Point2::new(center.x, center.y), radius, angle);
         Point2Mm {
-            x: center.x + radius * c,
-            y: center.y + radius * s,
+            x: point.u,
+            y: point.v,
         }
     }
 
@@ -322,7 +323,7 @@ pub(crate) fn signed_loop_area(segs: &[Seg2d]) -> f64 {
             radius, ccw, sweep, ..
         } = *seg
         {
-            let seg_area = 0.5 * radius * radius * (sweep - sweep.sin());
+            let seg_area = 0.5 * radius * radius * (sweep - sweep.portable_sin());
             if ccw {
                 sum += seg_area;
             } else {
@@ -1036,7 +1037,7 @@ impl SolidBuilder<'_> {
                         } => {
                             let a_start = Seg2d::start_angle(center, start);
                             let a_min = if ccw { a_start } else { a_start - sweep };
-                            let (sin_a, cos_a) = a_min.sin_cos();
+                            let (sin_a, cos_a) = a_min.portable_sin_cos();
                             let ref_dir = [cos_a, sin_a];
                             let (v_b_s, v_b_e, v_t_s, v_t_e) = if ccw {
                                 (&v_bot[i], &v_bot[next], &v_top[i], &v_top[next])

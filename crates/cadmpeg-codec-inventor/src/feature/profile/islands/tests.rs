@@ -815,3 +815,69 @@ fn near_tangent_line_and_circle_pairs_do_not_cross_properly() {
         );
     }
 }
+
+#[test]
+fn an_unplaceable_loop_beside_a_covered_one_is_a_reported_refusal() {
+    let (mut sketch, mut entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
+    let unplaced = entity(
+        50,
+        ReadCurve::native(cadmpeg_core::nonblank_literal!("ellipse")),
+    );
+    sketch.profiles.push(vec![use_of(&unplaced)]);
+    entities.push(unplaced);
+    let index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    assert_eq!(
+        index.material_faces(&sketch, &sketch.profiles, &[0], &[(0, Vec::new())], &[]),
+        None
+    );
+    assert_eq!(
+        index
+            .split_losses()
+            .iter()
+            .map(|loss| loss.code.local_code())
+            .collect::<Vec<_>>(),
+        ["feature.profile-split-refused"]
+    );
+}
+
+fn split_refusals(
+    mut sketch: ReadSketch,
+    mut entities: Vec<ReadEntity>,
+    selected: &[usize],
+    nested: &[(usize, Vec<usize>)],
+) -> Vec<String> {
+    let unplaced = entity(
+        50,
+        ReadCurve::native(cadmpeg_core::nonblank_literal!("ellipse")),
+    );
+    sketch.profiles.push(vec![use_of(&unplaced)]);
+    entities.push(unplaced);
+    let index = ProfileIndex::new(&[], &[], &[], &[], &entities);
+    assert_eq!(
+        index.material_faces(&sketch, &sketch.profiles, selected, nested, &[]),
+        None
+    );
+    index
+        .split_losses()
+        .iter()
+        .map(|loss| loss.code.local_code().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_loop_beside_an_unplaceable_outer_loop_is_a_reported_refusal() {
+    let (sketch, entities) = square_and_circles(&[((10.0, 10.0), 2.0)]);
+    assert_eq!(
+        split_refusals(sketch, entities, &[2], &[(0, Vec::new())]),
+        ["feature.profile-split-refused"]
+    );
+}
+
+#[test]
+fn a_loop_inside_a_selected_hole_beside_an_unplaceable_hole_is_not_a_refusal() {
+    let (sketch, entities) = square_and_circles(&[((20.0, 20.0), 8.0), ((20.0, 20.0), 3.0)]);
+    assert_eq!(
+        split_refusals(sketch, entities, &[0, 1, 3], &[(0, vec![1, 2])]),
+        Vec::<&str>::new()
+    );
+}

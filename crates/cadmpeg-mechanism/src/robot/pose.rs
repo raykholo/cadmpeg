@@ -70,13 +70,25 @@ impl Pose {
     }
 
     /// `direction` as the rotation turns it.
-    fn turned(&self, direction: [f64; 3]) -> [f64; 3] {
+    #[must_use]
+    pub fn turned(&self, direction: [f64; 3]) -> [f64; 3] {
         let [real, turn @ ..] = self.rotation;
         let across = array::scale(array::cross(turn, direction), 2.0);
         array::add(
             array::add(direction, array::scale(across, real)),
             array::cross(turn, across),
         )
+    }
+
+    /// `direction` as the inverse of the rotation turns it.
+    #[must_use]
+    pub fn unturned(&self, direction: [f64; 3]) -> [f64; 3] {
+        let [w, x, y, z] = self.rotation;
+        Self {
+            rotation: [w, -x, -y, -z],
+            ..Self::default()
+        }
+        .turned(direction)
     }
 
     /// The angles about the fixed axes x, y, and z that turn as `rotation`
