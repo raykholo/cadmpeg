@@ -449,6 +449,8 @@ fn a_sketch_dimension_keeps_the_unit_and_structure_of_its_expression() {
         ("1 in", "1[in]", "in"),
         ("10 mm + 10 mm", "10[mm] + 10[mm]", "mm"),
         ("2 cm", "2[cm]", "cm"),
+        ("(10 + 10) mm", "(10 + 10) * 1[mm]", "mm"),
+        ("3/8 in", "3 / 8 * 1[in]", "in"),
     ] {
         let (parameter, result) =
             design_parameter(&sketch_length(expression), "Base sketch/length");
@@ -470,11 +472,11 @@ fn a_sketch_dimension_keeps_the_unit_and_structure_of_its_expression() {
 #[test]
 fn an_expression_the_reader_does_not_evaluate_keeps_its_source_text() {
     let (parameter, result) =
-        design_parameter(&sketch_length("(10 + 10) mm"), "Base sketch/length");
+        design_parameter(&sketch_length("max(10 mm, 20 mm)"), "Base sketch/length");
     assert_eq!(parameter["definition"]["value"]["kind"], "source");
     assert_eq!(
         parameter["definition"]["value"]["value"]["tokens"],
-        json!([{"kind":"text","value":"(10 + 10) mm"}])
+        json!([{"kind":"text","value":"max(10 mm, 20 mm)"}])
     );
     assert!(parameter.get("unit").is_none());
     assert!(parameter.get("value").is_none());

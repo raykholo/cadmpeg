@@ -28,6 +28,9 @@ fn rendered_arithmetic_prints_as_its_canonical_tree() {
         ("(1 mm - (2 mm - 3 mm))", "1[mm] - (2[mm] - 3[mm])"),
         ("(-(#width / 4))", "-($0 / 4)"),
         ("(30 deg + 0.5 rad)", "30[deg] + 0.5[rad]"),
+        ("3/8 in", "3 / 8 * 1[in]"),
+        ("(3/8) in", "3 / 8 * 1[in]"),
+        ("(2 + 1) / 4 mm", "(2 + 1) / 4 * 1[mm]"),
     ] {
         assert_eq!(
             text(rendered, &variables).as_deref(),
@@ -40,7 +43,13 @@ fn rendered_arithmetic_prints_as_its_canonical_tree() {
 #[test]
 fn an_unknown_name_or_unit_has_no_tree() {
     let variables = BTreeMap::new();
-    for rendered in ["width", "2 furlong", "(1 mm + 2 mm", "1 mm 2 mm"] {
+    for rendered in [
+        "width",
+        "2 furlong",
+        "(1 mm + 2 mm",
+        "1 mm 2 mm",
+        "3 + 3/8 in",
+    ] {
         assert_eq!(text(rendered, &variables), None, "{rendered}");
     }
 }

@@ -375,6 +375,14 @@ fn neutral<'a>(
     expected: expression::Dimension,
     resolve: &impl Fn(&str) -> Option<Variable<'a>>,
 ) -> Option<Node<ParameterRef>> {
+    whole(text, expected, resolve).or_else(|| whole(&expression::scaled(text)?, expected, resolve))
+}
+
+fn whole<'a>(
+    text: &str,
+    expected: expression::Dimension,
+    resolve: &impl Fn(&str) -> Option<Variable<'a>>,
+) -> Option<Node<ParameterRef>> {
     let mut kinds = BTreeMap::new();
     let tree = expression::parse(text, |name| {
         let (id, dimension) = resolve(name).ok_or("the variable is not resolved")?;
