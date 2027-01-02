@@ -11,6 +11,12 @@ use cadmpeg_core::mfc_string::{text_range, MARKER as STRING_MARKER};
 
 /// The first `swVersion` whose marker block writes a leading u32.
 const MARKER_COUNTED_SINCE: u32 = 12_000;
+/// The version from which a part writes the long forms of its hatch and body records.
+const PART_LONG_SINCE: u32 = 10_000;
+/// The version from which a marker block holds more than three words.
+const MARKER_WORDS_SINCE: u32 = 9000;
+/// The version from which a density unit ends with a u16 and a u32.
+const DENSITY_TAIL_SINCE: u32 = 9000;
 /// The first `swVersion` whose marker block writes 82 bytes after its points.
 const MARKER_LONG_SINCE: u32 = 13_000;
 /// The first `swVersion` whose marker block lists eight-byte entries.
@@ -357,6 +363,7 @@ fn part_bodies(r: &mut Reader<'_>) -> Res<()> {
         .value()
         .and_then(|value| value.get("bodies").as_int())
         .unwrap_or(0);
+    let early = version(r)? < PART_LONG_SINCE;
     for _ in 0..bodies {
         r.ptr(None)?;
         if let Some(z) = (4..=BODY_RECORD_LEAD).step_by(4).find(|&z| {
@@ -367,7 +374,13 @@ fn part_bodies(r: &mut Reader<'_>) -> Res<()> {
                         .filter(|n| (1..=BODY_RECORD_IDS).contains(n))
                         .and_then(|n| usize::try_from(n).ok())
                         .and_then(|n| n.checked_mul(4)?.checked_add(4)?.checked_add(at))
-                        .is_some_and(|end| r.ffs(end, 4))
+                        .is_some_and(|end| {
+                            if early {
+                                end.checked_add(4).is_some_and(|zeros| r.zeros(zeros, 8))
+                            } else {
+                                r.ffs(end, 4)
+                            }
+                        })
                 })
         }) {
             // Zero bytes before the body's identifiers.
@@ -378,7 +391,11 @@ fn part_bodies(r: &mut Reader<'_>) -> Res<()> {
             .checked_mul(4)
             .ok_or_else(|| bad("body identifier skip overflow"))?;
         r.skip(skip);
-        r.expect_bytes(&[0xff; 4], "body record -1")?;
+        if early {
+            r.u32()?;
+        } else {
+            r.expect_bytes(&[0xff; 4], "body record -1")?;
+        }
         r.expect_zeros(8, "body record two u32 0")?;
         r.u32()?;
         r.u32()?;
@@ -386,7 +403,9 @@ fn part_bodies(r: &mut Reader<'_>) -> Res<()> {
             visual_body(r)?;
         }
     }
-    r.u32()?;
+    if !early {
+        r.u32()?;
+    }
     r.expect_zeros(16, "part sixteen zero bytes")?;
     r.u32()?;
     r.u32()?;
@@ -407,7 +426,23 @@ fn marker_block(r: &mut Reader<'_>) -> Res<()> {
     r.expect_bytes(&[0xbb; 4], "marker bbbbbbbb")?;
     let v = version(r)?;
     if v < MARKER_COUNTED_SINCE {
-        r.skip(if v < 11_000 { 74 } else { 82 });
+        let hatch_at = |len: usize| {
+            r.p.checked_add(len)
+                .is_some_and(|at| isclass(r, at, &["gcXhatch_c"]).unwrap_or(false))
+        };
+        let len = if v < MARKER_WORDS_SINCE {
+            12
+        } else if v < 11_000 {
+            // Some parts of this form leave out a u32.
+            if hatch_at(70) {
+                70
+            } else {
+                74
+            }
+        } else {
+            82
+        };
+        r.skip(len);
         return Ok(());
     }
     if r.u32()? == 1 {
@@ -658,8 +693,10 @@ pub(crate) fn unit(r: &mut Reader<'_>) -> Res<V> {
             if r.u8()? != 0 {
                 r.ptr(None)?;
             }
-            r.u16()?;
-            r.u32()?;
+            if version(r)? >= DENSITY_TAIL_SINCE {
+                r.u16()?;
+                r.u32()?;
+            }
         }
         _ => {}
     }
@@ -755,7 +792,7 @@ pub(crate) fn trans_plane_data(r: &mut Reader<'_>) -> Res<V> {
 pub(crate) fn xhatch(r: &mut Reader<'_>) -> Res<V> {
     let name = r.cstring()?;
     f64s(r, 3)?;
-    r.skip(16);
+    r.skip(if version(r)? < PART_LONG_SINCE { 4 } else { 16 });
     Ok(V::from(name))
 }
 
@@ -1671,6 +1708,72 @@ mod tests {
         assert!(head("u32:3100"));
         assert!(head(&format!("{boxed} u32:8000")));
         assert!(!head("00*4 u32:2 00*84 u32:8000"));
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the marker block ends at the part's hatch.
+    #[test]
+    fn an_early_marker_block_ends_at_the_hatch() {
+        let read = |version: u32, len: usize| {
+            let mut bytes = vec![0xaa; 4];
+            bytes.extend([0xbb; 4]);
+            bytes.resize(8 + len, 0);
+            bytes.extend(declaration("gcXhatch_c"));
+            bytes.extend([0; 32]);
+            read_with(&bytes, Some(version), |r| {
+                super::marker_block(r).is_ok() && r.p == 8 + len
+            })
+        };
+        assert!(read(8000, 12));
+        assert!(read(9000, 70));
+        assert!(read(9000, 74));
+        assert!(!read(8000, 70));
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: a density unit ends at its flag byte before 9000.
+    #[test]
+    fn a_density_unit_ends_with_six_bytes_from_version_9000() {
+        let read = |version: u32| {
+            let mut bytes = declaration("moDensityUnits_c");
+            let start = bytes.len();
+            bytes.extend([0; 80]);
+            read_with(&bytes, Some(version), |r| {
+                r.ptr(Some(&["moDensityUnits_c"])).ok().map(|_| r.p - start)
+            })
+        };
+        assert_eq!(read(8000), Some(67));
+        assert_eq!(read(9000), Some(73));
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the hatch, the material, the body records and the atoms of
+    /// a part before 10000.
+    #[test]
+    fn early_part_bodies_hold_a_free_word_after_their_identifiers() {
+        let read = |version: u32, bodies: &str| {
+            let mut bytes = declaration("gcXhatch_c");
+            push_fields(&mut bytes, "ff fe ff 01 41 00 f64:0 f64:1 f64:0 u32:1");
+            bytes.extend(declaration("moMaterial_c"));
+            bytes.extend(declaration("moDensityParameter_c"));
+            push_fields(&mut bytes, "00*9 40 ff*4 00*6 f64:1000 00");
+            bytes.extend(declaration("uoModelData_c"));
+            push_fields(&mut bytes, "00*6");
+            push_fields(&mut bytes, bodies);
+            push_fields(
+                &mut bytes,
+                "00*16 u32:5 u32:0 00 00 u32:6 u32:0 u32:9000 u32:7 u32:0",
+            );
+            let end = bytes.len();
+            bytes.extend([0x31; 32]);
+            read_with(&bytes, Some(version), |r| {
+                super::part_bodies(r).is_ok() && r.p == end
+            })
+        };
+        let body =
+            "u32:1 u32:1 u32:255 00*8 ff fe ff 00 ff fe ff 01 41 00 00*72 ff fe ff 00 00*12 \
+                    ff fe ff 00 00*8 ff fe ff 00 00*12 00 00 u32:1 u32:101 u32:15 00*8 u32:1 \
+                    u32:101 u32:0";
+        assert!(read(9000, "00*8"));
+        assert!(read(9000, body));
+        assert!(!read(10_000, "00*8"));
     }
 
     /// `docs/formats/sldprt.md` §2.3: a listed document is a part or an assembly.
