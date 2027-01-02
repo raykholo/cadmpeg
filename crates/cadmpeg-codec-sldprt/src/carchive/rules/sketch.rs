@@ -3188,14 +3188,16 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
 }
 
 /// Whether a chain without identifiers stands at `at`: u32 `0`, a number from 1 to 4095, a flag, a
-/// number below 256, six f64, u16 `1` and an object.
+/// number below 256, six f64 and a counted list of objects with at least one member.
 fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
     let word = |delta| off(at, delta).and_then(|q| r.pu32(q).ok());
     word(0) == Some(0)
         && word(4).is_some_and(|number| (1..4096).contains(&number))
         && word(8).is_some_and(|flag| flag <= 1)
         && word(12).is_some_and(|number| number < 256)
-        && off(at, 64).is_some_and(|count| r.eq(count, &[1, 0]))
+        && off(at, 64)
+            .and_then(|count| r.pu16(count).ok())
+            .is_some_and(|count| (1..4096).contains(&count))
         && off(at, 66).is_some_and(|object| objat(r, object))
 }
 
