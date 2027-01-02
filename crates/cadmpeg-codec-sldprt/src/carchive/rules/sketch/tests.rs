@@ -73,6 +73,70 @@ fn temp_axis_values_at_uses_one_billionth_unit_direction_tolerance() {
     assert!(!super::temp_axis_values_at(&reader, 0));
 }
 
+/// `docs/formats/sldprt.md` §2.3: the bytes behind the values of a temporary axis without a name.
+#[test]
+fn an_unnamed_temporary_axis_writes_a_shorter_block_before_15000() {
+    let end = |version, lead: usize, block: usize| {
+        let mut bytes = vec![0; block];
+        bytes[lead..lead + 8].copy_from_slice(&0.5_f64.to_le_bytes());
+        bytes[lead + 8..lead + 16].copy_from_slice(&0.5_f64.to_le_bytes());
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "01 80 00*8");
+        crate::test_support::carchive::read_with_classes(
+            &bytes,
+            std::collections::HashMap::from([(1, "moFR_c".into())]),
+            2,
+            Some(version),
+            |reader| super::temp_axis_halves_end(reader, 0),
+        )
+    };
+    assert_eq!(end(8000, 1, 41), Some(41));
+    assert_eq!(end(14_000, 0, 41), Some(41));
+    assert_eq!(end(15_000, 53, 93), Some(93));
+    assert_eq!(end(15_000, 1, 41), None);
+    assert_eq!(end(8000, 53, 93), None);
+    assert_eq!(end(8000, 2, 41), None);
+}
+
+/// `docs/formats/sldprt.md` §2.3: a box-form plane at the end of the stream.
+#[test]
+fn a_small_word_and_a_value_can_end_the_stream_behind_a_plane() {
+    let end = |fields: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        crate::test_support::carchive::read_with(&bytes, Some(8000), |reader| {
+            super::plane_count_value_tail(reader, 0).expect("the bytes are there")
+        })
+    };
+    assert_eq!(end("u32:1 f64:0"), Some(12));
+    assert_eq!(end("u32:1 f64:0.25 00*6"), Some(18));
+    assert_eq!(end("u32:1 f64:0 00*4 11 22 33"), None);
+    assert_eq!(end("u32:0 f64:0"), None);
+}
+
+/// `docs/formats/sldprt.md` §2.3: a reference plane of an early file that states its name.
+#[test]
+fn an_early_reference_plane_can_write_its_name_in_place_of_its_box() {
+    let left = |version: u32, fields: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "01 80 02 00*42 u32:7 u32:9 00*30");
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, "i32:-12345 i32:-12345 00*4");
+        bytes.extend(version.to_le_bytes());
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        crate::test_support::carchive::read_with_classes(
+            &bytes,
+            std::collections::HashMap::from([(1, "moUnitComponent_c".into())]),
+            2,
+            Some(version),
+            |reader| super::comprefplane(reader).map(|_| reader.len() - reader.p),
+        )
+    };
+    let name = "ff fe ff 02 41 00 42 00 04 00 00 00";
+    let early = left(8000, &format!("00*10 {name}"));
+    assert!(matches!(early, Ok(4)), "{early:?}");
+    assert!(left(9000, &format!("00*10 {name}")).is_err());
+    assert!(left(8000, &format!("00*11 {name}")).is_err());
+}
+
 /// `docs/formats/sldprt.md` §2.3: the five f64 behind the box of a loft's guide. The words that end
 /// the loft can stand there, and the next feature behind them.
 #[test]

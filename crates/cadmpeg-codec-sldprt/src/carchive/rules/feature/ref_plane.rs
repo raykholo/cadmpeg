@@ -1598,7 +1598,10 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
                     z = prev;
                 }
             }
-            if r.p.checked_add(z).is_none_or(|at| !objat(r, at)) {
+            if r.p
+                .checked_add(z)
+                .is_none_or(|at| at != r.len() && !objat(r, at))
+            {
                 return Err(bad(format!("plane axis: no plane frame at +{}", r.p)));
             }
             r.skip(z);
@@ -1630,8 +1633,8 @@ pub(crate) fn planeinteraxis(r: &mut Reader<'_>) -> Res<V> {
 #[cfg(test)]
 mod tests {
     use super::{
-        bare_axis_tail_at, byref_refs, plane_version_gap, point_surface_plane, refplndata,
-        twopointaxis, word_before_handle_run, BLOB_MARK,
+        bare_axis_tail_at, byref_refs, plane_version_gap, planeinteraxis, point_surface_plane,
+        refplndata, twopointaxis, word_before_handle_run, BLOB_MARK,
     };
     use crate::carchive::reader::{Stop, Trace, V};
     use crate::carchive::rules::sketch::end_point_block_end;
@@ -1639,6 +1642,22 @@ mod tests {
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
     use std::io::Write;
+
+    /// `docs/formats/sldprt.md` §2.3: the stream can end behind the last plane of an axis.
+    #[test]
+    fn the_stream_can_end_behind_the_plane_of_an_axis() {
+        let read = |tail: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "00*112 03 80");
+            push_fields(&mut bytes, tail);
+            read_with_classes(&bytes, HashMap::new(), 4, Some(8000), |reader| {
+                planeinteraxis(reader).map(|_| reader.len() - reader.p)
+            })
+        };
+        assert!(matches!(read(""), Ok(0)));
+        assert!(matches!(read("00*12"), Ok(0)));
+        assert!(read("00*12 11 22 33").is_err());
+    }
 
     /// A plane by references with one null reference, then `tail` and the next object. Returns the
     /// bytes left at the end of the plane, or the stop.

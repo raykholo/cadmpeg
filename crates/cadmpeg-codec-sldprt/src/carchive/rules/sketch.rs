@@ -6134,6 +6134,18 @@ pub(crate) fn comprefplane(r: &mut Reader<'_>) -> Res<V> {
     result
 }
 
+/// Whether the reference plane at `at`, behind its time stamp, writes two i32 `-12345`, u32 `0`,
+/// the version, ten zero bytes and its name, as files before [`HANDLE_GAP_VERSION`] do.
+fn early_named_plane_at(r: &Reader<'_>, at: usize) -> bool {
+    const HANDLES: usize = 30;
+    const ZEROS: usize = 46;
+    const NAME: usize = 56;
+    before_handle_gap(r)
+        && off(at, HANDLES).is_some_and(|p| super::feature::two_handle_at(r, p))
+        && off(at, ZEROS).is_some_and(|p| r.zeros(p, NAME - ZEROS))
+        && off(at, NAME).is_some_and(|p| r.eq(p, &STRING_MARKER))
+}
+
 fn comprefplane_body(r: &mut Reader<'_>) -> Res<V> {
     let (fid, ts) = match compref_head(r, false)? {
         CompRefHead::Done(value) => return Ok(value),
@@ -6419,6 +6431,7 @@ fn comprefplane_body(r: &mut Reader<'_>) -> Res<V> {
         || (off(r.p, 30).is_some_and(|p| r.eq(p, &M12345[..8]))
             && off(r.p, 38).is_some_and(|p| r.zeros(p, 4))
             && off(r.p, 46).is_some_and(|p| r.zeros(p, 18)))
+        || early_named_plane_at(r, r.p)
         || (off(r.p, 42).is_some_and(|p| r.zeros(p, 4))
             && off(r.p, 46).is_some_and(|p| isver(r, p))
             && off(r.p, 62).is_some_and(|p| r.ffs(p, 4)))
@@ -6687,7 +6700,7 @@ const PLANE_TAIL_WORD_MAX: u32 = 8;
 const PLANE_TAIL_ZEROS: usize = 64;
 
 /// The end of a box plane tail at `at`: a small u32, an f64 and zero bytes
-/// up to the next object.
+/// up to the next object or the end of the stream.
 fn plane_count_value_tail(r: &Reader<'_>, at: usize) -> Res<Option<usize>> {
     if !(1..=PLANE_TAIL_WORD_MAX).contains(&r.pu32(at)?) {
         return Ok(None);
@@ -6695,7 +6708,8 @@ fn plane_count_value_tail(r: &Reader<'_>, at: usize) -> Res<Option<usize>> {
     let Some(from) = at.checked_add(12) else {
         return Ok(None);
     };
-    Ok(object_after_zeros(r, from, PLANE_TAIL_ZEROS))
+    let ends = sub(r.len(), from).is_some_and(|len| r.zeros(from, len));
+    Ok(object_after_zeros(r, from, PLANE_TAIL_ZEROS).or(ends.then_some(r.len())))
 }
 
 fn plane_value_pair_tail(r: &Reader<'_>, at: usize) -> Option<usize> {
@@ -7357,27 +7371,38 @@ const TEMP_AXIS_ADDRESS_ZEROS: usize = 16;
 const TEMP_AXIS_ADDRESS_ZEROS_BEFORE_9000: usize = 8;
 const TEMP_AXIS_UNNAMED_ZEROS: usize = 64;
 
+/// The `swVersion` from which a temporary axis writes 52 more bytes behind its values.
+const TEMP_AXIS_WIDE_VERSION: u32 = 15_000;
 /// The bytes from an unnamed temporary axis's values to the next object, where two f64 `0.5`
 /// stand among zero bytes.
 const TEMP_AXIS_HALVES_BLOCK: usize = 93;
 /// The offsets from the end of the axis values at which the two f64 `0.5` can start.
 const TEMP_AXIS_HALVES_AT: [usize; 2] = [52, 53];
+/// That block before [`TEMP_AXIS_WIDE_VERSION`].
+const TEMP_AXIS_HALVES_BLOCK_EARLY: usize = 41;
+/// Those offsets before [`TEMP_AXIS_WIDE_VERSION`].
+const TEMP_AXIS_HALVES_AT_EARLY: [usize; 2] = [0, 1];
 
-/// Where the two f64 `0.5` of an unnamed temporary axis start, when the
-/// [`TEMP_AXIS_HALVES_BLOCK`] bytes from `values_end` are zero but for those values and the next
-/// object follows them.
-fn temp_axis_halves_at(r: &Reader<'_>, values_end: usize) -> Option<usize> {
-    let end = values_end.checked_add(TEMP_AXIS_HALVES_BLOCK)?;
-    TEMP_AXIS_HALVES_AT
+/// The end of an unnamed temporary axis whose values end at `values_end`: zero bytes up to the
+/// next object, with two f64 `0.5` among them.
+fn temp_axis_halves_end(r: &Reader<'_>, values_end: usize) -> Option<usize> {
+    let (block, leads) = if ver_or(r, TEMP_AXIS_WIDE_VERSION) < TEMP_AXIS_WIDE_VERSION {
+        (TEMP_AXIS_HALVES_BLOCK_EARLY, TEMP_AXIS_HALVES_AT_EARLY)
+    } else {
+        (TEMP_AXIS_HALVES_BLOCK, TEMP_AXIS_HALVES_AT)
+    };
+    let end = values_end.checked_add(block)?;
+    leads
         .into_iter()
         .filter_map(|lead| values_end.checked_add(lead))
-        .find(|&at| {
+        .any(|at| {
             sub(at, values_end).is_some_and(|len| r.zeros(values_end, len))
                 && r.pf64(at).is_ok_and(|v| v == 0.5)
                 && off(at, 8).is_some_and(|p| r.pf64(p).is_ok_and(|v| v == 0.5))
                 && off(at, 16).is_some_and(|p| sub(end, p).is_some_and(|len| r.zeros(p, len)))
                 && objat(r, end)
         })
+        .then_some(end)
 }
 
 /// The seven values of a temporary axis, whose place the reader keeps for the reference.
@@ -7490,10 +7515,10 @@ pub(crate) fn tempaxis(r: &mut Reader<'_>) -> Res<V> {
     let z = if ver_or(r, 99999) < 15000 { 7 } else { 59 };
     let values_end = at_off(r.p, 8 * 7, "tempaxis values end")?;
     if !off(values_end, z).is_some_and(|p| r.eq(p, &STRING_MARKER)) {
-        if temp_axis_halves_at(r, values_end).is_some() {
+        if let Some(end) = temp_axis_halves_end(r, values_end) {
             // No name: zero bytes with two f64 `0.5` among them, then the next object.
             let ax = axis_values(r)?;
-            r.p = at_off(values_end, TEMP_AXIS_HALVES_BLOCK, "tempaxis halves end")?;
+            r.p = end;
             return Ok(V::List(vec![V::from(e), ax]));
         }
         if let Some(next) = object_after_zeros(r, values_end, TEMP_AXIS_UNNAMED_ZEROS) {
