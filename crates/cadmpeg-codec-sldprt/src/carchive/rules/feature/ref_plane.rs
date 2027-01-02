@@ -17,7 +17,9 @@ use crate::carchive::reader::{
     bad, PlaneRelation, Ptr, Reader, Res, WalkedPlane, WalkedPlaneReference, V,
 };
 use crate::carchive::rules::frame::{frame, frame_end};
-use crate::carchive::rules::refs::{handle_only, handle_only_at, handle_run};
+use crate::carchive::rules::refs::{
+    early_handle_only_plane, handle_only, handle_only_at, handle_run, HANDLE_ONLY_LEAD,
+};
 use crate::carchive::rules::{contact, sketch};
 use crate::layout::plane_geometry_handle_short as short_handle;
 /// The tail of a plane by references whose last reference is a `moCompReferenceCurve_c`: four zero bytes, u32 `1` and
@@ -242,6 +244,16 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
                         refs = Ok(count.checked_add(1).ok_or_else(|| bad("reference count"))?);
                         break;
                     }
+                    if let Some(plane) = early_handle_only_plane(r)? {
+                        // The handle block of an early file, then the face's plane: the last
+                        // reference.
+                        r.skip(HANDLE_ONLY_LEAD.len());
+                        r.ptr(None)?;
+                        r.p = plane;
+                        face_plane_in_box(r)?;
+                        refs = Ok(count.checked_add(1).ok_or_else(|| bad("reference count"))?);
+                        break;
+                    }
                     let bare =
                         r.p.checked_add(46)
                             .is_some_and(|at| r.zeros(at, PLANE_REF_BARE_ZEROS))
@@ -254,21 +266,7 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
                         // The handle block and the point.
                         handle_only(r)?;
                         if sketch::box_plane_at(r, r.p)? {
-                            // The face's plane in the box form, then zero bytes and u32 `1` before the
-                            // next object.
-                            sketch::box_plane(r)?;
-                            if let Some(z) = (0..=PLANE_REF_BOX_TAIL).find(|&z| {
-                                r.zeros(r.p, z)
-                                    && r.p.checked_add(z).is_some_and(|at| {
-                                        at.checked_add(4).is_some_and(|end| {
-                                            r.eq(at, &[1, 0, 0, 0]) && objat(r, end)
-                                        })
-                                    })
-                            }) {
-                                let skip =
-                                    z.checked_add(4).ok_or_else(|| bad("plane ref box tail"))?;
-                                r.skip(skip);
-                            }
+                            face_plane_in_box(r)?;
                             refs =
                                 Ok(count.checked_add(1).ok_or_else(|| bad("reference count"))?);
                             break;
@@ -570,6 +568,21 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
 
 /// The most zero bytes between a handle-only plane reference's box-form plane and its u32 `1`.
 const PLANE_REF_BOX_TAIL: usize = 32;
+
+/// The plane of a reference's face in the box form, with the zero bytes and the u32 `1` that stand
+/// behind it before the next object.
+fn face_plane_in_box(r: &mut Reader<'_>) -> Res<()> {
+    sketch::box_plane(r)?;
+    let tail = (0..=PLANE_REF_BOX_TAIL).find_map(|zeros| {
+        let at = r.p.checked_add(zeros).filter(|_| r.zeros(r.p, zeros))?;
+        let end = at.checked_add(4)?;
+        (r.eq(at, &[1, 0, 0, 0]) && objat(r, end)).then_some(end)
+    });
+    if let Some(end) = tail {
+        r.p = end;
+    }
+    Ok(())
+}
 
 const BYREF_TAIL_LENGTHS: [usize; 2] = [12, 11];
 
@@ -1630,12 +1643,22 @@ mod tests {
     /// A plane by references with one null reference, then `tail` and the next object. Returns the
     /// bytes left at the end of the plane, or the stop.
     fn plane_with_tail(tail: &[u8]) -> Result<usize, Stop> {
+        plane_of_version(17_000, tail)
+    }
+
+    /// [`plane_with_tail`] in a file of `version`.
+    fn plane_of_version(version: u32, tail: &[u8]) -> Result<usize, Stop> {
         let mut bytes = vec![0; 6 * 8 + 1 + 4 * 8 + 1 + 4 * 8 + 6 + 4 + 4 + 1];
-        push_fields(&mut bytes, "u32:1 00*12 00 00");
+        let zeros = match version {
+            ..7000 => 4,
+            7000..12_000 => 6,
+            _ => 12,
+        };
+        push_fields(&mut bytes, &format!("u32:1 00*{zeros} 00 00"));
         bytes.extend(tail);
         push_fields(&mut bytes, "01 80 11*8");
-        let classes = HashMap::from([(1, "moLineRef_w".into())]);
-        read_with_classes(&bytes, classes, 9, Some(17_000), |reader| {
+        let classes = HashMap::from([(1, "moLineRef_w".into()), (2, "moNodeName_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
             reader.trace.push(Trace {
                 class: "moPerLinePtRefPlnData_c".into(),
                 body: 0,
@@ -1643,6 +1666,26 @@ mod tests {
             });
             refplndata(reader).map(|_| bytes.len() - reader.p)
         })
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: a face that writes no reference object, as the last reference
+    /// of a plane in an early file.
+    #[test]
+    fn the_plane_of_a_face_follows_the_version_of_its_handles_at_once_before_9000() {
+        const HANDLES: &str = "00 00 u32:1 u32:0 05 00 00*14 i32:-12345 i32:-12345 u32:0";
+        const PLANE: &str = "f64:-1 f64:1 f64:1 f64:-1 f64:0.5 f64:0 f64:0.25 f64:0 f64:0 f64:1 \
+                             00 f64:0 f64:0 f64:0 f64:1";
+        let left = |file: u32, version: &str| {
+            let mut tail = Vec::new();
+            push_fields(
+                &mut tail,
+                &format!("{HANDLES} {version} {PLANE} 00*29 u32:1 01 80 02 80"),
+            );
+            plane_of_version(file, &tail).ok()
+        };
+        assert_eq!(left(6000, "u32:6000"), Some(14));
+        assert_eq!(left(6000, "u32:7"), None);
+        assert_eq!(left(9000, "u32:9000"), None);
     }
 
     /// `docs/formats/sldprt.md` §2.3: the words before the handle block of a geometry object.
