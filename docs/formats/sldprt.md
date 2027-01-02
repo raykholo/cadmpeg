@@ -2854,7 +2854,7 @@ A `moContactData_c` object writes a face reference, an optional version (ten zer
 
 A `moDelFaceData_c` object writes a little-endian u32, a little-endian u16 face count and that many faces, each a `moSingleFaceRef_w` and its selection tail. When u32 `1`, u16 `0` and u32 `1` follow the faces and no object follows their zero bytes, up to 16 bytes and a little-endian u16 count of the edge components that follow end the list.
 
-A `moPerBodyChooserDataWithFileName_c` object writes a little-endian u16 count, that many face references and further face references (u16 `0` can stand before one), up to eight zero bytes, a little-endian u16 edge count, that many edge components and u16 `1`.
+A `moPerBodyChooserDataWithFileName_c` object writes a little-endian u16 count, that many face references and further face references (one or two u16 `0` can stand before one), up to eight zero bytes, a little-endian u16 edge count, that many edge components and u16 `1`.
 
 A surface id keeper that writes an object in place of its outputs can write further `moCompEdge_c` or `moCompFace_c` components, with zero bytes between them; zero bytes and u16 `1` then stand before the owner's `moBBoxCenterData_c`.
 

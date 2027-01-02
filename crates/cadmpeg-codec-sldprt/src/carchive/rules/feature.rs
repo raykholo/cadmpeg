@@ -4443,9 +4443,15 @@ pub(crate) fn perbody(r: &mut Reader<'_>) -> Res<V> {
     }
     let mut extra = 0_usize;
     while extra < CHOOSER_EXTRA {
-        if r.zeros(r.p, 2) && at_class(r, r.p, 2, &["moFaceRef_c"])? {
-            // u16 `0` before a further face.
-            r.skip(2);
+        let mut before = None;
+        for zeros in [2, 4] {
+            if r.zeros(r.p, zeros) && at_class(r, r.p, zeros, &["moFaceRef_c"])? {
+                before = Some(zeros);
+            }
+        }
+        if let Some(zeros) = before {
+            // One or two u16 `0` before a further face.
+            r.skip(zeros);
         } else if !isclass(r, r.p, &["moFaceRef_c"])? {
             break;
         }

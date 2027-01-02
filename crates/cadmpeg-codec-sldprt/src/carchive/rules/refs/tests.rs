@@ -363,6 +363,35 @@ fn a_face_reads_its_hops_after_the_vertex_in_its_header() {
     assert_ne!(left(4), Ok(8));
 }
 
+/// One or two u16 `0` can stand before a face that the count of a body chooser leaves out.
+#[test]
+fn a_further_face_of_a_body_chooser_can_follow_zero_words() {
+    const MARKER: &str = "7d c3 94 25 ad 49 b2 54";
+    let left = |gap: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "u16:0 {gap} 03 80 00*8 u32:3 00*8 {MARKER} {MARKER} 04 80 ff*8 u32:1 00*26 \
+                 {HOP} 00*8 {HOP} {HOP} 00*2 00*12 u16:0 u16:1 07*8"
+            ),
+        );
+        let classes = HashMap::from([
+            (1, "moSurfaceIdRep_c".into()),
+            (2, "sgPGMSectionHandles_c".into()),
+            (3, "moFaceRef_c".into()),
+            (4, "moVertexRef_c".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(9000), |reader| {
+            crate::carchive::rules::feature::perbody(reader).map(|_| bytes.len() - reader.p)
+        })
+    };
+    for gap in ["", "u16:0", "u16:0 u16:0"] {
+        assert_eq!(left(gap), Ok(8), "{gap}");
+    }
+    assert!(matches!(left("00*6"), Err(Stop::Bad(_))));
+}
+
 #[test]
 fn a_vertex_trailer_can_hold_the_word_4_or_5_before_its_point() {
     let point = "f64:1 f64:2 f64:3";
