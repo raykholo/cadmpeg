@@ -137,6 +137,7 @@ fn the_stand_in_delete_has_the_stub_class_and_names_no_body() {
     let empty = vec![3, 0, 0, 1, 0, 1, 3, 0xff, 0xff, 0];
     let mut other_class = empty.clone();
     other_class[0] = 4;
+    // The class tells the stand-in, and not the form of the fields behind it.
     let mut open = empty.clone();
     open[9] = 1;
     let names_object = vec![3, 0, 0, 1, 0, 1, 3, 0xff, 0xf0, 7, 0];
@@ -159,6 +160,6 @@ fn the_stand_in_delete_has_the_stub_class_and_names_no_body() {
     let stand_ins = feature_delete_stand_ins(&container).expect("DELETE stand-ins");
     assert_eq!(
         stand_ins.into_iter().collect::<Vec<_>>(),
-        [labels[0].id.clone(), labels[2].id.clone()]
+        [0, 2, 3].map(|place: usize| labels[place].id.clone())
     );
 }

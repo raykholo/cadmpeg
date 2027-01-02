@@ -12,6 +12,7 @@ use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve, SketchPlane
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::FinitePoint2;
 use cadmpeg_ir::topology::{BodyKind, Color};
+use cadmpeg_test_support::losses::charged_kind;
 
 use crate::loss::NxLossCode;
 
@@ -370,7 +371,7 @@ fn ctc_03_states_that_its_features_are_not_suppressed() {
     let [active, suppressed, unstated] = labels_by_suppression(CTC_03.to_vec());
     assert!(active.len() > 100, "{}", active.len());
     assert_eq!(suppressed, Vec::<String>::new());
-    assert!(unstated.iter().all(|label| label == "DELETE"));
+    assert_eq!(unstated, Vec::<String>::new());
 }
 
 #[test]
@@ -392,4 +393,38 @@ fn the_state_byte_of_one_operation_suppresses_its_feature_alone() {
         let [active, ..] = labels_by_suppression(bytes.clone());
         assert_eq!(active, active_before);
     }
+}
+
+/// In the part, the number in front of each state is 1, so two layouts fit every
+/// record. One record with the number 2 leaves one of them.
+#[test]
+fn an_unknown_signature_of_the_operations_is_an_assumption() {
+    /// The signature that the part states for `UGS::FEATURE_RECORD`.
+    const SIGNATURE: usize = 598_932;
+    /// The number in front of the state of a `BLEND` operation.
+    const NUMBER: usize = 664_068;
+    let losses = |bytes: Vec<u8>| {
+        let result = decode_prt(bytes);
+        [
+            NxLossCode::FeatureSuppressionUnresolved,
+            NxLossCode::FeatureSuppressionFormAssumed,
+        ]
+        .map(|code| charged_kind(&result.report().losses, &code.kind()).len())
+    };
+    let mut bytes = CTC_03.to_vec();
+    let [active_before, ..] = labels_by_suppression(bytes.clone());
+    assert_eq!(losses(bytes.clone()), [0, 0]);
+    assert_eq!(bytes[SIGNATURE..SIGNATURE + 4], [0xdb, 0xc2, 0xcc, 0xf7]);
+    bytes[SIGNATURE] = 0xee;
+    let [active, suppressed, unstated] = labels_by_suppression(bytes.clone());
+    assert_eq!((active.len(), suppressed.len()), (0, 0));
+    assert_eq!(unstated, active_before);
+    assert_eq!(losses(bytes.clone()), [1, 0]);
+
+    assert_eq!(bytes[NUMBER], 0x01);
+    bytes[NUMBER] = 0x02;
+    let [active, suppressed, unstated] = labels_by_suppression(bytes.clone());
+    assert_eq!(active, active_before);
+    assert_eq!((suppressed.len(), unstated.len()), (0, 0));
+    assert_eq!(losses(bytes), [0, 1]);
 }

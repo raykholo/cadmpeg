@@ -90,6 +90,9 @@ cadmpeg_ir::loss_codes! {
     AttributeRecordUnresolved => ("attribute.record-unresolved", Warning, AttributesNotTransferred),
     PartAttributesSchemaAssumed => ("attribute.part-schema-assumed", Warning, NoncanonicalSourceSyntax),
     FeatureSuppressionUnresolved => ("feature.suppression-unresolved", Warning, FeatureHistoryRetained),
+    /// The records of the operations have a signature that is not known, and the
+    /// states come from the layout that fits all of them.
+    FeatureSuppressionFormAssumed => ("feature.suppression-form-assumed", Warning, FeatureHistoryRetained),
     FeatureStateOmitted => ("feature.state-omitted", Warning, FeatureHistoryRetained),
     ConfigurationStateUnresolved => ("configuration.state-unresolved", Warning, FeatureHistoryRetained),
     ExpressionParameterIncomplete => ("expression.parameter-incomplete", Warning, FeatureHistoryRetained),
@@ -429,6 +432,7 @@ mod tests {
                 "attribute.record-unresolved",
                 "attribute.part-schema-assumed",
                 "feature.suppression-unresolved",
+                "feature.suppression-form-assumed",
                 "feature.state-omitted",
                 "configuration.state-unresolved",
                 "expression.parameter-incomplete",
