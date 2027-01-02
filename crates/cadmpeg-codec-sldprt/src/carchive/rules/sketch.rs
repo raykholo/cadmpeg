@@ -3201,11 +3201,29 @@ fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
         && off(at, 66).is_some_and(|object| objat(r, object))
 }
 
-/// Whether a u32 below 65536, u16 `1` and an object stand at `at`.
-fn counted_object_at(r: &Reader<'_>, at: usize) -> bool {
-    r.pu32(at).is_ok_and(|number| u16::try_from(number).is_ok())
-        && off(at, 4).is_some_and(|count| r.eq(count, &[1, 0]))
-        && off(at, 6).is_some_and(|object| objat(r, object))
+/// The most numbers that the list of a sketch's references is searched for.
+const REFERENCE_NUMBERS_MAX: usize = 1024;
+
+/// Whether ascending u32 numbers, each one more than the last, then u16 `1` and an object stand at
+/// `at`.
+fn reference_numbers_at(r: &Reader<'_>, at: usize) -> bool {
+    let Ok(first) = r.pu32(at) else {
+        return false;
+    };
+    let mut expected = Some(first);
+    let mut next = Some(at);
+    for _ in 0..REFERENCE_NUMBERS_MAX {
+        let Some(number_at) = next.filter(|&p| r.pu32(p).ok() == expected && expected.is_some())
+        else {
+            return false;
+        };
+        next = off(number_at, 4);
+        expected = expected.and_then(|number| number.checked_add(1));
+        if next.is_some_and(|p| r.eq(p, &[1, 0]) && off(p, 2).is_some_and(|q| objat(r, q))) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The bytes up to the four f64, when the block at the read position has the two-sentinel face
@@ -4977,11 +4995,11 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             && off(p, 40).is_some_and(|q| {
                 objat(r, q)
                     || r.eq(q, &[1, 0, 0, 0, 2, 0, 0, 0])
-                    || (before_handle_gap(r) && counted_object_at(r, q))
+                    || (before_handle_gap(r) && reference_numbers_at(r, q))
             })
         {
             // Four zero bytes after the version, then the next object, the sketch's list of
-            // ascending numbers or, in an early file, a number and a counted object.
+            // ascending numbers, which in an early file can start at any number.
             r.skip(40);
             return Ok(V::List(vec![V::None, V::None]));
         }

@@ -145,11 +145,14 @@ fn a_sketch_handle_can_end_four_zero_bytes_after_its_version() {
     assert_eq!(read(4, &[1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]), Ok(44));
     assert!(read(4, &[7, 0x80]).is_err());
     assert!(read(4, &[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
-    // A number, u16 1 and the next object, in an early file only.
+    // Ascending numbers, u16 1 and the next object, in an early file only.
     let counted = [5, 0, 0, 0, 1, 0, 1, 0x80];
     assert_eq!(read(4, &counted), Ok(44));
     assert!(read_in(9000, 4, &counted).is_err());
     assert!(read(4, &[5, 0, 0, 0, 2, 0, 1, 0x80]).is_err());
+    let several = |last: u8| [8, 0, 0, 0, 9, 0, 0, 0, last, 0, 0, 0, 1, 0, 1, 0x80];
+    assert_eq!(read(4, &several(10)), Ok(44));
+    assert!(read(4, &several(12)).is_err());
     // A chain whose own first word, the count of its identifiers, is zero. A counted list follows
     // its values.
     let chain = |count: u16| {

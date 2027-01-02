@@ -378,6 +378,36 @@ fn the_face_form_of_a_hole_can_follow_the_range_of_an_empty_mark() {
     }
 }
 
+/// `docs/formats/sldprt.md` §2.3: the u32 `0` of a face form behind the ten zero bytes that close a
+/// mark record below `swVersion` 7000.
+#[test]
+fn the_face_form_of_an_early_hole_keeps_its_zero_behind_a_mark_record() {
+    use super::hole_data::face_form_start;
+    let classes = [(1, "moSingleFaceRef_w".into()), (2, "moCompEdge_c".into())];
+    for (version, fields, at, start) in [
+        (6_000, "00*14 01 80 00*40", 14, Some(10)),
+        (6_000, "00*14 01 80 00*40", 10, Some(10)),
+        (7_000, "00*14 01 80 00*40", 14, None),
+        (7_000, "00*14 01 80 00*40", 10, Some(10)),
+        (6_000, "00*14 02 80 00*40", 14, None),
+        (6_000, "00*10 u32:3 01 80 00*40", 14, None),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        let read = crate::test_support::carchive::read_with_classes(
+            &bytes,
+            classes.clone().into(),
+            3,
+            Some(version),
+            |reader| {
+                reader.p = at;
+                face_form_start(reader)
+            },
+        );
+        assert_eq!(read, start, "{version}: {fields} at {at}");
+    }
+}
+
 /// `docs/formats/sldprt.md` §2.3: the next object behind the values of a framed feature. The zero
 /// byte before a face component is no part of its class tag.
 #[test]

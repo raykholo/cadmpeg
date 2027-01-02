@@ -35,9 +35,10 @@ const FACE_FORM_WORD_MAX: u32 = 9;
 /// u32 `1` (EV-150). Returns whether the form stood there.
 pub(super) fn read_face_form(reader: &mut Reader<'_>) -> Res<bool> {
     const SECOND_DEPTH_SKIP: usize = second::DEPTH - second::FIRST_IDENTIFIER;
-    if !face_form_at(reader, reader.p) {
+    let Some(start) = face_form_start(reader) else {
         return Ok(false);
-    }
+    };
+    reader.p = start;
     reader.skip(face_lead::LEN);
     reader.ptr(Some(&["moSingleFaceRef_w"]))?;
     crate::carchive::rules::sketch::support(reader, 1)?;
@@ -433,6 +434,20 @@ const EMPTY_RANGE_LEN: usize = EMPTY_RANGE_LEAD + 4 + EMPTY_RANGE_TAIL;
 fn face_form_at(reader: &Reader<'_>, at: usize) -> bool {
     matches!(reader.pu32(at), Ok(0..=FACE_FORM_WORD_MAX))
         && super::at_class_ok(reader, at, face_lead::LEN, &["moSingleFaceRef_w"])
+}
+
+/// Where the face form of a data record starts: at the reader, or in an early file four zero bytes
+/// before it. A mark record there closes with ten zero bytes, which the u32 `0` of the form can
+/// follow, or with fourteen.
+pub(super) fn face_form_start(reader: &Reader<'_>) -> Option<usize> {
+    if face_form_at(reader, reader.p) {
+        return Some(reader.p);
+    }
+    let start = reader.p.checked_sub(face_lead::LEN)?;
+    (super::ver_or(reader, u32::MAX) < super::PMARK_LONG_CLOSE_VERSION
+        && reader.zeros(start, face_lead::LEN)
+        && face_form_at(reader, start))
+    .then_some(start)
 }
 
 /// Steps past the range that an empty mark record of a hole can write, where the data header or
