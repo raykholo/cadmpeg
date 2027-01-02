@@ -4718,28 +4718,23 @@ pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         let path = reader.ptr(Some(&["moGeneralCurveRef_w"]))?;
         let options = sweep_options::at(reader, reader.p).map(|(_, options)| options);
         let sweep = sweep_options::note_sweep(reader, &count, source, (&path, path_at), options);
+        let first_mark = reader.p.checked_add(SWEEP_GUIDE_LEAD);
         let mark = reader
             .p
             .checked_add(SWEEP_GUIDE_REACH)
             .and_then(|limit| reader.find(&SWEEP_GUIDE_MARK, reader.p, limit))
-            .filter(|&mark| {
-                mark.checked_add(SWEEP_GUIDE_MARK.len()).is_some_and(|end| {
-                    reader
-                        .p
-                        .checked_add(SWEEP_GUIDE_LEAD)
-                        .is_some_and(|min_mark| mark >= min_mark)
-                        && (end == reader.len() || objat(reader, end))
-                })
+            .filter(|&mark| first_mark.is_some_and(|first| mark >= first))
+            .and_then(|mark| {
+                let end = mark.checked_add(SWEEP_GUIDE_MARK.len())?;
+                Some((mark, sweep_options::end_after_mark(reader, end)?))
             });
-        let guide = if let Some(mark) = mark {
+        let guide = if let Some((mark, end)) = mark {
             reader.p = mark
                 .checked_sub(SWEEP_GUIDE_LEAD)
                 .ok_or_else(|| bad("sweep guide lead offset"))?;
             let guide = reader.ptr(None)?;
             sweep_options::note_curve(reader, sweep, &guide);
-            reader.p = mark
-                .checked_add(SWEEP_GUIDE_MARK.len())
-                .ok_or_else(|| bad("sweep guide mark end offset"))?;
+            reader.p = end;
             guide
         } else {
             reader.skip(105);

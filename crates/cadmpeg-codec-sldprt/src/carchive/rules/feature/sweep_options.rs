@@ -7,6 +7,8 @@ use super::super::super::reader::{
     Ptr, Reader, SweepTwist, WalkedSweep, WalkedSweepCurve, WalkedSweepOptions, WalkedSweepSection,
     V,
 };
+use super::super::sketch::before_handle_gap;
+use super::objat;
 use crate::layout::sweep_options as options;
 use crate::sole::unanimous;
 use cadmpeg_core::decode::View;
@@ -155,6 +157,18 @@ pub(super) fn null_curve(reader: &Reader<'_>, start: usize, limit: usize) -> boo
     end <= limit && reader.pu16(pointer).is_ok_and(|pointer| pointer == 0)
 }
 
+/// Where a sweep ends whose closing bytes `01 01 01 01 01 00 01` end at `at`: there, or in a file of
+/// `swVersion` below 9000 after four zero bytes, before the next object or the end of the stream.
+pub(super) fn end_after_mark(reader: &Reader<'_>, at: usize) -> Option<usize> {
+    const EARLY_ZEROS: usize = 4;
+    let ends = |end: usize| end == reader.len() || objat(reader, end);
+    if ends(at) {
+        return Some(at);
+    }
+    let end = at.checked_add(EARLY_ZEROS)?;
+    (before_handle_gap(reader) && reader.zeros(at, EARLY_ZEROS) && ends(end)).then_some(end)
+}
+
 pub(super) fn note_curve(reader: &mut Reader<'_>, sweep: Option<usize>, curve: &Ptr) {
     let curve = match (curve.is_null(), curve.class()) {
         (true, _) => WalkedSweepCurve::None,
@@ -236,6 +250,32 @@ mod tests {
         edit(&mut bytes);
         let ctx = cadmpeg_core::decode::test_support::service_decode_context();
         at(&reader_over(&ctx, &bytes), 0).map(|(_, options)| options)
+    }
+
+    /// `docs/formats/sldprt.md`, "Extrusion feature objects": four zero bytes after the seven bytes
+    /// that close a sweep.
+    #[test]
+    fn a_sweep_can_end_four_zero_bytes_after_its_closing_bytes_before_9000() {
+        let end = |version: u32, tail: &[u8]| {
+            let classes = std::collections::HashMap::from([(1, "moFillet_c".into())]);
+            crate::test_support::carchive::read_with_classes(
+                tail,
+                classes,
+                2,
+                Some(version),
+                |reader| super::end_after_mark(reader, 0),
+            )
+        };
+        let object = [1, 0x80, 0, 0];
+        let zeros_and_object = [0, 0, 0, 0, 1, 0x80, 0, 0];
+        for version in [4700, 8000, 9000] {
+            assert_eq!(end(version, &object), Some(0), "{version}");
+            assert_eq!(end(version, &[]), Some(0), "{version}");
+        }
+        assert_eq!(end(8000, &zeros_and_object), Some(4));
+        assert_eq!(end(8000, &[0; 4]), Some(4));
+        assert_eq!(end(9000, &zeros_and_object), None);
+        assert_eq!(end(8000, &[0, 0, 0, 1, 1, 0x80, 0, 0]), None);
     }
 
     #[test]
