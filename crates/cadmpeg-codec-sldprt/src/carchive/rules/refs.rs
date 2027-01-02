@@ -780,7 +780,9 @@ pub(crate) fn early_handle_only_plane(r: &Reader<'_>) -> Res<Option<usize>> {
         && back_end.is_some_and(|at| r.zeros(at, HANDLE_ONLY_ZEROS))
         && r.eq(run, &M12345[..8])
         && run.checked_add(8).is_some_and(|at| r.zeros(at, 4))
-        && run.checked_add(12).is_some_and(|at| isver(r, at));
+        && run
+            .checked_add(12)
+            .is_some_and(|at| super::feature::isver(r, at));
     Ok((block && super::sketch::box_plane_at(r, plane)?).then_some(plane))
 }
 
