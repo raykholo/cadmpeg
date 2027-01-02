@@ -54,6 +54,8 @@ mod resource_refusals;
 mod simulation;
 #[cfg(all(feature = "f3d", feature = "sldprt"))]
 mod sldprt_design_synthesis;
+#[cfg(all(feature = "solidcraft", feature = "mjcf", feature = "urdf"))]
+mod solidcraft_screw;
 #[cfg(feature = "solidcraft")]
 mod split_face_pattern;
 #[cfg(all(feature = "f3d", feature = "sldprt", feature = "step"))]

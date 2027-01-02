@@ -8,8 +8,8 @@ use crate::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use crate::design::ids::{FeatureId, ParameterId};
 use crate::design::ops::assembly::RigidGroup;
 use crate::design::ops::shared::{
-    AxisLimits, Bounds, Coupling, DriveAxis, DriveMode, Joint, JointConnector, JointDrive,
-    JointKind, JointMotion, JointOffset,
+    Alignment, AxisLimits, Bounds, Coupling, DriveAxis, DriveMode, Joint, JointConnector,
+    JointDrive, JointKind, JointMotion, JointOffset,
 };
 use crate::design::parameter::{DesignParameter, ParameterValue};
 use crate::design::scope::{DesignScope, OccurrenceDesign};
@@ -349,6 +349,8 @@ fn a_coupling_states_the_second_coordinate_per_unit_of_the_first() {
         (rack(None, literal(9.0)), Some(9.0)),
         (rack(ratio(0.0), None), None),
         (screw(literal(TAU)), Some(1.0)),
+        (screw(literal(-TAU)), Some(-1.0)),
+        (screw(literal(0.0)), None),
         (screw(None), None),
     ] {
         assert_eq!(rate(&ir, &coupling), expected, "{coupling:?}");
@@ -671,6 +673,381 @@ fn a_grounded_component_stands_still_in_the_component_that_holds_it() {
     };
     assert_eq!(nested(false), Some(-1.0));
     assert_eq!(nested(true), None);
+}
+
+#[test]
+fn a_screw_on_one_cylindrical_joint_couples_its_slide_to_its_turn() {
+    use Way::{Along, Down, Up};
+    let length = |value| Length::new(value).map(Dimension::Literal);
+    let screw = |pitch| Coupling::Screw {
+        pitch: length(pitch),
+    };
+    let cylindrical = JointMotion::Cylindrical { axis: Z };
+    let lead = 5.0 / TAU;
+
+    for (joint_way, turned, opposed, ways) in [
+        (Up, false, false, [Up, Up]),
+        (Up, false, false, [Up, Down]),
+        (Up, false, false, [Down, Up]),
+        (Up, false, false, [Down, Down]),
+        (Up, true, false, [Up, Up]),
+        (Up, false, true, [Up, Down]),
+        (Down, false, false, [Up, Up]),
+        (Down, true, true, [Down, Up]),
+    ] {
+        for reverse_connectors in [false, true] {
+            let mut ir = document(&[], &[]);
+            let part = ir.model.product_definitions[1].id.clone();
+            for key in ["a", "b"] {
+                ir.model.product_definitions[0].occurrences.push(id(key));
+                ir.model.occurrences.push(Occurrence::new(
+                    id(key),
+                    part.clone(),
+                    Some(Transform::identity()),
+                ));
+            }
+            let mut sides = ["a", "b"];
+            if turned {
+                sides.reverse();
+            }
+            let kind = JointKind::Motion {
+                motion: cylindrical.clone(),
+                axes: None,
+                offset: JointOffset::new(),
+                limits: Vec::new(),
+                drives: Vec::new(),
+            };
+            let mut joint = Joint::new(sides.map(|key| on(key, frame(0.0, joint_way))), kind);
+            if opposed {
+                joint.alignment = Some(Alignment::Opposed);
+            }
+            ir.design.features.push(joint_feature("lead", joint));
+
+            let mut members = [("a", frame(0.0, ways[0])), ("b", frame(0.0, ways[1]))];
+            if reverse_connectors {
+                members.reverse();
+            }
+            let coupling = Joint::new(
+                members.map(|(key, at)| on(key, at)),
+                JointKind::Coupling {
+                    coupling: screw(5.0),
+                    joints: None,
+                },
+            );
+            ir.design.features.push(joint_feature("screw", coupling));
+
+            let rows = followers(&ir, |_| true);
+            assert_eq!(rows.len(), 1, "{joint_way:?} {turned} {opposed} {ways:?}");
+            let row = rows[0];
+            assert_eq!(key(row.leader.feature), "lead");
+            assert_eq!(key(row.follower.feature), "lead");
+            assert_eq!(row.leader.freedom, DriveAxis::Rotation { axis: Z });
+            assert_eq!(row.follower.freedom, DriveAxis::Translation { axis: Z });
+            assert!(
+                (row.rate - lead).abs() < 1e-12,
+                "{row:?} expected {lead} for {joint_way:?} {turned} {opposed} {ways:?}"
+            );
+            assert!(row.offset.abs() < 1e-12, "{row:?}");
+        }
+    }
+
+    // Negative pitch gives a left-handed screw; zero and absent pitch give none.
+    let single = |pitch: Option<f64>| {
+        let mut ir = document(&[], &[]);
+        let part = ir.model.product_definitions[1].id.clone();
+        for key in ["a", "b"] {
+            ir.model.product_definitions[0].occurrences.push(id(key));
+            ir.model.occurrences.push(Occurrence::new(
+                id(key),
+                part.clone(),
+                Some(Transform::identity()),
+            ));
+        }
+        let motion_joint = Joint::new(
+            ["a", "b"].map(|key| on(key, frame(0.0, Up))),
+            JointKind::Motion {
+                motion: cylindrical.clone(),
+                axes: None,
+                offset: JointOffset::new(),
+                limits: Vec::new(),
+                drives: Vec::new(),
+            },
+        );
+        ir.design.features.push(joint_feature("lead", motion_joint));
+        let coupling = Joint::new(
+            ["a", "b"].map(|key| on(key, frame(0.0, Up))),
+            JointKind::Coupling {
+                coupling: Coupling::Screw {
+                    pitch: pitch.and_then(length),
+                },
+                joints: None,
+            },
+        );
+        ir.design.features.push(joint_feature("screw", coupling));
+        followers(&ir, |_| true)
+            .into_iter()
+            .map(|row| row.rate)
+            .collect::<Vec<_>>()
+    };
+    assert!((single(Some(-5.0))[0] + lead).abs() < 1e-12);
+    assert!(single(Some(0.0)).is_empty());
+    assert!(single(None).is_empty());
+
+    // A cylindrical joint along X matches screw connectors whose z axis is along X.
+    let mut x_axis = document(&[], &[]);
+    let part = x_axis.model.product_definitions[1].id.clone();
+    for key in ["a", "b"] {
+        x_axis.model.product_definitions[0]
+            .occurrences
+            .push(id(key));
+        x_axis.model.occurrences.push(Occurrence::new(
+            id(key),
+            part.clone(),
+            Some(Transform::identity()),
+        ));
+    }
+    x_axis.design.features.push(joint_feature(
+        "lead",
+        Joint::new(
+            ["a", "b"].map(|key| on(key, Transform::identity())),
+            JointKind::Motion {
+                motion: JointMotion::Cylindrical { axis: FrameAxis::X },
+                axes: None,
+                offset: JointOffset::new(),
+                limits: Vec::new(),
+                drives: Vec::new(),
+            },
+        ),
+    ));
+    x_axis.design.features.push(joint_feature(
+        "screw",
+        Joint::new(
+            ["a", "b"].map(|key| on(key, frame(0.0, Along))),
+            JointKind::Coupling {
+                coupling: screw(5.0),
+                joints: None,
+            },
+        ),
+    ));
+    let rows = followers(&x_axis, |_| true);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].leader.freedom,
+        DriveAxis::Rotation { axis: FrameAxis::X }
+    );
+    assert_eq!(
+        rows[0].follower.freedom,
+        DriveAxis::Translation { axis: FrameAxis::X }
+    );
+    assert!((rows[0].rate - lead).abs() < 1e-12);
+}
+
+#[test]
+fn a_screw_on_a_cylindrical_joint_handles_offsets_chains_groups_and_ambiguity() {
+    use Way::{Along, Up};
+    let length = |value| Length::new(value).map(Dimension::Literal);
+    let screw = Coupling::Screw { pitch: length(8.0) };
+    let cylindrical = JointMotion::Cylindrical { axis: Z };
+    let lead = 8.0 / TAU;
+
+    // Non-zero initial pose: nut rotated by π/2 and shifted 5 mm along Z.
+    let mut posed = document(&[], &[]);
+    let part = posed.model.product_definitions[1].id.clone();
+    let nut_pose = crate::test_support::quarter_turn_z(0.0, 0.0, 5.0);
+    for (key, pose) in [("a", Transform::identity()), ("b", nut_pose)] {
+        posed.model.product_definitions[0].occurrences.push(id(key));
+        posed
+            .model
+            .occurrences
+            .push(Occurrence::new(id(key), part.clone(), Some(pose)));
+    }
+    let cyl_joint = |name: &str, sides: [&str; 2], at: Transform| {
+        joint_feature(
+            name,
+            Joint::new(
+                sides.map(|key| on(key, at)),
+                JointKind::Motion {
+                    motion: cylindrical.clone(),
+                    axes: None,
+                    offset: JointOffset::new(),
+                    limits: Vec::new(),
+                    drives: Vec::new(),
+                },
+            ),
+        )
+    };
+    posed
+        .design
+        .features
+        .push(cyl_joint("lead", ["a", "b"], Transform::identity()));
+    posed.design.features.push(joint_feature(
+        "screw",
+        Joint::new(
+            ["a", "b"].map(|key| on(key, Transform::identity())),
+            JointKind::Coupling {
+                coupling: screw.clone(),
+                joints: None,
+            },
+        ),
+    ));
+    let rows = followers(&posed, |_| true);
+    assert_eq!(rows.len(), 1);
+    assert!((rows[0].rate - lead).abs() < 1e-12);
+    // slide = 5.0 at turn = π/2 => offset = 5.0 - (8/2π)*(π/2) = 3.0.
+    assert!((rows[0].offset - 3.0).abs() < 1e-12, "{:?}", rows[0]);
+
+    // Chained coupling: a motor hinge geared 2:1 to the cylindrical joint's turn.
+    let mut chained = posed.clone();
+    chained.model.product_definitions[0]
+        .occurrences
+        .push(id("motor"));
+    chained.model.occurrences.push(Occurrence::new(
+        id("motor"),
+        part.clone(),
+        Some(Transform::identity()),
+    ));
+    chained.design.features.insert(
+        0,
+        joint_feature(
+            "drive",
+            Joint::new(
+                ["a", "motor"].map(|key| on(key, Transform::identity())),
+                JointKind::Motion {
+                    motion: HINGE,
+                    axes: None,
+                    offset: JointOffset::new(),
+                    limits: Vec::new(),
+                    drives: vec![JointDrive::new(
+                        DriveAxis::Rotation { axis: Z },
+                        DriveMode::Force,
+                    )],
+                },
+            ),
+        ),
+    );
+    chained.design.features.push(joint_feature(
+        "gear",
+        Joint::new(
+            ["motor", "b"].map(|key| on(key, Transform::identity())),
+            JointKind::Coupling {
+                coupling: gear(2.0),
+                joints: Some(
+                    OrderedSelection::named(
+                        Anchor::Current,
+                        ["drive", "lead"]
+                            .map(|name| Picked::new(PickTarget::Feature(feature_id(name))))
+                            .to_vec(),
+                    )
+                    .unwrap(),
+                ),
+            },
+        ),
+    ));
+    let rows = followers(&chained, |_| true);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let turn_row = rows
+        .iter()
+        .find(|row| row.follower.freedom == DriveAxis::Rotation { axis: Z })
+        .unwrap();
+    let slide_row = rows
+        .iter()
+        .find(|row| row.follower.freedom == DriveAxis::Translation { axis: Z })
+        .unwrap();
+    assert_eq!(key(turn_row.leader.feature), "drive");
+    assert_eq!(key(slide_row.leader.feature), "drive");
+    assert!((turn_row.rate - 2.0).abs() < 1e-12);
+    assert!((slide_row.rate - 2.0 * lead).abs() < 1e-12);
+    // At drive = 0, lead_turn = π/2 and lead_slide = 5.0.
+    assert!((turn_row.offset - FRAC_PI_2).abs() < 1e-12);
+    assert!((slide_row.offset - 5.0).abs() < 1e-12);
+
+    // A rigid group between `a` and `other` lets a screw on (`other`, `b`) find
+    // the cylindrical joint between `a` and `b`.
+    let mut grouped = document(&[], &[]);
+    for key in ["a", "other", "b"] {
+        grouped.model.product_definitions[0]
+            .occurrences
+            .push(id(key));
+        grouped.model.occurrences.push(Occurrence::new(
+            id(key),
+            part.clone(),
+            Some(Transform::identity()),
+        ));
+    }
+    let group = RigidGroup {
+        members: ["a", "other"]
+            .map(|key| [id(key)].into_iter().collect())
+            .into(),
+        ..RigidGroup::new()
+    };
+    grouped.design.features.push(Feature::new(
+        feature_id("group"),
+        FeatureDefinition::new(FeatureOperation::RigidGroup(Box::new(group))),
+    ));
+    grouped
+        .design
+        .features
+        .push(cyl_joint("lead", ["a", "b"], frame(0.0, Up)));
+    grouped.design.features.push(joint_feature(
+        "screw",
+        Joint::new(
+            ["other", "b"].map(|key| on(key, frame(0.0, Up))),
+            JointKind::Coupling {
+                coupling: screw.clone(),
+                joints: None,
+            },
+        ),
+    ));
+    let rows = followers(&grouped, |_| true);
+    assert_eq!(rows.len(), 1);
+    assert!((rows[0].rate - lead).abs() < 1e-12);
+
+    // Two coaxial cylindrical joints between the same two parts are ambiguous.
+    let mut twice = grouped.clone();
+    twice
+        .design
+        .features
+        .push(cyl_joint("lead2", ["a", "b"], frame(0.0, Up)));
+    assert!(followers(&twice, |_| true).is_empty());
+
+    // A second parallel cylindrical joint off the screw axis does not interfere.
+    let mut parallel = grouped.clone();
+    parallel
+        .design
+        .features
+        .push(cyl_joint("guide", ["a", "b"], frame(30.0, Up)));
+    let rows = followers(&parallel, |_| true);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(key(rows[0].follower.feature), "lead");
+
+    // Off-axis or perpendicular screw connectors do not match.
+    let mut off_axis = grouped.clone();
+    off_axis.design.features.pop();
+    off_axis.design.features.push(joint_feature(
+        "screw",
+        Joint::new(
+            ["other", "b"].map(|key| on(key, frame(30.0, Up))),
+            JointKind::Coupling {
+                coupling: screw.clone(),
+                joints: None,
+            },
+        ),
+    ));
+    assert!(followers(&off_axis, |_| true).is_empty());
+
+    let mut askew = grouped;
+    askew.design.features.pop();
+    askew.design.features.push(joint_feature(
+        "screw",
+        Joint::new(
+            ["other", "b"].map(|key| on(key, frame(0.0, Along))),
+            JointKind::Coupling {
+                coupling: screw,
+                joints: None,
+            },
+        ),
+    ));
+    assert!(followers(&askew, |_| true).is_empty());
 }
 
 #[test]

@@ -229,6 +229,47 @@ fn an_equality_relates_the_coordinates_of_a_follower() {
 }
 
 #[test]
+fn an_equality_relates_two_freedoms_of_one_joint() {
+    let rate = 0.005 / std::f64::consts::TAU;
+    let slide = Freedom {
+        motion: Motion::Slide,
+        at: 0.003,
+        ..freedom("lead_slide")
+    };
+    let turn = Freedom {
+        at: 0.4,
+        ..freedom("lead_turn")
+    };
+    let offset = slide.at - rate * turn.at;
+    let robot = Robot {
+        name: "screw".to_owned(),
+        links: vec![
+            link("shaft", Held::By(hold(None, 0.0, Vec::new()))),
+            link("nut", Held::By(hold(Some(0), 0.0, vec![slide, turn]))),
+        ],
+        followers: vec![Follower {
+            follower: (On::Link(1), 0),
+            leader: (On::Link(1), 1),
+            rate,
+            offset,
+        }],
+        gravity: 9.81,
+        ..Robot::default()
+    };
+    let text = write(&robot);
+    let model = roxmltree::Document::parse(&text).unwrap();
+    let relation = model
+        .descendants()
+        .find(|node| node.has_attribute("polycoef"))
+        .unwrap();
+    assert_eq!(relation.attribute("joint1"), Some("lead_turn"));
+    assert_eq!(relation.attribute("joint2"), Some("lead_slide"));
+    let poly = numbers(relation, "polycoef");
+    assert!(poly[0].abs() < 1e-12, "{poly:?}");
+    assert!((poly[1] - 1.0 / rate).abs() < 1e-9, "{poly:?}");
+}
+
+#[test]
 fn an_actuator_has_the_force_of_its_drive() {
     let drive = Drive {
         position: 0.5,

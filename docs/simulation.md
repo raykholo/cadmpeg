@@ -85,7 +85,8 @@ A mate relates a plane, a line, or a point of two components, such as two faces 
 - A leader follows nothing. Joints that couplings connect in a row all follow one joint: the one with a drive, or else the first.
 - A coupling keeps the coordinates that its joints have where the document places their components. A linear relation states its own offset.
 - A coupling that names no joints acts on the joints that hold its two components to one part, each about or along the axis of its connector. Components that a rigid joint, a rigid group, or their grounding holds together are one part. `FreeCAD` states its gear, belt, rack and pinion, and screw joints this way.
-- These couplings give no follower: a cam, a coupling without a ratio, one that closes a loop of couplings, one that names no joints where its components are one part or where joints hold them to no common part or to more than one, and a screw between the two components of one cylindrical joint.
+- A screw that names no joints also acts on one cylindrical joint between its two parts along the same axis, coupling its slide to its turn (USD writes no cylindrical joint, so it leaves this coupling out).
+- These couplings give no follower: a cam, a coupling without a ratio or a screw with a pitch of zero, one that closes a loop of couplings, and one that names no joints where its components are one part or where joints match none or more than one pair.
 
 [USD §16.4](formats/usd.md) states what PhysX and Newton read.
 
