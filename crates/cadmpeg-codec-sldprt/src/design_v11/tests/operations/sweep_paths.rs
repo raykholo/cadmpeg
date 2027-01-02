@@ -485,7 +485,7 @@ fn a_path_in_a_configuration_takes_the_curves_of_the_timelines_sketch() {
             .unwrap()
             .clone();
         sketch.id = own.clone();
-        sketch.profiles = Default::default();
+        sketch.profiles = crate::design_read::sketches::SketchProfiles::default();
         read.sketches.push(sketch);
         let mut paths = [None, None];
         let mut copies = Vec::new();
