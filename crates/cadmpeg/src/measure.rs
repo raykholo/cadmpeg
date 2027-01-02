@@ -304,6 +304,7 @@ fn run(
                 work: session.profile,
                 density: session.density,
                 strictness: session.strictness(),
+                ..MeasureOptions::default()
             },
         )
         .measure(&ctx, selection);

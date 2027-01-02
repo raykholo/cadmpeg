@@ -26,10 +26,12 @@ use crate::edges::box_value;
 use crate::face::FaceResult;
 use crate::geom::Aabb;
 use crate::owners::Owners;
-use crate::reason::{CaveatCode, UnavailableReason};
+use crate::reason::{Category, CaveatCode, UnavailableReason};
 use crate::report::{
     BodyBox, BodyMeasures, BodyOrientation, CaveatCount, ShellMeasures, ShellRole, StatusTally,
+    UnavailableFaceCount,
 };
+use crate::select::SurfaceKind;
 use crate::tolerance::{model_tolerance, TANGENT_WITNESS_ANGLE};
 use crate::value::{
     measured, BoxKind, BoxValue, Candidate, Errors, Method, Quantity, Scalar, Unavailable, Unit,
@@ -86,8 +88,13 @@ impl<'a> BodyInput<'a, '_> {
         let mut surface_kinds = BTreeMap::new();
         let mut area = ReadingSum::new();
         let mut caveats: BTreeMap<CaveatCode, BTreeSet<&str>> = BTreeMap::new();
+        let mut unavailable_faces: BTreeMap<(UnavailableReason, Category), BTreeSet<&str>> =
+            BTreeMap::new();
         for face in &face_ids {
             let Some(result) = self.faces.get(face) else {
+                *surface_kinds
+                    .entry(self.unmeasured_surface_kind(id, face))
+                    .or_insert(0) += 1;
                 continue;
             };
             *surface_kinds.entry(result.row.carrier.kind).or_insert(0) += 1;
@@ -95,6 +102,7 @@ impl<'a> BodyInput<'a, '_> {
             for caveat in &result.row.caveats {
                 caveats.entry(caveat.code).or_default().insert(face);
             }
+            record_unavailable_face(&mut unavailable_faces, face, result);
         }
         let area = (!face_ids.is_empty()).then(|| area.finish(Unit::SquareMillimeter, id));
         let length = (face_ids.is_empty() && !edge_ids.is_empty()).then(|| {
@@ -125,6 +133,14 @@ impl<'a> BodyInput<'a, '_> {
             .map(|(code, faces)| CaveatCount {
                 code,
                 category: code.category(),
+                faces: faces.len(),
+            })
+            .collect();
+        let unavailable_faces = unavailable_faces
+            .into_iter()
+            .map(|((reason, category), faces)| UnavailableFaceCount {
+                reason,
+                category,
                 faces: faces.len(),
             })
             .collect();
@@ -231,6 +247,7 @@ impl<'a> BodyInput<'a, '_> {
             vertex_box,
             orientation,
             caveats,
+            unavailable_faces,
             status: crate::report::RowStatus::Measured,
         };
         let mut tally = StatusTally::default();
@@ -289,6 +306,22 @@ impl<'a> BodyInput<'a, '_> {
             bbox: self.bbox(id, &face_ids, &edge_ids),
             vertex_box: self.vertex_box(body),
         }
+    }
+
+    fn unmeasured_surface_kind(&self, body_id: &str, face_id: &str) -> SurfaceKind {
+        let placement = match self.placements.get(body_id) {
+            Some(Ok(placement)) => *placement,
+            Some(Err(_)) => return SurfaceKind::Unknown,
+            None => Placement::identity(),
+        };
+        let Some(face) = self.owners.face(face_id) else {
+            return SurfaceKind::Unknown;
+        };
+        let Some(surface) = self.owners.surface(face.surface.as_str()) else {
+            return SurfaceKind::Unknown;
+        };
+        Carrier::resolve_in(self.owners, surface, placement)
+            .map_or(SurfaceKind::Unknown, |carrier| carrier.kind)
     }
 
     fn bbox(&self, id: &str, faces: &[&str], edges: &[&str]) -> Quantity<BoxValue> {
@@ -410,6 +443,32 @@ impl<'a> BodyInput<'a, '_> {
             }
         }
         rows
+    }
+}
+
+fn record_unavailable_face<'ir>(
+    counts: &mut BTreeMap<(UnavailableReason, Category), BTreeSet<&'ir str>>,
+    face: &'ir str,
+    result: &FaceResult<'_>,
+) {
+    if let Some(unavailable) = result.row.measures.area.unavailable() {
+        counts
+            .entry((unavailable.reason(), unavailable.category()))
+            .or_default()
+            .insert(face);
+    }
+    if let Some(unavailable) = result.row.measures.bbox.unavailable() {
+        counts
+            .entry((unavailable.reason(), unavailable.category()))
+            .or_default()
+            .insert(face);
+    }
+    if let Some(Err(missing)) = &result.flux {
+        let category = missing.reason.category().unwrap_or(Category::Input);
+        counts
+            .entry((missing.reason, category))
+            .or_default()
+            .insert(face);
     }
 }
 

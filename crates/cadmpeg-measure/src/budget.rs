@@ -49,8 +49,9 @@ const MAX_COMPARE_PAIR_WORK_PER_BODY: usize = 1 << 12;
 // resource-cap: MAX_COMPARE_PAIR_WORK_PER_BODY_SERVICE = N
 const MAX_COMPARE_PAIR_WORK_PER_BODY_SERVICE: usize = 1 << 8;
 
+/// Maximum work units a single face measurement slice may consume.
 // resource-cap: MAX_FACE_MEASURE_WORK = 4
-const MAX_FACE_MEASURE_WORK: usize = 1 << 26;
+pub const MAX_FACE_MEASURE_WORK: usize = 1 << 26;
 
 // resource-cap: MAX_EDGE_MEASURE_WORK = 4
 const MAX_EDGE_MEASURE_WORK: usize = 1 << 22;
@@ -123,15 +124,9 @@ struct Wanted {
 }
 
 impl PassAllowance {
+    #[cfg(test)]
     pub(crate) fn new(allowance: usize) -> Self {
-        Self {
-            allowance,
-            work: WorkBudget::new(allowance),
-            starved: Cell::new(false),
-            face_limit: MAX_FACE_MEASURE_WORK,
-            edge_limit: MAX_EDGE_MEASURE_WORK,
-            wanted: None,
-        }
+        Self::with_face_limit(allowance, MAX_FACE_MEASURE_WORK)
     }
 
     pub(crate) const fn allowance(&self) -> usize {
@@ -152,6 +147,17 @@ impl PassAllowance {
 
     pub(crate) const fn edge_limit(&self) -> usize {
         self.edge_limit
+    }
+
+    pub(crate) fn with_face_limit(allowance: usize, face_limit: usize) -> Self {
+        Self {
+            allowance,
+            work: WorkBudget::new(allowance),
+            starved: Cell::new(false),
+            face_limit: face_limit.min(MAX_FACE_MEASURE_WORK),
+            edge_limit: MAX_EDGE_MEASURE_WORK,
+            wanted: None,
+        }
     }
 
     pub(crate) fn with_limits(allowance: usize, face_limit: usize, edge_limit: usize) -> Self {
@@ -872,5 +878,40 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         assert!(pass.exhausted());
+    }
+
+    #[test]
+    fn with_face_limit_clamps_ceiling_and_handles_zero_without_exhausting_pass() {
+        let allowance = WorkProfile::Desktop.pass_allowance(1).unwrap();
+        let clamped = PassAllowance::with_face_limit(allowance, usize::MAX);
+        assert_eq!(clamped.face_limit(), MAX_FACE_MEASURE_WORK);
+
+        let tight = PassAllowance::with_face_limit(allowance, 16);
+        assert_eq!(tight.face_limit(), 16);
+        let first = tight.face_slice();
+        first.charge(16).unwrap();
+        match first.charge(1) {
+            Err(MeasureFailure::Unavailable { reason, .. }) => {
+                assert_eq!(reason, UnavailableReason::EvaluationWorkExhausted);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(!tight.exhausted());
+        let second = tight.face_slice();
+        second.charge(16).unwrap();
+        assert_eq!(tight.used(), 32);
+
+        let zero = PassAllowance::with_face_limit(allowance, 0);
+        assert_eq!(zero.face_limit(), 0);
+        let slice = zero.face_slice();
+        slice.charge(0).unwrap();
+        match slice.charge(1) {
+            Err(MeasureFailure::Unavailable { reason, .. }) => {
+                assert_eq!(reason, UnavailableReason::EvaluationWorkExhausted);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(!zero.exhausted());
+        assert_eq!(zero.used(), 0);
     }
 }

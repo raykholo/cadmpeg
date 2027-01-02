@@ -19,6 +19,7 @@ mod declared;
 mod e3_ahead;
 mod empty_scope;
 mod extrusion;
+mod face_limits_and_reasons;
 mod findings;
 mod horn_tori;
 mod instances;
