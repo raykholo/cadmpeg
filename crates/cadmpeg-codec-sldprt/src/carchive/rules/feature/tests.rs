@@ -375,7 +375,7 @@ fn a_reference_steps_over_four_more_zero_bytes_only_before_its_whole_values() {
         bytes.extend(b"\xff\xff\x01\x00\x06\x00moFR_c");
         bytes.extend([0; 8]);
         crate::test_support::carchive::read_with(&bytes, None, |reader| {
-            super::skip_wide_version_gap(reader, VALUES);
+            super::find_reference_values(reader, VALUES);
             reader.p
         })
     };
@@ -384,4 +384,24 @@ fn a_reference_steps_over_four_more_zero_bytes_only_before_its_whole_values() {
     // A first value of zero is no gap, and neither are four zero bytes before other values.
     assert_eq!(stepped(0, VALUES, 0.0), 0);
     assert_eq!(stepped(4, VALUES - 1, 0.5), 0);
+}
+
+/// An early file writes no zero bytes behind the version of a two-handle block. A first value of
+/// zero is then no part of the block.
+#[test]
+fn an_early_reference_starts_at_a_first_value_of_zero() {
+    const VALUES: usize = 11;
+    let mut bytes = vec![0; 8];
+    bytes.extend((1..VALUES).flat_map(|_| 0.25_f64.to_le_bytes()));
+    bytes.extend([0, 0]);
+    bytes.extend(b"\xff\xff\x01\x00\x06\x00moFR_c");
+    bytes.extend([0; 8]);
+    for (version, start) in [(Some(6000), 0), (None, 8)] {
+        let found = crate::test_support::carchive::read_with(&bytes, version, |reader| {
+            reader.p = 8;
+            super::find_reference_values(reader, VALUES);
+            reader.p
+        });
+        assert_eq!(found, start);
+    }
 }
