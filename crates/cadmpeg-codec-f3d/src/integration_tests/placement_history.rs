@@ -489,3 +489,300 @@ fn attributed_version_two_occurrences_keep_definition_ownership_and_nested_world
             .any(|loss| loss.code == code.kind()));
     }
 }
+
+#[test]
+fn pcb_library_occurrence_keys_and_frame_variants_decode_and_validate() {
+    use crate::test_support::component_body_fixture::{
+        append_body_owners, body_type, container_type,
+    };
+    use crate::test_support::streams_fixture::design_metastream_with_records;
+    use crate::test_support::{indexed_header, lp_utf16};
+    use cadmpeg_core::decode::u64_from_index;
+    use cadmpeg_test_support::bytes::push_lp;
+
+    const LONG_KEY: &str = "Connector-JST-XH|20165666|B2B-XH-H|21520415|21520416X4";
+    const SPACED_KEY: &str =
+        "Wurth_Connectors_WR-TBL Wire Protector|24746875|691101710002|24746886|24746888J1";
+    const THERMAL_KEY: &str = "rcl|334|C1206|23125|23618C1";
+    const PRELUDE_KEY: &str = "board_lib|1|SOIC8|2|U1";
+    const UNMARKED2_KEY: &str = "board_lib|1|SOT23|2|Q1";
+    const LOCAL_REF_KEY: &str = "board_lib|1|HDR4|2|J2";
+    const CARRIER_GUID: &str = "00000000-0000-4000-8000-000000000999";
+
+    enum Variant {
+        FixedLong,
+        FixedSpaced,
+        ThermalNoPrefix,
+        PreludeUnmarked,
+        UnmarkedTwoBytePrefix,
+        PlainLocalKeyRef,
+        Malformed,
+    }
+
+    let build_design = |include_malformed: bool| {
+        let mut bulk = Vec::new();
+        let mut records = Vec::new();
+        for (record, root, context) in [
+            (100, 101_u64, "00000000-0000-4000-8000-000000000100"),
+            (200, 201, "00000000-0000-4000-8000-000000000200"),
+            (300, 301, "00000000-0000-4000-8000-000000000300"),
+        ] {
+            records.push((u64::from(record), u64_from_index(bulk.len())));
+            indexed_header(&mut bulk, *b"256", record);
+            bulk.push(1);
+            bulk.extend_from_slice(&root.to_le_bytes());
+            bulk.extend_from_slice(&[0; 2]);
+            lp_utf16(&mut bulk, context);
+        }
+        records.push((400, u64_from_index(bulk.len())));
+        indexed_header(&mut bulk, *b"257", 400);
+        bulk.extend_from_slice(&0_u32.to_le_bytes());
+        push_lp(&mut bulk, "rootInstance");
+        bulk.push(1);
+        bulk.extend_from_slice(&1_u32.to_le_bytes());
+        bulk.push(1);
+        bulk.extend_from_slice(&100_u64.to_le_bytes());
+        bulk.extend_from_slice(&[0; 6]);
+        bulk.push(1);
+        bulk.extend_from_slice(&0_u32.to_le_bytes());
+
+        let mut occurrence_entities = vec![400_u64];
+        let mut push_occ = |record: u32,
+                            definition: u64,
+                            owner: u64,
+                            ordinal: u32,
+                            tx_cm: f64,
+                            key: &str,
+                            variant: Variant| {
+            records.push((u64::from(record), u64_from_index(bulk.len())));
+            occurrence_entities.push(u64::from(record));
+            indexed_header(&mut bulk, *b"257", record);
+            bulk.extend_from_slice(&[0; 8]);
+            bulk.push(1);
+            bulk.extend_from_slice(&1_u32.to_le_bytes());
+            bulk.push(1);
+            bulk.extend_from_slice(&definition.to_le_bytes());
+            bulk.extend_from_slice(&[0; 2]);
+            bulk.extend_from_slice(&0_u32.to_le_bytes());
+            match variant {
+                Variant::FixedLong | Variant::FixedSpaced => {
+                    bulk.push(0);
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+                Variant::ThermalNoPrefix => {
+                    bulk.push(1);
+                    bulk.extend_from_slice(&1_u32.to_le_bytes());
+                    push_lp(&mut bulk, "THERMALLOSS");
+                    push_lp(&mut bulk, "IntrinsicMetaTypedouble");
+                    bulk.extend_from_slice(&0.5_f64.to_le_bytes());
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+                Variant::PreludeUnmarked => {
+                    bulk.push(0);
+                    // Object prelude directly after terminator 0: null ref, 1 property name,
+                    // flag 0, self ref, null map ref, component ref, persistent key.
+                    bulk.push(0);
+                    bulk.extend_from_slice(&1_u32.to_le_bytes());
+                    push_lp(&mut bulk, "Transform");
+                    bulk.push(0);
+                    bulk.push(1);
+                    bulk.extend_from_slice(&u64::from(record).to_le_bytes());
+                    bulk.extend_from_slice(&[0; 2]);
+                    bulk.push(0);
+                    bulk.push(1);
+                    bulk.extend_from_slice(&definition.to_le_bytes());
+                    bulk.extend_from_slice(&[0; 2]);
+                    lp_utf16(&mut bulk, &format!("1_{record}"));
+                    bulk.push(0);
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+                Variant::UnmarkedTwoBytePrefix => {
+                    bulk.push(0);
+                    bulk.extend_from_slice(&[1, 0]);
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+                Variant::PlainLocalKeyRef => {
+                    bulk.push(1);
+                    bulk.extend_from_slice(&0_u32.to_le_bytes());
+                    bulk.extend_from_slice(&[0, 0]);
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+                Variant::Malformed => {
+                    bulk.push(0);
+                    bulk.extend_from_slice(&ordinal.to_le_bytes());
+                }
+            }
+            lp_utf16(&mut bulk, CARRIER_GUID);
+            lp_utf16(&mut bulk, key);
+            if matches!(variant, Variant::PlainLocalKeyRef) {
+                bulk.push(1);
+                bulk.extend_from_slice(&777_u64.to_le_bytes());
+                bulk.extend_from_slice(&[0; 2]);
+                bulk.push(0);
+            } else {
+                bulk.push(0);
+            }
+            bulk.push(1);
+            bulk.extend_from_slice(&definition.to_le_bytes());
+            bulk.extend_from_slice(&[0; 2]);
+            let matrix = [
+                [1.0_f64, 0.0, 0.0, tx_cm],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            bulk.push(0);
+            for value in matrix.into_iter().flatten() {
+                bulk.extend_from_slice(&value.to_le_bytes());
+            }
+            bulk.extend_from_slice(&[0; 9]);
+            bulk.push(1);
+            bulk.extend_from_slice(&owner.to_le_bytes());
+            bulk.extend_from_slice(&[0; 2]);
+            if matches!(variant, Variant::Malformed) {
+                bulk.extend_from_slice(&[0xde, 0xad]);
+            }
+        };
+
+        push_occ(401, 200, 101, 1, 1.0, LONG_KEY, Variant::FixedLong);
+        push_occ(402, 200, 101, 2, 2.0, SPACED_KEY, Variant::FixedSpaced);
+        push_occ(403, 300, 201, 1, 3.0, THERMAL_KEY, Variant::ThermalNoPrefix);
+        push_occ(404, 300, 201, 2, 4.0, PRELUDE_KEY, Variant::PreludeUnmarked);
+        push_occ(
+            405,
+            300,
+            201,
+            3,
+            5.0,
+            UNMARKED2_KEY,
+            Variant::UnmarkedTwoBytePrefix,
+        );
+        push_occ(
+            406,
+            300,
+            201,
+            4,
+            6.0,
+            LOCAL_REF_KEY,
+            Variant::PlainLocalKeyRef,
+        );
+        if include_malformed {
+            push_occ(
+                407,
+                300,
+                201,
+                5,
+                7.0,
+                "board_lib|1|BAD|2|Z1",
+                Variant::Malformed,
+            );
+        }
+
+        records.push((500, u64_from_index(bulk.len())));
+        indexed_header(&mut bulk, *b"258", 500);
+        bulk.extend_from_slice(&[0; crate::design::body::GENERATED_BODY_MAP_ZERO_PREFIX_LEN]);
+        bulk.extend_from_slice(&1_u32.to_le_bytes());
+        bulk.extend_from_slice(&42_u64.to_le_bytes());
+        bulk.extend_from_slice(&350_u64.to_le_bytes());
+        bulk.extend_from_slice(&1793_u64.to_le_bytes());
+        bulk.extend_from_slice(&0_u32.to_le_bytes());
+        lp_utf16(&mut bulk, "BREP.module.smbh");
+        let containers = append_body_owners(&mut bulk, &mut records, &[300]);
+        let types = vec![
+            (
+                cadmpeg_f3d_native::records::body_ownership::COMPONENT_GUID,
+                "",
+                2,
+                "Component",
+                &[100, 200, 300][..],
+            ),
+            (
+                cadmpeg_f3d_native::records::feature::assembly_features::OCCURRENCE_PLACEMENT_TYPE_GUID,
+                "",
+                2,
+                "Component",
+                occurrence_entities.as_slice(),
+            ),
+            (
+                crate::design::body::BODY_MAP_CARRIER_TYPE_GUID,
+                crate::design::body::BODY_MAP_CARRIER_BASE_TYPE_GUID,
+                crate::design::body::BODY_MAP_CARRIER_TYPE_VERSION,
+                "Body",
+                &[500],
+            ),
+            (
+                "00000000-0000-4000-8000-000000000011",
+                "21F379C8-CAFD-4985-B461-767673A4C502",
+                2,
+                "Component",
+                &[101, 201, 301],
+            ),
+            container_type(&containers),
+            body_type(),
+        ];
+        let meta = design_metastream_with_records(&types, &records);
+        (bulk, meta)
+    };
+
+    let (bulk, meta) = build_design(false);
+    let result = super::decode(module_document(&bulk, &meta));
+    let validation =
+        cadmpeg_check::validate::validate_neutral(result.ir()).expect("validate neutral model");
+    assert!(validation.is_ok(), "{validation:#?}");
+    assert!(
+        validation.findings.is_empty(),
+        "expected 0 errors and 0 warnings, got: {validation:#?}"
+    );
+    for code in [
+        F3dLossCode::LocalOccurrenceEnvelopeNative,
+        F3dLossCode::LocalOccurrenceUnplaced,
+        F3dLossCode::StoredFrameOccurrence,
+        F3dLossCode::ComponentBodyOwnerUnresolved,
+    ] {
+        assert!(
+            !result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.code == code.kind()),
+            "unexpected loss {}: {:#?}",
+            code.kind(),
+            result.report().losses
+        );
+    }
+    // 2 top-level occurrences (401, 402) owned by root 100 + 4 child occurrences (403..406)
+    // owned by component 200 = 6 occurrences in the neutral product tree.
+    let model = &result.ir().model;
+    assert_eq!(model.occurrences.len(), 6);
+    let translations_mm: Vec<f64> = model
+        .occurrences
+        .iter()
+        .filter_map(|occ| occ.transform.map(|t| t.rows()[0][3]))
+        .collect();
+    for expected_mm in [10.0, 20.0, 30.0, 40.0, 50.0, 60.0] {
+        assert!(
+            translations_mm
+                .iter()
+                .any(|&x| (x - expected_mm).abs() < 1e-6),
+            "missing translation {expected_mm} mm in {translations_mm:?}"
+        );
+    }
+    assert!(model.occurrences.iter().any(|occ| occ
+        .id
+        .as_str()
+        .contains("wurth_connectors_wr-tbl%20wire%20protector")));
+
+    // Negative check: genuinely malformed trailing bytes still fail closed to
+    // assembly.local-occurrence-envelope-native.
+    let (bad_bulk, bad_meta) = build_design(true);
+    let bad_result = super::decode(module_document(&bad_bulk, &bad_meta));
+    super::assert_valid(&bad_result);
+    assert!(
+        bad_result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code == F3dLossCode::LocalOccurrenceEnvelopeNative.kind()),
+        "malformed record must fail closed to local-occurrence-envelope-native"
+    );
+}

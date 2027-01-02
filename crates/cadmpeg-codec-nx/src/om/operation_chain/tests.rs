@@ -28,7 +28,13 @@ fn section(objects: &[Vec<u8>]) -> (Vec<u8>, Vec<usize>) {
 
 /// An operation object with the two numbers `numbers` before its link.
 fn numbered(numbers: &[u8], link: &[u8]) -> Vec<u8> {
-    [numbers, link, &[0x00], &super::HEADER_MARKER, &[0x11; 24]].concat()
+    with_status(numbers, link, &[0x04])
+}
+
+/// An operation object whose header has the status `status`.
+fn with_status(numbers: &[u8], link: &[u8], status: &[u8]) -> Vec<u8> {
+    let marker = [&[0x80, 0xcd, 0x01], status, &[0x01]].concat();
+    [numbers, link, &[0x00], &marker, &[0x11; 24]].concat()
 }
 
 fn operation(link: &[u8]) -> Vec<u8> {
@@ -51,6 +57,24 @@ fn the_links_of_the_operations_give_their_order() {
         operation_places(&bytes, &headers, &[]),
         Some(vec![Some(1), Some(3), Some(0), Some(2)])
     );
+}
+
+#[test]
+fn an_operation_with_the_status_bit_is_in_the_chain() {
+    for (status, places) in [
+        (&[0x80, 0x83][..], Some(vec![Some(0), Some(1)])),
+        // An operation with another status does not read, so the chain has a hole.
+        (&[0x05], None),
+        (&[0x80, 0x84], None),
+    ] {
+        let objects = [
+            operation(&[0x41]),
+            with_status(&[0x05, 0x07], &[0xff], status),
+        ];
+        let (bytes, starts) = section(&objects);
+        let headers = [starts[0] + 9, starts[1] + 9];
+        assert_eq!(operation_places(&bytes, &headers, &[]), places);
+    }
 }
 
 #[test]

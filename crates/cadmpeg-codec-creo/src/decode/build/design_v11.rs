@@ -269,6 +269,11 @@ pub(super) fn project(
         |operation| matches!(operation, Operation::Hole(hole) if hole.direction_from_axis),
     );
     name_records(
+        crate::loss::CreoLossCode::FeatureHoleStartOperandsUnread,
+        "The definition of each hole names a start that its frames do not confirm; the start is left out",
+        |operation| matches!(operation, Operation::Hole(hole) if hole.entry == Some(crate::decode::operation::Faces::Unread)),
+    );
+    name_records(
         crate::loss::CreoLossCode::FeatureShellDirectionInferred,
         "Shell wall direction follows linked planar surface offsets",
         |operation| matches!(operation, Operation::Shell { side: Some(_), .. }),

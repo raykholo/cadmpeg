@@ -2,8 +2,10 @@
 //! Four nullable feature references in operation-header order.
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+use cadmpeg_core::bytes::take_at;
 use cadmpeg_ir::native::bytes::NativeBytes;
 
+use super::model_objects::read_om_scalar;
 use super::reference_index::FeatureReferenceToken;
 
 /// Position in the four-reference operation header.
@@ -42,8 +44,71 @@ impl std::fmt::Display for HeaderSlot {
     }
 }
 
-// Five marker bytes, eight scalar bytes, and two ff bytes precede the slots.
-const FIXED_HEADER_LEN: u8 = 5 + 8 + 2;
+/// The first bytes of every operation header: the kind 205 of its object.
+pub(super) const HEADER_KIND: [u8; 2] = [0x80, 0xcd];
+
+/// The markers that start an operation header: the kind, 0, the status, and 0,
+/// each as a short. The status is 3, or 131 with a bit whose meaning is not
+/// known.
+const HEADER_MARKERS: [&[u8]; 2] = [&[0x80, 0xcd, 0x01, 0x04, 0x01], STATUS_BIT_MARKER];
+
+/// The marker of a status with the bit 128.
+const STATUS_BIT_MARKER: &[u8] = &[0x80, 0xcd, 0x01, 0x80, 0x83, 0x01];
+
+/// The length of the marker that `bytes` start with.
+pub(super) fn header_marker_len(bytes: &[u8]) -> Option<u8> {
+    let marker = HEADER_MARKERS
+        .into_iter()
+        .find(|marker| bytes.starts_with(marker))?;
+    u8::try_from(marker.len()).ok()
+}
+
+/// The bytes of a header in front of its slots: the marker, a real, and two ff
+/// bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeaderStart {
+    marker_len: u8,
+    len: u8,
+}
+
+/// The lengths of a real in its forms (`siemens_nx.md` §2.3).
+const REAL_LENS: [u64; 3] = [1, 4, 8];
+const FILL: [u8; 2] = [0xff, 0xff];
+
+impl HeaderStart {
+    /// The start of the header in `bytes`, whose marker has `marker_len` bytes.
+    pub(super) fn read(bytes: &[u8], marker_len: u8) -> Option<Self> {
+        let mut at = usize::from(marker_len);
+        read_om_scalar(bytes, &mut at)?.is_finite().then_some(())?;
+        (take_at(bytes, &mut at, FILL.len())? == FILL).then_some(())?;
+        let len = u8::try_from(at).ok()?;
+        Some(Self { marker_len, len })
+    }
+
+    pub(super) fn len(self) -> u8 {
+        self.len
+    }
+
+    /// The start of a header whose slots stand `len` bytes behind its first
+    /// byte. Each length belongs to one marker and one form of the real.
+    pub(crate) fn of_len(len: u64) -> Option<Self> {
+        let fill = u64::try_from(FILL.len()).ok()?;
+        let marker_len = HEADER_MARKERS.into_iter().find_map(|marker| {
+            let marker_len = u8::try_from(marker.len()).ok()?;
+            let real_len = len.checked_sub(fill)?.checked_sub(u64::from(marker_len))?;
+            REAL_LENS.contains(&real_len).then_some(marker_len)
+        })?;
+        let len = u8::try_from(len).ok()?;
+        Some(Self { marker_len, len })
+    }
+}
+
+/// Whether `object` has the marker of an operation header.
+pub(super) fn holds_header_marker(object: &[u8]) -> bool {
+    HEADER_MARKERS
+        .into_iter()
+        .any(|marker| cadmpeg_core::bytes::find(object, marker).is_some())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(try_from = "HeaderReferencesWire")]
@@ -124,6 +189,7 @@ impl TryFrom<HeaderReferencesWire> for HeaderReferences {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OperationHeader<O = usize> {
     offset: O,
+    start: HeaderStart,
     objects: HeaderReferences,
     byte_len: u8,
     end_offset: O,
@@ -133,8 +199,12 @@ pub(crate) struct OperationHeader<O = usize> {
 macro_rules! checked_header {
     ($offset:ty) => {
         impl OperationHeader<$offset> {
-            pub(crate) fn new(offset: $offset, objects: HeaderReferences) -> Option<Self> {
-                let start = offset.checked_add(<$offset>::from(FIXED_HEADER_LEN))?;
+            pub(crate) fn new(
+                offset: $offset,
+                header_start: HeaderStart,
+                objects: HeaderReferences,
+            ) -> Option<Self> {
+                let start = offset.checked_add(<$offset>::from(header_start.len))?;
                 let (object_offsets, end_offset) =
                     super::compact::compact_offsets(&objects.0, start, |token| {
                         token
@@ -142,9 +212,10 @@ macro_rules! checked_header {
                             .map_or(1, |token| usize::from(token.byte_len()))
                     })?;
                 let objects_len = u8::try_from(end_offset.checked_sub(start)?).ok()?;
-                let byte_len = FIXED_HEADER_LEN.checked_add(objects_len)?;
+                let byte_len = header_start.len.checked_add(objects_len)?;
                 Some(Self {
                     offset,
+                    start: header_start,
                     objects,
                     byte_len,
                     end_offset,
@@ -160,6 +231,13 @@ checked_header!(u64);
 impl<O: Copy> OperationHeader<O> {
     pub(crate) fn offset(self) -> O {
         self.offset
+    }
+    pub(crate) fn start(self) -> HeaderStart {
+        self.start
+    }
+    /// Whether the status of the operation has the bit 128.
+    pub(crate) fn has_status_bit(self) -> bool {
+        usize::from(self.start.marker_len) == STATUS_BIT_MARKER.len()
     }
     pub(crate) fn objects(self) -> HeaderReferences {
         self.objects

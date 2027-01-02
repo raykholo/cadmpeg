@@ -153,6 +153,7 @@ pub(super) fn project(
     operands: &pattern::Operands,
     history: &history::History,
     suppressions: &HashMap<(String, u32), Vec<[u32; 2]>>,
+    seed_context: &pattern::SeedContext<'_>,
 ) -> Option<Result<FeatureResult, CodecError>> {
     if source.family != PmDcPatternFamily::Circular {
         return None;
@@ -230,7 +231,7 @@ pub(super) fn project(
     if count < 2 || angle.get() <= 0.0 || !count_copies_match(source, count) {
         return None;
     }
-    let seeds = match pattern::feature_seeds(source, history, placement)? {
+    let seeds = match pattern::feature_seeds(source, history, placement, seed_context, None)? {
         Ok(seeds) => seeds,
         Err(error) => return Some(Err(error)),
     };

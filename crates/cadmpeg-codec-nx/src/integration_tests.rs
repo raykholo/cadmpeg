@@ -80,6 +80,7 @@ mod extract_face;
 mod extrude_profiles;
 mod extrude_spans;
 mod intersection;
+mod link_rows;
 mod nurbs;
 mod operation_order;
 mod part_images;
@@ -92,6 +93,7 @@ mod skin_classes;
 mod swp104;
 mod symbolic_thread;
 mod topology;
+mod unread_history;
 
 fn decode(bytes: Vec<u8>) -> EditableDecodeResult {
     EditableDecodeResult::from(decode_prt(bytes))

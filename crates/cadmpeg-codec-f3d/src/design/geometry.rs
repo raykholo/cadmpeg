@@ -24,11 +24,11 @@ use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
 use cadmpeg_ir::math::point_grid::PointGrid;
 use cadmpeg_ir::math::{Point2, Point3};
 use cadmpeg_ir::numeric::planar::segment::{
-    chord_distance, chords_meet, directed_angle_parameter, loop_winding, on_circle,
-    point_chord_distance, PlanarSegment,
+    chord_distance, directed_angle_parameter, loop_winding, on_circle, point_chord_distance,
+    PlanarSegment,
 };
 use cadmpeg_ir::numeric::planar::{
-    boxes_overlap, encloses, joined_bounds, merged_bounds, point_in_box, points_bounds, same_circle,
+    boxes_overlap, encloses, joined_bounds, merged_bounds, point_in_box, points_bounds,
 };
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Angle;
@@ -79,6 +79,9 @@ const MAX_CROSSING_RUN_MATCH_WORK: usize = 50_000_000;
 // resource-cap: MAX_SUBDIVISIONS = 4
 const MAX_SUBDIVISIONS: usize = 100_000;
 
+// resource-cap: MAX_CACHED_ARRANGEMENT_SPAN_BYTES = N
+const MAX_CACHED_ARRANGEMENT_SPAN_BYTES: usize = 32 * 1024 * 1024;
+
 type MemberFaceCacheKey = (
     crate::design::sketches::Sketch,
     Vec<crate::design::sketches::SketchEntity>,
@@ -119,12 +122,12 @@ type PaidBuilds = FastMap<(ArrangementMode, ArrangementKey), usize>;
 
 struct ArrangementReuse {
     key: ArrangementKey,
-    built: Option<ArrangementBuild<SketchArrangementFace>>,
+    built: Option<ArrangementBuild<ArrangementFaces>>,
 }
 
 enum ArrangementBuild<T> {
-    Charged(Option<Arc<Vec<T>>>, usize),
-    Exhausted(Option<Arc<Vec<T>>>, ProfileNotes),
+    Charged(Option<Arc<T>>, usize),
+    Exhausted(Option<Arc<T>>, ProfileNotes),
 }
 
 impl<T> Clone for ArrangementBuild<T> {
@@ -137,7 +140,7 @@ impl<T> Clone for ArrangementBuild<T> {
 }
 
 impl<T> ArrangementBuild<T> {
-    fn into_faces(self) -> Option<Arc<Vec<T>>> {
+    fn into_faces(self) -> Option<Arc<T>> {
         match self {
             Self::Charged(faces, _) | Self::Exhausted(faces, _) => faces,
         }
@@ -162,7 +165,7 @@ type ArrangementKey = (usize, usize, usize, u64, EllipticalArcs);
 struct SharedArrangements {
     sketches: std::ops::Range<usize>,
     entities: (usize, usize),
-    built: RwLock<FastMap<ArrangementKey, ArrangementBuild<SketchArrangementFace>>>,
+    built: RwLock<FastMap<ArrangementKey, ArrangementBuild<ArrangementFaces>>>,
     positions: OnceLock<FastMap<String, usize>>,
     sketch_members: OnceLock<
         HashMap<
@@ -172,7 +175,7 @@ struct SharedArrangements {
         >,
     >,
     layouts: RwLock<FastMap<ArrangementKey, ProfileLayoutBuild>>,
-    atomic_regions: RwLock<FastMap<ArrangementKey, ArrangementBuild<AtomicSketchRegion>>>,
+    atomic_regions: RwLock<FastMap<ArrangementKey, ArrangementBuild<Vec<AtomicSketchRegion>>>>,
     atomic_locks: std::sync::Mutex<FastMap<ArrangementKey, Arc<std::sync::Mutex<()>>>>,
     refined_samples: RwLock<RefinedSamplesMap>,
     refined_locks: std::sync::Mutex<FastMap<ArrangementKey, Arc<std::sync::Mutex<()>>>>,
@@ -801,8 +804,8 @@ impl ProfileGeometryWork {
     fn arrangement_faces(
         &self,
         key: ArrangementKey,
-        build: impl FnOnce() -> Result<Option<Vec<SketchArrangementFace>>, CodecError>,
-    ) -> Result<Option<Arc<Vec<SketchArrangementFace>>>, CodecError> {
+        build: impl FnOnce() -> Result<Option<ArrangementFaces>, CodecError>,
+    ) -> Result<Option<Arc<ArrangementFaces>>, CodecError> {
         let scoped = self
             .arrangement_reuse
             .borrow()
@@ -854,9 +857,9 @@ impl ProfileGeometryWork {
     fn run_build<T>(
         &self,
         key: (ArrangementMode, ArrangementKey),
-        build: impl FnOnce() -> Result<Option<Vec<T>>, CodecError>,
+        build: impl FnOnce() -> Result<Option<T>, CodecError>,
         keep: impl FnOnce(ArrangementBuild<T>),
-    ) -> Result<Option<Arc<Vec<T>>>, CodecError> {
+    ) -> Result<Option<Arc<T>>, CodecError> {
         let exhausted = self.arrangement.exhausted();
         let outer = self.notes.take();
         let inferred = self.inferred_counts();
@@ -1518,10 +1521,19 @@ impl SketchArrangementFace {
         &self,
         point: Point2,
         entities: &[crate::design::sketches::SketchEntity],
+        nurbs_spans: &CachedCurveSpans,
         tolerance: f64,
     ) -> bool {
         (self.ring.boundary.iter().zip(&self.boundary_entities)).any(|(use_, &entity)| {
-            point_on_profile_boundary_use(point, use_, &entities[entity], tolerance)
+            let entry = &entities[entity];
+            match entry.geometry.curve() {
+                Some(PlanarCurve::Nurbs(curve)) => {
+                    let range = use_.parameter_range.endpoints();
+                    nurbs_spans
+                        .with_spans(entity, curve, |spans| spans.passes(range, point, tolerance))
+                }
+                _ => point_on_profile_boundary_use(point, use_, entry, tolerance),
+            }
         })
     }
 
@@ -1533,6 +1545,101 @@ impl SketchArrangementFace {
 
     fn holds_component(&self, members: &[Point2], tolerance: f64) -> Option<bool> {
         members.iter().find_map(|node| self.holds(*node, tolerance))
+    }
+}
+
+struct CachedCurveSpans {
+    slots: FastMap<usize, OnceLock<Option<PlanarSpans>>>,
+}
+
+impl CachedCurveSpans {
+    fn new(
+        faces: &[SketchArrangementFace],
+        entities: &[crate::design::sketches::SketchEntity],
+        byte_limit: usize,
+    ) -> Self {
+        let mut slots = FastMap::default();
+        let mut used_bytes = 0_usize;
+        for face in faces {
+            for &entity in &face.boundary_entities {
+                if slots.contains_key(&entity) {
+                    continue;
+                }
+                let Some(PlanarCurve::Nurbs(curve)) =
+                    entities.get(entity).and_then(|e| e.geometry.curve())
+                else {
+                    continue;
+                };
+                let Some(est_bytes) = estimated_nurbs_spans_bytes(curve).and_then(|bytes| {
+                    bytes.checked_add(std::mem::size_of::<(usize, OnceLock<Option<PlanarSpans>>)>())
+                }) else {
+                    continue;
+                };
+                let Some(next_bytes) = used_bytes.checked_add(est_bytes) else {
+                    continue;
+                };
+                if next_bytes > byte_limit {
+                    continue;
+                }
+                used_bytes = next_bytes;
+                slots.insert(entity, OnceLock::new());
+            }
+        }
+        Self { slots }
+    }
+
+    fn with_spans(
+        &self,
+        entity: usize,
+        curve: &PcurveNurbs,
+        check: impl FnOnce(&PlanarSpans) -> bool,
+    ) -> bool {
+        if let Some(slot) = self.slots.get(&entity) {
+            return slot
+                .get_or_init(|| PlanarSpans::build(curve))
+                .as_ref()
+                .is_some_and(check);
+        }
+        PlanarSpans::build(curve).is_some_and(|spans| check(&spans))
+    }
+}
+
+fn estimated_nurbs_spans_bytes(curve: &PcurveNurbs) -> Option<usize> {
+    let degree = usize::try_from(curve.degree()).ok()?;
+    let count = curve.pole_rows().count();
+    let knots = curve.knots().as_slice();
+    if curve.periodic()
+        || degree == 0
+        || count <= degree
+        || knots.len() != count.checked_add(degree)?.checked_add(1)?
+    {
+        return Some(0);
+    }
+    let domain = [knots[degree], knots[count]];
+    if domain[0] >= domain[1] {
+        return Some(0);
+    }
+    let spans = cadmpeg_ir::geometry::nurbs::bezier::bezier_span_count(knots, domain);
+    let piece_bytes = degree
+        .checked_add(1)?
+        .checked_mul(std::mem::size_of::<[f64; 3]>())?
+        .checked_add(128)?;
+    spans.checked_mul(piece_bytes)
+}
+
+struct ArrangementFaces {
+    faces: Vec<SketchArrangementFace>,
+    nurbs_spans: CachedCurveSpans,
+}
+
+impl ArrangementFaces {
+    fn new(
+        faces: Vec<SketchArrangementFace>,
+        entities: &[crate::design::sketches::SketchEntity],
+        byte_limit: usize,
+    ) -> Self {
+        let nurbs_spans = CachedCurveSpans::new(&faces, entities, byte_limit);
+        Self { faces, nurbs_spans }
     }
 }
 
@@ -1561,14 +1668,19 @@ pub(super) fn arrangement_region_containing_points(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<ArrangementRegion>, CodecError> {
-    let Some(faces) = work
-        .arrangement_faces(arrangement_key(sketch, entities, tolerance), || {
-            sketch_arrangement_faces(sketch, entities, tolerance, work, ctx)
+    let Some(arranged) =
+        work.arrangement_faces(arrangement_key(sketch, entities, tolerance), || {
+            Ok(
+                sketch_arrangement_faces(sketch, entities, tolerance, work, ctx)?.map(|faces| {
+                    ArrangementFaces::new(faces, entities, MAX_CACHED_ARRANGEMENT_SPAN_BYTES)
+                }),
+            )
         })?
     else {
         return Ok(None);
     };
-    let faces: &[SketchArrangementFace] = &faces;
+    let faces: &[SketchArrangementFace] = &arranged.faces;
+    let nurbs_spans = &arranged.nurbs_spans;
     let mut boundary = None;
     let mut boundary_count = 0_usize;
     for face in faces {
@@ -1577,7 +1689,7 @@ pub(super) fn arrangement_region_containing_points(
         }
         if points
             .iter()
-            .all(|point| face.on_ring(*point, entities, tolerance))
+            .all(|point| face.on_ring(*point, entities, nurbs_spans, tolerance))
         {
             boundary_count = boundary_count
                 .checked_add(1_usize)
@@ -1602,7 +1714,7 @@ pub(super) fn arrangement_region_containing_points(
         let mut assumed_out = false;
         let mut assumed_in = false;
         for point in points {
-            if face.on_ring(*point, entities, tolerance) {
+            if face.on_ring(*point, entities, nurbs_spans, tolerance) {
                 excluded = true;
                 break;
             }
@@ -2090,7 +2202,7 @@ pub(super) fn run_together(
 /// one circle.
 fn segments_share_carrier(left: &PlanarSegment, right: &PlanarSegment, tolerance: f64) -> bool {
     let (start, end) = right.ends();
-    on_same_circle(left, right, tolerance)
+    left.on_same_circle(right, tolerance)
         || point_distance(start, end) > tolerance
             && collinear_line_segments(left, right, tolerance).is_some()
 }
@@ -3218,7 +3330,7 @@ impl ArrangementCurveKind {
         let mut work = MAX_PAIR_EVALS;
         let points = match (self, other) {
             (Self::Analytic(left), Self::Analytic(right)) => {
-                let points = analytic_segment_intersections(left, right).unwrap_or_default();
+                let points = left.intersections(right).unwrap_or_default();
                 if points == [None; 2] {
                     found.extend(segment_roundoff_touch_point(left, right, tolerance));
                 } else {
@@ -4924,7 +5036,7 @@ fn arrangement_edges_meet_only_at_nodes(
         },
     ) = (&left_segment, &right_segment)
     {
-        if on_same_circle(&left_segment, &right_segment, tolerance) {
+        if left_segment.on_same_circle(&right_segment, tolerance) {
             let strictly_inside = |angle: f64, start: f64, end: f64| {
                 angle_strictly_inside_arc(angle, start, end, left_radius.get(), tolerance)
             };
@@ -4934,13 +5046,15 @@ fn arrangement_edges_meet_only_at_nodes(
                 && !strictly_inside(*right_end, *left_start, *left_end);
         }
     }
-    analytic_segment_intersections(&left_segment, &right_segment).is_some_and(|intersections| {
-        intersections.iter().flatten().all(|intersection| {
-            shared_nodes
-                .iter()
-                .any(|node| point_distance(*intersection, nodes[*node]) <= 2.0 * tolerance)
+    left_segment
+        .intersections(&right_segment)
+        .is_some_and(|intersections| {
+            intersections.iter().flatten().all(|intersection| {
+                shared_nodes
+                    .iter()
+                    .any(|node| point_distance(*intersection, nodes[*node]) <= 2.0 * tolerance)
+            })
         })
-    })
 }
 
 fn arrangement_nurbs_edges_meet_only_at_nodes(
@@ -5306,78 +5420,6 @@ pub(super) fn segment_roundoff_touch_point(
         }
         _ => None,
     }
-}
-
-pub(super) fn analytic_segment_intersections(
-    left: &PlanarSegment,
-    right: &PlanarSegment,
-) -> Option<[Option<Point2>; 2]> {
-    match (left, right) {
-        (PlanarSegment::Line { start: a, end: b }, PlanarSegment::Line { start: c, end: d }) => {
-            let [parameter, other_parameter] =
-                cadmpeg_ir::numeric::planar::line_line_parameters(*a, *b, *c, *d)?
-                    .map(cadmpeg_ir::scalar::FiniteReal::get);
-            if !(0.0..=1.0).contains(&parameter) || !(0.0..=1.0).contains(&other_parameter) {
-                return Some([None; 2]);
-            }
-            Some([
-                Some(Point2::new(
-                    cadmpeg_ir::scalar::interpolate(a.u, b.u, parameter)?.get(),
-                    cadmpeg_ir::scalar::interpolate(a.v, b.v, parameter)?.get(),
-                )),
-                None,
-            ])
-        }
-        (PlanarSegment::Line { start, end }, arc @ PlanarSegment::Arc { .. })
-        | (arc @ PlanarSegment::Arc { .. }, PlanarSegment::Line { start, end }) => {
-            arc.chord_crossings((*start, *end))
-        }
-        (left @ PlanarSegment::Arc { .. }, right @ PlanarSegment::Arc { .. }) => {
-            arc_intersection_points(left, right)
-        }
-    }
-}
-
-fn arc_intersection_points(
-    left: &PlanarSegment,
-    right: &PlanarSegment,
-) -> Option<[Option<Point2>; 2]> {
-    let PlanarSegment::Arc {
-        center: lc,
-        radius: lr,
-        start_angle: ls,
-        end_angle: le,
-    } = left
-    else {
-        return None;
-    };
-    let PlanarSegment::Arc {
-        center: rc,
-        radius: rr,
-        start_angle: rs,
-        end_angle: re,
-    } = right
-    else {
-        return None;
-    };
-    Some(
-        cadmpeg_ir::numeric::planar::circle_intersections(*lc, lr.get(), *rc, rr.get())?.map(
-            |point| {
-                point
-                    .map(cadmpeg_ir::scalar::FinitePoint2::get)
-                    .filter(|point| {
-                        directed_angle_parameter((point.v - lc.v).atan2(point.u - lc.u), *ls, *le)
-                            .is_some()
-                            && directed_angle_parameter(
-                                (point.v - rc.v).atan2(point.u - rc.u),
-                                *rs,
-                                *re,
-                            )
-                            .is_some()
-                    })
-            },
-        ),
-    )
 }
 
 fn arrangement_cycle_work(edge_count: usize, node_count: usize) -> Option<usize> {
@@ -5926,7 +5968,7 @@ pub(super) fn curve_overlaps_boundary_use(
                 ..
             },
         ) => {
-            on_same_circle(&segment, &carrier, tolerance)
+            segment.on_same_circle(&carrier, tolerance)
                 && (end_angle - start_angle).abs() * radius.get() > tolerance
         }
         _ => false,
@@ -6427,15 +6469,8 @@ impl CertifiedPiece {
 
     fn meets_at_ends(&self, other: &Self, tolerance: f64) -> bool {
         let near = |point: Point2, end: Point2| point_distance(point, end) <= tolerance;
-        let ends = [self.start(), self.end(), other.start(), other.end()];
         match (self, other) {
-            (Self::Exact(left), Self::Exact(right)) => analytic_segment_intersections(left, right)
-                .is_none_or(|points| {
-                    points
-                        .into_iter()
-                        .flatten()
-                        .all(|point| ends.iter().any(|end| near(point, *end)))
-                }),
+            (Self::Exact(left), Self::Exact(right)) => left.meets_only_at_ends(right, tolerance),
             (Self::Exact(segment), Self::Tube(tube)) | (Self::Tube(tube), Self::Exact(segment)) => {
                 [tube.start, tube.end]
                     .iter()
@@ -6460,9 +6495,7 @@ impl CertifiedPiece {
 
     fn separated_from(&self, other: &Self, tolerance: f64) -> bool {
         match (self, other) {
-            (Self::Exact(left), Self::Exact(right)) => {
-                !boundary_segments_intersect(left, right, tolerance)
-            }
+            (Self::Exact(left), Self::Exact(right)) => !left.meets(right, tolerance),
             (Self::Exact(segment), Self::Tube(tube)) | (Self::Tube(tube), Self::Exact(segment)) => {
                 segment.chord_distance((tube.start, tube.end)) > tube.error
             }
@@ -6668,46 +6701,6 @@ fn nurbs_speed_bound(curve: &PcurveNurbs) -> Option<f64> {
         [0.0, 0.0],
     )
     .map(cadmpeg_ir::scalar::FiniteReal::get)
-}
-
-fn boundary_segments_intersect(
-    left: &PlanarSegment,
-    right: &PlanarSegment,
-    tolerance: f64,
-) -> bool {
-    match (left, right) {
-        (PlanarSegment::Line { .. }, PlanarSegment::Line { .. }) => {
-            chords_meet(left.ends(), right.ends())
-        }
-        _ if on_same_circle(left, right, tolerance) => {
-            let holds_an_end = |arc: &PlanarSegment, other: &PlanarSegment| {
-                let (start, end) = other.ends();
-                arc.distance(start).min(arc.distance(end)) <= 2.0 * tolerance
-            };
-            holds_an_end(left, right) || holds_an_end(right, left)
-        }
-        _ => analytic_segment_intersections(left, right)
-            .is_some_and(|points| points.iter().any(Option::is_some)),
-    }
-}
-
-/// Whether two arcs are parts of one circle within `tolerance`.
-fn on_same_circle(left: &PlanarSegment, right: &PlanarSegment, tolerance: f64) -> bool {
-    match (left, right) {
-        (
-            PlanarSegment::Arc { center, radius, .. },
-            PlanarSegment::Arc {
-                center: other_center,
-                radius: other_radius,
-                ..
-            },
-        ) => same_circle(
-            (*center, radius.get()),
-            (*other_center, other_radius.get()),
-            tolerance,
-        ),
-        _ => false,
-    }
 }
 
 /// Whether the point is on the boundary that whole curves make.

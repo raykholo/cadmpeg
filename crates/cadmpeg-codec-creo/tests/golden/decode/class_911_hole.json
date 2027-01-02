@@ -691,7 +691,7 @@
       "transferred_unresolved_fillet_radius_without_generated_surface_feature_count": 0,
       "transferred_unresolved_hole_diameter_feature_count": 1,
       "transferred_unresolved_hole_direction_feature_count": 1,
-      "transferred_unresolved_hole_face_selection_feature_count": 0,
+      "transferred_unresolved_hole_face_selection_feature_count": 1,
       "transferred_unresolved_hole_kind_feature_count": 1,
       "transferred_unresolved_hole_location_feature_count": 1,
       "transferred_unresolved_hole_profile_feature_count": 0,

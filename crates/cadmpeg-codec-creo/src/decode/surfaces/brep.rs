@@ -9,6 +9,7 @@ use crate::vecmath::points_agree_within;
 use cadmpeg_core::collections::insert_consistent;
 use std::collections::{BTreeMap, BTreeSet};
 
+use cadmpeg_ir::design::regions::nesting::Nesting;
 use cadmpeg_ir::disjoint_set;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::{
@@ -825,6 +826,8 @@ struct OwnedBodyComponents {
     unowned_faces: Vec<u32>,
     non_body_faces: Vec<u32>,
     owned_curves: BTreeSet<u32>,
+    /// Curves of the components that stay native.
+    native_curves: BTreeSet<u32>,
 }
 
 fn inferred_owner_loss(
@@ -1125,7 +1128,17 @@ fn surface_owned_body_components(
     let mut unowned_faces = Vec::new();
     let mut non_body_faces = Vec::new();
     let mut owned_curves = BTreeSet::new();
+    let mut native_curves = BTreeSet::new();
     let twin_partners = periodic_twin_partners(scan);
+    let owner_row = |face: u32| match twin_partners.get(&face) {
+        Some(partner) if !visible_rows.contains_key(&face) => *partner,
+        _ => face,
+    };
+    let has_no_body_owner = |face: u32| {
+        let row_face = owner_row(face);
+        face_is_non_body_row(row_face)
+            || owners.get(&row_face) == Some(&Some(SurfaceOwner::Unowned))
+    };
     let half_edge_incidence: BTreeMap<_, _> = scan
         .topology
         .half_edge_vertex_incidence
@@ -1151,10 +1164,22 @@ fn surface_owned_body_components(
         }
     }
     for (component, spec) in admitted_components.iter().zip(body_components) {
+        let faces = component.face_ids();
         if spec.faces.is_empty() && spec.wire_curves.is_empty() {
+            let body_owned = |face: &u32| {
+                matches!(
+                    owners.get(&owner_row(*face)),
+                    Some(Some(SurfaceOwner::Body(_)))
+                )
+            };
+            let has_visible_row = faces.iter().any(|face| visible_rows.contains_key(face));
+            let has_no_body =
+                !faces.iter().any(body_owned) && faces.iter().any(|face| has_no_body_owner(*face));
+            if has_no_body || !has_visible_row {
+                native_curves.extend(component.curve_ids());
+            }
             continue;
         }
-        let faces = component.face_ids();
         if faces.iter().all(|face| !visible_rows.contains_key(face)) {
             let retained = if faces.iter().all(|face| face_is_non_body_row(*face)) {
                 &mut non_body_faces
@@ -1162,6 +1187,7 @@ fn surface_owned_body_components(
                 &mut unowned_faces
             };
             retained.extend(spec.faces.iter().map(|face| face.source));
+            native_curves.extend(component.curve_ids());
             continue;
         }
         let mut body = None;
@@ -1231,6 +1257,7 @@ fn surface_owned_body_components(
                 &mut unowned_faces
             };
             retained.extend(spec.faces.iter().map(|face| face.source));
+            native_curves.extend(component.curve_ids());
             continue;
         }
         let excluded_sources = if carrier_sources.is_empty() {
@@ -1272,6 +1299,7 @@ fn surface_owned_body_components(
             .copied()
             .collect();
         non_body_faces.extend(excluded_sources.iter().copied());
+        native_curves.extend(&dropped_curves);
         let group = groups.entry(body?).or_insert_with(|| NeutralShellSpec {
             faces: Vec::new(),
             wire_curves: BTreeSet::new(),
@@ -1311,6 +1339,7 @@ fn surface_owned_body_components(
         unowned_faces,
         non_body_faces,
         owned_curves,
+        native_curves,
     })
 }
 
@@ -2349,13 +2378,6 @@ fn ordered_chart_polygon_hole_loops<'a>(
         .map(|(center, radius)| radius.max(1.0).max(center[0].abs()).max(center[1].abs()))
         .fold(1.0_f64, f64::max);
     let tolerance = EPS_GEOMETRY_AGREE * circle_scale;
-    let circle_contains_circle = |outer: ([f64; 2], f64), inner: ([f64; 2], f64)| {
-        let distance = (outer.0[0] - inner.0[0]).hypot(outer.0[1] - inner.0[1]);
-        distance.is_finite()
-            && inner.1.is_finite()
-            && outer.1.is_finite()
-            && distance + inner.1 + tolerance < outer.1
-    };
     let circle_contains_polygon = |outer: ([f64; 2], f64), polygon: &[[f64; 2]]| {
         polygon.len() >= 3
             && polygon.iter().flatten().all(|value| value.is_finite())
@@ -2364,14 +2386,14 @@ fn ordered_chart_polygon_hole_loops<'a>(
                 distance.is_finite() && distance + tolerance < outer.1
             })
     };
+    let nesting = Nesting::new(circles.len(), |outer, inner| {
+        regions::circle_holds(circles[outer], circles[inner], tolerance)
+    });
     let circles_are_disjoint = |indices: &[usize]| {
         indices.iter().enumerate().all(|(position, first)| {
-            let (center, radius) = circles[*first];
             position.checked_add(1).is_some_and(|next| {
                 indices.iter().skip(next).all(|second| {
-                    let (other_center, other_radius) = circles[*second];
-                    (center[0] - other_center[0]).hypot(center[1] - other_center[1])
-                        > radius + other_radius + tolerance
+                    regions::circles_apart(circles[*first], circles[*second], tolerance)
                 })
             })
         })
@@ -2391,9 +2413,8 @@ fn ordered_chart_polygon_hole_loops<'a>(
         let contains_polygons = polygons
             .iter()
             .all(|(_, polygon)| circle_contains_polygon(*circle, polygon));
-        let contains_circles = circle_loops.iter().enumerate().all(|(other, (_, inner))| {
-            other == position || circle_contains_circle(*circle, *inner)
-        });
+        let contains_circles =
+            (0..circles.len()).all(|other| other == position || nesting.contains(position, other));
         let holes_are_disjoint = circles_are_disjoint(
             &(0..circle_loops.len())
                 .filter(|other| *other != position)
@@ -3243,6 +3264,21 @@ impl BrepEligibleFaceIndexes {
     }
 }
 
+/// In the legacy ASCII layout, only a curve of an admitted face gives an edge.
+fn layout_gives_edge(
+    scan: &ContainerScan,
+    curve_id: u32,
+    curve_faces: &BTreeMap<u32, [u32; 2]>,
+    eligible_face_ids: &BTreeSet<u32>,
+) -> bool {
+    !matches!(
+        scan.framing.layout,
+        crate::container::Layout::LegacyAscii(_)
+    ) || curve_faces
+        .get(&curve_id)
+        .is_some_and(|faces| faces.iter().any(|face| eligible_face_ids.contains(face)))
+}
+
 struct BrepBodyIndexes {
     neutral_edge_curves: BTreeSet<u32>,
     body_components: Vec<NeutralShellSpec>,
@@ -3262,14 +3298,7 @@ impl BrepBodyIndexes {
             .iter()
             .flat_map(|component| component.curve_ids().iter().copied())
             .filter(|curve_id| admitted_edge_curves.contains(curve_id))
-            .filter(|curve_id| {
-                !matches!(
-                    scan.framing.layout,
-                    crate::container::Layout::LegacyAscii(_)
-                ) || curve_faces
-                    .get(curve_id)
-                    .is_some_and(|faces| faces.iter().any(|face| eligible_face_ids.contains(face)))
-            })
+            .filter(|curve_id| layout_gives_edge(scan, *curve_id, curve_faces, eligible_face_ids))
         {
             neutral_edge_curves.insert(curve_id);
         }
@@ -4516,6 +4545,17 @@ pub(in super::super) fn transfer_native_brep(
             diagnostics.reject_face(FaceAdmissionRejection::TwoEdgeParameterProof, face_id);
             continue;
         }
+        losses.extend(
+            loops
+                .iter()
+                .filter(|lp| regions::straight_loop_crosses_itself(lp, &boundary))
+                .map(|_| {
+                    crate::loss::CreoLossCode::TopologyLoopCrossesItself.note(format!(
+                        "source face {face_id} has a loop of straight sides that crosses \
+                         itself; the sides are kept as stored"
+                    ))
+                }),
+        );
         let mut regions =
             regions::planar_regions(ctx, loops, &boundary, regions::PolygonGroupMode::NestedOnly)?;
         if regions.is_none() {
@@ -4690,6 +4730,34 @@ pub(in super::super) fn transfer_native_brep(
         )
     })
     .flatten();
+    let edges_without_position: Vec<_> = {
+        let component_curves: BTreeSet<u32> = admitted_components
+            .iter()
+            .flat_map(|component| component.curve_ids().iter().copied())
+            .collect();
+        crate::identity::uniquely_identified_rows(&scan.curves.topology_rows, |row| row.id)
+            .into_iter()
+            .map(|row| row.id)
+            .filter(|curve_id| {
+                !edge_vertices.contains_key(curve_id)
+                    && component_curves.contains(curve_id)
+                    && layout_gives_edge(scan, *curve_id, &curve_faces, &eligible_face_ids)
+                    && (!non_boundary_curves.contains(curve_id)
+                        || body_loop_curves.contains(curve_id))
+                    && curve_belongs_to_material_body(
+                        *curve_id,
+                        &curve_faces,
+                        &unowned_loop_curves,
+                        &body_loop_curves,
+                        &unowned_face_ids,
+                    )
+                    && owned_grouping
+                        .as_ref()
+                        .is_none_or(|grouping| !grouping.native_curves.contains(curve_id))
+            })
+            .map(|curve_id| curve_id.to_string())
+            .collect()
+    };
     let owner_grouped = owned_grouping.is_some();
     let (mut body_components, empty_component_count) = if let Some(grouping) = owned_grouping {
         losses.extend(grouping.native_face_losses());
@@ -4758,6 +4826,14 @@ pub(in super::super) fn transfer_native_brep(
             diagnostics,
             ..NativeBrepTransferSummary::default()
         });
+    }
+    if !edges_without_position.is_empty() {
+        losses.push(
+            crate::loss::CreoLossCode::TopologyEdgeEndsUnresolved.note(format!(
+                "Visible curve rows give no edge, because an end of each has no certain vertex with a known position: {}",
+                edges_without_position.join(", ")
+            )),
+        );
     }
     let material_body_count = body_components.len();
     diagnostics.admitted_face_count = diagnostics

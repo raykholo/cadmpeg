@@ -308,14 +308,77 @@ fn ext_link_table_decodes_0x90_three_byte_word_object_id() {
 }
 
 #[test]
-fn ext_link_table_rejects_section_kind_above_two() {
+fn a_link_row_can_lead_to_any_section() {
     let mut section = vec![0x99; 24];
-    section.extend_from_slice(&[0x05, 0x03, 0x10, 0x01, 0x01, 0x4e]);
-    section.extend_from_slice(&[0x05, 0x01, 0x11, 0x01, 0x01, 0x4e]);
+    section.extend_from_slice(&[0x05, 0x01, 0x10, 0x01, 0x01, 0x4e]);
+    section.extend_from_slice(&[0x05, 0x03, 0x11, 0x01, 0x01, 0x4e]);
+    section.extend_from_slice(&[0x05, 0x02, 0x12, 0x01, 0x01, 0x4e]);
+    section.extend_from_slice(&[0x05, 0xff, 0x13, 0x01, 0x01, 0x4e]);
     section.extend_from_slice(&[0x00; 12]);
     section.extend_from_slice(&OM_SECTION_TAIL_MAGIC);
 
-    assert_eq!(ExtLinkTable::parse(&section), None);
+    let table = ExtLinkTable::parse(&section).expect("a link table");
+    let ids = |table: &ExtLinkTable| {
+        let ids = (0..5).map(|row| table.get(row).map(|link| link.object_id));
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(table.len(), 4);
+    // Without the sections of the part, only the numbers 1 and 2 are taken as its own.
+    assert_eq!(ids(&table), [Some(15), None, Some(17), None, None]);
+    // The second section is one of another part, and no other one follows the third.
+    let table = table.within([true, false, true].into());
+    assert_eq!(ids(&table), [Some(15), Some(16), None, None, None]);
+
+    // No section has the number zero, so the rows start behind this one.
+    section[24 + 7] = 0x00;
+    let table = ExtLinkTable::parse(&section).expect("the last two rows");
+    assert_eq!(table.len(), 2);
+    assert_eq!(ids(&table), [Some(17), None, None, None, None]);
+}
+
+/// The index of a row counts from the first one, so a table with a row that does
+/// not read has no indices.
+#[test]
+fn a_link_table_has_as_many_rows_as_its_header_states() {
+    let parse = |first: u8| {
+        let section = crate::test_support::test_sections::SectionFixture {
+            classes: &["UGS::OM::RootObject"],
+            objects: &[b"root".to_vec()],
+            rows: &[(1, 7), (first, 8), (2, 9), (1, 10)],
+            class_data: None,
+            without_id: 0,
+        };
+        ExtLinkTable::parse(&section.bytes())
+    };
+    assert_eq!(parse(3).map(|links| links.len()), Some(4));
+    assert_eq!(parse(0), None);
+}
+
+/// The model section of this part has 1,298 rows, which lead to ten sections.
+#[test]
+fn every_link_table_of_an_assembly_has_the_rows_that_its_header_states() {
+    let part = include_bytes!("../../../../../corpus/nist-pmi/nx/NIST mtc crada assembly.prt");
+    let container = crate::container::scan_bytes(part.to_vec()).expect("a part");
+    let mut read = Vec::new();
+    for entry in &container.entries {
+        if entry.content() != crate::container::EntryContent::PartPayload {
+            continue;
+        }
+        let (offset, payload) = entry.payload_in(&container.data).expect("a payload");
+        for span in scan_om_sections(payload, offset) {
+            let stated = crate::om::section_frame::stated_rows(span.bytes);
+            let links = ExtLinkTable::parse(span.bytes);
+            let rows = links.iter().flat_map(|links| &links.rows);
+            let highest = rows.map(|row| row.section_kind).max();
+            // A table with one row does not read.
+            if let Some(stated) = stated.filter(|stated| *stated > 1) {
+                read.push((stated, links.as_ref().map(ExtLinkTable::len), highest));
+            }
+        }
+    }
+    assert!(read.contains(&(1298, Some(1298), Some(10))), "{read:?}");
+    let all_read = read.iter().all(|(stated, rows, _)| *rows == Some(*stated));
+    assert!(all_read, "{read:?}");
 }
 
 #[test]

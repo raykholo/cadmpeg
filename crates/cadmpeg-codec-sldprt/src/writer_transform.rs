@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::brep::Topology;
-use cadmpeg_ir::geometry::legacy_cache::FitTolerance;
+use cadmpeg_ir::geometry::legacy_cache::{cache_fit_tolerances, FitTolerance};
 use cadmpeg_ir::geometry::placement::{placed_curve, placed_surface};
 use cadmpeg_ir::geometry::{
     sampled::GeometryLayoutError, CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry,
@@ -19,6 +19,7 @@ use cadmpeg_ir::tessellation::{MeshPlacementError, Meshed, Tessellation};
 use cadmpeg_ir::topology::Body;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::CadIr;
+use cadmpeg_parasolid::xt::encode::{RecordRefusal, Refused};
 
 fn placement(body: &Body) -> Option<Transform> {
     body.transform
@@ -31,6 +32,9 @@ pub(crate) fn places_bodies(ir: &CadIr) -> bool {
         .iter()
         .any(|body| placement(body).is_some())
 }
+
+/// The records that a placement cannot be applied to, each with the reason.
+type Unplaceable = Vec<(String, CodecError)>;
 
 struct Moves {
     points: Vec<Option<Transform>>,
@@ -45,29 +49,28 @@ pub(crate) struct Restated {
 }
 
 impl Moves {
-    fn apply(
-        self,
-        geometry: &mut Topology,
-    ) -> Result<(Restated, HashSet<String>), (String, CodecError)> {
+    fn apply(self, geometry: &mut Topology) -> Result<(Restated, HashSet<String>), Unplaceable> {
         let mut restated = Restated::default();
         let mut released = HashSet::new();
+        let mut refused = Vec::new();
         for (point, transform) in geometry.points.iter_mut().zip(self.points) {
             if let Some(transform) = transform {
-                let placed = transform
-                    .apply_point(point.position().get())
-                    .ok_or_else(|| (point.id.as_str().to_owned(), non_finite_point()))?;
-                point.set_position(placed);
+                match transform.apply_point(point.position().get()) {
+                    Some(placed) => point.set_position(placed),
+                    None => refused.push((point.id.as_str().to_owned(), non_finite_point())),
+                }
             }
         }
-        let fits = (geometry.procedural_surfaces.iter())
-            .map(|surface| (surface.id.as_str(), surface.cache_fit_tolerance()))
-            .chain(
-                (geometry.procedural_curves.iter())
-                    .map(|curve| (curve.id.as_str(), curve.cache_fit_tolerance())),
-            )
-            .collect::<HashMap<_, _>>();
+        let fits: HashMap<&str, FitTolerance> = cache_fit_tolerances(
+            (geometry.procedural_surfaces.iter())
+                .map(|surface| (surface.id.as_str(), surface.cache_fit_tolerance()))
+                .chain(
+                    (geometry.procedural_curves.iter())
+                        .map(|curve| (curve.id.as_str(), curve.cache_fit_tolerance())),
+                ),
+        );
         let mut release = |carrier: &str, construction: String| {
-            if let Some(fit) = fits.get(construction.as_str()).copied().flatten() {
+            if let Some(&fit) = fits.get(construction.as_str()) {
                 restated.fit_tolerances.insert(carrier.to_owned(), fit);
             }
             released.insert(construction);
@@ -86,7 +89,7 @@ impl Moves {
                     }
                 }
                 Err(_) if !of_faces.contains(&surface.id) => {}
-                Err(error) => return Err((surface.id.as_str().to_owned(), error)),
+                Err(error) => refused.push((surface.id.as_str().to_owned(), error)),
             }
         }
         let of_edges: HashSet<_> = (geometry.edges.iter())
@@ -111,7 +114,7 @@ impl Moves {
                 Err(_) if of_coedges.contains(&curve.id) && !of_edges.contains(&curve.id) => {
                     unplaced.insert(curve.id.clone());
                 }
-                Err(error) => return Err((curve.id.as_str().to_owned(), error)),
+                Err(error) => refused.push((curve.id.as_str().to_owned(), error)),
             }
         }
         if !unplaced.is_empty() {
@@ -123,23 +126,35 @@ impl Moves {
             }
         }
         released.extend(unplaced.iter().map(|curve| curve.as_str().to_owned()));
+        if !refused.is_empty() {
+            return Err(refused);
+        }
         Ok((restated, released))
     }
 }
 
-pub(crate) fn bake(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Result<Restated, CodecError> {
+pub(crate) fn bake(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Result<Restated, Refused> {
     if !places_bodies(ir) {
         return Ok(Restated::default());
     }
-    for body in &ir.geometry.bodies {
-        if placement(body).is_some_and(|transform| !transform.is_proper_rigid()) {
-            return Err(naming(
+    let improper = ir
+        .geometry
+        .bodies
+        .iter()
+        .filter(|body| placement(body).is_some_and(|transform| !transform.is_proper_rigid()))
+        .map(|body| RecordRefusal {
+            record: body.id.as_str().to_owned(),
+            combined: false,
+            error: naming(
                 body.id.as_str(),
                 CodecError::NotImplemented(
                     "SLDPRT body transform must be a right-handed rigid transform".into(),
                 ),
-            ));
-        }
+            ),
+        })
+        .collect::<Vec<_>>();
+    if !improper.is_empty() {
+        return Err(Refused::Records(improper));
     }
     let copies = BodyCopies::plan(&ir.geometry, "sldprt:writer", placement).map_err(|shared| {
         CodecError::NotImplemented(format!(
@@ -167,15 +182,26 @@ pub(crate) fn bake(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Result<Restated, 
                 .collect(),
         }
     };
-    let (restated, released) = transforms
-        .apply(&mut ir.geometry)
-        .map_err(|(record, error)| {
-            let error = naming(&record, error);
-            match placed_records(&ir.geometry, placement).get(record.as_str()) {
-                Some((_, body)) => naming(body.as_str(), error),
-                None => error,
-            }
-        })?;
+    let (restated, released) = match transforms.apply(&mut ir.geometry) {
+        Ok(applied) => applied,
+        Err(refused) => {
+            let placed = placed_records(&ir.geometry, placement);
+            let refusals = refused.into_iter().map(|(record, error)| {
+                let error = naming(&record, error);
+                // The body whose placement could not be applied, else the record.
+                let (record, error) = match placed.get(record.as_str()) {
+                    Some((_, body)) => (body.as_str().to_owned(), naming(body.as_str(), error)),
+                    None => (record, error),
+                };
+                RecordRefusal {
+                    record,
+                    combined: false,
+                    error,
+                }
+            });
+            return Err(Refused::Records(refusals.collect()));
+        }
+    };
     if !released.is_empty() {
         drop_unused_carriers(ctx, ir, &[], |carrier| {
             released.contains(match carrier {

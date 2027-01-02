@@ -75,9 +75,14 @@ pub(super) fn fillet(mut reader: Reader<'_>) -> FeatureOperation {
                 })
                 .or_else(|| walked_edges(&mut reader))
                 .unwrap_or_else(|| reader.unread_picks("the edges"));
-            let (size, profile) = match walked_size(&mut reader) {
-                Some((size, names)) => (Some(size), conic_beside(&mut reader, &names)),
-                None => fillet_section(&mut reader),
+            let (size, profile) = if sized_between(&reader) {
+                unread_size(&mut reader);
+                (None, None)
+            } else {
+                match walked_size(&mut reader) {
+                    Some((size, names)) => (Some(size), conic_beside(&mut reader, &names)),
+                    None => fillet_section(&mut reader),
+                }
             };
             edge_set(edges, size, profile)
         })],
@@ -272,6 +277,9 @@ fn listed_edges<O: MemberOrder>(
 }
 
 fn radius_sets(reader: &mut Reader<'_>) -> Option<Vec<FilletSet>> {
+    if sized_between(reader) {
+        return None;
+    }
     let radii = sizes_of(reader, RadiusForm::Edge);
     let lists = fillet_lists(reader)?;
     let [edges, others @ .., last] = &lists[..] else {
@@ -317,6 +325,12 @@ fn sizes_of<'a>(reader: &Reader<'a>, form: RadiusForm) -> Vec<&'a WalkedRadius> 
         .listed(reader.record, ExactProfiles::edge_radii)
         .iter();
     sizes.filter(|size| size.form == form).collect()
+}
+
+/// Whether the object of the fillet gives a radius to a point between the ends of an edge. The
+/// radii at the ends alone then state another fillet.
+fn sized_between(reader: &Reader<'_>) -> bool {
+    !sizes_of(reader, RadiusForm::Between).is_empty()
 }
 
 /// The size of a fillet that writes a radius at each of its vertices, or two
@@ -462,6 +476,7 @@ fn variable_sets(reader: &mut Reader<'_>, stored: &StoredEdges<'_>) -> Vec<Fille
     let unnamed = scanned.any(|edge| reader.bounded(edge).is_none());
     let sized = takes_sized(Some(unnamed), stored.radii.len()).then(|| sized_edges(reader));
     let sized = sized.flatten();
+    let between = sized_between(reader);
     let sets = stored.radii.iter().map(|group| {
         let radii = &group.stations;
         let edges = group.edges.iter().map(|&edge| &stored.edges[edge]);
@@ -474,7 +489,8 @@ fn variable_sets(reader: &mut Reader<'_>, stored: &StoredEdges<'_>) -> Vec<Fille
         let points = radii
             .iter()
             .map(|station| value_station(reader, station))
-            .collect::<Option<Vec<_>>>();
+            .collect::<Option<Vec<_>>>()
+            .filter(|_| !between);
         if points.is_none() {
             unread_size(reader);
         }

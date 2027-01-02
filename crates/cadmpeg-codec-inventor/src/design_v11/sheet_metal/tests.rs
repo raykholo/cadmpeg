@@ -506,6 +506,12 @@ fn style_source_settings_capture_corner_relief_gap_remnant_and_transition() {
         )))
     );
     assert_eq!(
+        settings.get(&cadmpeg_ir::codec_name!("inventor:corner_relief_shape")),
+        Some(&NativeOption::Text(Dimension::Literal(
+            cadmpeg_core::nonblank_literal!("trim_to_bend")
+        )))
+    );
+    assert_eq!(
         settings.get(&cadmpeg_ir::codec_name!("inventor:transition_form")),
         Some(&NativeOption::Text(Dimension::Literal(
             cadmpeg_core::nonblank_literal!("inventor:transition_form:4:0")
@@ -523,6 +529,56 @@ fn style_source_settings_capture_corner_relief_gap_remnant_and_transition() {
                 Length::new(value).expect("length")
             )))
         );
+    }
+}
+
+#[test]
+fn style_source_settings_omit_corner_relief_shape_for_unproven_forms() {
+    use crate::feature::{sheet_metal::SheetMetalProperty, PmDcFeaturePropertyKind};
+    use crate::test_support::sheet_metal::property;
+    use cadmpeg_ir::design::options::NativeOption;
+
+    for (pair, expected) in [
+        ((501, 102), Some("tear")),
+        ((304, 100), Some("round")),
+        ((501, 106), None),
+        ((501, 7), None),
+    ] {
+        let mut ir = root_part_ir();
+        let mut inventory = FeatureInventory::default();
+        let mut style = style(20);
+        style.edit(|payload| {
+            payload.corner_relief_form = PmDcReference::from_packed(81);
+        });
+        inventory.sheet_metal_styles.push(style);
+        inventory.properties.push(property(
+            81,
+            &PmDcFeaturePropertyKind::SheetMetal {
+                definition: SheetMetalProperty::Enumeration {
+                    type_value: pair.0,
+                    value: pair.1,
+                },
+            },
+        ));
+        let arena = DecodeArena::new();
+        let (ctx, _) =
+            DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).expect("context");
+        let index = FinishIndex::new(
+            &inventory,
+            &[],
+            &[],
+            crate::design_v11::operations::selections::SketchData::default(),
+        );
+        project(&ctx, &mut ir, &inventory, &[], &index, &mut Vec::new()).expect("projection");
+        let settings = &ir.design.sheet_metal_rules[0].source_settings;
+        assert!(settings.contains_key(&cadmpeg_ir::codec_name!("inventor:corner_relief_form")));
+        let decoded = settings
+            .get(&cadmpeg_ir::codec_name!("inventor:corner_relief_shape"))
+            .map(|option| match option {
+                NativeOption::Text(Dimension::Literal(text)) => text.as_str(),
+                other => panic!("unexpected corner_relief_shape: {other:?}"),
+            });
+        assert_eq!(decoded, expected, "{pair:?}");
     }
 }
 

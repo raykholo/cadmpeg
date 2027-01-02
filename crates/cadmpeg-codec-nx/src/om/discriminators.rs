@@ -47,16 +47,6 @@ macro_rules! u8_discriminator {
 pub(super) use u8_discriminator;
 
 u8_discriminator! {
-    pub(crate) OperationStateCounterKind {
-        /// Serialized `0x01` form.
-        Form01 = 0x01,
-        /// Serialized `0x02` form.
-        Form02 = 0x02,
-    }
-    "OperationStateCounterKind.row_kind is not an admitted discriminator"
-}
-
-u8_discriminator! {
     pub(crate) OperationStatePairTag {
         /// Serialized `0x4f` form.
         Form4f = 0x4f,

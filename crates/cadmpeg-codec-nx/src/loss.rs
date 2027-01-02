@@ -77,6 +77,11 @@ cadmpeg_ir::loss_codes! {
     /// The body records select the current bodies, and the reading of a record
     /// value or of an image without a record is an assumption.
     BodyRecordStateAssumed => ("history.body-record-state-assumed", Warning, FeatureHistoryRetained),
+    /// An operation whose header has another form is not in the feature history.
+    OperationHeaderUnread => ("history.operation-header-unread", Warning, FeatureHistoryRetained),
+    /// The features of a history stand in an order that the history does not
+    /// state.
+    OperationOrderAssumed => ("history.operation-order-assumed", Warning, FeatureHistoryRetained),
     PlainHistoryImagesWithheld => ("history.plain-images-withheld", Warning, FeatureHistoryRetained),
     AttributeValueUnresolved => ("attribute.value-unresolved", Warning, AttributesNotTransferred),
     /// The color of a body or face record is not decoded, or its face is not in the stream.
@@ -96,6 +101,8 @@ cadmpeg_ir::loss_codes! {
     /// A `DATUM_CSYS` or a `DATUM_PLANE` states an input or a value that the
     /// decoder does not read or does not understand.
     FeatureDatumInputUnread => ("feature.datum-input-unread", Warning, FeatureHistoryRetained),
+    /// The part has a feature history that the decoder does not read.
+    FeatureHistoryUnread => ("feature.history-unread", Warning, FeatureHistoryRetained),
     CombineToolDispositionUnresolved => ("feature.combine-tool-disposition-unresolved", Warning, FeatureHistoryRetained),
     SketchNativeSemantics => ("sketch.native-semantics", Warning, FeatureHistoryRetained),
     SketchConstraintsUnread => ("sketch.constraints-unread", Warning, FeatureHistoryRetained),
@@ -413,6 +420,8 @@ mod tests {
                 "deltas.selection-unresolved",
                 "history.sub-body-composition-unresolved",
                 "history.body-record-state-assumed",
+                "history.operation-header-unread",
+                "history.operation-order-assumed",
                 "history.plain-images-withheld",
                 "attribute.value-unresolved",
                 "attribute.display-color-unresolved",
@@ -429,6 +438,7 @@ mod tests {
                 "feature.output-lineage-incomplete",
                 "feature.construction-incomplete",
                 "feature.datum-input-unread",
+                "feature.history-unread",
                 "feature.combine-tool-disposition-unresolved",
                 "sketch.native-semantics",
                 "sketch.constraints-unread",

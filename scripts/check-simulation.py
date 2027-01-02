@@ -254,27 +254,62 @@ def linear(second, ratio, offset):
 
 
 # In ``coupled.usda`` a motor turns the leader. The second hinge starts at 30
-# degrees and the slide at 50 mm. Each row states a coupling to each of them, as
-# CADIR records it, with its rate in degrees or metres per degree. The first two
-# rows are what the scene states; in the second, each joint holds its body to the
-# world, so that no two are in one articulation.
+# degrees and the slide at 50 mm. Each row states optional coupling and motion
+# edits, as CADIR records them, with its rate in degrees or metres per degree.
+# The first two rows are what the scene states; in the second, each joint holds
+# its body to the world, so that no two are in one articulation.
 WORLD = "gear, rack, on the world"
+CYLINDRICAL_Z = {"kind": "cylindrical", "value": {"axis": "z"}}
+PLANAR_X = {"kind": "planar", "value": {"axis": "x"}}
+PLANAR_Z = {"kind": "planar", "value": {"axis": "z"}}
+PIN_SLOT_ZX = {"kind": "pin_slot", "value": {"axis": "z", "slide": "x"}}
+PIN_SLOT_XZ = {"kind": "pin_slot", "value": {"axis": "x", "slide": "z"}}
+PLANAR_FOLLOWER_COUPLINGS = [
+    {"kind": "gear", "value": {"ratio": literal(-2.0), "radii": [None, None]}},
+    linear("translation", 200.0 / math.pi, 50.0),
+]
 COUPLED = [
-    ("gear, rack", None, -2.0, 0.1 / 90.0),
-    (WORLD, None, -2.0, 0.1 / 90.0),
+    ("gear, rack", None, None, -2.0, 0.1 / 90.0),
+    (WORLD, None, None, -2.0, 0.1 / 90.0),
     (
         "belt, screw",
         [
             {"kind": "belt", "value": {"radii": [literal(20.0), literal(10.0)]}},
             {"kind": "screw", "value": {"pitch": literal(-400.0)}},
         ],
+        None,
         2.0,
         -0.4 / 360.0,
     ),
     (
         "linear",
         [linear("rotation", -0.5, math.radians(30.0)), linear("translation", 200.0 / math.pi, 50.0)],
+        None,
         -0.5,
+        0.1 / 90.0,
+    ),
+    ("cylindrical leader", None, {"HingeL": CYLINDRICAL_Z}, -2.0, 0.1 / 90.0),
+    (
+        "cylindrical follower",
+        None,
+        {"HingeF": CYLINDRICAL_Z, "Track": CYLINDRICAL_Z},
+        -2.0,
+        0.1 / 90.0,
+    ),
+    ("planar leader", None, {"HingeL": PLANAR_Z}, -2.0, 0.1 / 90.0),
+    (
+        "planar follower",
+        PLANAR_FOLLOWER_COUPLINGS,
+        {"HingeF": PLANAR_Z, "Track": PLANAR_X},
+        -2.0,
+        0.1 / 90.0,
+    ),
+    ("pin-slot leader", None, {"HingeL": PIN_SLOT_ZX}, -2.0, 0.1 / 90.0),
+    (
+        "pin-slot follower",
+        None,
+        {"HingeF": PIN_SLOT_ZX, "Track": PIN_SLOT_XZ},
+        -2.0,
         0.1 / 90.0,
     ),
 ]
@@ -286,6 +321,15 @@ def couple(document, couplings):
     joints.sort(key=lambda joint: joint["coupling"]["kind"])
     for joint, coupling in zip(joints, couplings, strict=True):
         joint["coupling"] = coupling
+
+
+def set_motions(document, changes):
+    """Replaces the motions of named joints in a CADIR document."""
+    for feature in document["design"]["features"]:
+        motion = changes.get(feature.get("name"))
+        if motion is None:
+            continue
+        feature["definition"]["operation"]["value"]["kind"]["value"]["motion"] = motion
 
 
 def objects(value):
@@ -555,7 +599,7 @@ def check_mujoco(cadmpeg):
         for scene, seconds, bodies, relation, engines in CASES
         if "mujoco" in engines
     ]
-    cases.append((SCENES / "coupled.usda", leader, lambda result: coupled(result, *COUPLED[0][2:]), 1.0))
+    cases.append((SCENES / "coupled.usda", leader, lambda result: coupled(result, *COUPLED[0][-2:]), 1.0))
     cases += [(ROOT / "corpus" / source, *rest) for source, *rest in CAD_CASES]
     failures = 0
     with tempfile.TemporaryDirectory() as scratch:
@@ -605,20 +649,22 @@ def main():
                     if max(deltas) > RUN_TOLERANCE:
                         problems.append(f"{name}: the round trip differs from the source by {max(deltas):.2e}")
             failures += report(args.engine, f"{scene} ({', '.join(sorted(runs))})", problems)
-        for name, couplings, turn, travel in COUPLED:
+        for name, couplings, motions, turn, travel in COUPLED:
             # USD keeps a layer that it opened, by its path.
-            document, written = (
-                pathlib.Path(scratch) / f"{name.replace(', ', '_')}.{end}" for end in ("cadir.json", "usda")
-            )
+            stem = name.replace(", ", "_").replace(" ", "_")
+            document, written = (pathlib.Path(scratch) / f"{stem}.{end}" for end in ("cadir.json", "usda"))
             scene, flags = SCENES / "coupled.usda", ()
             if name == WORLD:
                 text = scene.read_text().replace("rel physics:body0 = </World/Base>", "")
                 scene, flags = written.with_name("world.usda"), ("--simulation",)
                 scene.write_text(text.replace('"PhysicsArticulationRootAPI"', ""))
             convert(args.cadmpeg, scene, document, *flags)
-            if couplings:
+            if couplings or motions:
                 stated = json.loads(document.read_text())
-                couple(stated, couplings)
+                if motions:
+                    set_motions(stated, motions)
+                if couplings:
+                    couple(stated, couplings)
                 document.write_text(json.dumps(stated))
             convert(args.cadmpeg, document, written)
             result = simulate(written, 1.0, ["/World/Leader", "/World/Follower", "/World/Slide"], *solver)

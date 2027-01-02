@@ -119,7 +119,7 @@ impl super::Builder<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn physx_factor(&self, dim: Dim) -> f64 {
+    pub(super) fn physx_factor(&self, dim: Dim) -> f64 {
         let radians = if dim.degrees {
             cadmpeg_ir::design::units::UnitSymbol::Deg.canonical().0
         } else {
@@ -162,6 +162,19 @@ impl super::Builder<'_, '_, '_, '_> {
             .map(|o| o.id.clone())
             .collect();
         for pending in std::mem::take(&mut self.pending_physx) {
+            let base = crate::schema::physx::split(&pending.schema).0;
+            // Mimics referencing a step of a collapsed chain are decoded
+            // directly into neutral couplings so the step axis is preserved.
+            let mimic_to_chain = matches!(base, "NewtonMimicAPI" | "PhysxMimicJointAPI")
+                && pending.values.iter().any(|(_, read)| {
+                    matches!(
+                        read,
+                        Read::Targets(paths) if paths.iter().any(|path| self.chains.step(path).is_some())
+                    )
+                });
+            if mimic_to_chain {
+                continue;
+            }
             let Some(target) = pending.target else {
                 let names = if pending.values.is_empty() {
                     vec![pending.schema]

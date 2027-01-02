@@ -14,9 +14,8 @@ use super::{
 };
 use crate::design::geometry::profile_notes::ProfileNotes;
 use crate::design::geometry::{
-    analytic_segment_intersections, boundary_use_carrier, boundary_use_samples, detached_curves,
-    entities_share_carrier, profile_nesting, run_together, sketch_entity_endpoints,
-    sketch_geometry_parameter_range,
+    boundary_use_carrier, boundary_use_samples, detached_curves, entities_share_carrier,
+    profile_nesting, run_together, sketch_entity_endpoints, sketch_geometry_parameter_range,
 };
 use crate::design::profiles::{
     PlanarProfileRef, RegionRing, SketchProfileBoundaryUse, SketchProfileRegion,
@@ -1105,7 +1104,8 @@ pub(super) fn joins_boundary_inside(
     };
     let meets_between = |segment: &PlanarSegment| {
         let (start, end) = segment.ends();
-        analytic_segment_intersections(piece, segment)
+        piece
+            .intersections(segment)
             .into_iter()
             .flatten()
             .flatten()
@@ -1806,19 +1806,27 @@ pub(super) fn same_area(
     sketch: &Sketch,
     resolution: ScopedExtrudeProfileResolution<'_>,
 ) -> bool {
-    let measure = |regions: &[SketchProfileRegion]| {
-        regions
-            .iter()
-            .try_fold((0.0, 0.0), |(area, length), region| {
-                let (own, around) = area_and_length(region, sketch, resolution)?;
-                Some((area + own, length + around))
-            })
-    };
+    let measure = |regions| areas_and_length(regions, sketch, resolution);
     let (Some((left, around_left)), Some((right, around_right))) = (measure(left), measure(right))
     else {
         return false;
     };
     (left - right).abs() <= resolution.linear_tolerance * (around_left + around_right)
+}
+
+/// The area of `regions` together, and the length of their boundaries. `None`
+/// when a boundary has another curve than a line or a circular arc.
+pub(super) fn areas_and_length(
+    regions: &[SketchProfileRegion],
+    sketch: &Sketch,
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Option<(f64, f64)> {
+    regions
+        .iter()
+        .try_fold((0.0, 0.0), |(area, length), region| {
+            let (own, around) = area_and_length(region, sketch, resolution)?;
+            Some((area + own, length + around))
+        })
 }
 
 fn area_and_length(
@@ -1845,6 +1853,53 @@ fn area_and_length(
         area += if position == 0 { enclosed } else { -enclosed };
     }
     Some((area, length))
+}
+
+/// Whether the stored rings pick a part of `sketch` that the step of the Extrude
+/// leaves. A part whose rings close by themselves then holds one of `points`, or
+/// an exterior ring of a first region names one of `curves`. `None` when the
+/// rings are not read or this cannot be told.
+pub(super) fn picks_left_part(
+    scope: &DesignParameterScope,
+    sketch: &Sketch,
+    selection: &SketchCurveSelectionResolution<'_>,
+    (points, curves): (&[Point2], &FastSet<SketchEntityId>),
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<bool>, CodecError> {
+    let work = resolution.profile_work.with_isolated_flags();
+    let rings = ScopedExtrudeProfileResolution {
+        profile_work: &work,
+        ..resolution
+    };
+    let operand = scope
+        .extrude_profile()
+        .filter(|operand| operand.planar_region_selection().is_some());
+    let stored = stored_rings(scope, operand, sketch, selection, rings)?;
+    resolution.profile_work.note_skips_of(&work);
+    let Some(stored) = stored.filter(|stored| !stored.complete && !work.skipped()) else {
+        return Ok(None);
+    };
+    if stored
+        .first_exteriors
+        .iter()
+        .flatten()
+        .any(|curve| curves.contains(curve))
+    {
+        return Ok(Some(true));
+    }
+    let asked = stored.closed.len().checked_mul(points.len());
+    if !resolution.profile_work.charge_walks(asked) {
+        return Ok(None);
+    }
+    for part in &stored.closed {
+        for point in points {
+            match contains(part, *point, sketch, resolution)? {
+                Some(false) => {}
+                held => return Ok(held),
+            }
+        }
+    }
+    Ok(Some(false))
 }
 
 fn in_rings(point: Point2, rings: &[Vec<Point2>]) -> bool {

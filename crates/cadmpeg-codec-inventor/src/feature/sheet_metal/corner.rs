@@ -52,7 +52,7 @@ pub(crate) fn read<'a>(
     let plate_slots = plate.properties.references();
     let slots_valid = match slots.len() {
         7 => {
-            operands::corner_shares_plate(plate, source, &property)
+            operands::corner_shares_plate_operands(plate, source, &property)
                 && matches!(
                     property(slots[4]).map(|p| &p.kind),
                     Some(PmDcFeaturePropertyKind::ProfileSelection { .. })
@@ -367,6 +367,24 @@ pub(in crate::feature) fn project(
             ("corner_raw_value", values.raw_value.to_string()),
         ] {
             option(&mut facts, key, value)?;
+        }
+        for (key, value) in [
+            (
+                "corner_seam_option",
+                operands::corner_seam_option(values.corner_form),
+            ),
+            (
+                "corner_gap_measure",
+                operands::corner_gap_measure(values.corner_form),
+            ),
+            (
+                "corner_relief_shape",
+                operands::corner_relief_shape(values.relief_form),
+            ),
+        ] {
+            if let Some(value) = value {
+                option(&mut facts, key, value.to_owned())?;
+            }
         }
         for (key, value, ordinal) in dependencies {
             if ordinal < item.node.ordinal {

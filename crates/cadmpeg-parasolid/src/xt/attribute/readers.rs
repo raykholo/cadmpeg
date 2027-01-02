@@ -115,6 +115,34 @@ pub(super) fn settle<T>(
     settled
 }
 
+/// `records` without the later records that state the identity and the fields
+/// of the first record of that identity. Records that conflict with the first
+/// all stay, and with them the identity stays contradicted: a later copy of the
+/// first is left out all the same.
+fn without_copies<T>(
+    records: Vec<T>,
+    identity: impl Fn(&T) -> u32,
+    same: impl Fn(&T, &T) -> bool,
+) -> Vec<T> {
+    let mut first = BTreeMap::<u32, usize>::new();
+    let mut kept = Vec::with_capacity(records.len());
+    for record in records {
+        match first.entry(identity(&record)) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(kept.len());
+            }
+            std::collections::btree_map::Entry::Occupied(entry)
+                if same(&kept[*entry.get()], &record) =>
+            {
+                continue
+            }
+            std::collections::btree_map::Entry::Occupied(_) => {}
+        }
+        kept.push(record);
+    }
+    kept
+}
+
 /// The type-81 records settled by identity.
 pub(super) fn settled_entities(records: Vec<Entity51Record>) -> Settled<Entity51Record> {
     settle(
@@ -159,6 +187,29 @@ fn framed_and_tail<T>(
         merge(&mut records, from_scan(stop));
     }
     records
+}
+
+/// [`framed_and_tail`] over records that have an identity: a scanned record of
+/// an identity that the framed records reject is left out.
+fn framed_and_scanned<R>(
+    primary: Option<&PrimaryRecords<'_>>,
+    from_framed: impl FnOnce(&PrimaryRecords<'_>) -> attribute_nodes::Coalesced<R>,
+    from_scan: impl FnOnce(usize) -> Vec<R>,
+    identity: impl Fn(&R) -> u32,
+) -> Vec<R> {
+    framed_and_tail(
+        primary,
+        from_framed,
+        |start| attribute_nodes::Coalesced {
+            records: from_scan(start),
+            copy_offsets: Vec::new(),
+            rejected: BTreeSet::new(),
+        },
+        |framed, scanned| {
+            framed.extend_scanned(scanned.records, identity);
+        },
+    )
+    .records
 }
 
 /// The node sequence of a stream holding complete framed records or a terminator.
@@ -344,11 +395,15 @@ pub fn field_names_records_in(
     bytes: &[u8],
     primary: Option<&PrimaryRecords<'_>>,
 ) -> Vec<FieldNamesRecord> {
-    framed_and_tail(
-        primary,
-        attribute_nodes::field_names,
-        |start| scanned_field_names_from(bytes, start),
-        Extend::extend,
+    without_copies(
+        framed_and_scanned(
+            primary,
+            attribute_nodes::field_names,
+            |start| scanned_field_names_from(bytes, start),
+            |record| u32::from(record.xmt),
+        ),
+        |record| u32::from(record.xmt),
+        FieldNamesRecord::states_the_fields_of,
     )
 }
 
@@ -404,11 +459,15 @@ pub fn entity_51_records_in(
     bytes: &[u8],
     primary: Option<&PrimaryRecords<'_>>,
 ) -> Vec<Entity51Record> {
-    framed_and_tail(
-        primary,
-        |primary| attribute_nodes::attributes(primary).records,
-        |start| scanned_entity_51_from(bytes, start).records,
-        Extend::extend,
+    without_copies(
+        framed_and_scanned(
+            primary,
+            attribute_nodes::attributes,
+            |start| scanned_entity_51_from(bytes, start).records,
+            |record| u32::from(record.xmt),
+        ),
+        |record| u32::from(record.xmt),
+        Entity51Record::states_the_fields_of,
     )
 }
 

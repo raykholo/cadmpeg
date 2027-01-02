@@ -88,3 +88,101 @@ fn operation_header_scan_skips_accepted_header_bytes() {
     assert_eq!(labels.len(), 1);
     assert_eq!(labels[0].value, "BLOCK");
 }
+
+/// A header with the status `status`, the real `real`, and the label `label`.
+fn header_with(status: &[u8], real: &[u8], label: &[u8]) -> Vec<u8> {
+    let marker = [&[0x80, 0xcd, 0x01], status, &[0x01]].concat();
+    [
+        &marker,
+        real,
+        &[0xff, 0xff],
+        &[0xff, 0x12, 0xff, 0xff],
+        label,
+    ]
+    .concat()
+}
+
+fn header(status: &[u8], label: &[u8]) -> Vec<u8> {
+    header_with(status, b"\x2f\xa4\x7a\xe1\x47\xae\x14\x7b", label)
+}
+
+#[test]
+fn the_real_of_an_operation_header_has_each_form() {
+    let sketch = b"\x03\x08SKETCH\0";
+    for status in [&[0x04][..], &[0x80, 0x83]] {
+        // 1.0, 0.5, 20.0, and 0.04.
+        for real in [
+            &b"\x01"[..],
+            b"\x03",
+            b"\x50\x34\0\0",
+            b"\x2f\xa4\x7a\xe1\x47\xae\x14\x7b",
+        ] {
+            let bytes = [&header_with(status, real, sketch)[..], b"tail"].concat();
+            let labels = operation_labels(&bytes, 100);
+            let records = operation_records_with_labels_and_ordinals(&bytes, 100, &labels);
+            let [(0, record)] = records.as_slice() else {
+                panic!("one operation: {real:02x?}");
+            };
+            assert_eq!(
+                (record.label().value, record.payload()),
+                ("SKETCH", &b"tail"[..])
+            );
+            let slots = record.label().header.object_offsets();
+            assert_eq!(slots[0], 100 + 4 + status.len() + real.len() + 2);
+            assert!(crate::om::operation_headers(&bytes, 100).1.is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_operation_header_has_a_status_of_one_byte_or_two() {
+    let sketch = b"\x03\x08SKETCH\0";
+    let bytes = [
+        header(&[0x04], b"\x03\x07BLOCK\0owned"),
+        header(&[0x80, 0x83], sketch),
+        b"tail".to_vec(),
+    ]
+    .concat();
+    let labels = operation_labels(&bytes, 100);
+    let records = operation_records_with_labels_and_ordinals(&bytes, 100, &labels);
+    let read = records.iter().map(|(_, record)| {
+        let header = record.label().header;
+        let slots = header.object_offsets();
+        (
+            record.label().value,
+            record.payload(),
+            slots[1] - header.offset(),
+        )
+    });
+    assert_eq!(
+        read.collect::<Vec<_>>(),
+        [("BLOCK", &b"owned"[..], 16), ("SKETCH", b"tail", 17)]
+    );
+    assert!(crate::om::operation_headers(&bytes, 100).1.is_empty());
+}
+
+#[test]
+fn an_operation_whose_header_does_not_read_is_counted() {
+    let sketch = b"\x03\x08SKETCH\0";
+    let known = header(&[0x04], sketch);
+    for (other, unread) in [
+        (header(&[0x05], sketch), 1),
+        (header(&[0x80, 0x84], sketch), 1),
+        (header(&[0xc0, 0x12, 0x34], sketch), 1),
+        // No real starts with this byte.
+        (header_with(&[0x04], &[0x05], sketch), 1),
+        (header_with(&[0x80, 0x83], &[0x05], b"tail"), 1),
+        // The bytes end in the fill behind the real.
+        (header(&[0x04], sketch)[..14].to_vec(), 1),
+        // Without a label, these bytes can be any others.
+        (header(&[0x05], b"tail"), 0),
+        // A short does not start with these bytes.
+        (header(&[0x90], sketch), 0),
+        // The bytes end in the label.
+        (header(&[0x05], b"\x03\x08SKE"), 0),
+    ] {
+        let bytes = [&known[..], &other].concat();
+        let (headers, others) = crate::om::operation_headers(&bytes, 100);
+        assert_eq!((headers.len(), others.len()), (1, unread), "{other:02x?}");
+    }
+}

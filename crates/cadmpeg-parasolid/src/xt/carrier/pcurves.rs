@@ -18,9 +18,8 @@ use super::geometry_work::MAX_ADAPTIVE_GEOMETRY_WORK;
 use super::geometry_work::{GeometryWorkBudget, MAX_FIN_PCURVE_CHECK_GEOMETRY_WORK};
 use super::nurbs_fit::fit_nurbs_surface_parameter;
 use super::offset::{
-    offset_surface_parameters_for_fit,
     offset_surface_parameters_with_tolerance_with_index_and_budget,
-    surface_parameter_domain_with_index,
+    surface_parameter_domain_with_index, swept_or_offset_surface_parameters,
 };
 use super::support_uv::{
     attempt_in_order_conflict_aware, attempt_in_order_conflict_aware_with_speculation,
@@ -4564,17 +4563,7 @@ pub(super) fn surface_parameters_for_fit_with_index_and_budget_and_grid_cache(
                 .map(|parameter| parameter.map(FinitePoint2::get))
         }
         None => {
-            if let Some(parameters) = super::swept::swept_surface_parameters_with_index_and_budget(
-                index,
-                surface,
-                point,
-                seed,
-                tolerance,
-                geometry_budget,
-            )? {
-                return Ok(Some(parameters));
-            }
-            let mut offset = offset_surface_parameters_for_fit(
+            let mut offset = swept_or_offset_surface_parameters(
                 index,
                 surface,
                 point,
@@ -4582,6 +4571,9 @@ pub(super) fn surface_parameters_for_fit_with_index_and_budget_and_grid_cache(
                 tolerance,
                 geometry_budget,
             )?;
+            // The support lane stops at a seed that cannot be refined, because
+            // its chart holds the seed to one branch. No chart does here, so an
+            // offset whose seed lies too far from the point is searched whole.
             if offset.is_none() && seed.is_some() {
                 offset = offset_surface_parameters_with_tolerance_with_index_and_budget(
                     index,

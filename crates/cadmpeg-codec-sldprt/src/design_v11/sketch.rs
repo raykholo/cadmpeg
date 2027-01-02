@@ -153,6 +153,7 @@ pub(super) struct Sketches {
     pub(super) dimensions: Vec<super::ops::dimensions::RowDimension>,
     /// The dimensions that the design does not state.
     pub(super) unstated_dimensions: Vec<SketchConstraintId>,
+    pub(super) differing_dimensions: Vec<SketchConstraintId>,
     /// The entities that are projections of model geometry.
     pub(super) derived: Vec<(SketchEntityId, Derivation)>,
     /// The entities that their sketch deleted.
@@ -1014,8 +1015,10 @@ fn restate(
             owner: owner.clone(),
             class: dimension.class.clone(),
             name: dimension.name.clone(),
+            value: dimension.value,
             measure: dimension.measure,
             operands,
+            sides: dimension.sides,
         });
     }
     for (constraint, (name, stated)) in relations.iter().zip(&stated) {
@@ -1211,11 +1214,18 @@ fn restate(
 fn dimension_places(dimension: &RowDimension) -> Option<Vec<(ArrayKind, RowPlace)>> {
     let centered = dimension.class.ends_with("Dist");
     let operands = dimension.operands.as_ref()?;
-    let operands = operands.iter().map(|(kind, place)| match place {
-        RowPlace::Own(SketchLocus::Entity(arc)) if centered && *kind == ArrayKind::Arc => (
-            ArrayKind::Point,
-            RowPlace::Own(SketchLocus::Center(arc.clone())),
-        ),
+    let sides = dimension.sides.into_iter().flatten().map(Some);
+    let sides = sides.chain(std::iter::repeat(None));
+    let operands = operands.iter().zip(sides);
+    let operands = operands.map(|((kind, place), side)| match place {
+        RowPlace::Own(SketchLocus::Entity(arc))
+            if centered && *kind == ArrayKind::Arc && side.is_none_or(|side| side == 1) =>
+        {
+            (
+                ArrayKind::Point,
+                RowPlace::Own(SketchLocus::Center(arc.clone())),
+            )
+        }
         place => (*kind, place.clone()),
     });
     Some(operands.collect())
@@ -1320,6 +1330,7 @@ fn entity_kind(geometry: &sketches::SketchGeometry) -> &str {
         Geometry::Circle { .. } => "circle",
         Geometry::Arc { .. } => "arc",
         Geometry::Ellipse { .. } => "ellipse",
+        Geometry::Parabola { .. } => "parabola",
         Geometry::Nurbs { .. } => "nurbs",
     }
 }

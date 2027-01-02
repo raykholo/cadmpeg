@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::datum::DatumElement;
+use cadmpeg_ir::design::ops::dressup::Hole;
+use cadmpeg_ir::design::selection::{PickTarget, Picks};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::decode::CoverageKey;
 use cadmpeg_ir::report::loss::LossNote;
@@ -225,6 +227,24 @@ impl Tally {
     }
 }
 
+/// The start of a hole as the design states it.
+fn tally_hole_start(tally: &mut Tally, hole: &Hole) {
+    match hole.start.as_ref().map(|start| &start.picks) {
+        Some(Picks::Named(picks)) => {
+            if picks
+                .as_slice()
+                .iter()
+                .any(|pick| matches!(pick.target, PickTarget::Native { .. }))
+            {
+                tally.count(key::TRANSFERRED_NATIVE_HOLE_FACE_SELECTION_FEATURE_COUNT);
+            }
+        }
+        Some(Picks::Unread | Picks::Rule { .. }) | None => {
+            tally.count(key::TRANSFERRED_UNRESOLVED_HOLE_FACE_SELECTION_FEATURE_COUNT);
+        }
+    }
+}
+
 pub(super) fn collect_feature_coverage(
     scan: &ContainerScan,
     ir: &CadIr,
@@ -253,7 +273,12 @@ pub(super) fn collect_feature_coverage(
                 _ => {}
             },
             Some(FeatureOperation::Sketch(_)) => {}
-            _ => tally_feature(&mut tally, scan, record),
+            operation => {
+                if let Some(FeatureOperation::Hole(hole)) = operation {
+                    tally_hole_start(&mut tally, hole);
+                }
+                tally_feature(&mut tally, scan, record);
+            }
         }
     }
     let [sweeps, _, surface_operations, other_constructions, recognized, _, unresolved] =
@@ -427,14 +452,6 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                     (
                         key::TRANSFERRED_UNRESOLVED_HOLE_LOCATION_FEATURE_COUNT,
                         hole.placements.is_empty(),
-                    ),
-                    (
-                        key::TRANSFERRED_UNRESOLVED_HOLE_FACE_SELECTION_FEATURE_COUNT,
-                        hole.entry == Some(Operand::Unread),
-                    ),
-                    (
-                        key::TRANSFERRED_NATIVE_HOLE_FACE_SELECTION_FEATURE_COUNT,
-                        matches!(hole.entry, Some(Operand::Native(_))),
                     ),
                     (
                         key::TRANSFERRED_UNRESOLVED_HOLE_DIRECTION_FEATURE_COUNT,
@@ -960,6 +977,73 @@ mod tests {
                 .copied()
                 .unwrap_or(0);
         assert_eq!(incomplete_total, 3);
+    }
+
+    #[test]
+    fn hole_start_counters_follow_the_projected_start() {
+        use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
+        use cadmpeg_ir::design::ids::FeatureId;
+        use cadmpeg_ir::design::ops::dressup::{Bore, Hole, HolePositions, HoleShape};
+        use cadmpeg_ir::design::selection::{Anchor, PickTarget, Picked, Picks, Selection};
+        let id =
+            |key: u32| FeatureId::mint(format!("creo:model:feature#{key}")).expect("feature id");
+        let named =
+            |target| Selection::named(Anchor::Input, vec![Picked::new(target)]).expect("one start");
+        let datum = PickTarget::Datum {
+            feature: id(1),
+            part: None,
+        };
+        for (start, unresolved, native) in [
+            (None, 1, 0),
+            (Some(Selection::new(Anchor::Input, Picks::Unread)), 1, 0),
+            (Some(named(PickTarget::Native { within: None })), 0, 1),
+            (Some(named(datum)), 0, 0),
+        ] {
+            let mut ir = CadIr::empty();
+            ir.design.features.push(Feature::new(
+                id(10),
+                FeatureDefinition::new(FeatureOperation::Hole(Box::new(Hole {
+                    start,
+                    ..Hole::new(
+                        HolePositions::Placed(Vec::new()),
+                        HoleShape::Bore(Bore::new()),
+                    )
+                }))),
+            ));
+            let record = FeatureRecord::new(
+                id(10),
+                Operation::Hole(crate::decode::operation::Hole {
+                    entry: None,
+                    placements: Vec::new(),
+                    direction_from_axis: false,
+                    form: crate::decode::operation::HoleForm::Simple,
+                    diameter: None,
+                    depth: None,
+                    flat_bottom: false,
+                    extent: crate::decode::operation::HoleExtent::Stored,
+                }),
+            );
+            let mut coverage = cadmpeg_ir::report::decode::Coverage::default();
+            collect_feature_coverage(
+                &crate::test_support::empty_container_scan(),
+                &ir,
+                &[record],
+                0,
+                &mut coverage,
+                &mut Vec::new(),
+            );
+            let count = |key: cadmpeg_ir::report::decode::CoverageKey| {
+                coverage.get(key.as_str()).copied().unwrap_or(0)
+            };
+            assert_eq!(
+                count(crate::coverage::TRANSFERRED_UNRESOLVED_HOLE_FACE_SELECTION_FEATURE_COUNT),
+                unresolved
+            );
+            assert_eq!(
+                count(crate::coverage::TRANSFERRED_NATIVE_HOLE_FACE_SELECTION_FEATURE_COUNT),
+                native
+            );
+        }
     }
 
     #[test]

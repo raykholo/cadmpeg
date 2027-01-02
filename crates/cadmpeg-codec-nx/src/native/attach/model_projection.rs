@@ -3,6 +3,7 @@
 //! `feature_history` operations.
 
 use cadmpeg_core::collections::insert_consistent;
+use cadmpeg_core::decode::insert_unique;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -88,6 +89,7 @@ impl ModelProjection {
         let mut spans_by_entry = BTreeMap::<u64, Vec<OmSectionSpan<'_>>>::new();
         let mut model_tables_by_entry = BTreeMap::<u64, Vec<ModelObjectTable<'_>>>::new();
         let mut exp_tables_by_entry = BTreeMap::<u64, Vec<ExpressionObjectTable<'_>>>::new();
+        let mut segments_by_place = BTreeMap::<u64, Option<u32>>::new();
         for entry in &container.entries {
             if entry.content() != EntryContent::PartPayload {
                 continue;
@@ -96,6 +98,12 @@ impl ModelProjection {
                 continue;
             };
             let spans = scan_om_sections(payload, entry_offset);
+            for (id, segment) in crate::om::color::segments(payload).unwrap_or_default() {
+                let place = crate::om::checked_relocate(entry_offset, segment.offset);
+                if let Some(place) = place {
+                    insert_unique(&mut segments_by_place, place, id);
+                }
+            }
             let model_tables = spans
                 .iter()
                 .copied()
@@ -142,6 +150,16 @@ impl ModelProjection {
             })
             .collect::<BTreeMap<_, _>>();
         let mut models_by_entry = BTreeMap::new();
+        let linked_sections = container.linked_sections();
+        // The links of the section at a place of the file.
+        let links_of = |place: u64, bytes: &[u8]| {
+            let links = ExtLinkTable::parse(bytes)?;
+            let segment = segments_by_place.get(&place).copied().flatten();
+            Some(match segment.and_then(|id| linked_sections.get(&id)) {
+                Some(own) => links.within(Rc::clone(own)),
+                None => links,
+            })
+        };
 
         for (entry, section) in &om_sections {
             let Some((entry_offset, _)) = entry.file_span() else {
@@ -171,7 +189,7 @@ impl ModelProjection {
             if tables.is_empty() && exp_tables.is_empty() {
                 continue;
             }
-            let Some(ext_links) = ExtLinkTable::parse(span.bytes) else {
+            let Some(ext_links) = links_of(section_file_offset, span.bytes) else {
                 continue;
             };
 
@@ -214,7 +232,7 @@ impl ModelProjection {
                         Some(ModelSection {
                             table,
                             classes: section_classes.get(&place)?,
-                            links: ExtLinkTable::parse(section_bytes.get(&place)?),
+                            links: links_of(place, section_bytes.get(&place)?),
                         })
                     });
                     ModelSections::new(models.collect(), exp_tables)

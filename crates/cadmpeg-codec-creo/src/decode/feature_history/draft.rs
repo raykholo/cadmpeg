@@ -575,7 +575,8 @@ pub(in super::super) fn schema_operation(
                 extent,
                 flat_bottom,
             },
-        );
+            face_selection,
+        )?;
         if counterbore && hole.extent != HoleExtent::ThroughAll {
             if let Some(length) = hole.depth.and_then(|measured| {
                 crate::decode::holes::counterbore::section::length(scan, feature_id, measured)

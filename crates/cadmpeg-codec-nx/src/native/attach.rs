@@ -649,6 +649,7 @@ fn attach_records(
         &annotation_stream,
     )?;
     expressions::note_expression_parameters(&model.om.expressions, annotations);
+    charge_unread_history(&scan.container, losses)?;
     attach_feature_operations(ctx, ir, &mut history, model, scan, annotations, losses)?;
     let namespace = ir.native.own_mut(token);
     NATIVE_CATALOGUE
@@ -1335,6 +1336,20 @@ fn picked_face(feature: &FeatureId, label: u32, earlier: Earlier<'_>) -> Option<
     })
 }
 
+/// Charges a feature history from which the decoder reads no operation.
+fn charge_unread_history(
+    container: &crate::container::Container,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    if crate::native::features::has_unread_history(container)? {
+        losses.push(NxLossCode::FeatureHistoryUnread.note(
+            "The part declares a feature history from which the decoder reads no operation. The \
+             design states no features of it.",
+        ));
+    }
+    Ok(())
+}
+
 fn attach_feature_operations(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -1460,6 +1475,10 @@ fn attach_feature_operations(
         |identity: u32| body_alias_roots.get(&identity).copied().unwrap_or(identity);
     let chronological_labels =
         crate::native::features::feature_operation_chronological_labels(labels);
+    losses.extend(crate::native::features::operation_order_losses(
+        &scan.container,
+        labels,
+    )?);
     let operation_positions = chronological_labels
         .iter()
         .enumerate()
