@@ -91,6 +91,81 @@ fn a_component_with_several_placements_is_no_side() {
 }
 
 #[test]
+fn an_explicit_multi_step_path_resolves_coordinates_and_inflexible_holder_across_repeated_subassemblies(
+) {
+    let mut ir = document(&["one", "two"]);
+    // Place `two` at x = 100 mm so `[one, arm]` and `[two, arm]` differ.
+    ir.model
+        .occurrences
+        .iter_mut()
+        .find(|occ| occ.id == occurrence("two"))
+        .unwrap()
+        .transform = Some(along_x(100.0));
+    let top = ir
+        .model
+        .product_definitions
+        .iter()
+        .find(|def| def.id == definition("top"))
+        .unwrap()
+        .id
+        .clone();
+
+    let sides = JointSides::new(&ir);
+    // `coordinates` resolves the explicit chain downward for each placement.
+    assert_eq!(
+        sides.coordinates(Some(&top), Some(&path(&["one", "arm"]))),
+        Some(along_x(20.0))
+    );
+    assert_eq!(
+        sides.coordinates(Some(&top), Some(&path(&["two", "arm"]))),
+        Some(along_x(110.0))
+    );
+    assert_eq!(
+        sides.coordinates(None, Some(&path(&["two", "arm", "tool"]))),
+        Some(along_x(120.0))
+    );
+    // A path naming an invalid child under a repeated placement is `Absent`.
+    assert_eq!(
+        sides.attached(Some(&top), Some(&path(&["one", "tool"]))),
+        Attached::Absent
+    );
+    // A repeated leaf occurrence with flexible parents still reports `Repeated`
+    // because a single `OccurrenceId` cannot distinguish the two placements.
+    assert_eq!(
+        sides.attached(Some(&top), Some(&path(&["two", "arm"]))),
+        Attached::Repeated(&occurrence("arm"))
+    );
+
+    // Making only `two` inflexible lets `[two, arm, tool]` attach unambiguously
+    // to `two` and carry the composed inner frame, while `[one, arm]` remains
+    // repeated.
+    ir.scope_entry(&top).occurrences.insert(
+        occurrence("two"),
+        OccurrenceDesign {
+            flexible: Some(false),
+            ..OccurrenceDesign::default()
+        },
+    );
+    let sides = JointSides::new(&ir);
+    assert_eq!(
+        sides.attached(Some(&top), Some(&path(&["two", "arm", "tool"]))),
+        Attached::Component(&occurrence("two"))
+    );
+    let connector = crate::design::ops::shared::JointConnector::on_component(
+        Some(path(&["two", "arm", "tool"])),
+        crate::design::selection::Anchor::Current,
+        along_x(1.0),
+    );
+    let side = sides.side(Some(&top), &connector).unwrap();
+    assert_eq!(side.component, Some(&occurrence("two")));
+    assert_eq!(side.frame, along_x(21.0));
+    assert_eq!(
+        sides.attached(Some(&top), Some(&path(&["one", "arm"]))),
+        Attached::Repeated(&occurrence("arm"))
+    );
+}
+
+#[test]
 fn a_suppressed_component_holds_nothing_inside_it() {
     let mut ir = document(&["sub"]);
     ir.model.occurrences[0].suppressed = Some(true);

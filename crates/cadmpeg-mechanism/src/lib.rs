@@ -20,6 +20,7 @@ mod mates;
 pub mod model_file;
 mod parts;
 pub mod robot;
+mod unfold;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -113,6 +114,7 @@ pub fn complete(
     ir: &mut CadIr,
     density: Option<Density>,
 ) -> Result<Vec<LossNote>, MechanismError> {
+    unfold::unfold(ctx, ir)?;
     let mut assembly = Assembly::of(ir).map_err(MechanismError::Placement)?;
     let mut losses = Vec::new();
     if !assembly.repeated.is_empty() {

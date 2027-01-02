@@ -31,6 +31,7 @@ mod concave;
 mod mates;
 mod robot;
 mod screw;
+mod unfold;
 
 /// The mass of the 10 mm cube at 1000 kg/m³, in kilograms.
 const CUBE_MASS: f64 = 1e-3;
@@ -852,7 +853,7 @@ fn the_fixed_world_collides_with_its_own_faces() {
 }
 
 #[test]
-fn a_joint_of_a_component_with_two_placements_is_reported() {
+fn a_joint_of_a_component_with_two_placements_is_unfolded() {
     let mut ir = assembly(&[
         ("", "one", "sub", translation(0.0, 0.0, 0.0)),
         ("", "two", "sub", translation(90.0, 0.0, 0.0)),
@@ -860,20 +861,33 @@ fn a_joint_of_a_component_with_two_placements_is_reported() {
         ("sub", "b", "spare", translation(30.0, 0.0, 0.0)),
     ]);
     hinge(&mut ir, "sub", "hinge", [&["a"], &["b"]]);
-    assert_eq!(
-        codes(&complete(&mut ir, Some(1.0))),
-        ["mechanism/component.repeated"]
-    );
-    assert_eq!(rigid_bodies(&ir), ["one", "two"]);
-    assert!(ir.model.articulations.is_empty());
-    assert!(close(
-        mass(&ir, &on("two")).mass.unwrap().get(),
-        2.0 * CUBE_MASS * 1e-3
-    ));
+    assert!(codes(&complete(&mut ir, Some(1.0))).is_empty());
+    assert_eq!(ir.model.rigid_bodies.len(), 4);
+    assert_eq!(ir.model.articulations.len(), 2);
+    let revolutes = joint_trees(&ir)
+        .iter()
+        .flat_map(|tree| &tree.joints)
+        .filter(|held| {
+            matches!(
+                &held.joint.kind,
+                JointKind::Motion {
+                    motion: JointMotion::Revolute { .. },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(revolutes, 2);
+    for body in &ir.model.rigid_bodies {
+        assert!(close(
+            mass(&ir, &body.target.entity).mass.unwrap().get(),
+            CUBE_MASS * 1e-3
+        ));
+    }
 }
 
 #[test]
-fn the_origin_of_a_component_with_two_placements_is_on_neither() {
+fn the_origin_of_a_component_with_two_placements_is_unfolded() {
     let mut ir = assembly(&[
         ("", "one", "sub", translation(0.0, 0.0, 0.0)),
         ("", "two", "sub", translation(90.0, 0.0, 0.0)),
@@ -882,9 +896,29 @@ fn the_origin_of_a_component_with_two_placements_is_on_neither() {
     hinge(&mut ir, "sub", "hinge", [&[], &["a"]]);
     assert_eq!(
         codes(&complete(&mut ir, Some(1000.0))),
-        ["mechanism/component.repeated"]
+        ["mechanism/mass.unmeasured"]
     );
-    assert!(rigid(&ir).is_empty());
+    assert_eq!(
+        rigid(&ir),
+        [
+            (String::new(), "one".to_owned()),
+            (String::new(), "two".to_owned()),
+        ]
+    );
+    let revolutes = joint_trees(&ir)
+        .iter()
+        .flat_map(|tree| &tree.joints)
+        .filter(|held| {
+            matches!(
+                &held.joint.kind,
+                JointKind::Motion {
+                    motion: JointMotion::Revolute { .. },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(revolutes, 2);
 }
 
 #[test]

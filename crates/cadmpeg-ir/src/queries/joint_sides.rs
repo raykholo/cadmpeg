@@ -200,14 +200,127 @@ impl<'ir> JointSides<'ir> {
                 )),
             };
         };
-        let last = path.last_occurrence_id().ok_or(Attached::Absent)?;
-        let chain = self.chain_to(last)?;
-        let mut steps = path.0.iter().rev().zip(chain.iter().rev());
-        let named = steps.all(|(step, held)| match &step.occurrence {
-            StepRef::Occurrence(id) => *id == held.stored.id,
-            StepRef::Native(_) => true,
-        });
-        named.then_some(chain).ok_or(Attached::Absent)
+        let Some(steps) = path.occurrence_ids() else {
+            let last = path.last_occurrence_id().ok_or(Attached::Absent)?;
+            let chain = self.chain_to(last)?;
+            let mut matched = path.0.iter().rev().zip(chain.iter().rev());
+            let named = matched.all(|(step, held)| match &step.occurrence {
+                StepRef::Occurrence(id) => *id == held.stored.id,
+                StepRef::Native(_) => true,
+            });
+            return named.then_some(chain).ok_or(Attached::Absent);
+        };
+        let [first, rest @ ..] = steps.as_slice() else {
+            return Err(Attached::Absent);
+        };
+        if let Some(owner) = owner.filter(|owner| self.definition(first) == Some(*owner)) {
+            return self.chain_from_owner(owner, &steps);
+        }
+        match self.chain_to(first) {
+            Ok(mut chain) => {
+                if !rest.is_empty() {
+                    let Some(Shows::Definition(next)) =
+                        chain.last().map(|held| held.state.or_as_held().shows)
+                    else {
+                        return Err(Attached::Absent);
+                    };
+                    chain.extend(self.descend(next, rest).ok_or(Attached::Absent)?);
+                }
+                Ok(chain)
+            }
+            Err(Attached::Repeated(first_id)) => {
+                if rest.is_empty() {
+                    return Err(Attached::Repeated(first_id));
+                }
+                let leaf = self
+                    .holders
+                    .shown
+                    .get(first)
+                    .into_iter()
+                    .flatten()
+                    .find_map(|held| {
+                        let Shows::Definition(next) =
+                            self.products.occurrence(*held).state.or_as_held().shows
+                        else {
+                            return None;
+                        };
+                        self.descend(next, rest)
+                            .and_then(|tail| tail.last().map(|last| &last.stored.id))
+                    });
+                Err(leaf.map_or(Attached::Absent, Attached::Repeated))
+            }
+            Err(attached) => Err(attached),
+        }
+    }
+
+    /// Resolves `steps` downward from `owner`, climbing above `owner` only
+    /// where `owner` is placed inside another definition.
+    fn chain_from_owner(
+        &self,
+        owner: &'ir ProductDefinitionId,
+        steps: &[&OccurrenceId],
+    ) -> Result<Chain<'ir>, Attached<'ir>> {
+        let Some(entries) = self.entries.get(owner) else {
+            return Err(Attached::Absent);
+        };
+        let mut placing = entries
+            .iter()
+            .filter_map(|entry| self.holders.placing.get(entry))
+            .flatten();
+        match (placing.next(), placing.next()) {
+            (None, _) => entries
+                .iter()
+                .find_map(|&entry| self.descend(entry, steps))
+                .ok_or(Attached::Absent),
+            (Some(only), None) => {
+                let Shows::Definition(entry) =
+                    self.products.occurrence(*only).state.or_as_held().shows
+                else {
+                    return Err(Attached::Absent);
+                };
+                let tail = self.descend(entry, steps).ok_or(Attached::Absent)?;
+                match self.above(*only) {
+                    Ok(mut chain) => {
+                        chain.extend(tail);
+                        Ok(chain)
+                    }
+                    Err(Attached::Repeated(_)) => Err(tail
+                        .last()
+                        .map_or(Attached::Absent, |last| Attached::Repeated(&last.stored.id))),
+                    Err(attached) => Err(attached),
+                }
+            }
+            (Some(_), Some(_)) => {
+                let leaf = entries
+                    .iter()
+                    .find_map(|&entry| self.descend(entry, steps))
+                    .and_then(|tail| tail.last().map(|last| &last.stored.id));
+                Err(leaf.map_or(Attached::Absent, Attached::Repeated))
+            }
+        }
+    }
+
+    /// Walks `steps` downward from `entry` through active occurrences.
+    fn descend(&self, mut entry: usize, steps: &[&OccurrenceId]) -> Option<Chain<'ir>> {
+        let mut out = Vec::with_capacity(steps.len());
+        for (index, &step_id) in steps.iter().enumerate() {
+            let held = self.products.definitions[entry]
+                .occurrences
+                .iter()
+                .copied()
+                .find(|held| {
+                    held.stored.id == *step_id
+                        && !matches!(held.state.or_as_held().shows, Shows::Nothing(_))
+                })?;
+            out.push(held);
+            if index + 1 < steps.len() {
+                let Shows::Definition(next) = held.state.or_as_held().shows else {
+                    return None;
+                };
+                entry = next;
+            }
+        }
+        Some(out)
     }
 
     /// The occurrences from a top to `id`.
@@ -247,7 +360,14 @@ impl<'ir> JointSides<'ir> {
         path: Option<&OccurrencePath>,
     ) -> Attached<'ir> {
         match self.chain(owner, path) {
-            Ok(chain) => Attached::Component(&chain[self.holder(&chain)].stored.id),
+            Ok(chain) => {
+                let held = &chain[self.holder(&chain)].stored.id;
+                if self.chain_to(held).is_ok() {
+                    Attached::Component(held)
+                } else {
+                    Attached::Repeated(held)
+                }
+            }
             Err(attached) => attached,
         }
     }
@@ -277,19 +397,27 @@ impl<'ir> JointSides<'ir> {
         connector: &JointConnector,
     ) -> Option<JointSide<'ir>> {
         let (path, frame) = connector.component_frame()?;
-        let component = match self.attached(owner, path) {
-            Attached::World => None,
-            Attached::Component(component) => Some(component),
-            Attached::Repeated(_) | Attached::Absent => return None,
-        };
-        let named = path.and_then(OccurrencePath::last_occurrence_id);
-        let frame = match (component, named) {
-            (Some(holder), Some(named)) if holder != named => {
-                self.inside(holder, named)?.compose(frame).ok()?
+        match self.chain(owner, path) {
+            Err(Attached::World) => Some(JointSide {
+                component: None,
+                frame,
+            }),
+            Err(_) => None,
+            Ok(chain) => {
+                let holder = self.holder(&chain);
+                let component = &chain[holder].stored.id;
+                self.chain_to(component).ok()?;
+                let frame = if holder + 1 < chain.len() {
+                    placed(&chain[holder + 1..])?.compose(frame).ok()?
+                } else {
+                    frame
+                };
+                Some(JointSide {
+                    component: Some(component),
+                    frame,
+                })
             }
-            _ => frame,
-        };
-        Some(JointSide { component, frame })
+        }
     }
 
     /// The two sides of a joint. `None` where one of them has no frame on one
@@ -437,13 +565,6 @@ impl<'ir> JointSides<'ir> {
                     .position(|step| step.state.or_as_held().flexible == Some(false))
             })
             .unwrap_or(chain.len() - 1)
-    }
-
-    /// The place of `inner` in the coordinates of `holder`.
-    fn inside(&self, holder: &OccurrenceId, inner: &OccurrenceId) -> Option<Transform> {
-        let chain = self.chain_to(inner).ok()?;
-        let from = chain.iter().position(|step| step.stored.id == *holder)? + 1;
-        placed(&chain[from..])
     }
 }
 
