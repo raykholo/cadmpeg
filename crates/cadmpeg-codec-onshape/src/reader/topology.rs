@@ -2467,14 +2467,17 @@ impl State {
     }
 
     /// The stored edges of every flat face within `slack` millimetres of the plane through `origin`
-    /// across the unit vector `normal`, each once.
+    /// across the unit vector `normal`, each once. Refuses where one of the faces `sketched` lies
+    /// elsewhere. The state lists every face, so it holds one that it does not name under another id.
     pub(in crate::reader) fn level_edges(
         &self,
         origin: [f64; 3],
         normal: [f64; 3],
         slack: f64,
+        sketched: &[&str],
     ) -> Mapping<Vec<Value>> {
         let mut edges = BTreeMap::new();
+        let mut level = BTreeSet::new();
         for (id, face) in &self.faces {
             let Some(surface) = face
                 .get("surface")
@@ -2487,10 +2490,19 @@ impl State {
             let aside = sub(vector(stored("origin")?, MM_PER_METRE)?, origin);
             let height: f64 = aside.iter().zip(normal).map(|(a, b)| a * b).sum();
             if tilt.iter().all(|part| part.abs() <= NEAR_PLANE_TILT) && height.abs() <= slack {
+                level.insert(id.clone());
                 for edge in self.face_edges(id)? {
                     edges.insert(text(&edge, "id")?.to_owned(), edge);
                 }
             }
+        }
+        if sketched
+            .iter()
+            .any(|face| self.faces.contains_key(*face) && !level.contains(*face))
+        {
+            return Err(
+                "the sketched face does not lie in the sketch plane before the sketch".into(),
+            );
         }
         Ok(edges.into_values().collect())
     }

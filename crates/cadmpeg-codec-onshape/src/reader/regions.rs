@@ -473,11 +473,16 @@ fn face_region(
     let part = if outside || boundary_inferred {
         closing::imprinted(solved, &listed, recovery)?
     } else {
-        None
+        closing::Imprint::Whole
     };
-    boundary_inferred |= part.is_some();
-    arrangement_assumed |= part.is_some();
-    let region = part.unwrap_or(region);
+    arrangement_assumed |= !matches!(part, closing::Imprint::Whole);
+    let region = match part {
+        closing::Imprint::Part(part) => {
+            boundary_inferred = true;
+            part
+        }
+        closing::Imprint::Whole | closing::Imprint::Unchecked => region,
+    };
     Ok(FaceRegion {
         sketch: solved.id.clone(),
         region,
@@ -979,7 +984,7 @@ fn read_profile(
         arrangement_picks.dedup();
         for pick in arrangement_picks {
             sampling.push_coded(&pick, crate::loss::OnshapeLossCode::RegionArrangementAssumed,
-                "sketch boundary curves split at their crossings and interval endpoints; interior trees with at most one boundary attachment are read as non-partitioning geometry");
+                "sketch boundary curves split at their crossings and interval endpoints; interior trees with at most one boundary attachment are read as non-partitioning geometry; where the arrangement does not hold the sketch and the edges of its face, no edge of the face is read as dividing the region");
         }
         for pick in unread_alternates {
             sampling.push_coded(
@@ -1059,8 +1064,20 @@ pub(super) fn sided(
             Ok(construction::Sides::Unproven) | Err(_) => {}
         }
     }
-    construction::charge_rings(feature, key, &profile, inputs);
+    charge_rings(feature, key, &profile, inputs);
     profile
+}
+
+/// Charges the assumed side of each whole circle or ellipse that a query of `key` lists alone.
+pub(super) fn charge_rings(
+    feature: &Value,
+    key: &str,
+    profile: &Profile,
+    inputs: &topology::Inputs<'_>,
+) {
+    if let Ok(queries) = super::features::queries(feature, key) {
+        construction::charge_rings(queries, profile, inputs);
+    }
 }
 
 /// Marks the edges of the sketched face that `regions` run along, so that the sketch states them

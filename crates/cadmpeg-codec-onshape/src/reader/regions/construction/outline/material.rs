@@ -4,14 +4,14 @@
 //! A line along the sketch normal through a point of a region meets the stored bodies before and
 //! after the step. The step selects the region when the material on the line differs.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 
 use serde_json::Value;
 
 mod round;
 
-use super::{along, circle, Net, Plane, Side, NEAR};
+use super::{along, circle, Asked, Net, Plane, Side, NEAR};
 use crate::reader::regions::{Recovery, BUDGET_LOSS};
 use crate::reader::topology::{unit, vector};
 use crate::reader::{rows, text, Mapping};
@@ -358,7 +358,7 @@ fn reach(net: &Net, from: [f64; 2], run: [f64; 2]) -> Option<f64> {
     for edge in &net.edges {
         let mut offer = |at: f64| {
             let point = [from[0] + at * run[0], from[1] + at * run[1]];
-            if at > CLEAR
+            if at > NEAR
                 && super::super::clearance(edge, point) <= NEAR
                 && nearest.is_none_or(|known| at < known)
             {
@@ -406,7 +406,8 @@ fn points(net: &Net, face: usize) -> Mapping<[Vec<[f64; 2]>; 2]> {
         };
         let sense = if half.is_multiple_of(2) { 1.0 } else { -1.0 };
         let inward = [-run[1] * sense, run[0] * sense];
-        if let Some(reach) = reach(net, from, inward) {
+        // No point lies clear of both sides of a narrower region.
+        if let Some(reach) = reach(net, from, inward).filter(|reach| *reach > 2.0 * CLEAR) {
             let at = |depth: f64| [from[0] + depth * inward[0], from[1] + depth * inward[1]];
             interior.extend([0.5, 0.25, 0.75].map(|part| at(part * reach)));
             if reach > 2.0 * RIM {
@@ -426,15 +427,13 @@ struct Sample {
 }
 
 /// The regions whose material the step changes: it adds to `before`, or removes from it.
-/// `doubtful` are the regions that the queries can name, and `count` is the number of the regions
-/// that they select, where it is known. This number decides the regions that no line decides.
+/// The number of the regions that the queries select decides the regions that no line decides.
 pub(super) fn selected(
     net: &Net,
     sketch: &Plane,
     states: [&[&Value]; 2],
     adds: bool,
-    doubtful: &BTreeSet<usize>,
-    count: Option<usize>,
+    asked: &Asked,
     recovery: &mut Recovery,
 ) -> Mapping<Vec<usize>> {
     let [before, after] = states.map(|bodies| {
@@ -527,17 +526,18 @@ pub(super) fn selected(
         match shown {
             Some(true) => selected.push(face),
             Some(false) => {}
-            None if doubtful.contains(&face) => open.push(face),
+            None if asked.doubtful.contains(&face) => open.push(face),
             None => {}
         }
     }
     if open.is_empty() {
         return Ok(selected);
     }
-    let missing = count
-        .filter(|_| selected.iter().all(|face| doubtful.contains(face)))
+    let missing = asked
+        .count
+        .filter(|_| selected.iter().all(|face| asked.doubtful.contains(face)))
         .and_then(|count| count.checked_sub(selected.len()));
-    if missing == Some(open.len()) {
+    if missing == Some(open.len()) && open.iter().all(|face| asked.fitting.contains(face)) {
         selected.extend(open);
         selected.sort_unstable();
     } else if missing != Some(0) {

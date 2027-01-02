@@ -534,8 +534,12 @@ struct Named {
     alone: BTreeSet<String>,
     /// Whether a query lists an edge that is no curve of the sketch.
     beyond: bool,
+    /// The curves that each description of a region lists.
+    described: Vec<BTreeSet<String>>,
     /// Whether a query takes the regions of the sketch without a list of curves.
     whole: bool,
+    /// Whether each of these queries takes only the regions that touch the outside of the sketch.
+    outermost: bool,
     /// The number of regions, one for each deterministic id. None where a query stores no id.
     count: Option<usize>,
 }
@@ -547,7 +551,9 @@ impl Named {
         let mut curves = BTreeSet::new();
         let mut alone = BTreeSet::new();
         let mut beyond = false;
+        let mut described = Vec::new();
         let mut whole = false;
+        let mut outermost = true;
         let mut ids = Some(BTreeSet::new());
         for source in queries(feature, key)? {
             let own: Vec<&str> = optional_rows(source, "deterministicIds")?
@@ -567,6 +573,8 @@ impl Named {
                 }
                 sketch = Some(native.to_owned());
                 whole = true;
+                outermost &=
+                    selection.get("filterInnerLoops").and_then(Value::as_bool) == Some(true);
                 continue;
             }
             for leaf in query::resolved_leaves(source)? {
@@ -588,6 +596,7 @@ impl Named {
                 if let [curve] = own.as_slice() {
                     alone.insert(curve.clone());
                 }
+                described.push(own.iter().cloned().collect());
                 curves.extend(own);
                 sketch = Some(native.to_owned());
             }
@@ -597,7 +606,9 @@ impl Named {
             curves,
             alone,
             beyond,
+            described,
             whole,
+            outermost,
             count: ids.map(|ids| ids.len()),
         })
     }
@@ -615,22 +626,55 @@ fn straight(feature: &Value) -> Mapping<()> {
 
 /// What the queries ask of an arrangement.
 struct Asked {
-    /// The regions that they can name.
+    /// The regions that they can name, where the material does not show whether they do.
     doubtful: BTreeSet<usize>,
+    /// Those of them that fit a whole description. Only these fill up the number.
+    fitting: BTreeSet<usize>,
     /// The number of the regions that they select, where it is known.
     count: Option<usize>,
 }
 
-/// The regions that the queries can name.
-fn doubtful(net: &Net, named: &Named) -> BTreeSet<usize> {
-    if named.beyond || named.whole {
-        return (0..net.faces.len()).collect();
+/// What `named` asks of `net`.
+fn asked(net: &Net, named: &Named, recovery: &mut Recovery) -> Mapping<Asked> {
+    let mut doubtful = BTreeSet::new();
+    let mut fitting = BTreeSet::new();
+    let beside = |curve: &str| -> BTreeSet<usize> {
+        [true, false]
+            .into_iter()
+            .flat_map(|left| net.beside(left, |edge, _| edge.id.as_str() == curve))
+            .collect()
+    };
+    for listed in &named.described {
+        recovery.budget.work(net.edges.len())?;
+        let sides: Vec<_> = listed.iter().map(|curve| beside(curve)).collect();
+        doubtful.extend(sides.iter().flatten().copied());
+        // A description that names an edge of the sketched face tells no more than its curves do.
+        if !named.beyond {
+            fitting.extend(
+                sides
+                    .into_iter()
+                    .reduce(|all, faces| all.intersection(&faces).copied().collect())
+                    .unwrap_or_default(),
+            );
+        }
     }
-    let mut beside = BTreeSet::new();
-    for left in [true, false] {
-        beside.extend(net.beside(left, |edge, _| named.curves.contains(edge.id.as_str())));
+    if named.whole {
+        // The edges of the sketched face can close off regions that touch the outside without them.
+        if !named.outermost || net.drawn == net.edges.len() {
+            fitting.extend(net.whole(named.outermost, recovery)?);
+            doubtful.extend(fitting.iter().copied());
+        } else {
+            doubtful.extend(0..net.faces.len());
+        }
     }
-    beside
+    if named.beyond {
+        doubtful.extend(0..net.faces.len());
+    }
+    Ok(Asked {
+        doubtful,
+        fitting,
+        count: named.count,
+    })
 }
 
 /// The regions of `net` whose material an extrude changes. Each region that the queries can name
@@ -655,15 +699,7 @@ fn changed(
     };
     let after = ordinal.checked_add(1).ok_or(BUDGET_LOSS)?;
     let states = [inputs.solids(ordinal)?, inputs.solids(after)?];
-    material::selected(
-        net,
-        plane,
-        [&states[0], &states[1]],
-        adds,
-        &asked.doubtful,
-        asked.count,
-        recovery,
-    )
+    material::selected(net, plane, [&states[0], &states[1]], adds, asked, recovery)
 }
 
 /// The arrangement of a sketch with the edges `face` of its face, for a reading of stored bodies.
@@ -688,7 +724,7 @@ fn shown(
     ordinal: usize,
     solved: &SolvedSketch,
     drawn: bool,
-    asked: impl Fn(&Net) -> Asked,
+    asked: impl Fn(&Net, &mut Recovery) -> Mapping<Asked>,
     inputs: &topology::Inputs<'_>,
     recovery: &mut Recovery,
 ) -> Mapping<(Rc<Net>, Vec<usize>)> {
@@ -699,7 +735,7 @@ fn shown(
                 recovery: &mut Recovery|
      -> Mapping<(Rc<Net>, Vec<usize>)> {
         let net = plain_net(solved, face, recovery)?;
-        let mut asked = asked(&net);
+        let mut asked = asked(&net, recovery)?;
         asked.count = asked.count.filter(|_| counted);
         let faces = changed(feature, ordinal, &net, &plane, &asked, inputs, recovery)?;
         Ok((net, faces))
@@ -754,11 +790,18 @@ fn level_edges(
     let (ordinal, feature) = inputs
         .feature_record(native)
         .ok_or("the sketch has no record")?;
+    let mut sketched = Vec::new();
+    for query in queries(feature, "sketchPlane")? {
+        for id in optional_rows(query, "deterministicIds")? {
+            sketched.push(id.as_str().ok_or("a stored face id is no text")?);
+        }
+    }
     // A missing state is not filled from the final bodies here.
     inputs.solids(ordinal)?;
-    let edges = inputs
-        .load(ordinal, feature)?
-        .level_edges(plane.origin, plane.normal, NEAR)?;
+    let edges =
+        inputs
+            .load(ordinal, feature)?
+            .level_edges(plane.origin, plane.normal, NEAR, &sketched)?;
     sketch::face_boundary(native, solved.frame, &edges)
 }
 
@@ -883,10 +926,7 @@ pub(in crate::reader) fn profile(
             ordinal,
             solved,
             !named.beyond,
-            |net| Asked {
-                doubtful: doubtful(net, &named),
-                count: named.count,
-            },
+            |net, recovery| asked(net, &named, recovery),
             inputs,
             &mut recovery,
         )?,
@@ -946,38 +986,66 @@ pub(in crate::reader) enum Sides {
     Unproven,
 }
 
-/// Charges a whole circle or ellipse that a query lists alone and that bounds a region of
-/// `profile`, where it also bounds a region on its other side.
+/// The curves that a description in `queries` lists alone.
+fn listed_alone(queries: &[Value]) -> Mapping<BTreeSet<String>> {
+    let mut alone = BTreeSet::new();
+    for source in queries {
+        if whole_sketch_region_query(&region_query(source)) {
+            continue;
+        }
+        for leaf in query::resolved_leaves(source)? {
+            let native = operation(&leaf, ".imprint")?;
+            let mut listed = Vec::new();
+            for data in optional_rows(&leaf, "disambiguationData")? {
+                listed.extend(optional_rows(data, "entities")?);
+            }
+            if let [only] = listed.as_slice() {
+                if let Ok((_, curve)) = boundary(only, native) {
+                    alone.insert(id("entity", &format!("{native}/{curve}")));
+                }
+            }
+        }
+    }
+    Ok(alone)
+}
+
+/// Charges a whole circle or ellipse that one of `queries` lists alone and that bounds a region
+/// of `profile`, where it also bounds a region on its other side.
 pub(in crate::reader) fn charge_rings(
-    feature: &Value,
-    key: &str,
+    queries: &[Value],
     profile: &Profile,
     inputs: &topology::Inputs<'_>,
 ) {
+    if let Profile::Several(parts) = profile {
+        for part in parts {
+            charge_rings(queries, part, inputs);
+        }
+        return;
+    }
     let Profile::Regions {
         sketch, regions, ..
     } = profile
     else {
         return;
     };
-    let Ok(named) = Named::new(feature, key) else {
+    let Ok(alone) = listed_alone(queries) else {
         return;
     };
-    let listed: BTreeSet<&SketchEntityId> = regions
-        .iter()
-        .flat_map(|region| uses(region, &named.alone))
-        .map(|(_, used)| &used.entity)
-        .collect();
     let sketches = inputs.sketches.borrow();
     let Some(solved) = sketch::find(&sketches, sketch.as_str()) else {
         return;
     };
-    let whole = |curve: &SketchEntityId| {
-        solved
-            .entity(curve.as_str())
-            .is_some_and(|entity| matches!(entity.geometry.kind(), "circle" | "ellipse"))
-    };
-    if !listed.iter().any(|curve| whole(curve)) {
+    let listed: BTreeSet<&SketchEntityId> = regions
+        .iter()
+        .flat_map(|region| uses(region, &alone))
+        .map(|(_, used)| &used.entity)
+        .filter(|curve| {
+            solved
+                .entity(curve.as_str())
+                .is_some_and(|entity| matches!(entity.geometry.kind(), "circle" | "ellipse"))
+        })
+        .collect();
+    if listed.is_empty() {
         return;
     }
     let arranged = inputs
@@ -986,8 +1054,16 @@ pub(in crate::reader) fn charge_rings(
         .map_err(|_| "the sketch-region recovery state is already in use".to_owned())
         .and_then(|mut recovery| {
             recovery.attempt(|recovery| {
-                let net = Net::of(solved, &[], recovery)?;
-                Ok(listed.iter().any(|curve| net.is_ring(curve)))
+                let drawn = Net::of(solved, &[], recovery)?;
+                // The rest of the sketched face can be the region on the other side.
+                let faced = match &solved.face {
+                    Ok(edges) if edges.is_empty() => Some(Rc::clone(&drawn)),
+                    Ok(edges) => Some(Net::of(solved, edges, recovery)?),
+                    Err(_) => None,
+                };
+                Ok(listed.iter().any(|curve| {
+                    drawn.is_ring(curve) && faced.as_ref().is_none_or(|faced| faced.parts_at(curve))
+                }))
             })
         });
     // A sketch without an arrangement does not show that the circle has one side only.
@@ -995,7 +1071,7 @@ pub(in crate::reader) fn charge_rings(
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionRingSideAssumed,
-            "a sketch-region query lists one whole circle or ellipse with a region on each side, and the stored bodies do not show which one the feature uses; side 1 is read as the region inside",
+            "a sketch-region query lists one whole circle or ellipse that can have a region on each side, and the stored bodies do not show which one the feature uses; side 1 is read as the region inside",
         );
     }
 }
@@ -1010,7 +1086,10 @@ pub(in crate::reader) fn other_sides(
         sketch, regions, ..
     } = profile
     else {
-        return Ok(Sides::Stated);
+        return Ok(match profile {
+            Profile::Several(_) => Sides::Unproven,
+            _ => Sides::Stated,
+        });
     };
     let named = Named::new(feature, "entities")?;
     if !regions
@@ -1038,9 +1117,12 @@ pub(in crate::reader) fn other_sides(
             ordinal,
             solved,
             true,
-            |_| Asked {
-                doubtful: BTreeSet::new(),
-                count: None,
+            |_, _| {
+                Ok(Asked {
+                    doubtful: BTreeSet::new(),
+                    fitting: BTreeSet::new(),
+                    count: None,
+                })
             },
             inputs,
             recovery,

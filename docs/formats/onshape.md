@@ -2332,8 +2332,11 @@ The pick stays refused in these cases:
 - No region, or more than one region, borders all the listed curves on their
   sides.
 - The sketch has a non-construction curve that is not a point, line, circle,
-  arc or spline. An ellipse is such a curve.
+  arc, spline or text. An ellipse is such a curve. The arrangement passes over a text, and
+  a text charges `sketch.region-arrangement-assumed`.
 - Another curve meets or nears a spline between its ends, or a spline is closed.
+- A spline trims the named curve, or the named curve is a spline that another curve trims.
+- At an end of a spline, another curve leaves along the spline.
 - A curve is degenerate. A sketch line whose two ends are one vertex is not a
   curve of the arrangement: it bounds and divides nothing.
 - Two curves lie along one another between 1e-6 mm and 1e-3 mm apart. Curves that
@@ -2382,15 +2385,17 @@ the step, the line counts by the rest of the reach, and only for a region that n
 line decides. No line decides a region where the step changes nothing, such as an addition over
 material. Each deterministic id names one region. Where the decided regions are as many as the ids,
 the undecided regions that border a curve of the queries are not selected. Where the decided and
-these undecided regions together are as many as the ids, all are selected. Any other count, and a
-query without an id, refuses. The edges of the sketched face are part
+these undecided regions together are as many as the ids, all are selected, where each of these
+undecided regions borders every curve that one of the queries lists. A query of the whole sketch
+without its inner loops names only the regions that touch the outside of the sketch. Any other
+count, and a query without an id, refuses. No line decides a region that is 0.02 mm wide or less. The edges of the sketched face are part
 of the arrangement when a query lists an edge that is no sketch curve, when the sketch curves
 alone give no selection, and when the material differs across such an edge inside a region of the
 sketch curves. Where an edge of the face has no reading, or no stored face is known to be
 the sketched one, the reader takes the edges of every flat face in the plane of the sketch. The
 material then gives the selection only when it does not differ across any of these edges inside a
-region. Where one of them has no reading, or no flat face lies in the plane, this material gives no
-selection.
+region. Where one of them has no reading, where no flat face lies in the plane, or where the
+plane query stores the id of a face outside that plane, this material gives no selection.
 
 A query of the whole sketch lists no curves. When its count of ids fits no reading, the
 same states show its regions, and the pick refuses when they leave any region of the
@@ -2490,7 +2495,7 @@ as holes. Each boundary use names its source curve and an interval of that
 curve. The reader records `sketch.region-boundary-inferred` and
 `sketch.region-arrangement-assumed`. The query refuses when more than one face
 borders the listed edge on that side, when no face does, and when the sketch has a
-curve that is not a line, a circle, an arc or a spline. A spline counts as the chords between points on it, and only its two ends can meet another
+curve that is not a line, a circle, an arc, a spline or a text. A spline counts as the chords between points on it, and only its two ends can meet another
 curve. A spline that another curve meets or nears between its ends refuses, and so does a closed
 spline. Where sketch curves lie on one another within 1e-6 mm,
 they bound once: the stretch that they share is one edge of the arrangement, the
@@ -2514,7 +2519,9 @@ stated. The stored query does not name the face edges, so the reader records
 part of the boundary, and the sketch curves alone close a region that the face
 edges divide, the region is the one part that borders each listed edge, also a
 part that lies outside the face. The query
-refuses when no part or several parts border them. A query can list one face edge
+refuses when no part or several parts border them. Where the arrangement does not hold the sketch and the
+face edges, the region stands undivided, and the reader records
+`sketch.region-arrangement-assumed`. A query can list one face edge
 and no sketch curve: the `derivedFrom` of its edge is the `CAP_EDGE` of an extrude,
 whose `ORIGINAL_DEPENDENCY` names one line of an earlier sketch. The edge is the
 one straight face edge that the line gives when it moves along the normal of its sketch.

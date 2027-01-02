@@ -175,22 +175,35 @@ fn beside_all(net: &Net, listed: &[Edge]) -> Vec<usize> {
         .collect()
 }
 
+/// What the edges of the sketched face do to a region that the source loops gave.
+pub(super) enum Imprint {
+    /// They do not divide it.
+    Whole,
+    /// They divide it, and the pick names this part.
+    Part(TrimmedRegion),
+    /// The arrangement does not hold each curve and face edge, so it does not show this.
+    Unchecked,
+}
+
 /// The part that borders `listed` of a region that the source loops gave, where the edges of the
-/// sketched face divide that region. None where they do not, or where the arrangement does not
-/// hold each curve and face edge. Refuses where an edge of the face has no reading.
+/// sketched face divide that region. Refuses where an edge of the face has no reading.
 pub(super) fn imprinted(
     solved: &SolvedSketch,
     listed: &[Edge],
     recovery: &mut Recovery,
-) -> Mapping<Option<TrimmedRegion>> {
-    if solved.face.as_ref().is_ok_and(Vec::is_empty) {
-        return Ok(None);
+) -> Mapping<Imprint> {
+    match &solved.face {
+        Ok(edges) if edges.is_empty() => return Ok(Imprint::Whole),
+        Ok(_) => {}
+        Err(_) => {
+            with_face(solved, recovery)?;
+        }
     }
     let within = |reason: String| {
         if reason == BUDGET_LOSS {
             Err(reason)
         } else {
-            Ok(None)
+            Ok(Imprint::Unchecked)
         }
     };
     let drawn = match Net::of(solved, &[], recovery) {
@@ -198,16 +211,17 @@ pub(super) fn imprinted(
         Err(reason) => return within(reason),
     };
     let [face] = beside_all(&drawn, listed)[..] else {
-        return Ok(None);
+        return Ok(Imprint::Unchecked);
     };
     if let Err(reason) = with_face(solved, recovery) {
-        return if solved.face.is_err() {
-            Err(reason)
-        } else {
-            within(reason)
-        };
+        return within(reason);
     }
-    part(solved, drawn.face_area(face)?, listed, recovery)
+    Ok(
+        match part(solved, drawn.face_area(face)?, listed, recovery)? {
+            Some(part) => Imprint::Part(part),
+            None => Imprint::Whole,
+        },
+    )
 }
 
 /// The one region that borders every part of `listed` on its stated side. None where the sketch

@@ -1740,6 +1740,7 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             context.topology,
         )
         .and_then(|profile| {
+            crate::reader::regions::charge_rings(item, entities, &profile, context.topology);
             let profile = if body == BodyForm::Sheet {
                 profile.into_curves()
             } else {

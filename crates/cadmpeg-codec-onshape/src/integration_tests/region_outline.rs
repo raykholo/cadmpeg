@@ -242,6 +242,7 @@ fn a_whole_sketch_whose_ids_fit_no_count_follows_the_bodies() {
         ("left", block(0.0, 12.0), Some(2)),
         ("both", block(0.0, 20.0), Some(3)),
         ("short", block(0.0, 11.0), None),
+        ("aside", block(30.0, 40.0), None),
     ] {
         assert_regions(&whole_bundle("NEW", None, &state), expected, case);
     }
@@ -251,6 +252,53 @@ fn a_whole_sketch_whose_ids_fit_no_count_follows_the_bodies() {
     // The right region holds material before and after, so the pick can take it or not.
     let hidden = whole_bundle("ADD", Some(&block(12.0, 20.0)), &block(0.0, 20.0));
     assert_regions(&hidden, None, "hidden");
+}
+
+// The disc holds material before and after the step. The filtered query cannot name it, so it does
+// not fill up the number of the ids.
+#[test]
+fn a_filtered_pick_does_not_take_an_inner_region_to_fill_its_ids() {
+    let raised = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 3.0)]);
+    let before = hubbed(0.0, 3.0);
+    let bytes = edit(
+        &whole_bundle("ADD", Some(&before), &raised),
+        |path, value| {
+            if path.ends_with("/features.json") {
+                value["features"][1]["parameters"][2]["queries"][0]["deterministicIds"] =
+                    json!(["a", "b", "c"]);
+            }
+        },
+    );
+    assert_regions(&bytes, Some(2), "disc");
+}
+
+// No point of a region 0.008 mm wide lies clear of both its sides, so the bodies do not show it.
+#[test]
+fn a_region_too_narrow_to_sample_counts_by_the_ids() {
+    let plate = slabs(&[(0.0, 20.0, -5.0), (0.0, 20.0, 0.0)]);
+    let boss = slabs(&[(0.0, 20.0, -5.0), (0.0, 12.0, 3.0), (12.0, 20.0, 0.0)]);
+    for (ids, expected) in [
+        (json!(["a"]), Some(1)),
+        (json!(["a", "b"]), Some(2)),
+        // The line borders three regions.
+        (json!(["a", "b", "c", "d"]), None),
+    ] {
+        let bytes = edit(
+            &bundle("extrude", "ADD", Some(&plate), &boss),
+            |path, value| {
+                if path.ends_with("/features.json") {
+                    let entities = value["features"][0]["entities"].as_array_mut().unwrap();
+                    let mut beside = entities.last().unwrap().clone();
+                    beside["entityId"] = json!("beside");
+                    beside["geometry"]["pntX"] = json!(0.012_008);
+                    entities.push(beside);
+                    value["features"][1]["parameters"][2]["queries"][0]["deterministicIds"] =
+                        ids.clone();
+                }
+            },
+        );
+        assert_regions(&bytes, expected, &format!("{ids}"));
+    }
 }
 
 /// The plate with its left part at the height `around` and a disc in that part at `hub`.

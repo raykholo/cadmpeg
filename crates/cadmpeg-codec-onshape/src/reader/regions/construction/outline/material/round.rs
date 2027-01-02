@@ -21,9 +21,9 @@ const TRACED: f64 = 1e-9;
 const TOUCHING: f64 = 1e-6;
 /// The paths along which a face counts its edges: how far each turns, in millimetres, for each
 /// millimetre along the axis. Another path serves where one runs through the end of an edge.
+const PATHS: [f64; 4] = [0.0, 0.31, -0.23, 0.47];
 /// Past this many turns about the axis, roundoff hides where a path meets an edge.
 const MOST_TURNS: f64 = 1e6;
-const PATHS: [f64; 4] = [0.0, 0.31, -0.23, 0.47];
 /// A path this close to the end of an edge, in radians, runs through it. The stored ends of the
 /// edges at one corner can lie this far apart.
 const THROUGH: f64 = 1e-4;
@@ -246,8 +246,8 @@ impl Round {
         })
     }
 
-    /// Whether the path from a point up the axis meets the edges an odd number of times; none where it runs through the
-    /// end of one.
+    /// Whether the path from a point up the axis meets the edges an odd number of times; none where
+    /// it runs through the end of one.
     fn count(&self, angle: f64, height: f64, turn: f64) -> Option<bool> {
         let mut odd = false;
         for [from, to] in self.pieces() {
@@ -444,6 +444,9 @@ mod tests {
         assert!(close(up(&half, 13.9, 3.0), &[4.0]));
         assert!(close(up(&half, 14.1, 3.0), &[]));
         assert_eq!(up(&half, 14.0, 3.0), None);
+        // A path that turns too often about the axis counts no edge.
+        assert!(half.count(1.0, 5.0, 0.31).is_some());
+        assert_eq!(half.count(1.0, 5.0, 1e9), None);
     }
 
     #[test]

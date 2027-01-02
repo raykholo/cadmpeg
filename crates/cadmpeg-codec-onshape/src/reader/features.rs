@@ -431,6 +431,7 @@ pub(super) fn profile(
                 .or_else(|_| -> Reading<Profile> {
                     let profile = super::regions::every_region(queries(feature, key)?, inputs)?;
                     super::regions::admit_whole(&profile, inputs)?;
+                    super::regions::charge_rings(feature, key, &profile, inputs);
                     Ok(profile)
                 })
                 .map_err(|_| refusal),

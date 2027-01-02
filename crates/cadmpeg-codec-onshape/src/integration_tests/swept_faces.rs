@@ -21,6 +21,16 @@ fn flat(id: &str, origin: [f64; 3], normal: [f64; 3]) -> Value {
 
 /// The plate with a shell that removes the face that the plate extrude swept from `curve`.
 fn shelled(curve: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::DecodeResult {
+    shelled_from(curve, operation, "extrude", faces)
+}
+
+/// `shelled` with a plate feature of the type `kind`.
+fn shelled_from(
+    curve: &str,
+    operation: &str,
+    kind: &str,
+    faces: &[Value],
+) -> cadmpeg_ir::codec::DecodeResult {
     let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"SWEPT_FACE",
         "operationId":[operation],"disambiguationData":[{
             "disambiguationType":"ORIGINAL_DEPENDENCY","originals":[{"entityType":"EDGE",
@@ -31,6 +41,7 @@ fn shelled(curve: &str, operation: &str, faces: &[Value]) -> cadmpeg_ir::codec::
             value["bodies"][0]["faces"] = json!(faces);
         }
         if path.ends_with("features.json") {
+            value["features"][1]["featureType"] = json!(kind);
             value["features"][2] = json!({"btType":"BTMFeature-134","featureId":"Wall",
                 "featureType":"shell","name":"Wall","parameters":[
                     {"parameterId":"entities","queries":[{"btType":"BTMIndividualQuery-138",
@@ -118,6 +129,20 @@ fn a_sketch_curve_selects_the_face_that_it_sweeps_to() {
             "{curve} {operation}: {wall}"
         );
         validate(result);
+    }
+}
+
+// A revolve turns the sketch curves out of the sketch plane, so its faces stand upright on it too.
+#[test]
+fn a_revolve_sweeps_a_curve_to_an_upright_face() {
+    for (normal, expected) in [([0.0, -1.0, 0.0], true), ([0.0, -0.8, 0.6], false)] {
+        let faces = [flat("front", [7.0, 0.0, 0.0], normal)];
+        let result = shelled_from("line0", "Plate.opRevolve", "revolve", &faces);
+        let losses = &result.report().losses;
+        let charged = losses
+            .iter()
+            .any(|loss| OnshapeLossCode::SweptFaceAssumed.matches(loss));
+        assert_eq!(charged, expected, "{normal:?}: {losses:?}");
     }
 }
 

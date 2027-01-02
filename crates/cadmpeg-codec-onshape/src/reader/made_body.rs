@@ -86,7 +86,13 @@ fn made_one(maker: &Value, copied: bool) -> bool {
     if value(operation) == Some("NEW") {
         return true;
     }
-    let one_seed = match features::queries(maker, "entities") {
+    let seeds = match value("bodyType") {
+        _ if copied => "entities",
+        Some("SURFACE") => "surfaceEntities",
+        Some("THIN") => "wallShape",
+        _ => "entities",
+    };
+    let one_seed = match features::queries(maker, seeds) {
         Ok([seed]) => rows(seed, "deterministicIds").is_ok_and(|ids| ids.len() == 1),
         _ => false,
     };
@@ -101,7 +107,10 @@ fn one_copy(maker: &Value) -> bool {
     let count = features::parameter(maker, "instanceCount")
         .ok()
         .and_then(|count| text(count, "expression").ok());
-    count.map(str::trim) == Some("2") && features::enabled(maker, "hasSecondDir") == Ok(false)
+    count.map(str::trim) == Some("2")
+        && ["hasSecondDir", "isCentered"]
+            .iter()
+            .all(|key| features::enabled(maker, key) == Ok(false))
 }
 
 fn in_history(members: &BTreeMap<String, Value>, folder: &str, history: &Value) -> Vec<Found> {
@@ -162,4 +171,67 @@ fn in_history(members: &BTreeMap<String, Value>, folder: &str, history: &Value) 
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A feature with the parameters `values`, and with one query of `picked` ids for `key`.
+    fn maker(kind: &str, values: &[(&str, Value)], key: &str, picked: usize) -> Value {
+        let ids: Vec<_> = (0..picked).map(|at| format!("id{at}")).collect();
+        let mut rows = vec![json!({"parameterId": key, "queries": [{"deterministicIds": ids}]})];
+        for (name, value) in values {
+            let field = if *name == "instanceCount" {
+                "expression"
+            } else {
+                "value"
+            };
+            rows.push(json!({"parameterId": name, field: value}));
+        }
+        json!({"featureType": kind, "parameters": rows})
+    }
+
+    #[test]
+    fn a_joining_pattern_of_one_seed_makes_one_body_where_it_makes_one_copy() {
+        let pattern = |kind: &str, of: &str, count: &str, flag: &str| {
+            let values = [
+                ("patternType", json!(of)),
+                ("operationType", json!("ADD")),
+                ("instanceCount", json!(count)),
+                (flag, json!(true)),
+            ];
+            made_one(&maker(kind, &values, "entities", 1), true)
+        };
+        assert!(pattern("linearPattern", "PART", "2", "other"));
+        assert!(pattern("mirror", "PART", "", "other"));
+        assert!(!pattern("linearPattern", "FEATURE", "2", "other"));
+        assert!(!pattern("linearPattern", "PART", "3", "other"));
+        assert!(!pattern("linearPattern", "PART", "2", "hasSecondDir"));
+        assert!(!pattern("circularPattern", "PART", "2", "isCentered"));
+    }
+
+    #[test]
+    fn a_joining_sweep_counts_the_seeds_of_its_body_type() {
+        for (body, operation, key) in [
+            ("SOLID", "operationType", "entities"),
+            ("SURFACE", "surfaceOperationType", "surfaceEntities"),
+            ("THIN", "operationType", "wallShape"),
+        ] {
+            let values = [("bodyType", json!(body)), (operation, json!("ADD"))];
+            for (picked, one) in [(1, true), (2, false)] {
+                let feature = maker("extrude", &values, key, picked);
+                assert_eq!(made_one(&feature, false), one, "{body} {picked}");
+            }
+            let other = if key == "entities" {
+                "wallShape"
+            } else {
+                "entities"
+            };
+            assert!(
+                !made_one(&maker("extrude", &values, other, 1), false),
+                "{body}"
+            );
+        }
+    }
 }

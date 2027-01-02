@@ -214,3 +214,31 @@ fn course(geometry: &SolvedGeometry) -> Mapping<Course> {
         )),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arc_reaches_only_the_points_between_its_ends() {
+        // From 300 degrees through 0 to 60 degrees.
+        let arc = Course::Circle {
+            center: [1.0, 2.0],
+            radius: 2.0,
+            arc: Some([-TAU / 6.0, TAU / 3.0]),
+        };
+        for (degrees, reached) in [
+            (0.0_f64, true),
+            (59.0, true),
+            (61.0, false),
+            (180.0, false),
+            (299.0, false),
+            (301.0, true),
+        ] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let at = [1.0 + 2.0 * cos, 2.0 + 2.0 * sin];
+            assert!(arc.gap(at) < 1e-9, "{degrees}");
+            assert_eq!(arc.reaches(at), reached, "{degrees}");
+        }
+    }
+}

@@ -634,9 +634,9 @@ Conflict: A number can count the curves of an outline, the outlines of a charact
 
 Note: The decoder reads stroke `0` of a one-character text on side `-1`, charges `sketch.region-boundary-inferred`, and refuses every other stroke pick.
 
-## ONSHAPE-082 — Side of a whole circle between two regions
+## ONSHAPE-082 — Side of a whole circle or ellipse between two regions
 
-Question: Which region does a query select that lists one whole circle that no other curve meets, with side `1` or `-1`?
+Question: Which region does a query select that lists one whole circle or ellipse that no other curve meets, with side `1` or `-1`?
 
 Known: The side `1` and the side `-1` can both name the region around the circle.
 
@@ -644,7 +644,7 @@ Need: A sketch with a circle inside a rectangle, with the circle drawn about its
 
 Conflict: The disc and the region around it are two different profiles.
 
-Note: The decoder takes the region that the stored bodies show. Where they show none, it takes the disc for `1` and the region around it for `-1`, and charges `sketch.region-ring-side-assumed`.
+Note: The decoder takes the region that the stored bodies show. Where they show none, it takes the disc for `1` and the region around it for `-1`, and charges `sketch.region-ring-side-assumed`. The rest of the sketched face is a region around the circle too. Where the edges of that face are unread, or the sketch has no arrangement, the decoder charges the same loss.
 
 ## ONSHAPE-083 — Loop without coedges on a surface without an equation
 

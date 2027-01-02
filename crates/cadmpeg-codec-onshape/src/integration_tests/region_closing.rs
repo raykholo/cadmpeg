@@ -698,27 +698,41 @@ fn an_unknown_sketched_face_leaves_a_region_that_no_edge_in_its_plane_divides() 
         [15.0, 5.0],
         [5.0, 5.0],
     ];
-    for (bottom, used, divided) in [
-        (-5.0, triangle, false),
-        (0.0, triangle, false),
-        (0.0, part, true),
+    // A sketch on a region of the sketch `host` stores the id of the region. The face that carries
+    // `host` has another id after it. The plane query can also store the id of another face.
+    for (bottom, used, id, refused) in [
+        (-5.0, triangle, None, false),
+        (0.0, triangle, None, false),
+        (0.0, part, None, true),
+        (0.0, triangle, Some("region"), false),
+        (0.0, part, Some("region"), true),
+        (0.0, triangle, Some("under"), true),
     ] {
         let plate: &[[f64; 2]] = &[[0.0, bottom], [20.0, bottom], [20.0, 10.0], [0.0, 10.0]];
         let base = levels("body", &[("under", 0.0, plate), ("other", 5.0, plate)]);
         let made = levels("made", &[("start", 5.0, used), ("end", 10.0, used)]);
         let bytes = review::members(&bytes, |members| {
-            for at in 2..5 {
-                let member = members
-                    .get_mut(&format!("partstudios/studio/bodydetails/{at}.json"))
-                    .unwrap();
-                let mut state: Value = json::from_slice(member).unwrap();
-                state["bodies"] = if at == 4 {
+            let hosted = id == Some("region");
+            let path = |at: usize| format!("partstudios/studio/bodydetails/{at}.json");
+            let mut state: Value = json::from_slice(&members[&path(4)]).unwrap();
+            let last = if hosted { 5 } else { 4 };
+            for at in 2..=last {
+                state["bodies"] = if at == last {
                     json!([base, made])
+                } else if hosted && at == 2 {
+                    json!([levels(
+                        "body",
+                        &[("under", 0.0, plate), ("old", 5.0, plate)]
+                    )])
                 } else {
                     json!([base])
                 };
-                *member = json::to_vec(&state).unwrap();
+                members.insert(path(at), json::to_vec(&state).unwrap());
             }
+            members.insert(
+                "partstudios/studio/bodydetails/index.json".to_owned(),
+                json::to_vec(&(0..=last).collect::<Vec<_>>()).unwrap(),
+            );
             let member = members.get_mut("partstudios/studio/features.json").unwrap();
             let mut history: Value = json::from_slice(member).unwrap();
             history["features"][3]["parameters"][1]["value"] = json!("ADD");
@@ -727,16 +741,33 @@ fn an_unknown_sketched_face_leaves_a_region_that_no_edge_in_its_plane_divides() 
                 "queryString":query_string(&json!({"entityType":"FACE","historyType":"CREATION",
                     "queryType":"CAP_FACE","isStart":false,
                     "operationId":["raised-plate.opExtrude"]}))});
+            if let Some(id) = id {
+                sketch["parameters"][0]["queries"][0]["deterministicIds"] = json!([id]);
+            }
             sketch["plane"] = json!({"origin":{"x":0.0,"y":0.0,"z":0.005},
                 "normal":{"x":0.0,"y":0.0,"z":1.0},"x":{"x":1.0,"y":0.0,"z":0.0}});
+            if hosted {
+                let mut host = sketch.clone();
+                host["featureId"] = json!("host");
+                host["name"] = json!("host");
+                host["parameters"][0]["queries"][0] =
+                    json!({"btType":"BTMIndividualQuery-138","deterministicIds":["old"]});
+                sketch["parameters"][0]["queries"][0] = json!({
+                    "btType":"BTMIndividualQuery-138","deterministicIds":["region"],
+                    "queryString":query_string(&json!({"entityType":"FACE",
+                        "historyType":"CREATION","queryType":"IMPRINT",
+                        "operationId":["host.imprint"]}))});
+                history["features"].as_array_mut().unwrap().insert(2, host);
+                history["rollbackIndex"] = json!(5);
+            }
             *member = json::to_vec(&history).unwrap();
         });
         let result = review::decode(&bytes);
-        let case = format!("{bottom} {divided} {:?}", result.report().losses);
+        let case = format!("{bottom} {id:?} {refused} {:?}", result.report().losses);
         let assumed = has(&result, OnshapeLossCode::RegionResultAssumed);
-        assert_eq!(assumed, !divided, "{case}");
+        assert_eq!(assumed, !refused, "{case}");
         let step = review::design_operation(result.ir(), "boss");
-        if divided {
+        if refused {
             assert_ne!(step["kind"], "extrude", "{case}");
         } else {
             assert_eq!(
@@ -1153,6 +1184,89 @@ fn the_whole_of_a_sketch_that_states_face_edges_is_refused() {
         refused(&result, "the whole sketch would gain those edges"),
         "{:?}",
         result.report().losses
+    );
+}
+
+/// The circle `far` of radius 3 mm about (10, 5) mm, inside the face, picked alone. `edit` changes
+/// the members.
+fn hole(edit: impl Fn(&str, &mut Value)) -> DecodeResult {
+    let query = region("side-sketch", &listed("side-sketch", "far", &[]), 1);
+    let bytes = on_face_bytes(OnFace::Overlap, &query);
+    review::decode(&changed(&bytes, |path, value| {
+        if path.ends_with("features.json") {
+            value["features"][2]["entities"][0]["geometry"]["yCenter"] = json!(0.005);
+        }
+        edit(path, value);
+    }))
+}
+
+// The rest of the face lies around the circle, so its one query can name either side.
+#[test]
+fn a_circle_alone_on_a_face_has_a_region_on_each_side() {
+    let features = |change: fn(&mut Vec<Value>)| {
+        hole(move |path, value| {
+            if path.ends_with("features.json") {
+                change(value["features"].as_array_mut().unwrap());
+            }
+        })
+    };
+    let on_face = features(|_| {});
+    assert_eq!(
+        outer(&on_face, "boss"),
+        named("side-sketch", &[("far", false)])
+    );
+    assert!(has(&on_face, OnshapeLossCode::RegionRingSideAssumed));
+    review::validate(on_face);
+    let alone = features(|features| features[2]["parameters"][1]["value"] = json!(true));
+    assert_eq!(
+        outer(&alone, "boss"),
+        named("side-sketch", &[("far", false)])
+    );
+    assert!(!has(&alone, OnshapeLossCode::RegionRingSideAssumed));
+    review::validate(alone);
+    let loft = features(|features| {
+        let section = json!({"parameters":[{"parameterId":"sheetProfileEntities",
+            "queries":features[3]["parameters"][2]["queries"]}]});
+        features[3]["featureType"] = json!("loft");
+        features[3]["parameters"] = json!([{"parameterId":"bodyType","value":"SOLID"},
+            {"parameterId":"operationType","value":"NEW"},
+            {"parameterId":"sheetProfilesArray","items":[section.clone(), section]}]);
+    });
+    assert!(has(&loft, OnshapeLossCode::RegionRingSideAssumed));
+}
+
+// The arrangement holds no ellipse, so it does not show whether a face edge divides the region.
+#[test]
+fn a_region_that_no_arrangement_compares_with_the_face_edges_is_charged() {
+    let oval = |path: &str, value: &mut Value| {
+        if path.ends_with("features.json") {
+            value["features"][2]["entities"]
+                .as_array_mut()
+                .unwrap()
+                .push(
+                    json!({"btType":"BTMSketchCurve-4","entityId":"oval","geometry":{
+                    "btType":"BTCurveGeometryEllipse-1189","xCenter":0.004,"yCenter":0.005,
+                    "radius":0.002,"minorRadius":0.001,"xDir":1.0,"yDir":0.0}}),
+                );
+        }
+    };
+    let read = hole(oval);
+    assert_eq!(
+        outer(&read, "boss"),
+        named("side-sketch", &[("far", false)])
+    );
+    assert!(has(&read, OnshapeLossCode::RegionArrangementAssumed));
+    review::validate(read);
+    let unread = hole(|path, value| {
+        oval(path, value);
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["edges"][1]["curve"] = json!({"type":"OTHER"});
+        }
+    });
+    assert!(
+        refused(&unread, "can divide the region and are not used"),
+        "{:?}",
+        unread.report().losses
     );
 }
 

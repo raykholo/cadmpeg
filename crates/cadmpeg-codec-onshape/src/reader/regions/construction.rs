@@ -835,20 +835,22 @@ impl Net {
             })
     }
 
-    /// Whether `id` is a whole circle or ellipse that no other curve meets, with a region on each
-    /// side.
+    /// Whether `id` is a whole circle or ellipse that no other curve meets.
     fn is_ring(&self, id: &SketchEntityId) -> bool {
-        self.pieces
-            .iter()
-            .zip(self.owner.chunks(2))
-            .any(|(piece, sides)| {
-                piece.ends.is_none()
-                    && sides.iter().all(Option::is_some)
-                    && self
-                        .edges
-                        .get(piece.edge)
-                        .is_some_and(|edge| edge.id == *id)
-            })
+        self.runs(|edge, _| edge.id == *id).into_iter().any(|half| {
+            self.pieces
+                .get(half / 2)
+                .is_some_and(|piece| piece.ends.is_none())
+        })
+    }
+
+    /// Whether a part of the curve `id` has a region on each side.
+    fn parts_at(&self, id: &SketchEntityId) -> bool {
+        self.runs(|edge, _| edge.id == *id).into_iter().any(|half| {
+            [half, half ^ 1]
+                .iter()
+                .all(|&side| self.owner.get(side).copied().flatten().is_some())
+        })
     }
 
     /// The half edges that run along the pieces of the curves that `of` takes. A piece that
