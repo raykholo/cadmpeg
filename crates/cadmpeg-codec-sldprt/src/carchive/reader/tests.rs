@@ -1127,8 +1127,5 @@ fn a_passed_object_whose_body_opens_with_a_six_byte_pointer_takes_its_map_index(
     assert_eq!(counted("moLineRef_w", "Fillet_c", &owner, &[0; 4]), 0);
     // An object in place, by its six-byte class tag.
     let nested = word::class_tag_bytes(33_000);
-    assert_eq!(
-        counted("moCompFeature_c", "Fillet_c", &nested, &[0; 4]),
-        2
-    );
+    assert_eq!(counted("moCompFeature_c", "Fillet_c", &nested, &[0; 4]), 2);
 }

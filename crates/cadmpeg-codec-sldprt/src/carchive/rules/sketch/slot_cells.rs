@@ -47,7 +47,10 @@ mod tests {
     /// The bytes left after a slot with a head of `head` bytes and six cells that end with `cell`.
     fn left(version: u32, head: usize, cell: &str) -> Option<usize> {
         let mut bytes = Vec::new();
-        push_fields(&mut bytes, &format!("u32:0 u32:1 ff*2 07 00 00*{}", head - 4));
+        push_fields(
+            &mut bytes,
+            &format!("u32:0 u32:1 ff*2 07 00 00*{}", head - 4),
+        );
         for index in 0..6 {
             push_fields(&mut bytes, &format!("01 80 u16:{index} {cell}"));
         }

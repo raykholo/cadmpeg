@@ -1278,7 +1278,10 @@ pub(crate) fn id_list_box_end(r: &Reader<'_>, values: &[V]) -> Res<Option<V>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{directed_header, direction_axis, end_references, end_target, endspec, face_section, gaps_lead};
+    use super::{
+        directed_header, direction_axis, end_references, end_target, endspec, face_section,
+        gaps_lead,
+    };
     use crate::carchive::reader::{Stop, Trace, WalkedEndTarget, WalkedEntity, V};
     use crate::test_support::carchive::{declaration, read_with, read_with_classes};
     use cadmpeg_test_support::bytes::push_fields;

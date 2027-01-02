@@ -63,6 +63,22 @@ fn zero_bytes_before_empty_lists_without_the_end_block_are_no_variable_fillet() 
 }
 
 #[test]
+fn zero_bytes_before_a_radius_between_the_ends_of_an_edge_are_a_variable_fillet() {
+    for (class, expected) in [("pointRadiusObject_c", true), ("edgeParamsObject_c", false)] {
+        let bytes = [
+            &lead_bytes(0, 0)[..],
+            &EMPTY_LIST,
+            &[0x01, 0x80, 1, 0, 0x02, 0x80],
+            &[0; 40],
+        ]
+        .concat();
+        let classes = HashMap::from([(1, "suObList".into()), (2, class.into())]);
+        let found = read_with_classes(&bytes, classes, 3, Some(19000), |r| lists_at(r));
+        assert_eq!(found, Ok(expected), "{class}");
+    }
+}
+
+#[test]
 fn a_variable_fillet_ends_before_the_next_object_or_at_the_end_of_the_stream() {
     for zeros in [0, 5, 6] {
         let mut bytes = end_bytes(4);
