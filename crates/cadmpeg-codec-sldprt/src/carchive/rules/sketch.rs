@@ -220,18 +220,24 @@ fn named_words_block(reader: &Reader<'_>, block: usize) -> bool {
         && reader.eq(marker, &STRING_MARKER)
 }
 
+/// Whether a named handle block whose version word is zero stands at `at`: two i32 `-12345`, zero
+/// bytes and the name's string marker at [`named_block_len`].
 fn named_zero_version_block(reader: &Reader<'_>, at: usize) -> bool {
+    let len = named_block_len(reader);
     let Some(first_sentinel) = at.checked_add(named_handle::FIRST_SENTINEL) else {
         return false;
     };
     let Some(reserved) = at.checked_add(named_handle::RESERVED) else {
         return false;
     };
-    let Some(marker) = at.checked_add(named_handle::LEN) else {
+    let Some(zeros) = len.checked_sub(named_handle::RESERVED) else {
+        return false;
+    };
+    let Some(marker) = at.checked_add(len) else {
         return false;
     };
     reader.eq(first_sentinel, &M12345[..8])
-        && reader.zeros(reserved, named_handle::LEN - named_handle::RESERVED)
+        && reader.zeros(reserved, zeros)
         && reader.eq(marker, &STRING_MARKER)
 }
 
