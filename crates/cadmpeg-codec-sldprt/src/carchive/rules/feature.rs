@@ -4127,12 +4127,16 @@ fn scale_tail(r: &mut Reader<'_>, name: Option<&str>) -> Res<Vec<V>> {
 /// The bytes of a `moScale_c` after its flag word and u16 `0`: a u16 body
 /// count, then for each body its pointer, its identifier list and i32 `-1`,
 /// with zero bytes between bodies. A scale with no body writes the
-/// identifier list alone. The last list ends the stream, or i32 `-1` and
+/// identifier list alone, or nothing before the next object or the end of the
+/// stream. The last list ends the stream, or i32 `-1` and
 /// zero bytes follow it.
 fn scaled_bodies(r: &mut Reader<'_>) -> Res<Option<Vec<u32>>> {
     let bodies = r.u16()?;
     if u32::from(bodies) > BODY_SELECTOR_IDS {
         return Err(bad(format!("scale body count {bodies}")));
+    }
+    if bodies == 0 && (r.p == r.len() || objat(r, r.p)) {
+        return Ok(None);
     }
     let lists = bodies.max(1);
     let mut ids = (bodies != 0).then(Vec::new);

@@ -200,6 +200,39 @@ fn scale_tail_records_scaled_body_ids() {
 }
 
 #[test]
+fn a_scale_with_no_body_can_end_at_its_body_count() {
+    use super::scale_tail;
+    use crate::test_support::carchive::read_with_classes;
+    use std::collections::HashMap;
+
+    let tail = |after: &[u8]| {
+        let mut bytes = 1_u32.to_le_bytes().to_vec();
+        for factor in [2.0_f64, 2.0, 2.0] {
+            bytes.extend_from_slice(&factor.to_le_bytes());
+        }
+        bytes.extend([0; 8]); // the centroid, zero and no body
+        bytes.extend_from_slice(after);
+        bytes
+    };
+    let classes = || HashMap::from([(1, "moScale_c".into())]);
+    // The next object, the end of the stream, and an empty list of identifiers that ends it.
+    for (after, left) in [(&[1, 0x80][..], 2), (&[][..], 0), (&[0; 4][..], 0)] {
+        let bytes = tail(after);
+        read_with_classes(&bytes, classes(), 2, None, |reader| {
+            scale_tail(reader, Some("Scale1")).expect("scale tail");
+            assert_eq!(reader.len() - reader.p, left, "{after:?}");
+            assert_eq!(reader.scale_tails.len(), 1);
+            assert_eq!(reader.scale_tails[0].scale.bodies, None);
+        });
+    }
+    // Neither an object nor a list.
+    let bytes = tail(&[0xff; 4]);
+    read_with_classes(&bytes, classes(), 2, None, |reader| {
+        assert!(scale_tail(reader, Some("Scale1")).is_err());
+    });
+}
+
+#[test]
 fn a_thin_specification_keeps_its_wall_type_and_whether_it_displays_its_caps() {
     use super::thinspec;
     use crate::test_support::carchive::read_with_classes;
