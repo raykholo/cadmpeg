@@ -257,6 +257,107 @@ fn an_ellipse_stored_smaller_radius_first_keeps_its_geometry() {
 }
 
 #[test]
+fn an_ellipse_cut_twice_takes_the_order_that_closes_its_boundary() {
+    let oval = json!({"btType":"BTCurveGeometryEllipse-1189","radius":0.010,"minorRadius":0.005,
+        "xDir":1.0});
+    let [along, against] = [[1, 0], [0, 1]].map(|order| {
+        let (model, report) = read(&changed(|response| {
+            cut_ellipse_region(response, &oval, order, order);
+        }))
+        .unwrap();
+        assert_resolved_ellipse_region(&model, &report);
+        for code in [
+            "onshape/sketch.region-crossing-order-assumed",
+            "onshape/sketch.region-arc-sense-assumed",
+        ] {
+            assert!(
+                report
+                    .losses()
+                    .iter()
+                    .any(|loss| loss.code.as_deref() == Some(code)),
+                "{order:?} {code}"
+            );
+        }
+        extrude_region(&model).clone()
+    });
+    assert_eq!(along, against);
+}
+
+#[test]
+fn a_plate_around_an_ellipse_listed_in_parts_has_one_hole() {
+    // The start and the end of each part: the line that cuts there, and the order of the point.
+    let parts = [
+        [("upper", 0), ("upper", 1)],
+        [("upper", 1), ("lower", 0)],
+        [("lower", 0), ("lower", 1)],
+        [("lower", 1), ("upper", 0)],
+    ];
+    for (case, flip, kept, reach, read_as_region) in [
+        ("along", 0, 4, 0.008, true),
+        ("against", 1, 4, 0.008, true),
+        ("one part missing", 1, 3, 0.008, true),
+        // The line goes on to the plate edge and divides the plate.
+        ("a line that leaves the ellipse", 1, 3, 0.02, false),
+    ] {
+        let bytes = changed(|response| {
+            repeated_ellipse_region(response);
+            let entities = response["features"][0]["entities"].as_array_mut().unwrap();
+            for (name, x, y, dx, dy, length) in [
+                ("south", -0.02, -0.01, 1.0, 0.0, 0.04),
+                ("east", 0.02, -0.01, 0.0, 1.0, 0.02),
+                ("north", 0.02, 0.01, -1.0, 0.0, 0.04),
+                ("west", -0.02, 0.01, 0.0, -1.0, 0.02),
+            ] {
+                entities.push(json!({"btType":"BTMSketchCurveSegment-155","entityId":name,
+                    "startParam":0.0,"endParam":length,"geometry":{
+                    "btType":"BTCurveGeometryLine-117","pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}));
+            }
+            entities[2]["geometry"]["pntX"] = json!(-reach);
+            entities[2]["endParam"] = json!(2.0 * reach);
+            let query = selected(response);
+            let mut value = query::resolved(query).unwrap();
+            let listed = value["disambiguationData"][0]["entities"][0].clone();
+            let edges = parts[..kept]
+                .iter()
+                .map(|part| {
+                    let mut edge = listed.clone();
+                    edge[1] = json!(-1);
+                    let ends = &mut edge[0]["disambiguationData"][0]["entities"];
+                    for (at, ((line, order), side)) in part.iter().zip([-1, 1]).enumerate() {
+                        ends[at][0]["derivedFrom"][1]["sketchEntityId"] = json!(line);
+                        ends[at][0]["disambiguationData"][0]["order"] = json!(order ^ flip);
+                        ends[at][1] = json!(side);
+                    }
+                    edge
+                })
+                .collect::<Vec<_>>();
+            value["disambiguationData"][0]["entities"] = json!(edges);
+            replace_query(query, &value);
+        });
+        let (model, report) = read(&bytes).unwrap();
+        if !read_as_region {
+            assert_eq!(
+                design_kinds(&model),
+                ["sketch", "unresolved:extrude"],
+                "{case}"
+            );
+            continue;
+        }
+        assert_resolved_ellipse_region(&model, &report);
+        let region = extrude_region(&model);
+        assert_eq!(region.outer.len(), 4, "{case}");
+        let [hole] = region.holes.as_slice() else {
+            panic!("{case}: {:?}", region.holes);
+        };
+        let [whole] = hole.as_slice() else {
+            panic!("{case}: {hole:?}");
+        };
+        assert!(whole.entity.as_str().ends_with("/oval"), "{case}");
+        assert_eq!(whole.fragment, None, "{case}");
+    }
+}
+
+#[test]
 fn repeated_ellipse_carrier_keeps_its_curves_and_reports_unresolved() {
     let bytes = changed(repeated_ellipse_region);
     let (model, report) = read(&bytes).unwrap();
