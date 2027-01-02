@@ -42,7 +42,7 @@ pub(super) fn drafted_tail_len(reader: &Reader<'_>) -> Res<Option<usize>> {
         return Ok(None);
     };
     Ok((DRAFTED_SHORT.at(t, 0)
-        && ver_or(reader, 99999) == EXTRUSION_OVERLAP_VERSION
+        && ver_or(reader, 99999) <= EXTRUSION_OVERLAP_VERSION
         && objat(reader, short_at)
         && isclass(reader, short_at, &["moFromEndSpec_c"])?)
     .then_some(DRAFTED_SHORT.len))
@@ -226,4 +226,31 @@ fn short_block_at(reader: &Reader<'_>, start: usize) -> bool {
         && (reader.eq(at64, &[1, 0, 0, 0]) || reader.zeros(at64, 4))
         && reader.zeros(at68, 4)
         && objat(reader, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drafted_tail_len;
+    use crate::test_support::carchive::read_with_classes;
+    use cadmpeg_test_support::bytes::push_fields;
+    use std::collections::HashMap;
+
+    /// `docs/formats/sldprt.md`, "Extrusion feature objects": 22 zero bytes, u32 `1` and four zero
+    /// bytes before the `moFromEndSpec_c` object.
+    #[test]
+    fn a_drafted_block_has_the_30_byte_tail_up_to_version_9000() {
+        let length = |version: u32, class: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "00*22 u32:1 00*4 01 80 11*16");
+            let classes = HashMap::from([(1, class.into())]);
+            read_with_classes(&bytes, classes, 2, Some(version), |reader| {
+                drafted_tail_len(reader).expect("the tail")
+            })
+        };
+        for version in [4700, 6000, 9000] {
+            assert_eq!(length(version, "moFromEndSpec_c"), Some(30), "{version}");
+        }
+        assert_eq!(length(10_000, "moFromEndSpec_c"), None);
+        assert_eq!(length(4700, "moEndSpec_c"), None);
+    }
 }
