@@ -238,6 +238,7 @@ pub(crate) fn rule(class: &str) -> Option<RuleFn> {
         "moCompMeshFeatureFacetVertex_c" => |r| sketch::meshvertex(r),
         "moExtFeature_c" => |r| ctx::extfeature(r),
         "moExtObject_c" => |r| idrep::extobject(r),
+        "moExtObjectList_c" => |r| config::documents(r),
         "moExtensionLineIndicator_c" => |r| sketch::extline(r),
         "moBossThin_c" => |r| feature::extrusion(r, "moExtrusion_c"),
         "moExtruThin_c" => |r| feature::extrusion(r, "moExtrusion_c"),

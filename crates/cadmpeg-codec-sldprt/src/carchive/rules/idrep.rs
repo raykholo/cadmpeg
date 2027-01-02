@@ -22,7 +22,8 @@ const EXT_OBJECT_DOCUMENT_VERSION: u32 = 9000;
 pub(crate) fn extobject(reader: &mut Reader<'_>) -> Res<V> {
     let path = reader.ptr(None)?;
     let name = reader.ptr(None)?;
-    if reader.u16()? != 2 {
+    // `2` for a part, `3` for an assembly.
+    if !matches!(reader.u16()?, 2 | 3) {
         return Err(bad("ExtObject version"));
     }
     reader.u8()?;
