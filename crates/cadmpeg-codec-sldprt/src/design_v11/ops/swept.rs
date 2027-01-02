@@ -590,6 +590,7 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         }
     };
     let path_record = path;
+    let mut unnamed = false;
     let path = path.and_then(|path| match context.sweep_paths.get(&reader.record.id) {
         Some(SweepPath::Planar(ids)) => {
             let picks = ids.iter().map(|id| {
@@ -598,24 +599,21 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
                     .iter()
                     .find(|(dropped, _)| dropped.id == *id)
                     .map_or(id, |(_, kept)| kept);
-                context
-                    .entities
-                    .iter()
-                    .any(|entity| entity.id == *id)
-                    .then(|| Picked::new(PickTarget::SketchEntity(id.clone())))
+                let held = context.held_curve(id)?;
+                Some(Picked::new(PickTarget::SketchEntity(held)))
             });
-            Some(named(picks).map(|picks| reader.selection(picks)))
+            let picks = named(picks);
+            unnamed = picks.is_none() && ids.iter().any(|id| context.copies_curve(id));
+            Some(picks.map(|picks| reader.selection(picks)))
         }
         Some(SweepPath::Spatial(ids)) => {
             let picks = ids.iter().map(|id| {
-                context
-                    .spatial
-                    .iter()
-                    .flat_map(|sketch| &sketch.entities)
-                    .any(|entity| entity.id == *id)
-                    .then(|| Picked::new(PickTarget::SpatialSketchEntity(id.clone())))
+                let held = context.held_spatial_curve(id)?;
+                Some(Picked::new(PickTarget::SpatialSketchEntity(held)))
             });
-            Some(named(picks).map(|picks| reader.selection(picks)))
+            let picks = named(picks);
+            unnamed = picks.is_none() && ids.iter().any(|id| context.copies_spatial_curve(id));
+            Some(picks.map(|picks| reader.selection(picks)))
         }
         Some(SweepPath::Unread | SweepPath::Retained(_)) => Some(None),
         Some(SweepPath::Direct) => reader.chain(path).map(Some),
@@ -630,7 +628,8 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
         }
         None => reader.chain(path).map(Some),
     });
-    let unsettled = walked_path.filter(|_| !matches!(path, Some(Some(_))));
+    // The timeline's sketch gives no path where the configuration takes a curve that it lacks.
+    let unsettled = walked_path.filter(|_| !unnamed && !matches!(path, Some(Some(_))));
     let curve = unsettled
         .filter(|record| makes_curve(record))
         .and_then(|record| reader.chain(&record.id))
@@ -670,6 +669,12 @@ pub(super) fn sweep(mut reader: Reader<'_>) -> FeatureOperation {
             let retained = (reader.feature.id.clone(), clause.clone());
             reader.out.retained_paths.push(retained);
         }
+    }
+    if unnamed && !names_its_curves(&path) {
+        let clause =
+            "the curves that a configuration's own copy of its path sketch gives".to_owned();
+        let retained = (reader.feature.id.clone(), clause);
+        reader.out.retained_paths.push(retained);
     }
     let helix = if path_mismatch {
         None
