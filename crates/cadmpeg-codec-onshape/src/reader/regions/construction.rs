@@ -397,7 +397,7 @@ impl Net {
         recovery: &mut Recovery,
     ) -> Mapping<Self> {
         let mut edges = Vec::new();
-        let mut drawn = 0;
+        let mut drawn = 0_usize;
         for (entity, of_face) in solved
             .entities
             .iter()
