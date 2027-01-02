@@ -168,6 +168,16 @@ fn parse_variable_name(rest: &str) -> Option<(&str, &str)> {
     Some((&rest[..total], &rest[total..]))
 }
 
+/// The number and the unit of a source text that applies one unit to a computed number, as in
+/// `3/8 in`. A unit directly after a plain number is the unit of that number alone.
+pub(super) fn scaled(source: &str) -> Option<(&str, (f64, Dimension, &'static str))> {
+    let source = source.trim();
+    let scalar = source.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = unit(&source[scalar.len()..])?;
+    (scalar.ends_with(|c: char| c.is_whitespace() || c == ')') && scalar.contains(['/', '*', '(']))
+        .then_some((scalar, unit))
+}
+
 pub(super) fn evaluate(
     source: &str,
     dimension: Dimension,
@@ -176,13 +186,33 @@ pub(super) fn evaluate(
     if source.len() > 65_536 {
         return Err("the variable expression exceeds the size limit".into());
     }
-    let mut parser = Parser {
-        rest: source,
+    let parser = |rest| Parser {
+        rest,
         history,
         dependencies: Vec::new(),
         nodes: 0,
         display_unit: None,
     };
+    whole(parser(source), dimension).or_else(|reason| {
+        scaled(source)
+            .filter(|(_, (_, actual, _))| *actual == dimension)
+            .and_then(|(scalar, (factor, _, canonical))| {
+                let mut parser = parser(scalar);
+                let (value, actual, expression) = parser.product(0).ok()?;
+                let value = value * factor;
+                (actual == Dimension::Scalar && parser.rest.trim().is_empty() && value.is_finite())
+                    .then(|| Evaluated {
+                        value,
+                        expression: format!("({expression} * 1 {canonical})"),
+                        dependencies: parser.dependencies,
+                        display_unit: Some(canonical.to_owned()),
+                    })
+            })
+            .ok_or(reason)
+    })
+}
+
+fn whole(mut parser: Parser<'_>, dimension: Dimension) -> Reading<Evaluated> {
     let (value, actual, expression) = parser.sum(0)?;
     if !parser.rest.trim().is_empty()
         || actual != dimension.expression_dimension()

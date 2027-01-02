@@ -445,15 +445,34 @@ fn neutral<'a>(
     expected: expression::Dimension,
     resolve: &impl Fn(&str) -> Option<Variable<'a>>,
 ) -> Option<Node<ParameterRef>> {
-    let mut parser = Parser {
-        rest: text,
+    let parser = |rest| Parser {
+        rest,
         resolve,
         nodes: 0,
     };
-    let (tree, dimension) = parser.sum(0)?;
-    (dimension.expression_dimension() == expected.expression_dimension()
-        && parser.rest.trim().is_empty())
-    .then_some(tree)
+    let whole = || {
+        let mut parser = parser(text);
+        let (tree, dimension) = parser.sum(0)?;
+        (dimension.expression_dimension() == expected.expression_dimension()
+            && parser.rest.trim().is_empty())
+        .then_some(tree)
+    };
+    whole().or_else(|| {
+        let (scalar, (_, dimension, canonical)) = expression::scaled(text)?;
+        let mut parser = parser(scalar);
+        let (tree, actual) = parser.product(0)?;
+        if dimension != expected
+            || actual != expression::Dimension::Scalar
+            || !parser.rest.trim().is_empty()
+        {
+            return None;
+        }
+        let one = Node::Number {
+            value: NonNegativeReal::new(1.0)?,
+            unit: unit(symbol(canonical)?)?,
+        };
+        Some(Node::mul(tree, MulOp::Multiply, one))
+    })
 }
 
 type Term = (Node<ParameterRef>, expression::Dimension);

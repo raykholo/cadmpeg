@@ -1082,7 +1082,8 @@ contains one value. Query text can omit the `query=` prefix and can end
 with semicolons.
 
 Quantity expressions support bounded arithmetic, parentheses, unit suffixes
-and references to earlier variable assignments. Variable dependencies name the
+and references to earlier variable assignments. A unit after a product or quotient of
+plain numbers applies to the result: `3/8 in` is three eighths of an inch. Variable dependencies name the
 bindings in scope at the consuming feature. Expressions represent literal
 computation. A numeric quantity with a supported explicit `units` string uses
 that unit. A feature dependency identifies a consumed earlier feature in
