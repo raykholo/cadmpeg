@@ -339,6 +339,46 @@ fn a_loop_without_edges_on_a_plane_is_the_vertex_that_lies_on_it() {
 }
 
 #[test]
+fn a_loop_without_edges_on_an_unstated_surface_is_the_one_vertex_left() {
+    let dome = |kind: &str, vertices: Value, bare: usize| {
+        let mut loops = vec![json!({"isOuter":true,"coedges":[
+            {"edgeId":"rim","orientation":true}]})];
+        loops.extend(vec![json!({"isOuter":false,"coedges":[]}); bare]);
+        json!([{"id":"dome","type":"SOLID","vertices":vertices,
+            "edges":[{"id":"rim","curve":{"type":"CIRCLE","origin":[0.0,0.0,0.0],
+                "normal":[0.0,0.0,1.0],"radius":0.002},"vertices":[]}],
+            "faces":[{"id":"cap","orientation":true,"surface":{"type":kind},"loops":loops}]}])
+    };
+    let one = json!([{"id":"pole","point":[0.0,0.0,0.001]}]);
+    let two = json!([{"id":"pole","point":[0.0,0.0,0.001]},
+        {"id":"second","point":[0.0,0.0,0.002]}]);
+    for (kind, vertices, bare, whole) in [
+        ("OTHER", one.clone(), 1, true),
+        ("OTHER", two, 1, false),
+        ("OTHER", one.clone(), 2, false),
+        ("OTHER", json!([]), 1, false),
+        ("CONE", one, 1, false),
+    ] {
+        let result = decode(&bundle(&[dome(kind, vertices.clone(), bare)]));
+        let records = &result.ir().design.evaluations[0]
+            .content
+            .as_ref()
+            .unwrap()
+            .delta
+            .records;
+        let case = format!("{kind} {vertices} {bare}");
+        assert_eq!(records.faces[0].loops.is_partial(), !whole, "{case}");
+        let lone = records
+            .loops
+            .iter()
+            .filter(|row| json::to_value(row).unwrap()["boundary"]["kind"] == "vertex")
+            .count();
+        assert_eq!(lone, usize::from(whole), "{case}");
+        crate::test_support::review::validate(result);
+    }
+}
+
+#[test]
 fn a_loop_without_edges_on_a_cone_is_its_tip() {
     // The cone has radius 2 mm at height 2 mm and a half angle of 45 degrees.
     let cone = |vertices: Value| {

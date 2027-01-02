@@ -2730,7 +2730,9 @@ that is not a `POINT` body, it also charges
 `onshape/history.evaluation-vertex-unowned`, with its native id as the subject.
 A face can store one loop without coedges. Where one vertex without a retained
 edge lies at the tip of the cone, or on the plane, of that face, the vertex is
-that loop and no free vertex.
+that loop and no free vertex. A surface of type `OTHER` states no equation. Its
+loop without coedges is the vertex without a retained edge where the body has
+one such loop and one such vertex left. Otherwise the boundary stays partial.
 Each retained edge that no retained face loop uses is a wire member of its
 body shell. Each retained face
 names that shell. These ownership rules also apply to stored rollback states.

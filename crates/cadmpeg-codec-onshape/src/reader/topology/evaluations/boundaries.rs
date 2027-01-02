@@ -11,8 +11,9 @@ use crate::loss::OnshapeLossCode;
 const LONE_TOLERANCE_MM: f64 = 1e-6;
 
 /// The vertex that is the one loop without coedges of a face: the tip of a cone, or the point
-/// where another part of the body touches a plane. The face by its id, then the vertex. `loose`
-/// holds the vertices that no edge of the body ends on.
+/// where another part of the body touches a plane. On a surface without a stored equation, it is
+/// the one vertex that is left for the one such loop that is left. The face by its id, then the
+/// vertex. `loose` holds the vertices that no edge of the body ends on.
 pub(super) fn lone_vertices<'a>(
     faces: &'a [Value],
     loose: &[(&'a str, [f64; 3])],
@@ -55,7 +56,42 @@ pub(super) fn lone_vertices<'a>(
         *uses.entry(vertex).or_default() += 1;
     }
     lone.retain(|_, vertex| uses.get(vertex) == Some(&1));
+    if let Some((face, vertex)) = remaining(faces, loose, &lone) {
+        lone.insert(face, vertex);
+    }
     lone
+}
+
+/// The one loop without coedges and the one vertex that `lone` does not pair, where the face of
+/// the loop has a surface without a stored equation.
+fn remaining<'a>(
+    faces: &'a [Value],
+    loose: &[(&'a str, [f64; 3])],
+    lone: &BTreeMap<&'a str, &'a str>,
+) -> Option<(&'a str, &'a str)> {
+    let mut open = faces.iter().flat_map(|face| {
+        let paired = face
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|native| lone.contains_key(native));
+        face.get("loops")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(move |row| !paired && bare(row))
+            .map(move |_| face)
+    });
+    let face = open.next()?;
+    let mut free = loose
+        .iter()
+        .map(|(vertex, _)| *vertex)
+        .filter(|vertex| !lone.values().any(|paired| paired == vertex));
+    let vertex = free.next()?;
+    let unstated = face.pointer("/surface/type").and_then(Value::as_str) == Some("OTHER");
+    if !unstated || open.next().is_some() || free.next().is_some() {
+        return None;
+    }
+    Some((face.get("id")?.as_str()?, vertex))
 }
 
 /// Whether a loop row states its coedges and has none.
