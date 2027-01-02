@@ -386,5 +386,5 @@ fn a_plane_trailer_with_empty_lists_ends_the_stream() {
     };
     assert!(read("00*4"));
     assert!(read("00*8"));
-    assert!(!read("00*4 11 22"));
+    assert!(!read("00*4 11 22 33"));
 }
