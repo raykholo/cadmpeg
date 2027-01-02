@@ -1493,6 +1493,8 @@ pub(crate) enum RadiusForm {
     Distance,
     /// The radius at a vertex (`moVertDim_c`).
     Vertex,
+    /// The radius at a point between the ends of an edge (`pointRadiusObject_c`).
+    Between,
 }
 
 /// The size that an object of a fillet gives to one edge or at one vertex.
@@ -3573,10 +3575,11 @@ impl<'b> Reader<'b> {
         let read = self.trace.iter().rev();
         let inside = read.take_while(|object| object.at > at);
         let length = sole(inside.filter(|object| &*object.class == "moLengthParameter_c"));
-        let Some(name) = length
+        let name = length
             .and_then(|object| self.names.get(&object.at))
-            .cloned()
-        else {
+            .cloned();
+        // A radius between the ends counts without its name too: the ends alone do not state the fillet.
+        let Some(name) = name.or_else(|| (form == RadiusForm::Between).then(String::new)) else {
             return;
         };
         let edge = self
