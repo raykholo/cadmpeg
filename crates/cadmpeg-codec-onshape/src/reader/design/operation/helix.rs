@@ -249,7 +249,7 @@ fn on_circle(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<Placed> 
         }
         return Ok(placed);
     }
-    let (start, assumed) = match turned(source, context, circle.radius)? {
+    let (start, assumed) = match turned(source, circle.radius)? {
         Some(start) => (start, CIRCLE_ANGLE_ASSUMED),
         None => (HelixStart::Circle(circle.selection), CIRCLE_ASSUMED),
     };
@@ -282,11 +282,7 @@ fn at_point(
 
 /// The start at the stored `startAngle` on a circle of `radius`, or `None` when the angle is
 /// absent or a literal zero.
-fn turned(
-    source: &Source<'_>,
-    context: &Context<'_, '_>,
-    radius: f64,
-) -> Reading<Option<HelixStart>> {
+fn turned(source: &Source<'_>, radius: f64) -> Reading<Option<HelixStart>> {
     if features::parameter(source.record, "startAngle").is_err() {
         return Ok(None);
     }
@@ -546,7 +542,7 @@ fn on_face(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<(Helix, Op
         normal,
         mut u_axis,
     } = read.frame;
-    let (start, assumed) = if let Some(start) = turned(source, context, read.radius)? {
+    let (start, assumed) = if let Some(start) = turned(source, read.radius)? {
         // The frame keeps the zero angle. The start states the turn from it.
         u_axis = helix::turned(normal, u_axis, -source.quantity_value("startAngle", Some)?);
         (start, helix::FACE_ANGLE_ASSUMED)

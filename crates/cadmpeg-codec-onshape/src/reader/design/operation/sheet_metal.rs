@@ -257,7 +257,7 @@ pub(super) fn project<'a>(
     match source.kind() {
         Some("sheetMetalStart") => {
             source.required_flag("oppositeDirection")?;
-            off_controls(source, context);
+            off_controls(source);
             if source.tag("process") == Some("EXTRUDE") {
                 features::check_symmetric_bound(source.record)?;
                 source.required_flag(features::extrude_reversal_key(source.record))?;
@@ -442,7 +442,7 @@ pub(super) fn project<'a>(
 
 /// Account the controls of a sheet-metal start that store their off value. A
 /// `clearance` formula stays reported, because its value can change.
-fn off_controls(source: &Source<'_>, context: &Context<'_, '_>) {
+fn off_controls(source: &Source<'_>) {
     source
         .usage
         .ignore_false(&["bendsIncluded", "flipDirectionUp", "tangentPropagation"]);
