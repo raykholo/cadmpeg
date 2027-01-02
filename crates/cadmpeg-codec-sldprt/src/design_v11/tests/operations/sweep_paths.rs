@@ -127,25 +127,43 @@ fn sweep_does_not_prove_orientation_from_a_different_walked_path() {
 /// contour. A guide that the walk does not give stays unread.
 #[test]
 fn a_loft_guide_takes_the_curves_of_its_contour() {
-    loft_guides(false);
+    loft_guides(None);
 }
 
 /// The lane of the loft can hold no curve of the sketch where the lane of the
 /// configuration objects holds them.
 #[test]
 fn a_loft_guide_takes_the_curves_that_the_other_lane_of_its_configuration_holds() {
-    loft_guides(true);
+    loft_guides(Some(false));
 }
 
-fn loft_guides(apart: bool) {
+/// The lane of the loft can hold a point of such a sketch.
+#[test]
+fn a_point_in_the_lane_of_a_loft_does_not_hide_the_curves_of_the_other_lane() {
+    loft_guides(Some(true));
+}
+
+/// Where the curves stand in another lane, `apart` tells whether the lane of the loft holds a
+/// point of their sketch.
+fn loft_guides(apart: Option<bool>) {
     use crate::carchive::reader::{GuideContour, WalkedGuides};
     let (ir, read, mut native, curves) = with_chained_sketch("moBlend_c");
-    if apart {
+    if let Some(point) = apart {
+        let sketch = record_id(&native, "Sketch1");
         let mut other = native.feature_input_lanes[0].clone();
         other.id = "sldprt:feature-input:config-objects#1".to_owned();
         other.names.clear();
         native.feature_input_lanes.push(other);
-        native.feature_input_lanes[0].sketch_entities.clear();
+        let lane = &mut native.feature_input_lanes[0];
+        lane.sketch_entities.clear();
+        if point {
+            let kind = crate::records::SketchInputKind::Point;
+            let id = "sldprt:native:marker#p0";
+            let mut marker =
+                crate::records::SketchInputEntity::new(id, lane.id.as_str(), 0, 0, kind);
+            marker.feature_ref = Some(sketch);
+            lane.sketch_entities.push(marker);
+        }
     }
     let lane = &native.feature_input_lanes[0];
     let (sketch, loft) = (record_id(&native, "Sketch1"), record_id(&native, "Last"));
