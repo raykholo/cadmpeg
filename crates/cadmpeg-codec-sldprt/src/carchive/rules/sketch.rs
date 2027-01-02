@@ -3187,6 +3187,18 @@ fn support_box_at(r: &Reader<'_>, at: usize) -> bool {
     value(0).is_some_and(|v| v != 0.0) && (0..4).all(|index| value(index).is_some_and(plain))
 }
 
+/// Whether a chain without identifiers stands at `at`: u32 `0`, a number from 1 to 4095, a flag, a
+/// number below 256, six f64, u16 `1` and an object.
+fn chain_without_identifiers_at(r: &Reader<'_>, at: usize) -> bool {
+    let word = |delta| off(at, delta).and_then(|q| r.pu32(q).ok());
+    word(0) == Some(0)
+        && word(4).is_some_and(|number| (1..4096).contains(&number))
+        && word(8).is_some_and(|flag| flag <= 1)
+        && word(12).is_some_and(|number| number < 256)
+        && off(at, 64).is_some_and(|count| r.eq(count, &[1, 0]))
+        && off(at, 66).is_some_and(|object| objat(r, object))
+}
+
 /// Whether a u32 below 65536, u16 `1` and an object stand at `at`.
 fn counted_object_at(r: &Reader<'_>, at: usize) -> bool {
     r.pu32(at).is_ok_and(|number| u16::try_from(number).is_ok())
@@ -4936,6 +4948,16 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
         {
             // A version of `0` and twelve zero bytes.
             r.skip(32 + HANDLE_ZERO_VERSION_TAIL);
+            return Ok(V::List(vec![V::None, V::None]));
+        }
+        if two
+            && before_handle_gap(r)
+            && off(p, 32).is_some_and(|q| handle_version(r, q))
+            && off(p, 36).is_some_and(|q| r.zeros(q, 4))
+            && off(p, 40).is_some_and(|q| chain_without_identifiers_at(r, q))
+        {
+            // Four zero bytes after the version, then a chain whose identifier count is zero.
+            r.skip(40);
             return Ok(V::List(vec![V::None, V::None]));
         }
         if two

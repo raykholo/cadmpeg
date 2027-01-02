@@ -315,6 +315,15 @@ pub(crate) fn bbox(r: &mut Reader<'_>) -> Res<V> {
             tail_last = vals.last().copied();
             break;
         }
+        // Before the zero bytes that a revolve writes in place of its mark record.
+        if l == 20
+            && vals.iter().all(|&x| x <= 1)
+            && super::turn_block_after_zeros(r, w_at)?.is_some()
+        {
+            r.skip(20);
+            tail_last = vals.last().copied();
+            break;
+        }
         // Before an extrusion's zero block in place of its mark record.
         if l == 20 && vals.iter().all(|&x| x <= 1) && zrun_to(r, w_at, "moEndSpec_c")? >= 40 {
             r.skip(20);
@@ -415,3 +424,35 @@ fn bbox_long_ids(r: &Reader<'_>, at: usize) -> Option<(u32, usize)> {
 }
 
 const BBOX_LONG_WORDS: [u8; 6] = [0, 0, 1, 0, 1, 0];
+
+#[cfg(test)]
+mod tests {
+    use super::bbox;
+    use crate::test_support::carchive::read_with_classes;
+    use cadmpeg_test_support::bytes::push_fields;
+    use std::collections::HashMap;
+
+    /// `docs/formats/sldprt.md`, "Extrusion feature objects": zero bytes in place of the mark
+    /// record, between a box with a twenty-byte tail and the turn block.
+    #[test]
+    fn a_box_ends_before_the_zero_bytes_of_a_revolve_without_a_mark_record() {
+        let end = |reverse: u8, class: &str| {
+            let mut bytes = Vec::new();
+            push_fields(
+                &mut bytes,
+                &format!(
+                    "u32:1 f64:0 f64:0 f64:0.25 f64:0.5 00*14 07 06 01 00 u32:1 07 06 \
+                     u32:0 u32:0 u32:1 u32:0 u32:1 00*60 00 00 0{reverse} 00 00 u32:0 01 80 00*64"
+                ),
+            );
+            let classes = HashMap::from([(1, class.into())]);
+            read_with_classes(&bytes, classes, 2, Some(4700), |reader| {
+                bbox(reader).map(|_| reader.p).ok()
+            })
+        };
+        for reverse in [0, 1] {
+            assert_eq!(end(reverse, "suObList"), Some(80), "{reverse}");
+        }
+        assert_eq!(end(0, "moLineRef_w"), None);
+    }
+}
