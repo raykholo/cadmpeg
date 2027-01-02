@@ -286,7 +286,12 @@ that exact edge list or free vertex and defaults to out when no match exists.
 
 A nonnegative `chunk[1]` value is the face's `asm_face_key`, used by embedding formats for Design-side joins. `-1` is a null key. The field is retained independently for every emitted face.
 
-`sides` and `containment` are separate enum chunks. Single-sided faces end after `sides`; double-sided faces carry `containment`.
+`sides` and `containment` are separate enum chunks. Single-sided faces end after `sides`; double-sided faces carry `containment`. A single-sided face bounds material on one side. A double-sided face with containment `out` has void on both sides. A double-sided face with containment `in` has material on both sides.
+
+In a body that also owns a single-sided face, the neutral topology states both sides of a face with containment `in`. The second face uses the same surface with the opposite sense. Its loops run in reverse order and its coedges have opposite senses and reversed parameter intervals. Native sidedness stays on the stored face. The F3D loss `topology.inner-face-both-sides` names each affected body. Stored history states use the same topology.
+
+A body with an unstated second side has the loss `topology.body-face-left-out`. A sheet with at least four faces, at least one single-sided face, and at most one open edge in ten has a body loss. An edge is open when its forward and reversed use counts differ; collapsed edges are excluded. `topology.body-nearly-closed` names the body when the source stores no other uses of those edges. `topology.body-face-left-out` names it when the decode leaves out a face or a side of a face. A sheet composed entirely of double-sided faces has neither gap statement.
+
 The sense token is relative to the native surface carrier. Decoding a reversed spline carrier, an inward-normal cone carrier, a negative-minor torus carrier on the outer sheet, or a positive-minor torus carrier on the inner sheet reverses the sense in the normalized B-rep while retaining the native token; writing applies the same reversal back to the token.
 
 **Loop (61 B):** `chunk[3]` @+34 = next_loop (`-1` terminates the chain), `chunk[4]` @+43 = first_coedge, `chunk[5]` @+52 = owner_face. Loop order is defined by the `next_loop` references, not stream position; the first loop is not an outer-loop marker.

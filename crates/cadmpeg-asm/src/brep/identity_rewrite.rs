@@ -81,7 +81,7 @@ impl Qualifier {
     }
 }
 
-cadmpeg_ir::impl_rewrite_fields!(AsmBrep, ["walk ASM graph references", "rewrite ASM graph fields"]; bodies, regions, shells, faces, loops, coedges, edges, vertices, points, surfaces, curves, pcurves, procedural_surfaces, procedural_curves, edge_continuities, edge_ownerships, vertex_ownerships, face_sidedness, face_native_keys, tolerant_coedge_parameters, tolerant_edge_tails, tolerant_vertex_tails, mesh_surface_sentinels, transform_hints, body_native_keys, wire_topologies, attributes, unknowns, retained_kinds, stats, annotation_records, unbounded_faces, withheld, undecoded_procedural_curve_edges, approximated_procedural_curve_edges);
+cadmpeg_ir::impl_rewrite_fields!(AsmBrep, ["walk ASM graph references", "rewrite ASM graph fields"]; nearly_closed_bodies, bodies, regions, shells, faces, loops, coedges, edges, vertices, points, surfaces, curves, pcurves, procedural_surfaces, procedural_curves, edge_continuities, edge_ownerships, vertex_ownerships, face_sidedness, face_native_keys, tolerant_coedge_parameters, tolerant_edge_tails, tolerant_vertex_tails, mesh_surface_sentinels, transform_hints, body_native_keys, wire_topologies, attributes, unknowns, retained_kinds, stats, annotation_records, unbounded_faces, withheld, undecoded_procedural_curve_edges, approximated_procedural_curve_edges);
 impl RewriteIdentities for super::loss::RetainedKind {
     fn visit_identity_references(
         &self,
@@ -105,3 +105,4 @@ cadmpeg_ir::impl_rewrite_fields!(AnnotationRecord, []; id);
 cadmpeg_ir::impl_rewrite_fields!(WithheldRecord, []; dropped, marked);
 cadmpeg_ir::impl_rewrite_fields!(UndecodedProceduralCurveEdge, []; edge);
 cadmpeg_ir::impl_rewrite_fields!(ApproximatedProceduralCurveEdge, []; edge);
+cadmpeg_ir::impl_rewrite_fields!(super::open_bodies::NearlyClosedBody, []; body);

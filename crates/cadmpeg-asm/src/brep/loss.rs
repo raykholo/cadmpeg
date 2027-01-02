@@ -52,6 +52,8 @@ pub enum AsmLoss<'a> {
     RecordRetained(RetainedKind),
     /// A face record states no loop on a surface that no face covers whole.
     FaceBoundaryUnstated(&'a UnboundedFace),
+    /// A decoded body has a gap in its boundary.
+    BodyGap(&'a super::open_bodies::NearlyClosedBody),
     /// Face records state no surface record, so the document holds no face for
     /// them.
     FacesWithoutSurface {
@@ -217,6 +219,7 @@ impl fmt::Display for AsmLoss<'_> {
                 RetainedKind::Shell => "shell has no admissible members or owner; shell omitted from region references; source record retained",
                 RetainedKind::Unnamed => "record name has no leading component; identity uses its record-table index; source record retained",
             }),
+            Self::BodyGap(gap) => write!(formatter, "body {} is not closed: {gap}", gap.body.as_str()),
             Self::FaceBoundaryUnstated(face) => write!(
                 formatter,
                 "face record {} states no loop on a {}, which no face covers whole: face {} is stated partial",
@@ -355,6 +358,7 @@ impl AsmBrep {
             &self.stats,
             &self.undecoded_procedural_curve_edges,
             &self.approximated_procedural_curve_edges,
+            &self.nearly_closed_bodies,
         )
     }
 }
@@ -371,6 +375,7 @@ impl AsmTransferRemainder {
             &self.stats,
             &self.undecoded_procedural_curve_edges,
             &self.approximated_procedural_curve_edges,
+            &self.nearly_closed_bodies,
         )
     }
 }
@@ -382,6 +387,7 @@ fn losses<'a>(
     stats: &'a Stats,
     undecoded_edges: &'a [UndecodedProceduralCurveEdge],
     approximated_edges: &'a [ApproximatedProceduralCurveEdge],
+    body_gaps: &'a [super::open_bodies::NearlyClosedBody],
 ) -> Vec<AsmLoss<'a>> {
     let Stats {
         missing_face_surface_kinds,
@@ -437,6 +443,7 @@ fn losses<'a>(
             .map(AsmLoss::RecordRetained),
     );
     losses.extend(unbounded_faces.iter().map(AsmLoss::FaceBoundaryUnstated));
+    losses.extend(body_gaps.iter().map(AsmLoss::BodyGap));
     if !missing_face_surface_kinds.is_empty() {
         losses.push(AsmLoss::FacesWithoutSurface {
             faces: missing_face_surface_kinds,

@@ -782,7 +782,7 @@ fn t8_radial_next_subshell_ancestry_and_transform_only_edits() {
 
 // ---------------------------------------------------------------------------
 // T9 (pure ASM half): Coedge sense flip Solid <-> Sheet + loopless
-//     double-sided sphere under Purpose::Unit (Solid) vs Purpose::State (Sheet)
+//     double-sided sphere, which needs a complete decode (Sheet)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -829,8 +829,6 @@ fn t9_coedge_sense_flip_and_loopless_double_sided_sphere_purpose_unit_vs_state()
     );
     assert_eq!(out3.to_asm_brep().bodies[0].kind, BodyKind::Solid);
 
-    // 2. Loopless double-sided sphere (`double_sided = false` constantly in Purpose::Unit,
-    //    including StepPlan::DecodeWhole; `Sheet` ONLY under Purpose::State fallback!).
     let sphere_recs = vec![
         body_rec(0, 1, 1, -1, -1),
         region_rec(1, -1, 2, 0),
@@ -839,64 +837,45 @@ fn t9_coedge_sense_flip_and_loopless_double_sided_sphere_purpose_unit_vs_state()
         sphere_rec(4, [0.0, 0.0, 0.0], 5.0),
     ];
     let table = SubtypeTable::from_records(&sphere_recs);
-    let mut eng_sphere = AsmIncrementalEngine::new(FORMAT, None);
-    let out_inc = run_step_and_assert_oracle(
-        &mut eng_sphere,
-        &sphere_recs,
-        upserts(&sphere_recs),
-        &bytes,
-        None,
-        "t9-sphere",
-        "T9 loopless double-sided sphere Purpose::Unit",
-    );
-    assert_eq!(out_inc.to_asm_brep().bodies[0].kind, BodyKind::Solid);
-
-    // Forced `DecodeWhole` MUST also stay `BodyKind::Solid`!
     let arena = DecodeArena::new();
     let ctx = default_ctx(&arena);
-    let out_whole = eng_sphere
-        .apply_step(
-            &ctx,
-            &AsmStepInput {
-                changes: vec![upsert(&sphere_recs[3])],
-                bulletin_duplicates: Vec::new(),
-                bytes: &bytes,
-                header: None,
-                token_table: &table,
-                shared: None,
-                stream: "t9-sphere",
-                subtype_defs_mutated: false,
-                force_whole_decode: Some(WholeDecodeReason::DirtyRatioExceeded),
-            },
-            1,
-        )
-        .expect("whole unit decode");
-    assert_eq!(out_whole.to_asm_brep().bodies[0].kind, BodyKind::Solid);
-
-    // `WholeDecodeMode::Unit` -> `Solid`; `WholeDecodeMode::State` -> `Sheet`!
-    let unit_local = decode_whole_local(
+    let mut engine = AsmIncrementalEngine::new(FORMAT, None);
+    let result = engine.apply_step(
         &ctx,
-        &sphere_recs,
-        (None, &table),
-        None,
-        "t9",
-        FORMAT,
+        &AsmStepInput {
+            changes: upserts(&sphere_recs),
+            bulletin_duplicates: Vec::new(),
+            bytes: &bytes,
+            header: None,
+            token_table: &table,
+            shared: None,
+            stream: "sphere",
+            subtype_defs_mutated: false,
+            force_whole_decode: None,
+        },
+        1,
+    );
+    assert!(matches!(
+        result,
+        Err(AsmStepError::Codec(CodecError::NotImplemented(_)))
+    ));
+    for mode in [
         WholeDecodeMode::Unit(&bytes),
-    )
-    .expect("unit local");
-    assert_eq!(unit_local.as_brep().bodies[0].kind, BodyKind::Solid);
-
-    let state_local = decode_whole_local(
-        &ctx,
-        &sphere_recs,
-        (None, &table),
-        None,
-        "t9",
-        FORMAT,
         WholeDecodeMode::State(&bytes),
-    )
-    .expect("state local");
-    assert_eq!(state_local.as_brep().bodies[0].kind, BodyKind::Sheet);
+    ] {
+        let state = decode_whole_local(
+            &ctx,
+            &sphere_recs,
+            (None, &table),
+            None,
+            "sphere",
+            FORMAT,
+            mode,
+        )
+        .unwrap();
+        assert_eq!(state.as_brep().bodies[0].kind, BodyKind::Sheet);
+        assert_eq!(state.as_brep().face_sidedness.len(), 1);
+    }
 }
 
 // ---------------------------------------------------------------------------

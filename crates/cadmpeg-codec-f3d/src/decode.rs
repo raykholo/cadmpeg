@@ -31,6 +31,7 @@ use cadmpeg_core::container::ContainerRole;
 
 use cadmpeg_asm::brep::annotations::annotate;
 use cadmpeg_asm::brep::loss::{settle_losses, AsmLoss, KindCounts};
+use cadmpeg_asm::brep::open_bodies::Gap;
 use cadmpeg_asm::brep::transfer::{transfer_typed, AsmTransferRemainder};
 use cadmpeg_core::decode::ArenaClass;
 use cadmpeg_core::decode::{DecodeContext, DecodeDepth, Product};
@@ -1884,6 +1885,7 @@ impl<'a> F3dDecodeSession<'a> {
         crate::geometry_admission::record_projected(&mut report.coverage, projected_ends);
         let mut admitted_entities = u64_from_index(ir.entity_count());
         let AsmTransferRemainder {
+            nearly_closed_bodies: _,
             unknowns,
             stats: _,
             annotation_records,
@@ -6764,6 +6766,13 @@ fn source_attributes_and_tolerances(
 
 fn kernel_loss(loss: &AsmLoss<'_>) -> cadmpeg_ir::report::loss::LossNote {
     let (code, message) = match loss {
+        AsmLoss::BodyGap(gap) => {
+            let code = match gap.gap {
+                Gap::Stored => F3dLossCode::TopologyBodyNearlyClosed,
+                Gap::LeftOut => F3dLossCode::TopologyBodyFaceLeftOut,
+            };
+            (code, loss.to_string())
+        }
         AsmLoss::RecordRetained(_)
         | AsmLoss::SurfaceCacheUntyped { .. }
         | AsmLoss::SurfaceFieldsUnprojected { .. }
@@ -6844,6 +6853,12 @@ fn undecoded_blobs_loss(blobs: &NamedRecords) -> Option<cadmpeg_ir::report::loss
 fn geometry_losses(decoded: &Brep) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     let s = &decoded.asm.stats;
     let mut losses = Vec::new();
+    for (body, faces) in cadmpeg_asm::brep::inner_faces::bodies_with_opposite_sides(&decoded.asm) {
+        losses.push(F3dLossCode::TopologyInnerFaceBothSides.note(format!(
+            "Body {} states both sides of {faces} face(s) inside its material",
+            body.as_str()
+        )));
+    }
 
     if s.nurbs_surfaces > 0 {
         push_loss_vec(

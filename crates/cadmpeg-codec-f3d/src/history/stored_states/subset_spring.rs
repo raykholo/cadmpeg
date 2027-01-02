@@ -2543,6 +2543,7 @@ fn apply_member_prefix(
         let id = match note {
             Note::LineEndpointOffCarrier { edge, .. } => edge,
             Note::SupportChart { curve, .. } | Note::SpringPcurve { curve } => curve,
+            Note::InnerFaceBothSides { body, .. } | Note::BodyGap { body, .. } => body,
         };
         *id = prefixed_id(prefix, id);
     }

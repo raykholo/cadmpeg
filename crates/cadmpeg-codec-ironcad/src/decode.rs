@@ -390,6 +390,10 @@ enum PendingBody {
 
 fn kernel_loss(loss: &AsmLoss<'_>) -> LossNote {
     let code = match loss {
+        AsmLoss::BodyGap(gap) => match gap.gap {
+            cadmpeg_asm::brep::open_bodies::Gap::Stored => IronCadLossCode::BodyNearlyClosed,
+            cadmpeg_asm::brep::open_bodies::Gap::LeftOut => IronCadLossCode::BodyFaceLeftOut,
+        },
         AsmLoss::FaceBoundaryUnstated(face) => {
             return IronCadLossCode::FaceBoundaryUnstated.note(format!(
                 "face {} on a {} states no loop: the face is stated partial",

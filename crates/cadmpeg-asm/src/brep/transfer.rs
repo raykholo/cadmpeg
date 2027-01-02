@@ -37,6 +37,8 @@ const ASM_NATIVE_ARENAS: [&str; 12] = [
 
 /// ASM facts that remain owned by the embedding codec after IR transfer.
 pub struct AsmTransferRemainder {
+    /// Bodies whose decoded boundary has a gap.
+    pub nearly_closed_bodies: Vec<super::open_bodies::NearlyClosedBody>,
     /// Undecoded ASM records for source-fidelity retention.
     pub unknowns: Vec<UnknownRecord>,
     /// ASM loss statistics used to build the embedding format's report.
@@ -209,6 +211,7 @@ pub fn transfer_typed(
         undecoded_procedural_curve_edges,
         approximated_procedural_curve_edges,
         retained_kinds,
+        nearly_closed_bodies,
     } = brep;
     ir.model.attributes.extend(attributes);
 
@@ -228,6 +231,7 @@ pub fn transfer_typed(
             wire_topologies,
         },
         AsmTransferRemainder {
+            nearly_closed_bodies,
             unknowns,
             stats,
             annotation_records,

@@ -689,3 +689,50 @@ fn decode_reports_dangling_edge_curve_references() {
         .expect("dangling edge-curve loss note");
     assert!(note.message.contains("Native kinds: dangling-reference=1."));
 }
+
+#[test]
+fn inner_faces_report_each_body_once_and_closed_bodies_report_none() {
+    use cadmpeg_asm::test_support::polyhedron::sat_text;
+    use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
+    use cadmpeg_ir::topology::BodyKind;
+
+    let points = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10], [3, 2, 2]];
+    let faces = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3], [0, 1, 4]];
+    for inner in [false, true] {
+        let text = sat_text(
+            if inner { &points } else { &points[..4] },
+            if inner { &faces } else { &faces[..4] },
+            |face| if face == 4 { "double in" } else { "single" },
+        );
+        let arena = DecodeArena::new();
+        let (ctx, _) =
+            DecodeContext::from_root_bytes(text.as_bytes(), &arena, &DecodePolicy::default())
+                .unwrap();
+        let records = cadmpeg_asm::sat::parse(&ctx, text.as_bytes())
+            .unwrap()
+            .records;
+        let asm = cadmpeg_asm::brep::decode_with_purpose(
+            &ctx,
+            &records,
+            text.as_bytes(),
+            "stream",
+            cadmpeg_asm::asm_format!("f3d"),
+            cadmpeg_asm::brep::DecodePurpose::Model,
+        )
+        .unwrap();
+        assert_eq!(asm.bodies[0].kind, BodyKind::Solid);
+        let brep = crate::brep::Brep::from_asm(asm).unwrap();
+        let losses = crate::decode::geometry_losses(&brep);
+        assert!(losses.iter().all(|loss| loss.code
+            != crate::loss::F3dLossCode::TopologyBodyNearlyClosed.kind()
+            && loss.code != crate::loss::F3dLossCode::TopologyBodyFaceLeftOut.kind()));
+        let notes = losses
+            .iter()
+            .filter(|loss| loss.code == crate::loss::F3dLossCode::TopologyInnerFaceBothSides.kind())
+            .collect::<Vec<_>>();
+        assert_eq!(notes.len(), usize::from(inner));
+        if let Some(note) = notes.first() {
+            assert_eq!(note.severity, cadmpeg_ir::report::Severity::Info);
+        }
+    }
+}

@@ -28,6 +28,8 @@ pub(crate) enum IronCadLossCode {
     LegacyResultAssumed,
     GeometryFramedWithoutCarriers,
     FaceBoundaryUnstated,
+    BodyNearlyClosed,
+    BodyFaceLeftOut,
     FacesNotEmitted,
     FaceCutApproximated,
     SurfaceUntyped,
@@ -127,6 +129,14 @@ impl IronCadLossCode {
             Self::GeometryFramedWithoutCarriers => (
                 "geometry.framed-without-carriers",
                 LossTaxonomy::GeometryNotTransferred,
+            ),
+            Self::BodyNearlyClosed => (
+                "topology.body-nearly-closed",
+                LossTaxonomy::SourceTopologyInvalid,
+            ),
+            Self::BodyFaceLeftOut => (
+                "topology.body-face-left-out",
+                LossTaxonomy::TopologyNotTransferred,
             ),
             Self::FaceBoundaryUnstated => (
                 "face.boundary-unstated",

@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadmpeg_asm::brep::identity_rewrite::Qualifier;
+use cadmpeg_asm::brep::open_bodies::{Gap, NearlyClosedBody};
 use cadmpeg_asm::brep::transfer::transfer_typed;
 use cadmpeg_asm::brep::{decode_with_header, AsmBrep, DecodePurpose};
 use cadmpeg_asm::kernel_header::{BinaryHeader, KernelHeader};
@@ -331,12 +332,30 @@ fn decode_sab_bytes(
     Ok((Some(brep), scale_factor))
 }
 
+/// Names each body whose boundary has a gap because the decode leaves out a
+/// face or a side of a face.
+pub(super) fn report_left_out_faces(
+    handle: u64,
+    kind: SolidEntityKind,
+    bodies: &[NearlyClosedBody],
+    losses: &mut Vec<LossNote>,
+) {
+    for body in bodies.iter().filter(|body| body.gap == Gap::LeftOut) {
+        losses.push(DwgLossCode::AcisDecodePartial.note(format!(
+            "{} handle 0x{handle:x} body {} is not closed: {body}",
+            kind.label(),
+            body.body.as_str()
+        )));
+    }
+}
+
 fn report_remainder(
     handle: u64,
     kind: SolidEntityKind,
     rem: &cadmpeg_asm::brep::transfer::AsmTransferRemainder,
     losses: &mut Vec<LossNote>,
 ) {
+    report_left_out_faces(handle, kind, &rem.nearly_closed_bodies, losses);
     if !rem.unbounded_faces.is_empty() {
         losses.push(DwgLossCode::AcisDecodePartial.note(format!(
             "{} handle 0x{handle:x} has {} unbounded face(s) without loops",

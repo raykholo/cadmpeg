@@ -1095,6 +1095,15 @@ pub(super) fn compute_face_unit(
         });
     };
 
+    if matches!(
+        (r.chunk(9), r.chunk(10)),
+        (Some(Token::True), Some(Token::True))
+    ) {
+        return Err(CodecError::NotImplemented(
+            "double-sided inner faces require a complete state decode".to_owned(),
+        ));
+    }
+
     let loops: Vec<LoopId> = graph
         .face_loop_chain(face_slot)
         .into_iter()

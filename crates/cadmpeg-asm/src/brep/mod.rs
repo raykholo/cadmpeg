@@ -27,9 +27,11 @@ mod entity;
 pub mod geometry;
 pub mod given_up;
 pub mod incremental;
+pub mod inner_faces;
 pub mod key_maps;
 mod line_pcurves;
 pub mod loss;
+pub mod open_bodies;
 mod predecode;
 pub mod records;
 mod sheet_components;
@@ -170,6 +172,9 @@ pub struct AsmBrep {
     pub approximated_procedural_curve_edges: Vec<ApproximatedProceduralCurveEdge>,
     /// Structural retention reasons recorded alongside `unknowns`.
     pub retained_kinds: std::collections::BTreeMap<cadmpeg_ir::ids::UnknownId, loss::RetainedKind>,
+    /// Bodies whose decoded boundary has a gap.
+    #[serde(skip)]
+    pub nearly_closed_bodies: Vec<open_bodies::NearlyClosedBody>,
 }
 
 /// A face record that states no loop on a surface whose domain is unbounded.
@@ -346,6 +351,7 @@ impl<'de> Deserialize<'de> for AsmBrep {
             undecoded_procedural_curve_edges: Vec::new(),
             approximated_procedural_curve_edges: Vec::new(),
             retained_kinds: wire.retained_kinds,
+            nearly_closed_bodies: Vec::new(),
         })
     }
 }
@@ -359,6 +365,8 @@ impl AsmBrep {
     /// Append a disjoint, already-qualified ASM graph. The record indices of
     /// two streams collide, so the result keeps no chain order.
     pub fn append(&mut self, mut other: Self) {
+        self.nearly_closed_bodies
+            .append(&mut other.nearly_closed_bodies);
         self.chain_order = ChainOrder::default();
         macro_rules! append_vecs {
             ($($field:ident),+ $(,)?) => {
@@ -1180,7 +1188,20 @@ fn decode_graph_with_workers(
         }
 
         let collapsed = collapsed_edges_dense(records, &view, &reach_bits, &mut id_cache);
+        if !matches!(purpose, Purpose::Inspect(_)) {
+            inner_faces::state_opposite_sides(&mut out, format);
+        }
         classify_body_kinds(&mut out, &collapsed);
+        if !matches!(purpose, Purpose::Inspect(_)) {
+            out.nearly_closed_bodies = open_bodies::nearly_closed_bodies(&out, &collapsed, || {
+                open_bodies::edges_with_unread_uses_dense(
+                    records,
+                    &view,
+                    &reach_bits,
+                    &mut id_cache,
+                )
+            });
+        }
     }
     clamp_edge_ranges_to_carrier_domains(&mut out)?;
     if matches!(purpose, Purpose::Neutral(_)) {

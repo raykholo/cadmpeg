@@ -808,8 +808,15 @@ fn encode_body_records(
             "source-less F3D generation requires owned face topology".into(),
         ));
     }
+    let stated_inner_faces = geometry
+        .faces
+        .iter()
+        .filter_map(|face| cadmpeg_asm::brep::inner_faces::stored_face(&face.id))
+        .collect::<HashSet<_>>();
     let double_sided = |face: &cadmpeg_ir::ids::FaceId| {
-        (topology.face_sidedness.get(face.as_str())).is_some_and(|side| side.containment.is_some())
+        !stated_inner_faces.contains(face)
+            && (topology.face_sidedness.get(face.as_str()))
+                .is_some_and(|side| side.containment.is_some())
     };
     let sheet_faces = whole_faces_of_sheets(geometry, double_sided);
     validate_source_less_body_kinds(geometry, |face| {
@@ -949,7 +956,13 @@ fn encode_body_records(
             native_face_sense(face, &geometry.surfaces[surface_position].geometry)
                 == Sense::Reversed,
         ));
-        native_face_sidedness(&mut records, topology, face, sheet_faces.contains(&face.id));
+        native_face_sidedness(
+            &mut records,
+            topology,
+            face,
+            stated_inner_faces.contains(&face.id),
+            sheet_faces.contains(&face.id),
+        );
         records.push(0x11);
     }
 
@@ -1429,11 +1442,13 @@ fn native_face_sidedness(
     records: &mut Vec<u8>,
     topology: &NativeGenerationIndex<'_>,
     face: &cadmpeg_ir::topology::Face,
+    both_sides_stated: bool,
     whole_sheet: bool,
 ) {
     let containment = topology
         .face_sidedness
         .get(face.id.as_str())
+        .filter(|_| !both_sides_stated)
         .and_then(|metadata| metadata.containment)
         .or(whole_sheet.then_some(cadmpeg_asm::brep::records::FaceContainment::Out));
     records.push(native_bool(containment.is_some()));
@@ -1630,6 +1645,57 @@ mod tests {
     };
     use crate::test_support::zip_fixture::f3d_with_smbh;
     use crate::writer::generate::write_new;
+
+    #[test]
+    fn explicit_inner_face_sides_write_once_each() {
+        use cadmpeg_asm::brep::records::FaceContainment;
+        use cadmpeg_asm::test_support::polyhedron::sat_text;
+        use cadmpeg_ir::topology::BodyKind;
+        let points = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10], [3, 2, 2]];
+        let faces = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3], [0, 1, 4]];
+        let text = sat_text(&points, &faces, |face| {
+            if face == 4 {
+                "double in"
+            } else {
+                "single"
+            }
+        });
+        crate::test_support::with_decode_context(|ctx| {
+            let records = cadmpeg_asm::sat::parse(ctx, text.as_bytes())
+                .unwrap()
+                .records;
+            let graph = cadmpeg_asm::brep::decode_with_purpose(
+                ctx,
+                &records,
+                text.as_bytes(),
+                "stream",
+                cadmpeg_asm::asm_format!("f3d"),
+                cadmpeg_asm::brep::DecodePurpose::Model,
+            )
+            .unwrap();
+            let mut target = cadmpeg_ir::CadIr::empty();
+            let (records, _) =
+                cadmpeg_asm::brep::transfer::transfer_typed(ctx, &mut target, graph).unwrap();
+            let native = cadmpeg_f3d_native::native::F3dNative {
+                face_sidedness: records.face_sidedness,
+                ..Default::default()
+            };
+            assert_eq!(
+                native
+                    .face_sidedness
+                    .iter()
+                    .filter(|row| row.containment == Some(FaceContainment::In))
+                    .count(),
+                1
+            );
+            let attributes = super::AttributeIndex::new(&target, &native).unwrap();
+            let encoded = super::encode_smbh(&target, &native, &attributes).unwrap();
+            let result = crate::test_support::native_fixture::decode_full(&f3d_with_smbh(&encoded));
+            assert_eq!(result.ir().geometry.faces.len(), 6);
+            assert_eq!(result.ir().geometry.coedges.len(), 18);
+            assert_eq!(result.ir().geometry.bodies[0].kind, BodyKind::Solid);
+        });
+    }
 
     #[test]
     fn source_less_face_on_a_reversed_frame_torus_writes_the_native_sense() {

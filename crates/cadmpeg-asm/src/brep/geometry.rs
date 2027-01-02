@@ -1190,10 +1190,15 @@ pub(super) fn attach_point_edge_carriers_dense(
 }
 
 pub(super) fn classify_body_kinds(out: &mut AsmBrep, collapsed: &FastSet<EdgeId>) {
+    let stated = out
+        .faces
+        .iter()
+        .filter_map(|face| super::inner_faces::stored_face(&face.id))
+        .collect::<FastSet<_>>();
     let double_sided = out
         .face_sidedness
         .iter()
-        .filter(|sidedness| sidedness.containment.is_some())
+        .filter(|sidedness| sidedness.containment.is_some() && !stated.contains(&sidedness.face))
         .map(|sidedness| &sidedness.face)
         .collect::<FastSet<_>>();
     let kinds = Boundaries {

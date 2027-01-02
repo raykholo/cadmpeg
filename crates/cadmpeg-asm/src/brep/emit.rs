@@ -4753,15 +4753,13 @@ pub(super) fn emit_faces_dense(
             )
         });
         reach.insert(canon, R_EMITTED_ENTITY);
-        if reach.unit {
-            continue;
-        }
+        let geometry_only = reach.unit || reach.neutral;
         let containment = match (r.chunk(9), r.chunk(10)) {
             (Some(Token::True), Some(Token::True)) => Some(FaceContainment::In),
             (Some(Token::True), Some(Token::False)) => Some(FaceContainment::Out),
             _ => None,
         };
-        if !reach.neutral || containment.is_some() {
+        if !geometry_only || containment.is_some() {
             out.face_sidedness.push(FaceSidedness {
                 source_namespace: crate::brep::records::identity::NativeRecordNamespace::new(
                     format,
@@ -4773,7 +4771,7 @@ pub(super) fn emit_faces_dense(
                 containment,
             });
         }
-        if reach.neutral {
+        if geometry_only {
             continue;
         }
         if let Some(Token::Long(key)) = r.chunk(1) {

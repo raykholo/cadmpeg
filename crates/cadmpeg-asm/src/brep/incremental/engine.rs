@@ -3166,6 +3166,20 @@ impl AsmIncrementalEngine {
         for body_slot in into_sorted_vec(dirty_bodies_for_kind) {
             if let Some(body_unit) = self.state.body_units.get(body_slot).cloned() {
                 if let Some((b_key, base_body)) = &body_unit.emitted {
+                    let acc = self.state.body_kind_acc.get(body_slot);
+                    if acc.is_some_and(|acc| {
+                        crate::brep::open_bodies::is_nearly_closed(
+                            acc.face_count,
+                            0,
+                            acc.unbalanced_edges,
+                            acc.active_edges,
+                        )
+                    }) {
+                        return Err(CodecError::NotImplemented(
+                            "body boundary gaps require a complete state decode".to_owned(),
+                        )
+                        .into());
+                    }
                     let kind = self.body_kind(body_slot);
                     let mut updated = (**base_body).clone();
                     updated.kind = kind;
@@ -4821,6 +4835,20 @@ impl AsmIncrementalEngine {
         for body_slot in into_sorted_vec(dirty_bodies_for_kind) {
             if let Some(body_unit) = self.state.body_units.get(body_slot).cloned() {
                 if let Some((b_key, base_body)) = &body_unit.emitted {
+                    let acc = self.state.body_kind_acc.get(body_slot);
+                    if acc.is_some_and(|acc| {
+                        crate::brep::open_bodies::is_nearly_closed(
+                            acc.face_count,
+                            0,
+                            acc.unbalanced_edges,
+                            acc.active_edges,
+                        )
+                    }) {
+                        return Err(CodecError::NotImplemented(
+                            "body boundary gaps require a complete state decode".to_owned(),
+                        )
+                        .into());
+                    }
                     let kind = self.body_kind(body_slot);
                     let mut updated = (**base_body).clone();
                     updated.kind = kind;
@@ -6367,8 +6395,7 @@ fn parse_entity_slot(id: &str) -> Option<i64> {
     Some(acc)
 }
 
-/// Whole-graph `Purpose::Unit` decode minted directly in `scope`
-/// (`double_sided = false` constantly, matching baseline `Purpose::Unit`),
+/// Whole-graph `Purpose::Unit` decode minted directly in `scope`,
 /// with zero thread-local namespace mutation.
 pub fn decode_whole_unit_scoped(
     ctx: &DecodeContext<'_>,
@@ -6457,7 +6484,8 @@ fn mark_vertex_restate_deps_with(
 /// Target mode for [`decode_whole_local`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WholeDecodeMode<'a> {
-    /// Whole-graph `Purpose::Unit` decode (`double_sided = false` constantly).
+    /// Whole-graph `Purpose::Unit` decode (retains the `face_sidedness` of
+    /// double-sided faces).
     Unit(&'a [u8]),
     /// Whole-graph `Purpose::State` decode (retains `face_sidedness`).
     State(&'a [u8]),

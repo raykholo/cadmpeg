@@ -7052,7 +7052,13 @@ impl Reader<'_, '_> {
         }
         let stated = stated(records, current, &noted);
         for note in sources.iter().flat_map(|source| &source.notes) {
-            if stated.contains(note.record()) || matches!(note, Note::LineEndpointOffCarrier { .. })
+            if stated.contains(note.record())
+                || matches!(
+                    note,
+                    Note::LineEndpointOffCarrier { .. }
+                        | Note::InnerFaceBothSides { .. }
+                        | Note::BodyGap { .. }
+                )
             {
                 self.losses
                     .push(note.loss(&format!("{evaluation} {}", note.record())));
@@ -7223,7 +7229,12 @@ impl Reader<'_, '_> {
         }
         for note in sources.iter().flat_map(|source| &source.notes) {
             if stated_ids.contains(note.record())
-                || matches!(note, Note::LineEndpointOffCarrier { .. })
+                || matches!(
+                    note,
+                    Note::LineEndpointOffCarrier { .. }
+                        | Note::InnerFaceBothSides { .. }
+                        | Note::BodyGap { .. }
+                )
             {
                 self.losses
                     .push(note.loss(&format!("{evaluation} {}", note.record())));

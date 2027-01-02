@@ -46,6 +46,8 @@ pub(crate) enum InventorLossCode {
     GeometryTolerantCoedgeExtensionUnsettled,
     GeometryTolerantCoedgeExtensionTailUnread,
     TopologyFaceBoundaryUnstated,
+    TopologyBodyNearlyClosed,
+    TopologyBodyFaceLeftOut,
     TopologyFacesNotEmitted,
     TopologyShellUnprojected,
     TopologyBodyOutsideFinalSolid,
@@ -468,6 +470,8 @@ impl InventorLossCode {
                 "geometry.tolerant-coedge-extension-tail-unread"
             }
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
+            Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::TopologyFacesNotEmitted => "topology.faces-not-emitted",
             Self::TopologyShellUnprojected => "topology.shell-unprojected",
             Self::TopologyBodyOutsideFinalSolid => "topology.body-outside-final-solid",
@@ -866,6 +870,8 @@ impl InventorLossCode {
 
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyBodyFaceLeftOut => LossTaxonomy::TopologyNotTransferred,
             Self::PmiTargetUnresolved
             | Self::PmiToleranceUnresolved
             | Self::PmiRecordMalformed
@@ -1262,6 +1268,8 @@ mod tests {
                 "geometry.tolerant-coedge-extension-unsettled",
                 "geometry.tolerant-coedge-extension-tail-unread",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "topology.faces-not-emitted",
                 "topology.shell-unprojected",
                 "topology.body-outside-final-solid",

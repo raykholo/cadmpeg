@@ -36,6 +36,8 @@ pub(crate) enum AlibreLossCode {
     EdgeToleranceUnresolved,
     TopologyShellUnprojected,
     TopologyFaceBoundaryUnstated,
+    TopologyBodyNearlyClosed,
+    TopologyBodyFaceLeftOut,
     TopologyFacesNotEmitted,
     SourceRecordNameUnresolved,
     SourceRecordExtensionsUnprojected,
@@ -188,6 +190,14 @@ impl AlibreLossCode {
             Self::TopologyShellUnprojected => warning(
                 "topology.shell-unprojected",
                 LossTaxonomy::GeometryNotTransferred,
+            ),
+            Self::TopologyBodyNearlyClosed => warning(
+                "topology.body-nearly-closed",
+                LossTaxonomy::SourceTopologyInvalid,
+            ),
+            Self::TopologyBodyFaceLeftOut => warning(
+                "topology.body-face-left-out",
+                LossTaxonomy::TopologyNotTransferred,
             ),
             Self::TopologyFaceBoundaryUnstated => warning(
                 "topology.face-boundary-unstated",
@@ -426,6 +436,8 @@ mod tests {
                 "edge.tolerance-unresolved",
                 "topology.shell-unprojected",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "topology.faces-not-emitted",
                 "source.record-name-unresolved",
                 "source.record-extensions-unprojected",

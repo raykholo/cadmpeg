@@ -674,6 +674,10 @@ fn build_result(
 
 fn kernel_loss(loss: &AsmLoss<'_>) -> LossNote {
     let code = match loss {
+        AsmLoss::BodyGap(gap) => match gap.gap {
+            cadmpeg_asm::brep::open_bodies::Gap::Stored => SatLossCode::TopologyBodyNearlyClosed,
+            cadmpeg_asm::brep::open_bodies::Gap::LeftOut => SatLossCode::TopologyBodyFaceLeftOut,
+        },
         AsmLoss::RecordRetained(RetainedKind::Vertex) => SatLossCode::VertexToleranceUnresolved,
         AsmLoss::RecordRetained(RetainedKind::Edge) => SatLossCode::EdgeToleranceUnresolved,
         AsmLoss::RecordRetained(RetainedKind::Unnamed) => SatLossCode::SourceRecordNameUnresolved,

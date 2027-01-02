@@ -2749,7 +2749,7 @@ impl StateDecoder<'_> {
         } else {
             brep.asm.attributes.len()
         };
-        let mut notes = Vec::new();
+        let mut notes = geometry_admission::topology_notes(&brep.asm);
         let admitted = cadmpeg_asm::brep::transfer::transfer_geometry(
             ctx,
             &mut scratch.geometry,
@@ -2811,6 +2811,7 @@ fn prefix_note(prefix: &str, note: &mut Note) {
         return;
     }
     let id = match note {
+        Note::InnerFaceBothSides { body, .. } | Note::BodyGap { body, .. } => body,
         Note::LineEndpointOffCarrier { edge, .. } => edge,
         Note::SupportChart { curve, .. } | Note::SpringPcurve { curve } => curve,
     };

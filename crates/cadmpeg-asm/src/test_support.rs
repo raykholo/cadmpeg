@@ -4,6 +4,7 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 pub mod carrier;
+pub mod polyhedron;
 pub mod sab;
 pub mod tokens;
 

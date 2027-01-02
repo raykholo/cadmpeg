@@ -17,6 +17,14 @@ use cadmpeg_ir::CadIr;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Note {
+    BodyGap {
+        body: String,
+        gap: cadmpeg_asm::brep::open_bodies::Gap,
+    },
+    InnerFaceBothSides {
+        body: String,
+        faces: usize,
+    },
     SupportChart {
         curve: String,
         side: usize,
@@ -34,6 +42,7 @@ pub(crate) enum Note {
 impl Note {
     pub(crate) fn record(&self) -> &str {
         match self {
+            Self::InnerFaceBothSides { body, .. } | Self::BodyGap { body, .. } => body,
             Self::LineEndpointOffCarrier { edge, .. } => edge,
             Self::SupportChart { curve, .. } | Self::SpringPcurve { curve } => curve,
         }
@@ -41,6 +50,30 @@ impl Note {
 
     pub(crate) fn loss(&self, key: &str) -> LossNote {
         match self {
+            Self::BodyGap { gap, .. } => {
+                let code = match gap {
+                    cadmpeg_asm::brep::open_bodies::Gap::Stored => {
+                        F3dLossCode::TopologyBodyNearlyClosed
+                    }
+                    cadmpeg_asm::brep::open_bodies::Gap::LeftOut => {
+                        F3dLossCode::TopologyBodyFaceLeftOut
+                    }
+                };
+                let cause = match gap {
+                    cadmpeg_asm::brep::open_bodies::Gap::Stored => {
+                        "the source stores no other use of its open edges"
+                    }
+                    cadmpeg_asm::brep::open_bodies::Gap::LeftOut => {
+                        "the decode leaves out a face or a side of a face"
+                    }
+                };
+                code.note(format!(
+                    "Body {key} has a gap in its stored boundary: {cause}"
+                ))
+            }
+            Self::InnerFaceBothSides { faces, .. } => F3dLossCode::TopologyInnerFaceBothSides.note(
+                format!("Body {key} states both sides of {faces} face(s) inside its material"),
+            ),
             Self::LineEndpointOffCarrier { end, retained, .. } => {
                 let parameter = if *retained {
                     "its stored parameter is retained"
@@ -59,6 +92,20 @@ impl Note {
             )),
         }
     }
+}
+
+pub(crate) fn topology_notes(asm: &cadmpeg_asm::brep::AsmBrep) -> Vec<Note> {
+    cadmpeg_asm::brep::inner_faces::bodies_with_opposite_sides(asm)
+        .into_iter()
+        .map(|(body, faces)| Note::InnerFaceBothSides {
+            body: body.as_str().to_owned(),
+            faces,
+        })
+        .chain(asm.nearly_closed_bodies.iter().map(|gap| Note::BodyGap {
+            body: gap.body.as_str().to_owned(),
+            gap: gap.gap,
+        }))
+        .collect()
 }
 
 pub(crate) fn admit(

@@ -577,6 +577,97 @@ fn heavy_low_want_history_parallelizes_with_exact_parity() {
     }
 }
 
+#[test]
+fn inner_face_units_retry_as_a_complete_state_with_body_notes() {
+    use crate::geometry_admission::{topology_notes, Note};
+    use crate::loss::F3dLossCode;
+    use cadmpeg_asm::brep::carriers::StreamCarriers;
+    use cadmpeg_asm::history::SlotVersions;
+    use cadmpeg_asm::nurbs::toks::SubtypeTable;
+    use cadmpeg_asm::test_support::polyhedron::{sat_text, with_token};
+    use cadmpeg_f3d_native::history_records::archive::HistoricalRecordArchive;
+    use cadmpeg_ir::topology::BodyKind;
+
+    let points = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10], [3, 2, 2]];
+    let faces = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3], [0, 1, 4]];
+    let complete = sat_text(&points, &faces, |face| {
+        if face == 4 {
+            "double in"
+        } else {
+            "single"
+        }
+    });
+    for partial in [false, true] {
+        let text = if partial {
+            with_token(&complete, 7, 5, "$-1")
+        } else {
+            complete.clone()
+        };
+        crate::test_support::with_decode_context(|ctx| {
+            let parsed = cadmpeg_asm::sat::parse(ctx, text.as_bytes()).unwrap();
+            let header = parsed.header.as_kernel_header();
+            let table = SubtypeTable::from_records(&parsed.records);
+            let carriers = StreamCarriers::new(&table);
+            let versions = SlotVersions::new(i64::try_from(parsed.records.len()).unwrap());
+            let archive = HistoricalRecordArchive::from_rows(parsed.records);
+            let source = engine::UnitSource {
+                bytes: text.as_bytes(),
+                header: &header,
+                carriers: &carriers,
+                stream: "stream",
+            };
+            let mut decoder = engine::F3dIncrementalDecoder::new(None, Tolerances::default());
+            let outcome = decoder.decode_unit_from_versions(
+                ctx,
+                &versions,
+                None,
+                engine::StateArchive::Legacy(&archive),
+                &source,
+                1,
+            );
+            let engine::HotUnitOutcome::Result(engine::UnitDecodeResult::RetryAsStatePurpose(
+                checkpoint,
+            )) = outcome
+            else {
+                panic!("an inner face needs a complete state");
+            };
+            let retried = decoder
+                .retry_as_state_purpose_from_versions(
+                    ctx,
+                    checkpoint,
+                    &versions,
+                    engine::StateArchive::Legacy(&archive),
+                    &source,
+                )
+                .unwrap();
+            let engine::UnitDecodeResult::WholeLocal(local) = retried else {
+                panic!("complete state expected")
+            };
+            let graph = local.as_brep();
+            let notes = topology_notes(graph);
+            assert_eq!(notes.len(), 1);
+            assert_eq!(notes[0].record(), graph.bodies[0].id.as_str());
+            let expected = if partial {
+                F3dLossCode::TopologyBodyFaceLeftOut
+            } else {
+                F3dLossCode::TopologyInnerFaceBothSides
+            };
+            assert_eq!(notes[0].loss(notes[0].record()).code, expected.kind());
+            if partial {
+                assert!(matches!(notes[0], Note::BodyGap { .. }));
+                assert_eq!(graph.faces.len(), 5);
+            } else {
+                assert!(matches!(
+                    notes[0],
+                    Note::InnerFaceBothSides { faces: 1, .. }
+                ));
+                assert_eq!(graph.bodies[0].kind, BodyKind::Solid);
+                assert_eq!(graph.faces.len(), 6);
+            }
+        });
+    }
+}
+
 /// A step to a state that holds only a record with no rows decodes that
 /// record, not the removal of each record that leaves, and the step back to
 /// the full table restores its rows.

@@ -4560,6 +4560,10 @@ fn state_helix_losses(
 
 fn kernel_loss(loss: &AsmLoss<'_>) -> LossNote {
     let code = match loss {
+        AsmLoss::BodyGap(gap) => match gap.gap {
+            cadmpeg_asm::brep::open_bodies::Gap::Stored => InventorLossCode::TopologyBodyNearlyClosed,
+            cadmpeg_asm::brep::open_bodies::Gap::LeftOut => InventorLossCode::TopologyBodyFaceLeftOut,
+        },
         AsmLoss::FaceBoundaryUnstated(_) => {
             return InventorLossCode::TopologyFaceBoundaryUnstated.note(format!("ASM {loss}."))
         }

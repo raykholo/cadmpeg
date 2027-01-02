@@ -561,6 +561,10 @@ fn from_kernel(
 
 fn kernel_loss(loss: &AsmLoss<'_>) -> LossNote {
     let code = match loss {
+        AsmLoss::BodyGap(gap) => match gap.gap {
+            cadmpeg_asm::brep::open_bodies::Gap::Stored => AlibreLossCode::TopologyBodyNearlyClosed,
+            cadmpeg_asm::brep::open_bodies::Gap::LeftOut => AlibreLossCode::TopologyBodyFaceLeftOut,
+        },
         AsmLoss::RecordRetained(kind) => match kind {
             RetainedKind::Vertex => AlibreLossCode::VertexToleranceUnresolved,
             RetainedKind::Edge => AlibreLossCode::EdgeToleranceUnresolved,
@@ -595,4 +599,40 @@ fn kernel_loss(loss: &AsmLoss<'_>) -> LossNote {
         }
     };
     code.note(loss.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kernel_loss;
+    use cadmpeg_asm::brep::loss::AsmLoss;
+    use cadmpeg_asm::brep::open_bodies::{Gap, NearlyClosedBody};
+    use cadmpeg_ir::ids::BodyId;
+    use cadmpeg_ir::report::Severity;
+
+    #[test]
+    fn stored_and_omitted_boundaries_have_distinct_codes() {
+        for (gap, code) in [
+            (
+                Gap::Stored,
+                crate::loss::AlibreLossCode::TopologyBodyNearlyClosed,
+            ),
+            (
+                Gap::LeftOut,
+                crate::loss::AlibreLossCode::TopologyBodyFaceLeftOut,
+            ),
+        ] {
+            let body = NearlyClosedBody {
+                body: BodyId::mint("alibre:brep:entity#0").unwrap(),
+                faces: 23,
+                open_edges: 3,
+                edges: 36,
+                one_sided_inner_faces: 0,
+                gap,
+            };
+            let note = kernel_loss(&AsmLoss::BodyGap(&body));
+            let expected = code.note(String::new());
+            assert_eq!(note.code, expected.code);
+            assert_eq!(note.severity, Severity::Warning);
+        }
+    }
 }

@@ -1329,6 +1329,52 @@ End-of-ACIS-data\n";
         .all(|loss| loss.code != SatLossCode::GeometryFramedWithoutCarriers.kind()));
 }
 
+mod body_gaps;
+
+#[test]
+fn inner_face_boundary_and_gap_codes_reach_the_decode_report() {
+    use cadmpeg_asm::test_support::polyhedron::{sat_text, with_token};
+    use cadmpeg_ir::topology::BodyKind;
+    let points = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10], [3, 2, 2]];
+    let faces = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3], [0, 1, 4]];
+    let complete = sat_text(&points, &faces, |face| {
+        if face == 4 {
+            "double in"
+        } else {
+            "single"
+        }
+    });
+    for partial in [false, true] {
+        let text = if partial {
+            with_token(&complete, 7, 5, "$-1")
+        } else {
+            complete.clone()
+        };
+        let result = decode_bytes(text.as_bytes());
+        let lost = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code == SatLossCode::TopologyBodyFaceLeftOut.kind())
+            .count();
+        assert_eq!(lost, usize::from(partial));
+        if !partial {
+            assert_eq!(result.ir().geometry.bodies[0].kind, BodyKind::Solid);
+            assert_eq!(result.ir().geometry.faces.len(), 6);
+            assert!(cadmpeg_check::validate::validate_neutral(result.ir())
+                .unwrap()
+                .is_ok());
+        }
+    }
+    let text = sat_text(&points[..4], &faces[..4], |_| "single");
+    let ordinary = decode_bytes(text.as_bytes());
+    assert_eq!(ordinary.ir().geometry.faces.len(), 4);
+    assert_eq!(ordinary.ir().geometry.bodies[0].kind, BodyKind::Solid);
+    assert!(ordinary.report().losses.iter().all(|loss| loss.code
+        != SatLossCode::TopologyBodyFaceLeftOut.kind()
+        && loss.code != SatLossCode::TopologyBodyNearlyClosed.kind()));
+}
+
 #[test]
 fn damaged_binary_record_stream_preserves_header_and_gives_up_records() {
     let mut bytes = Vec::from(cadmpeg_asm::acis_header::MAGIC.as_slice());

@@ -36,6 +36,8 @@ pub(crate) enum SatLossCode {
     VertexToleranceUnresolved,
     EdgeToleranceUnresolved,
     TopologyFaceBoundaryUnstated,
+    TopologyBodyNearlyClosed,
+    TopologyBodyFaceLeftOut,
     TopologyFacesNotEmitted,
     TopologyWireOwnerUnprojected,
     SourceRecordNameUnresolved,
@@ -71,6 +73,8 @@ impl SatLossCode {
             Self::VertexToleranceUnresolved => "vertex.tolerance-unresolved",
             Self::EdgeToleranceUnresolved => "edge.tolerance-unresolved",
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
+            Self::TopologyBodyNearlyClosed => "topology.body-nearly-closed",
+            Self::TopologyBodyFaceLeftOut => "topology.body-face-left-out",
             Self::TopologyFacesNotEmitted => "topology.faces-not-emitted",
             Self::TopologyWireOwnerUnprojected => "topology.wire-owner-unprojected",
             Self::SourceRecordNameUnresolved => "source.record-name-unresolved",
@@ -89,6 +93,7 @@ impl SatLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::TopologyBodyNearlyClosed | Self::TopologyBodyFaceLeftOut => Severity::Warning,
             Self::GeometryFramedWithoutCarriers => Severity::Blocking,
             Self::TopologyFacesNotEmitted => Severity::Error,
             Self::GeometryProceduralSurfaceUntyped
@@ -120,6 +125,8 @@ impl SatLossCode {
 
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::TopologyBodyNearlyClosed => LossTaxonomy::SourceTopologyInvalid,
+            Self::TopologyBodyFaceLeftOut => LossTaxonomy::TopologyNotTransferred,
             Self::GeometryFramedWithoutCarriers
             | Self::GeometryProceduralSurfaceUntyped
             | Self::GeometryProceduralSurfaceFieldsUnprojected
@@ -252,6 +259,8 @@ mod tests {
                 "vertex.tolerance-unresolved",
                 "edge.tolerance-unresolved",
                 "topology.face-boundary-unstated",
+                "topology.body-nearly-closed",
+                "topology.body-face-left-out",
                 "topology.faces-not-emitted",
                 "topology.wire-owner-unprojected",
                 "source.record-name-unresolved",

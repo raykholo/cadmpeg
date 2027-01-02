@@ -9,6 +9,7 @@ use cadmpeg_ir::products::ProductDefinition;
 use cadmpeg_ir::topology::BodyKind;
 use cadmpeg_ir::{CadIr, ExternalDocument};
 
+use super::decode_acis::report_left_out_faces;
 use super::history::{SolidHistoryData, SolidHistoryKind};
 use super::map_solids;
 use super::parser::{AcisPayload, SolidEntityData, SolidEntityKind};
@@ -951,6 +952,28 @@ End-of-ACIS-data\n"
     assert!(ir.geometry.edges.iter().all(|edge| edge.curve().is_some()));
 
     ctx.finish_session().unwrap();
+}
+
+#[test]
+fn a_body_with_a_left_out_face_is_a_partial_decode() {
+    use cadmpeg_asm::brep::open_bodies::{Gap, NearlyClosedBody};
+    use cadmpeg_ir::ids::BodyId;
+
+    for (gap, notes) in [(Gap::Stored, 0), (Gap::LeftOut, 1)] {
+        let body = NearlyClosedBody {
+            body: BodyId::mint("dwg:brep:entity#0").unwrap(),
+            faces: 23,
+            open_edges: 3,
+            edges: 36,
+            one_sided_inner_faces: 0,
+            gap,
+        };
+        let mut losses = Vec::new();
+        report_left_out_faces(0x100, SolidEntityKind::Solid3d, &[body], &mut losses);
+        assert_eq!(losses.len(), notes);
+        let expected = DwgLossCode::AcisDecodePartial.note(String::new());
+        assert!(losses.iter().all(|loss| loss.code == expected.code));
+    }
 }
 
 #[test]

@@ -305,6 +305,7 @@ impl Brep {
             self.asm.transform_hints => |hints| hints.body.as_str();
             self.asm.body_native_keys => |body_keys| body_keys.body.as_str();
             self.asm.wire_topologies => |wires| wires.shell.as_str();
+            self.asm.nearly_closed_bodies => |open| open.body.as_str();
             self.asm.unbounded_faces => |unbounded| unbounded.face.as_str();
             self.asm.undecoded_procedural_curve_edges => |undecoded_edge| undecoded_edge.edge.as_str();
             self.asm.approximated_procedural_curve_edges => |approximated_edge| approximated_edge.edge.as_str();

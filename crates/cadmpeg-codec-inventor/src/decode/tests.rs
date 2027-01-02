@@ -815,6 +815,8 @@ fn unmapped_support_chart_charges_support_chart_loss() {
         .starts_with("Curve test:model:construction#0 support side 0 "));
 }
 
+mod body_gaps;
+
 #[test]
 fn a_doubtful_reference_name_is_assumed_only_if_no_other_source_states_it() {
     let doubtful = |name: &str, shorter: &[usize]| ReferenceModel {
