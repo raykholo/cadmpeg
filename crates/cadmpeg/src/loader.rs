@@ -68,7 +68,25 @@ pub(crate) fn load_artifact(
     options: &DecodeOptions,
     forced: Option<ForcedInput>,
 ) -> Result<LoadedDocument, ApplicationError> {
-    load_artifact_spooled(catalog, path, options, forced, None, DigestReaders::Any)
+    load_artifact_with_packages(catalog, path, options, forced, &[])
+}
+
+pub(crate) fn load_artifact_with_packages(
+    catalog: &InputCatalog,
+    path: &Path,
+    options: &DecodeOptions,
+    forced: Option<ForcedInput>,
+    packages: &[companions::PackageMapping],
+) -> Result<LoadedDocument, ApplicationError> {
+    load_artifact_spooled_with_packages(
+        catalog,
+        path,
+        options,
+        forced,
+        None,
+        DigestReaders::Any,
+        packages,
+    )
 }
 
 /// Which native decodes of a load record the content digest of their
@@ -91,6 +109,7 @@ pub(crate) fn load_resolved_artifact(
     path: &Path,
     options: &DecodeOptions,
     mut resolved: ResolvedFile<'_>,
+    packages: &[companions::PackageMapping],
 ) -> Result<LoadedDocument, ApplicationError> {
     use std::io::Seek as _;
     if !matches!(resolved.source, ResolvedSource::Unrecognized) {
@@ -100,7 +119,7 @@ pub(crate) fn load_resolved_artifact(
             .with_context(|| format!("rewinding {}", path.display()))?;
         resolved.prefix.clear();
     }
-    let companions = companions::Directory::beside(path);
+    let companions = companions::Directory::beside_with_packages(path, packages);
     let arena = DecodeArena::new();
     let ctx =
         DecodeContext::new(&arena, &options.policy, options.demand).with_companions(&companions);
@@ -109,15 +128,16 @@ pub(crate) fn load_resolved_artifact(
     Ok(document)
 }
 
-pub(crate) fn load_artifact_spooled(
+pub(crate) fn load_artifact_spooled_with_packages(
     catalog: &InputCatalog,
     path: &Path,
     options: &DecodeOptions,
     forced: Option<ForcedInput>,
     spool: Option<&PayloadSpool>,
     readers: DigestReaders,
+    packages: &[companions::PackageMapping],
 ) -> Result<LoadedDocument, ApplicationError> {
-    let document = load(catalog, path, options, forced, spool, readers)?;
+    let document = load(catalog, path, options, forced, spool, readers, packages)?;
     print_load_notice(path, &document);
     Ok(document)
 }
@@ -178,8 +198,9 @@ fn load(
     forced: Option<ForcedInput>,
     spool: Option<&PayloadSpool>,
     readers: DigestReaders,
+    packages: &[companions::PackageMapping],
 ) -> Result<LoadedDocument, ApplicationError> {
-    let companions = companions::Directory::beside(path);
+    let companions = companions::Directory::beside_with_packages(path, packages);
     let arena = DecodeArena::new();
     let ctx =
         DecodeContext::new(&arena, &options.policy, options.demand).with_companions(&companions);
@@ -347,13 +368,14 @@ mod tests {
         let catalog = InputCatalog::with_builtins();
         let options = DecodeOptions::default();
         let recorded = load_artifact(&catalog, &path, &options, None).unwrap();
-        let omitted = super::load_artifact_spooled(
+        let omitted = super::load_artifact_spooled_with_packages(
             &catalog,
             &path,
             &options,
             None,
             None,
             super::DigestReaders::None,
+            &[],
         )
         .unwrap();
         assert_eq!(recorded.ir(), omitted.ir());

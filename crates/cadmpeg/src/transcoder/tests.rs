@@ -78,6 +78,7 @@ fn with_request<R>(
             path,
             forced: None,
             options: cadmpeg_ir::codec::DecodeOptions::default(),
+            packages: &[],
             work: cadmpeg_measure::WorkProfile::Desktop,
             geometry: cadmpeg_registry::GeometryFindings::Declared,
         },
@@ -666,6 +667,7 @@ fn a_cadir_write_of_a_decode_states_the_digest_of_the_file_it_saves() {
         path: &input,
         forced: None,
         options: cadmpeg_ir::codec::DecodeOptions::default(),
+        packages: &[],
         work: cadmpeg_measure::WorkProfile::Desktop,
         geometry: cadmpeg_registry::GeometryFindings::Declared,
     };

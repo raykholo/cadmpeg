@@ -100,7 +100,7 @@ pub(super) fn run(inputs: &InputCatalog, args: &JoinArgs) -> Result<(), Applicat
     let left_doc = CadirDocument::open(inputs, &args.file, &args.decode, "join")?;
     let right_decode = QueryDecodeArgs {
         input_format: args.input_format_right,
-        ..args.decode
+        ..args.decode.clone()
     };
     let right_doc = args
         .right_file

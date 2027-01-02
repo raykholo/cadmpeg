@@ -162,7 +162,7 @@ Sites forwarding a `MAX_*` parameter (CATIA mesh-quotient face slice, zero-entit
 | IFC (`cadmpeg-codec-ifc`) | Uses `WorkBudget`, `charge_entities`, and `retain_bytes` with kind-1 (12), kind-2 (4), and kind-4 (3) `MAX_*` caps (`MAX_ENTITY_WORK`). |
 | IronCAD (`cadmpeg-codec-ironcad`) | Expands via `begin_expand`; uses `run_part`, `give_up_part`, `retained_bytes_available`, `WorkBudget`, `bounded_len`, `counted`, `alloc_filled`, `charge_entities`, and `retain_bytes`; declares kind-1 (10) and kind-4 (1) `MAX_*` caps. |
 | KOMPAS-3D (`cadmpeg-codec-kompas`) | Parses XML via `parse_xml`; uses `WorkBudget` and `charge_entities` with kind-1 (3), kind-2 (3), and kind-4 (8) `MAX_*` caps. |
-| MJCF (`cadmpeg-codec-mjcf`) | Parses XML via `parse_xml` with kind-4 (5) `MAX_*` caps (`MAX_DEPTH`, `MAX_NODES`, `MAX_MESH_VERTICES`). |
+| MJCF (`cadmpeg-codec-mjcf`) | Parses XML via `parse_xml`; uses `enter_nested` and `WorkBudget` with kind-2 (5) (`MAX_INCLUDE_DEPTH`, `MAX_INCLUDE_FILES`, `MAX_INCLUDE_TOTAL_BYTES`, `MAX_EXTERNAL_STL_TRIANGLES`, `MAX_EXTERNAL_STL_VERTICES`) and kind-4 (8) (`MAX_DEPTH`, `MAX_NODES`, `MAX_MESH_VERTICES`, `MAX_STL_PARSE_WORK`, `MAX_XML_NODES`, `MAX_XML_DEPTH`) `MAX_*` caps. |
 | Navisworks (`cadmpeg-codec-nwd`) | Uses `WorkBudget` with kind-1 (4), kind-2 (6), and kind-4 (1) `MAX_*` caps (`MAX_CFB_STREAM_BYTES`, `MAX_CONTAINER_WORK`). |
 | OpenSCAD (`cadmpeg-codec-openscad`) | Uses `WorkBudget` with kind-2 (20) and kind-4 (1) `MAX_*` caps (`MAX_PARSE_WORK`). |
 | Plasticity (`cadmpeg-codec-plasticity`) | Checks `per_expand_allowance` and `charge_entities` with kind-1 (3) `MAX_*` caps (`MAX_CHUNKS`, `MAX_GROUP_DEPTH`, `MAX_MANIFEST_BYTES`). |
@@ -180,7 +180,7 @@ Sites forwarding a `MAX_*` parameter (CATIA mesh-quotient face slice, zero-entit
 | SVG (`cadmpeg-codec-svg`) | Parses XML via `parse_xml`; uses `enter_nested`, `WorkBudget`, and `charge_entities`; declares kind-1 (14), kind-2 (11), and kind-4 (1) `MAX_*` caps (`MAX_PARSE_WORK`). |
 | TopSolid (`cadmpeg-codec-topsolid`) | Parses XML via `parse_xml`; uses `WorkBudget` with kind-1 (7), kind-2 (8), and kind-4 (6) `MAX_*` caps. |
 | U3D (`cadmpeg-codec-u3d`) | Uses `WorkBudget`, `counted`, `charge_entities`, and `retain_bytes` with kind-2 (23) and kind-4 (4) `MAX_*` caps (`MAX_AC_WORK`). |
-| URDF (`cadmpeg-codec-urdf`) | Parses XML via `parse_xml`; uses `WorkBudget`, `alloc_filled`, and `charge_entities` with kind-4 (9) `MAX_*` caps (`MAX_GRAPH_WORK`, `MAX_HULL_WORK`, `MAX_HULL_WORKING_FACES`) and kind-N (1) `MAX_STL_TRIANGLES`. |
+| URDF (`cadmpeg-codec-urdf`) | Parses XML via `parse_xml`; uses `WorkBudget`, `alloc_filled`, and `charge_entities` with kind-2 (2) (`MAX_EXTERNAL_STL_TRIANGLES`, `MAX_EXTERNAL_STL_VERTICES`), kind-4 (10) (`MAX_STL_PARSE_WORK`, `MAX_GRAPH_WORK`, `MAX_HULL_WORK`, `MAX_HULL_WORKING_FACES`), and kind-N (1) `MAX_STL_TRIANGLES`. |
 | VDA-FS (`cadmpeg-codec-vda`) | Uses `WorkBudget` and `charge_entities` with kind-1 (4), kind-2 (16), and kind-4 (1) `MAX_*` caps (`MAX_PARSE_WORK`). |
 | Vectorworks (`cadmpeg-codec-vwx`) | Expands payloads via `begin_expand` after `per_expand_allowance`; uses `WorkBudget`, `enter_nested`, `charge_entities`, and `retain_bytes`; declares kind-1 (5) and kind-4 (7) `MAX_*` caps (`MAX_BODY_SCAN_WORK`). |
 | Alias WIRE (`cadmpeg-codec-wire`) | Bounds header version scanning with kind-1 `MAX_VERSION_SCAN_LEN`. |

@@ -448,6 +448,7 @@ pub(crate) fn dump(
             path,
             forced,
             options: args.options(),
+            packages: &args.policy.packages,
             work: args.policy.limits.profile.work_profile(),
             geometry: GeometryFindings::Declared,
         };
@@ -500,13 +501,14 @@ pub(crate) fn check_cmd(
     let result = (|| {
         admit_report_destination(report_path, Some(REPORT_ON_STDOUT_ADVICE))?;
         check_destination_and_report(path, None, report_path)?;
-        let loaded = loader::load_artifact_spooled(
+        let loaded = loader::load_artifact_spooled_with_packages(
             inputs,
             path,
             &args.options(),
             forced,
             None,
             loader::DigestReaders::None,
+            &args.policy.packages,
         )?;
         let mut stdout = io::stdout();
         if let Some(report) = loaded.decode_report() {
@@ -628,6 +630,7 @@ pub(crate) fn convert(
                 strictness: conversion.strictness.decode(),
                 ..options
             },
+            packages: &args.policy.packages,
             work: args.policy.limits.profile.work_profile(),
             geometry: conversion.geometry,
         };
@@ -795,8 +798,20 @@ pub(crate) fn diff(
                 .check(b.path)
                 .map_err(|error| report_destination_refused(&error))?;
         }
-        let left = loader::load_artifact(inputs, a.path, &args.options(), a.forced)?;
-        let right = loader::load_artifact(inputs, b.path, &args.options(), b.forced)?;
+        let left = loader::load_artifact_with_packages(
+            inputs,
+            a.path,
+            &args.options(),
+            a.forced,
+            &args.policy.packages,
+        )?;
+        let right = loader::load_artifact_with_packages(
+            inputs,
+            b.path,
+            &args.options(),
+            b.forced,
+            &args.policy.packages,
+        )?;
         let measured = match &geometry {
             Some(geometry) => Some(GeometryDiff::measure(
                 &left,

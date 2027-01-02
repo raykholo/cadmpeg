@@ -6,7 +6,7 @@
 
 URDF is the XML robot model format of ROS, documented in its [XML specification](https://wiki.ros.org/urdf/XML) and read by the library [urdfdom](https://github.com/ros/urdfdom). A model is a tree of links with joints, masses, and geometry. Meshes are in files of their own. It states no exact geometry, no closed loop, and no design history.
 
-cadmpeg writes URDF (§3) and reads single-file URDF models into neutral CADIR (§2). The records that the source does not state come from [`simulation.md`](../simulation.md), with or without `--simulation`.
+cadmpeg writes URDF (§3) and reads URDF models—including external binary and ASCII STL mesh files provided by the caller—into neutral CADIR (§2). The records that the source does not state come from [`simulation.md`](../simulation.md), with or without `--simulation`.
 
 ## 2. Reading
 
@@ -16,10 +16,10 @@ The reader converts URDF metres to canonical CADIR millimetres (lengths × 10³,
 
 - **`<material>`:** top-level `<robot>/<material name="...">` and inline `<visual>/<material>` colors (`<color rgba="r g b a"/>`) into `Appearance` and `AppearanceBinding` records. External `<texture filename="..."/>` references emit `urdf/texture.external-not-read`.
 - **`<link>` & `<inertial>`:** bounded link tables into `ProductDefinition` + `Occurrence` placements (world coordinates in mm). `<origin xyz="..." rpy="..."/>` follows fixed-axis extrinsic XYZ roll-pitch-yaw (`R = Rz(yaw) * Ry(pitch) * Rx(roll)`). `<inertial>` (`<origin>`, `<mass value="..."/>`, `<inertia ixx ixy ixz iyy iyz izz/>` via symmetric 3×3 Jacobi eigendecomposition) lowers into `MassProperties`. A root link named `world` is grounded; moving links carry `RigidBody` records and tree roots carry `Articulation` records.
-- **`<visual>` & `<collision>`:** primitive `<geometry>` elements (`<box size="..."/>`, `<cylinder radius="..." length="..."/>`, `<sphere radius="..."/>`) with `<origin>` transforms lower into outward-wound `Tessellation` meshes (visual) and `Collider` shapes (collision: exact `Cuboid` and `Sphere`, convex-hull `Collider` with hidden tessellation for `cylinder`). External `<mesh filename="..." scale="..."/>` references (including `package://` and relative paths) emit `urdf/mesh.external-not-read` without fabricating geometry.
+- **`<visual>` & `<collision>`:** primitive `<geometry>` elements (`<box size="..."/>`, `<cylinder radius="..." length="..."/>`, `<sphere radius="..."/>`) and external `<mesh filename="..." scale="..."/>` binary and ASCII STL files with `<origin>` transforms lower into outward-wound `Tessellation` meshes (visual) and `Collider` shapes (collision: exact `Cuboid` and `Sphere`, convex-hull `Collider` for `cylinder` and meshes; a collision mesh matching an already-emitted visual mesh on the same link shares its tessellation). Relative paths resolve against the model folder and `package://NAME/path` URIs resolve against caller-supplied ROS package folders (`--package NAME=DIR` in the CLI); the codec opens no files directly. Any path escaping the allowed model or package folder (absolute paths, drive prefixes, `..` past the root, NUL bytes, or escaping symlinks), unmapped `package://` roots, absent/oversized/malformed STL files, or non-STL mesh formats (such as COLLADA or OBJ) emit `urdf/mesh.external-not-read` naming the path without fabricating geometry, and reading continues for the rest of the model.
 - **`<joint>`, `<limit>`, `<dynamics>`, & `<mimic>`:** reconstructs the kinematic tree from `revolute`, `continuous`, `prismatic`, `fixed`, `floating`, and `planar` joints (default `<axis xyz="1 0 0"/>`), rejecting cycles, self-loops, duplicate links/joints, multiple parents, and missing link references with `urdf/graph.invalid`. `<limit lower="..." upper="..."/>` lowers into `AxisLimits`; `effort` and `velocity` are retained in `native_options`. Positive `<dynamics damping="..."/>` lowers into a damping `JointDrive`, and `damping`/`friction` are retained in `native_options`. `<mimic joint="..." multiplier="..." offset="..."/>` lowers into `JointKind::Coupling` (`Coupling::Linear`) with unit conversion. A `floating` joint from `world` leaves the child ungrounded with `Articulation { joint: None }`.
 
-Unsupported elements (such as `<gazebo>`, `<transmission>`, `<calibration>`, `<safety_controller>`, or unknown geometry primitives) emit `urdf/element.unsupported`. Invalid numeric, orientation, or material attributes emit `urdf/attribute.invalid`. `urdf/model.decode-pending` is no longer emitted when a model is decoded. The reader does not read external mesh or texture files, or expand xacro macros.
+Unsupported elements (such as `<gazebo>`, `<transmission>`, `<calibration>`, `<safety_controller>`, or unknown geometry primitives) emit `urdf/element.unsupported`. Invalid numeric, orientation, or material attributes emit `urdf/attribute.invalid`. `urdf/model.decode-pending` is no longer emitted when a model is decoded. The reader does not read non-STL external mesh formats (COLLADA, OBJ), external texture files, or expand xacro macros.
 
 ## 3. Writing
 
@@ -63,7 +63,7 @@ The writer states a [link model](../simulation.md#link-models). Lengths are in m
 | `urdf/coupling.omitted` | A coordinate follows another, and one of the two joints closes a loop. It moves freely. |
 | `urdf/contact.friction-omitted` | The document states a friction. |
 | `urdf/scene.gravity-omitted` | The gravity of the document is not 9.81 m/s². |
-| `urdf/mesh.external-not-read` | A `<mesh filename="..."/>` asset is external and was not read. |
+| `urdf/mesh.external-not-read` | A `<mesh filename="..."/>` asset could not be read (no companion source, missing file or ROS package folder, path escape refused, oversized/malformed STL, or unsupported mesh format). |
 | `urdf/texture.external-not-read` | A `<texture filename="..."/>` asset is external and was not read. |
 | `urdf/element.unsupported` | An element or geometry primitive is not lowered to CADIR. |
 | `urdf/attribute.invalid` | A numeric, orientation, or material attribute is invalid or missing. |

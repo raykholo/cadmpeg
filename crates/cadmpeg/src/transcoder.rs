@@ -31,6 +31,7 @@ pub(crate) struct SourceRequest<'a> {
     pub(crate) path: &'a Path,
     pub(crate) forced: Option<ForcedInput>,
     pub(crate) options: DecodeOptions,
+    pub(crate) packages: &'a [loader::companions::PackageMapping],
     pub(crate) work: cadmpeg_measure::WorkProfile,
     pub(crate) geometry: cadmpeg_registry::GeometryFindings,
 }
@@ -538,7 +539,7 @@ pub(crate) fn open_conversion(
     } else {
         loader::DigestReaders::None
     };
-    let document = loader::load_artifact_spooled(
+    let document = loader::load_artifact_spooled_with_packages(
         inputs,
         source.path,
         &source.options,
@@ -549,12 +550,13 @@ pub(crate) fn open_conversion(
             None
         },
         readers,
+        source.packages,
     )?;
     Ok(OpenedConversion {
         document,
         spool,
         destination,
-        assets: loader::companions::Directory::beside(source.path),
+        assets: loader::companions::Directory::beside_with_packages(source.path, source.packages),
     })
 }
 

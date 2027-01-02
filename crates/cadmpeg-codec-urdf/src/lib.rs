@@ -5,10 +5,12 @@
 //! and geometry, from the link model of [`cadmpeg_mechanism::robot`]. Its
 //! reader lowers top-level and inline `<material>` colors, `<link>` kinematic
 //! trees, `<inertial>` mass properties, `<visual>` and `<collision>` primitive
-//! geometry (`box`, `cylinder`, `sphere`), `<joint>` motion features
-//! (`revolute`, `continuous`, `prismatic`, `fixed`, `floating`, `planar`),
-//! `<dynamics>` damping drives, and `<mimic>` linear couplings into neutral
-//! CADIR millimetres, kilograms, seconds, and radians.
+//! geometry (`box`, `cylinder`, `sphere`) and caller-supplied binary/ASCII STL
+//! `<mesh filename="..." scale="..."/>` assets (including `package://` ROS
+//! package paths), `<joint>` motion features (`revolute`, `continuous`,
+//! `prismatic`, `fixed`, `floating`, `planar`), `<dynamics>` damping drives,
+//! and `<mimic>` linear couplings into neutral CADIR millimetres, kilograms,
+//! seconds, and radians.
 //!
 //! <!-- generated: capability urdf -->
 //! Support: L0 ([ladder](https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#urdf-urdf)).
@@ -20,6 +22,7 @@ mod ids;
 mod loss;
 mod math;
 mod parse;
+mod stl;
 mod writer;
 
 use cadmpeg_core::decode::{DecodeContext, DecodeDemand, DecodeDepth, NativeDemand, View};
@@ -109,6 +112,8 @@ impl EncoderBackend for UrdfCodec {
     }
 }
 
+#[cfg(test)]
+mod external_files_tests;
 #[cfg(test)]
 mod integration_tests;
 #[cfg(test)]

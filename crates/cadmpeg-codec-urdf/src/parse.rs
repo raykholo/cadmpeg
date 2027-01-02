@@ -46,6 +46,7 @@ pub(crate) enum UrdfGeometry {
     Box { size: [f64; 3] },
     Cylinder { radius: f64, length: f64 },
     Sphere { radius: f64 },
+    Mesh { filename: String, scale: [f64; 3] },
 }
 
 #[derive(Debug, Clone)]
@@ -650,26 +651,33 @@ impl<'a> Parser<'a> {
                     }
                 }
                 "mesh" => {
-                    let filename = child.attribute("filename").unwrap_or("<unnamed>");
+                    let Some(filename) = child
+                        .attribute("filename")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    else {
+                        self.model
+                            .losses
+                            .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
+                            "external <mesh/> on link \"{link_name}\" ({role}) is missing filename"
+                        )));
+                        result = None;
+                        continue;
+                    };
                     let scale = match child.attribute("scale") {
                         Some(raw) => match parse_f64_array::<3>(raw) {
-                            Some(s) if s.iter().all(|v| *v > 0.0) => Some(s),
+                            Some(s) if s.iter().all(|v| v.is_finite() && *v != 0.0) => s,
                             _ => {
                                 self.invalid_attr("mesh", "scale", raw);
-                                None
+                                [1.0, 1.0, 1.0]
                             }
                         },
-                        None => None,
+                        None => [1.0, 1.0, 1.0],
                     };
-                    let scale_note = scale
-                        .map(|[x, y, z]| format!(" (scale {x} {y} {z})"))
-                        .unwrap_or_default();
-                    self.model
-                        .losses
-                        .push(UrdfLossCode::ExternalMeshNotRead.note(format!(
-                            "external <mesh filename=\"{filename}\"/>{scale_note} on link \"{link_name}\" ({role}) was not read"
-                        )));
-                    result = None;
+                    result = Some(UrdfGeometry::Mesh {
+                        filename: filename.to_owned(),
+                        scale,
+                    });
                 }
                 other => {
                     self.model.losses.push(UrdfLossCode::UnsupportedElement.note(

@@ -96,3 +96,132 @@ fn a_percent_encoded_path_names_the_decoded_file() {
         .open(None, "./Material%2Library/physics.usda", 64)
         .is_err());
 }
+
+#[test]
+fn path_escapes_are_refused_without_leaking_host_folders() {
+    let outer = tempfile::tempdir().expect("outer");
+    let model_dir = outer.path().join("model_jail");
+    std::fs::create_dir(&model_dir).expect("model dir");
+    let sub = model_dir.join("meshes");
+    std::fs::create_dir(&sub).expect("sub dir");
+    std::fs::write(outer.path().join("secret.stl"), b"secret").expect("secret");
+    std::fs::write(model_dir.join("root.urdf"), b"<robot/>").expect("root");
+    std::fs::write(sub.join("inside.stl"), b"inside").expect("inside");
+
+    let source = Directory::beside(&model_dir.join("root.urdf"));
+    assert_eq!(
+        source.open(None, "meshes/inside.stl", 64).unwrap().bytes,
+        b"inside"
+    );
+
+    let outer_name = outer
+        .path()
+        .file_name()
+        .expect("outer name")
+        .to_string_lossy()
+        .into_owned();
+    let abs_secret = outer.path().join("secret.stl");
+    let abs_secret_str = abs_secret.to_string_lossy().into_owned();
+    for bad in [
+        "../secret.stl",
+        "meshes/../../secret.stl",
+        "%2e%2e%2fsecret.stl",
+        "meshes/inside.stl\0extra",
+        "C:\\Windows\\win.ini",
+        "/etc/passwd",
+        abs_secret_str.as_str(),
+        "file:///etc/passwd",
+        "http://example.com/a.stl",
+    ] {
+        let Err(err) = source.open(None, bad, 64) else {
+            panic!("must refuse {bad:?}");
+        };
+        assert!(
+            matches!(err, CompanionError::Unread(_)),
+            "{bad:?} gave {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(!msg.contains(&outer_name), "{bad:?} leaked folder: {msg}");
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(outer.path().join("secret.stl"), sub.join("link_escape.stl")).expect("symlink");
+        symlink(
+            outer.path().join("missing_outside.stl"),
+            sub.join("dangling_escape.stl"),
+        )
+        .expect("dangling symlink");
+        for bad in ["meshes/link_escape.stl", "meshes/dangling_escape.stl"] {
+            let Err(err) = source.open(None, bad, 64) else {
+                panic!("must refuse symlink {bad:?}");
+            };
+            assert!(
+                matches!(err, CompanionError::Unread(_)),
+                "{bad:?} gave {err:?}"
+            );
+            let msg = err.to_string();
+            assert!(!msg.contains(&outer_name), "{bad:?} leaked folder: {msg}");
+        }
+    }
+}
+
+#[test]
+fn ros_package_uris_resolve_and_stay_jailed() {
+    let outer = tempfile::tempdir().expect("outer");
+    let model_dir = outer.path().join("model");
+    let pkg_dir = outer.path().join("my_pkg");
+    std::fs::create_dir(&model_dir).expect("model dir");
+    std::fs::create_dir_all(pkg_dir.join("meshes")).expect("pkg meshes");
+    std::fs::write(outer.path().join("secret.stl"), b"secret").expect("secret");
+    std::fs::write(model_dir.join("robot.urdf"), b"<robot/>").expect("robot");
+    std::fs::write(pkg_dir.join("meshes/arm.stl"), b"arm_stl").expect("arm");
+
+    let mappings = vec![super::PackageMapping {
+        name: "my_pkg".to_owned(),
+        dir: pkg_dir.clone(),
+    }];
+    let source = Directory::beside_with_packages(&model_dir.join("robot.urdf"), &mappings);
+
+    let opened = source
+        .open(None, "package://my_pkg/meshes/arm.stl", 64)
+        .expect("resolve package URI");
+    assert_eq!(opened.bytes, b"arm_stl");
+
+    let missing_pkg = source
+        .open(None, "package://other_pkg/meshes/arm.stl", 64)
+        .expect_err("unmapped package");
+    assert!(matches!(missing_pkg, CompanionError::Unread(_)));
+    assert!(missing_pkg.to_string().contains("other_pkg"));
+
+    for bad in [
+        "package://my_pkg/../secret.stl",
+        "package://my_pkg/meshes/../../secret.stl",
+        "package://my_pkg//etc/passwd",
+        "package://my_pkg",
+        "package:///meshes/arm.stl",
+    ] {
+        let Err(err) = source.open(None, bad, 64) else {
+            panic!("must refuse {bad:?}");
+        };
+        assert!(
+            matches!(err, CompanionError::Unread(_)),
+            "{bad:?} gave {err:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(
+            outer.path().join("secret.stl"),
+            pkg_dir.join("meshes/escape.stl"),
+        )
+        .expect("pkg symlink");
+        let err = source
+            .open(None, "package://my_pkg/meshes/escape.stl", 64)
+            .expect_err("must refuse symlink escape in package");
+        assert!(matches!(err, CompanionError::Unread(_)));
+    }
+}

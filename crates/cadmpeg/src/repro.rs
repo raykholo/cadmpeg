@@ -106,6 +106,7 @@ pub(super) fn replay_decode_options(
             profile,
             max_input_bytes: replay.max_input_bytes,
         },
+        packages: Vec::new(),
     }
     .options_for(demand);
     let forced = match replay.input_format.as_deref() {

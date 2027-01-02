@@ -388,6 +388,7 @@ fn own_reports(cadir: &str) -> [(Value, &'static [&'static str]); 3] {
                     report: Some(report),
                     forced: None,
                     options: cadmpeg_ir::DecodeOptions::default(),
+                    packages: &[],
                     profile: cadmpeg_measure::WorkProfile::Desktop,
                     density: None,
                     mesh: false,

@@ -50,6 +50,8 @@ mod released_wire;
 mod reports;
 mod repro;
 mod resource_refusals;
+#[cfg(all(feature = "f3d", feature = "urdf", feature = "mjcf"))]
+mod robot_external_files;
 #[cfg(all(feature = "f3d", feature = "usd"))]
 mod simulation;
 #[cfg(all(feature = "f3d", feature = "sldprt"))]

@@ -13,14 +13,15 @@
 
 use std::collections::BTreeMap;
 
-use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::decode::{CompanionLoad, DecodeContext};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::report::loss::LossNote;
-use roxmltree::{Document, Node};
 
+use crate::include::{self, XmlElement};
 use crate::loss::MjcfLossCode;
 use crate::math::{self, Pose};
+use crate::stl;
 
 // resource-cap: MAX_DEPTH = 4
 const MAX_DEPTH: usize = 512;
@@ -46,6 +47,12 @@ pub(crate) enum InertiaFromGeom {
     False,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StripPath {
+    Keep,
+    Strip,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct CompilerSettings {
     pub(crate) angle_in_degrees: bool,
@@ -54,6 +61,10 @@ pub(crate) struct CompilerSettings {
     pub(crate) autolimits: bool,
     pub(crate) inertiafromgeom: InertiaFromGeom,
     pub(crate) inertiagrouprange: [u8; 2],
+    pub(crate) meshdir: Option<String>,
+    pub(crate) assetdir: Option<String>,
+    pub(crate) texturedir: Option<String>,
+    pub(crate) strippath: StripPath,
 }
 
 impl Default for CompilerSettings {
@@ -65,6 +76,10 @@ impl Default for CompilerSettings {
             autolimits: true,
             inertiafromgeom: InertiaFromGeom::Auto,
             inertiagrouprange: DEFAULT_INERTIA_GROUP_RANGE,
+            meshdir: None,
+            assetdir: None,
+            texturedir: None,
+            strippath: StripPath::Keep,
         }
     }
 }
@@ -350,23 +365,10 @@ pub(crate) struct MjcfModel {
 }
 
 pub(crate) fn parse(ctx: &DecodeContext<'_>, bytes: &[u8]) -> Result<MjcfModel, CodecError> {
-    if !matches!(cadmpeg_core::xml::root_tag(bytes), Some((b"mujoco", _))) {
-        return Err(CodecError::WrongFormat(
-            "input is not a model in MJCF: its root element is not <mujoco>".to_owned(),
-        ));
-    }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| CodecError::malformed("the MJCF model is not UTF-8"))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let doc = ctx.parse_xml(text, "MJCF")?;
-    let root = doc.root_element();
-    if !root.has_tag_name("mujoco") {
-        return Err(CodecError::WrongFormat(
-            "input is not a model in MJCF: its root element is not <mujoco>".to_owned(),
-        ));
-    }
+    let mut include_losses = Vec::new();
+    let root = include::load_expanded_tree(ctx, bytes, &mut include_losses)?;
 
-    let mut parser = Parser::new(doc.tree(), root);
+    let mut parser = Parser::new(ctx, &root, include_losses);
     parser.run()?;
     Ok(parser.model)
 }
@@ -376,26 +378,28 @@ struct BodyFrame<'a> {
     world_pose: Pose,
     body_class: &'a str,
     next_depth: usize,
-    children: roxmltree::Children<'a, 'a>,
+    children: std::slice::Iter<'a, XmlElement>,
 }
 
-struct Parser<'a> {
-    doc: &'a Document<'a>,
-    root: Node<'a, 'a>,
+struct Parser<'a, 'c> {
+    ctx: &'c DecodeContext<'c>,
+    root: &'a XmlElement,
     defaults: BTreeMap<String, ClassDefaults>,
+    mesh_cache: BTreeMap<String, Result<stl::StlMesh, String>>,
     visited_nodes: usize,
     model: MjcfModel,
 }
 
-impl<'a> Parser<'a> {
-    fn new(doc: &'a Document<'a>, root: Node<'a, 'a>) -> Self {
+impl<'a, 'c> Parser<'a, 'c> {
+    fn new(ctx: &'c DecodeContext<'c>, root: &'a XmlElement, losses: Vec<LossNote>) -> Self {
         let mut defaults = BTreeMap::new();
         defaults.insert(String::new(), ClassDefaults::default());
         let name = root.attribute("model").map(str::to_owned);
         Self {
-            doc,
+            ctx,
             root,
             defaults,
+            mesh_cache: BTreeMap::new(),
             visited_nodes: 0,
             model: MjcfModel {
                 name,
@@ -414,7 +418,7 @@ impl<'a> Parser<'a> {
                 sensors: Vec::new(),
                 actuators: Vec::new(),
                 attributes: BTreeMap::new(),
-                losses: Vec::new(),
+                losses,
             },
         }
     }
@@ -434,34 +438,27 @@ impl<'a> Parser<'a> {
 
     fn run(&mut self) -> Result<(), CodecError> {
         self.record_summary_attributes();
-        // Pass 1: compiler, option, default classes, and external includes.
-        for child in self.root.children().filter(Node::is_element) {
+        // Pass 1: compiler, option, and default classes.
+        for child in self.root.children() {
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "compiler" => self.parse_compiler(child),
                 "option" => self.parse_option(child),
                 "default" => {
                     let base = ClassDefaults::default();
                     self.parse_default(child, &base, 0)?;
                 }
-                "include" => {
-                    let file = child.attribute("file").unwrap_or("<unnamed>");
-                    self.model.losses.push(
-                        MjcfLossCode::IncludeNotFollowed
-                            .note(format!("external <include file=\"{file}\"/> was not read")),
-                    );
-                }
                 _ => {}
             }
         }
         // Pass 2: assets (depend on compiler and defaults).
-        for child in self.root.children().filter(Node::is_element) {
+        for child in self.root.children() {
             if child.has_tag_name("asset") {
                 self.parse_asset(child)?;
             }
         }
         // Pass 3: worldbody (depends on compiler, defaults, assets).
-        for child in self.root.children().filter(Node::is_element) {
+        for child in self.root.children() {
             if child.has_tag_name("worldbody") {
                 self.parse_worldbody(child)?;
             }
@@ -469,10 +466,13 @@ impl<'a> Parser<'a> {
         // Pass 4: keyframe controls.
         let initial_ctrl = self.parse_initial_keyframe();
         // Pass 5: equalities, actuators, contact, tendon, sensor sections.
-        for child in self.root.children().filter(Node::is_element) {
-            match child.tag_name().name() {
+        let mut actuator_idx: usize = 0;
+        for child in self.root.children() {
+            match child.tag_name() {
                 "equality" => self.parse_equality(child)?,
-                "actuator" => self.parse_actuator_section(child, &initial_ctrl)?,
+                "actuator" => {
+                    self.parse_actuator_section(child, &initial_ctrl, &mut actuator_idx)?;
+                }
                 "contact" => self.parse_contact(child)?,
                 "tendon" => self.parse_tendon(child)?,
                 "sensor" => self.parse_sensor(child)?,
@@ -492,16 +492,12 @@ impl<'a> Parser<'a> {
             add("mjcf.model".to_owned(), name.clone());
         }
         for tag in ["body", "joint", "geom", "mesh", "actuator"] {
-            let count = self
-                .doc
-                .descendants()
-                .filter(|node| node.has_tag_name(tag))
-                .count();
+            let count = self.root.count_descendants(tag);
             add(format!("mjcf.{tag}_elements"), count.to_string());
         }
     }
 
-    fn parse_compiler(&mut self, node: Node<'a, 'a>) {
+    fn parse_compiler(&mut self, node: &'a XmlElement) {
         if let Some(angle) = node.attribute("angle") {
             match angle {
                 "degree" => self.model.compiler.angle_in_degrees = true,
@@ -553,9 +549,29 @@ impl<'a> Parser<'a> {
                 self.invalid_attr("compiler", "inertiagrouprange", range);
             }
         }
+        if let Some(dir) = node.attribute("assetdir") {
+            self.model.compiler.assetdir = Some(dir.to_owned());
+        }
+        if let Some(dir) = node.attribute("meshdir") {
+            self.model.compiler.meshdir = Some(dir.to_owned());
+        }
+        if let Some(dir) = node.attribute("texturedir") {
+            self.model.compiler.texturedir = Some(dir.to_owned());
+        }
+        if let Some(raw) = node.attribute("strippath") {
+            if let Some(flag) = parse_bool(raw) {
+                self.model.compiler.strippath = if flag {
+                    StripPath::Strip
+                } else {
+                    StripPath::Keep
+                };
+            } else {
+                self.invalid_attr("compiler", "strippath", raw);
+            }
+        }
     }
 
-    fn parse_option(&mut self, node: Node<'a, 'a>) {
+    fn parse_option(&mut self, node: &'a XmlElement) {
         if let Some(raw) = node.attribute("gravity") {
             if let Some(g) = parse_f64_array::<3>(raw) {
                 self.model.gravity = g;
@@ -567,7 +583,7 @@ impl<'a> Parser<'a> {
 
     fn parse_default(
         &mut self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         parent: &ClassDefaults,
         depth: usize,
     ) -> Result<(), CodecError> {
@@ -576,27 +592,29 @@ impl<'a> Parser<'a> {
                 "MJCF <default> nesting exceeds maximum depth of {MAX_DEPTH}"
             )));
         }
-        let mut current = parent.clone();
-        for child in node.children().filter(Node::is_element) {
+        let class_name = node.attribute("class").unwrap_or("").to_owned();
+        let mut current = self
+            .defaults
+            .get(&class_name)
+            .cloned()
+            .unwrap_or_else(|| parent.clone());
+        for child in node.children() {
             self.tick_node()?;
-            let tag = child.tag_name().name();
+            let tag = child.tag_name();
             if tag == "default" {
                 continue;
             }
             if tag == "equality" {
                 // In MuJoCo XML, <equality> defaults hold attributes for equality constraints.
-                for attr in child.attributes() {
-                    current
-                        .equality
-                        .insert(attr.name().to_owned(), attr.value().to_owned());
+                for (k, v) in child.attributes() {
+                    current.equality.insert(k.to_owned(), v.to_owned());
                 }
             } else if let Some(table) = current.table_mut(tag) {
-                for attr in child.attributes() {
-                    table.insert(attr.name().to_owned(), attr.value().to_owned());
+                for (k, v) in child.attributes() {
+                    table.insert(k.to_owned(), v.to_owned());
                 }
             }
         }
-        let class_name = node.attribute("class").unwrap_or("").to_owned();
         if !self.defaults.contains_key(&class_name) && self.defaults.len() >= MAX_DEFAULT_CLASSES {
             return Err(CodecError::malformed(format!(
                 "MJCF model exceeds maximum default class count of {MAX_DEFAULT_CLASSES}"
@@ -606,7 +624,7 @@ impl<'a> Parser<'a> {
         let next_depth = depth
             .checked_add(1)
             .ok_or_else(|| CodecError::malformed("MJCF default depth overflowed"))?;
-        for child in node.children().filter(Node::is_element) {
+        for child in node.children() {
             if child.has_tag_name("default") {
                 self.parse_default(child, &current, next_depth)?;
             }
@@ -616,7 +634,7 @@ impl<'a> Parser<'a> {
 
     fn resolve_attrs(
         &self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         tag: &str,
         inherited_class: &str,
     ) -> BTreeMap<String, String> {
@@ -634,15 +652,15 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        for attr in node.attributes() {
-            if attr.name() != "class" {
-                merged.insert(attr.name().to_owned(), attr.value().to_owned());
+        for (k, v) in node.attributes() {
+            if k != "class" {
+                merged.insert(k.to_owned(), v.to_owned());
             }
         }
         merged
     }
 
-    fn resolve_equality_attrs(&self, node: Node<'a, 'a>) -> BTreeMap<String, String> {
+    fn resolve_equality_attrs(&self, node: &'a XmlElement) -> BTreeMap<String, String> {
         let mut merged = BTreeMap::new();
         let class = node.attribute("class").unwrap_or("");
         if let Some(root_def) = self.defaults.get("") {
@@ -657,34 +675,27 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        for attr in node.attributes() {
-            if attr.name() != "class" {
-                merged.insert(attr.name().to_owned(), attr.value().to_owned());
+        for (k, v) in node.attributes() {
+            if k != "class" {
+                merged.insert(k.to_owned(), v.to_owned());
             }
         }
         merged
     }
 
-    fn parse_asset(&mut self, asset: Node<'a, 'a>) -> Result<(), CodecError> {
-        for child in asset.children().filter(Node::is_element) {
+    fn parse_asset(&mut self, asset: &'a XmlElement) -> Result<(), CodecError> {
+        for child in asset.children() {
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "material" => self.parse_material(child),
-                "mesh" => self.parse_mesh(child),
-                "include" => {
-                    let file = child.attribute("file").unwrap_or("<unnamed>");
-                    self.model.losses.push(
-                        MjcfLossCode::IncludeNotFollowed
-                            .note(format!("external <include file=\"{file}\"/> was not read")),
-                    );
-                }
+                "mesh" => self.parse_mesh(child)?,
                 _ => {}
             }
         }
         Ok(())
     }
 
-    fn parse_material(&mut self, node: Node<'a, 'a>) {
+    fn parse_material(&mut self, node: &'a XmlElement) {
         let attrs = self.resolve_attrs(node, "material", "");
         let Some(name) = attrs.get("name").cloned() else {
             return;
@@ -712,37 +723,34 @@ impl<'a> Parser<'a> {
         );
     }
 
-    fn parse_mesh(&mut self, node: Node<'a, 'a>) {
+    fn parse_mesh(&mut self, node: &'a XmlElement) -> Result<(), CodecError> {
         let attrs = self.resolve_attrs(node, "mesh", "");
-        let scale = attrs
-            .get("scale")
-            .and_then(|raw| parse_f64_array::<3>(raw))
-            .unwrap_or([1.0, 1.0, 1.0]);
+        let scale = match attrs.get("scale") {
+            Some(raw) => match parse_f64_array::<3>(raw) {
+                Some(s) if s.iter().all(|v| v.is_finite() && *v != 0.0) => s,
+                _ => {
+                    self.invalid_attr("mesh", "scale", raw);
+                    [1.0, 1.0, 1.0]
+                }
+            },
+            None => [1.0, 1.0, 1.0],
+        };
+        let external_file = attrs.get("file").cloned();
         let name = attrs
             .get("name")
             .cloned()
-            .or_else(|| attrs.get("file").cloned())
+            .or_else(|| external_file.as_deref().and_then(stl::mesh_name_from_file))
             .unwrap_or_else(|| format!("mesh_{}", self.model.meshes.len()));
 
-        let external_file = attrs.get("file").cloned();
         let raw_vertices = attrs.get("vertex").map(String::as_str);
         let raw_faces = attrs.get("face").map(String::as_str);
 
-        if external_file.is_some() && raw_vertices.is_none() {
-            let file = external_file.as_deref().unwrap_or("<unnamed>");
-            self.model
-                .losses
-                .push(MjcfLossCode::ExternalMeshNotRead.note(format!(
-                    "external <mesh name=\"{name}\" file=\"{file}\"/> was not read"
-                )));
-            self.model.meshes.insert(
-                name,
-                MjcfMesh {
-                    vertices: Vec::new(),
-                    faces: Vec::new(),
-                },
-            );
-            return;
+        if let (Some(file), None) = (external_file.as_deref(), raw_vertices) {
+            if self.ctx.container_only() {
+                return Ok(());
+            }
+            self.load_external_mesh(&name, file, scale)?;
+            return Ok(());
         }
 
         let mut vertices = Vec::new();
@@ -751,14 +759,14 @@ impl<'a> Parser<'a> {
             if !nums.len().is_multiple_of(3) {
                 self.invalid_attr("mesh", "vertex", raw);
             }
-            let tri_count = nums.len() / 3;
-            if tri_count > MAX_MESH_VERTICES {
+            let vert_count = nums.len() / 3;
+            if vert_count > MAX_MESH_VERTICES {
                 self.model
                     .losses
                     .push(MjcfLossCode::UnsupportedGeom.note(format!(
                         "MJCF mesh \"{name}\" exceeds maximum vertex count of {MAX_MESH_VERTICES}"
                     )));
-                return;
+                return Ok(());
             }
             let [sx, sy, sz] = scale;
             for chunk in nums.chunks_exact(3) {
@@ -769,6 +777,7 @@ impl<'a> Parser<'a> {
         }
 
         let mut faces = Vec::new();
+        let flip = scale[0] * scale[1] * scale[2] < 0.0;
         if let Some(raw) = raw_faces {
             let idxs = parse_u32_vec(raw);
             if !idxs.len().is_multiple_of(3) {
@@ -781,23 +790,138 @@ impl<'a> Parser<'a> {
                     .push(MjcfLossCode::UnsupportedGeom.note(format!(
                         "MJCF mesh \"{name}\" exceeds maximum face count of {MAX_MESH_FACES}"
                     )));
-                return;
+                return Ok(());
             }
             for chunk in idxs.chunks_exact(3) {
                 if let &[a, b, c] = chunk {
-                    faces.push([a, b, c]);
+                    faces.push(if flip { [a, c, b] } else { [a, b, c] });
                 }
             }
         }
 
         self.model.meshes.insert(name, MjcfMesh { vertices, faces });
+        Ok(())
     }
 
-    fn parse_worldbody(&mut self, world: Node<'a, 'a>) -> Result<(), CodecError> {
+    fn load_external_mesh(
+        &mut self,
+        name: &str,
+        file: &str,
+        scale: [f64; 3],
+    ) -> Result<(), CodecError> {
+        let mut record_empty = |losses: &mut Vec<LossNote>, message: String| {
+            losses.push(MjcfLossCode::ExternalMeshNotRead.note(message));
+            self.model.meshes.insert(
+                name.to_owned(),
+                MjcfMesh {
+                    vertices: Vec::new(),
+                    faces: Vec::new(),
+                },
+            );
+        };
+
+        let (request, cache_key) = match stl::resolve_mesh_path(
+            self.model.compiler.meshdir.as_deref(),
+            self.model.compiler.assetdir.as_deref(),
+            self.model.compiler.strippath == StripPath::Strip,
+            file,
+        ) {
+            Ok(stl::MjcfMeshPath::Stl { request, cache_key }) => (request, cache_key),
+            Ok(stl::MjcfMeshPath::UnsupportedFormat { extension }) => {
+                record_empty(
+                    &mut self.model.losses,
+                    format!(
+                        "external <mesh name=\"{name}\" file=\"{file}\"/> was not read: unsupported mesh format \".{extension}\" (only .stl is supported)"
+                    ),
+                );
+                return Ok(());
+            }
+            Err(reason) => {
+                record_empty(
+                    &mut self.model.losses,
+                    format!(
+                        "external <mesh name=\"{name}\" file=\"{file}\"/> was refused: {reason}"
+                    ),
+                );
+                return Ok(());
+            }
+        };
+
+        let loaded = if let Some(cached) = self.mesh_cache.get(&cache_key) {
+            cached.clone()
+        } else {
+            let parsed = match self.ctx.open_companion(None, &request)? {
+                CompanionLoad::Loaded { view, .. } => stl::parse_stl(view),
+                CompanionLoad::Unavailable(err) => Err(err.to_string()),
+            };
+            self.mesh_cache.insert(cache_key, parsed.clone());
+            parsed
+        };
+
+        let stl_mesh = match loaded {
+            Ok(mesh) => mesh,
+            Err(reason) => {
+                record_empty(
+                    &mut self.model.losses,
+                    format!(
+                        "external <mesh name=\"{name}\" file=\"{file}\"/> was not read: {reason}"
+                    ),
+                );
+                return Ok(());
+            }
+        };
+
+        if stl_mesh.vertices.len() > MAX_MESH_VERTICES {
+            record_empty(
+                &mut self.model.losses,
+                format!(
+                    "external <mesh name=\"{name}\" file=\"{file}\"/> exceeds maximum vertex count of {MAX_MESH_VERTICES}"
+                ),
+            );
+            return Ok(());
+        }
+        if stl_mesh.faces.len() > MAX_MESH_FACES {
+            record_empty(
+                &mut self.model.losses,
+                format!(
+                    "external <mesh name=\"{name}\" file=\"{file}\"/> exceeds maximum face count of {MAX_MESH_FACES}"
+                ),
+            );
+            return Ok(());
+        }
+
+        let [sx, sy, sz] = scale;
+        let mut vertices = Vec::new();
+        for v in &stl_mesh.vertices {
+            let scaled = [v[0] * sx, v[1] * sy, v[2] * sz];
+            if !scaled.iter().all(|c| c.is_finite()) {
+                record_empty(
+                    &mut self.model.losses,
+                    format!(
+                        "external <mesh name=\"{name}\" file=\"{file}\"/> produced non-finite scaled coordinates"
+                    ),
+                );
+                return Ok(());
+            }
+            vertices.push(scaled);
+        }
+        let flip = sx * sy * sz < 0.0;
+        let faces = if flip {
+            stl_mesh.faces.iter().map(|&[a, b, c]| [a, c, b]).collect()
+        } else {
+            stl_mesh.faces
+        };
+        self.model
+            .meshes
+            .insert(name.to_owned(), MjcfMesh { vertices, faces });
+        Ok(())
+    }
+
+    fn parse_worldbody(&mut self, world: &'a XmlElement) -> Result<(), CodecError> {
         let world_class = world.attribute("childclass").unwrap_or("");
-        for child in world.children().filter(Node::is_element) {
+        for child in world.children() {
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "geom" => {
                     if let Some(geom) = self.parse_geom(child, world_class) {
                         self.model.fixed_geoms.push(geom);
@@ -814,13 +938,6 @@ impl<'a> Parser<'a> {
                 "body" => {
                     self.parse_body(child, None, &Pose::default(), world_class, 1)?;
                 }
-                "include" => {
-                    let file = child.attribute("file").unwrap_or("<unnamed>");
-                    self.model.losses.push(
-                        MjcfLossCode::IncludeNotFollowed
-                            .note(format!("external <include file=\"{file}\"/> was not read")),
-                    );
-                }
                 _ => {}
             }
         }
@@ -829,7 +946,7 @@ impl<'a> Parser<'a> {
 
     fn enter_body(
         &mut self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         parent: Option<usize>,
         parent_world: &Pose,
         inherited_class: &'a str,
@@ -874,7 +991,7 @@ impl<'a> Parser<'a> {
 
     fn parse_body(
         &mut self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         parent: Option<usize>,
         parent_world: &Pose,
         inherited_class: &'a str,
@@ -888,15 +1005,12 @@ impl<'a> Parser<'a> {
                 stack.pop();
                 continue;
             };
-            if !child.is_element() {
-                continue;
-            }
             let body_idx = frame.body_idx;
             let world_pose = frame.world_pose;
             let body_class = frame.body_class;
             let next_depth = frame.next_depth;
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "inertial" => {
                     if let Some(inertial) = self.parse_inertial(child) {
                         if let Some(body) = self.model.bodies.get_mut(body_idx) {
@@ -955,13 +1069,6 @@ impl<'a> Parser<'a> {
                     )?;
                     stack.push(next);
                 }
-                "include" => {
-                    let file = child.attribute("file").unwrap_or("<unnamed>");
-                    self.model.losses.push(
-                        MjcfLossCode::IncludeNotFollowed
-                            .note(format!("external <include file=\"{file}\"/> was not read")),
-                    );
-                }
                 _ => {}
             }
         }
@@ -983,10 +1090,10 @@ impl<'a> Parser<'a> {
         Pose { pos, quat }
     }
 
-    fn parse_pose_from_node(&mut self, node: Node<'a, 'a>, tag: &str) -> Pose {
+    fn parse_pose_from_node(&mut self, node: &'a XmlElement, tag: &str) -> Pose {
         let mut attrs = BTreeMap::new();
-        for attr in node.attributes() {
-            attrs.insert(attr.name().to_owned(), attr.value().to_owned());
+        for (k, v) in node.attributes() {
+            attrs.insert(k.to_owned(), v.to_owned());
         }
         self.parse_pose_from_map(&attrs, tag)
     }
@@ -1031,10 +1138,10 @@ impl<'a> Parser<'a> {
         [1.0, 0.0, 0.0, 0.0]
     }
 
-    fn parse_inertial(&mut self, node: Node<'a, 'a>) -> Option<MjcfInertial> {
+    fn parse_inertial(&mut self, node: &'a XmlElement) -> Option<MjcfInertial> {
         let mut attrs = BTreeMap::new();
-        for attr in node.attributes() {
-            attrs.insert(attr.name().to_owned(), attr.value().to_owned());
+        for (k, v) in node.attributes() {
+            attrs.insert(k.to_owned(), v.to_owned());
         }
         let mass = attrs.get("mass").and_then(|raw| parse_f64(raw))?;
         let mut center = self.parse_pose_from_map(&attrs, "inertial");
@@ -1068,7 +1175,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_joint(&mut self, node: Node<'a, 'a>, inherited_class: &str) -> Option<MjcfJoint> {
+    fn parse_joint(&mut self, node: &'a XmlElement, inherited_class: &str) -> Option<MjcfJoint> {
         let attrs = self.resolve_attrs(node, "joint", inherited_class);
         let kind = match attrs.get("type").map_or("hinge", String::as_str) {
             "hinge" => MjcfJointKind::Hinge,
@@ -1166,7 +1273,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_geom(&mut self, node: Node<'a, 'a>, inherited_class: &str) -> Option<MjcfGeom> {
+    fn parse_geom(&mut self, node: &'a XmlElement, inherited_class: &str) -> Option<MjcfGeom> {
         let attrs = self.resolve_attrs(node, "geom", inherited_class);
         let name = attrs.get("name").cloned();
         let geom_type = attrs.get("type").map_or("sphere", String::as_str);
@@ -1357,7 +1464,7 @@ impl<'a> Parser<'a> {
 
     fn parse_camera(
         &mut self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         owner_world: &Pose,
         inherited_class: &str,
     ) -> MjcfCamera {
@@ -1413,7 +1520,7 @@ impl<'a> Parser<'a> {
 
     fn parse_site(
         &mut self,
-        node: Node<'a, 'a>,
+        node: &'a XmlElement,
         owner_body: Option<usize>,
         owner_world: &Pose,
         inherited_class: &str,
@@ -1487,10 +1594,10 @@ impl<'a> Parser<'a> {
         Vec::new()
     }
 
-    fn parse_equality(&mut self, section: Node<'a, 'a>) -> Result<(), CodecError> {
-        for child in section.children().filter(Node::is_element) {
+    fn parse_equality(&mut self, section: &'a XmlElement) -> Result<(), CodecError> {
+        for child in section.children() {
             self.tick_node()?;
-            let tag = child.tag_name().name();
+            let tag = child.tag_name();
             match tag {
                 "joint" => {
                     let attrs = self.resolve_equality_attrs(child);
@@ -1629,13 +1736,13 @@ impl<'a> Parser<'a> {
 
     fn parse_actuator_section(
         &mut self,
-        section: Node<'a, 'a>,
+        section: &'a XmlElement,
         initial_ctrl: &[f64],
+        idx: &mut usize,
     ) -> Result<(), CodecError> {
-        let mut idx: usize = 0;
-        for child in section.children().filter(Node::is_element) {
+        for child in section.children() {
             self.tick_node()?;
-            let tag = child.tag_name().name();
+            let tag = child.tag_name();
             let kind = match tag {
                 "general" => MjcfActuatorKind::General,
                 "position" => MjcfActuatorKind::Position,
@@ -1649,8 +1756,8 @@ impl<'a> Parser<'a> {
                     continue;
                 }
             };
-            let initial = initial_ctrl.get(idx).copied();
-            idx = idx
+            let initial = initial_ctrl.get(*idx).copied();
+            *idx = idx
                 .checked_add(1)
                 .ok_or_else(|| CodecError::malformed("MJCF actuator count overflowed"))?;
             let attrs = self.resolve_attrs(child, tag, "");
@@ -1697,10 +1804,10 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn parse_contact(&mut self, section: Node<'a, 'a>) -> Result<(), CodecError> {
-        for child in section.children().filter(Node::is_element) {
+    fn parse_contact(&mut self, section: &'a XmlElement) -> Result<(), CodecError> {
+        for child in section.children() {
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "exclude" => {
                     let (Some(body1), Some(body2)) =
                         (child.attribute("body1"), child.attribute("body2"))
@@ -1722,9 +1829,9 @@ impl<'a> Parser<'a> {
                         continue;
                     };
                     let mut extras = BTreeMap::new();
-                    for attr in child.attributes() {
-                        if attr.name() != "geom1" && attr.name() != "geom2" {
-                            extras.insert(attr.name().to_owned(), attr.value().to_owned());
+                    for (k, v) in child.attributes() {
+                        if k != "geom1" && k != "geom2" {
+                            extras.insert(k.to_owned(), v.to_owned());
                         }
                     }
                     self.model.contact_pairs.push(MjcfContactPair {
@@ -1745,10 +1852,10 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn parse_tendon(&mut self, section: Node<'a, 'a>) -> Result<(), CodecError> {
-        for child in section.children().filter(Node::is_element) {
+    fn parse_tendon(&mut self, section: &'a XmlElement) -> Result<(), CodecError> {
+        for child in section.children() {
             self.tick_node()?;
-            match child.tag_name().name() {
+            match child.tag_name() {
                 "fixed" => {
                     let attrs = self.resolve_attrs(child, "tendon", "");
                     let name = attrs.get("name").cloned();
@@ -1756,7 +1863,7 @@ impl<'a> Parser<'a> {
                     let stiffness = attrs.get("stiffness").and_then(|r| parse_f64(r));
                     let damping = attrs.get("damping").and_then(|r| parse_f64(r));
                     let mut joints = Vec::new();
-                    for term in child.children().filter(Node::is_element) {
+                    for term in child.children() {
                         self.tick_node()?;
                         if term.has_tag_name("joint") {
                             let Some(joint) = term.attribute("joint") else {
@@ -1789,15 +1896,15 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn parse_sensor(&mut self, section: Node<'a, 'a>) -> Result<(), CodecError> {
-        for child in section.children().filter(Node::is_element) {
+    fn parse_sensor(&mut self, section: &'a XmlElement) -> Result<(), CodecError> {
+        for child in section.children() {
             self.tick_node()?;
-            let kind = child.tag_name().name().to_owned();
+            let kind = child.tag_name().to_owned();
             let name = child.attribute("name").map(str::to_owned);
             let mut attrs = BTreeMap::new();
-            for attr in child.attributes() {
-                if attr.name() != "name" {
-                    attrs.insert(attr.name().to_owned(), attr.value().to_owned());
+            for (k, v) in child.attributes() {
+                if k != "name" {
+                    attrs.insert(k.to_owned(), v.to_owned());
                 }
             }
             self.model.sensors.push(MjcfSensor { kind, name, attrs });

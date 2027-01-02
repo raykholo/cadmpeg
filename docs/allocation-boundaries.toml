@@ -360,7 +360,9 @@ modules = [
 
 [cadmpeg-codec-mjcf]
 modules = [
+    "src/include.rs",
     "src/parse.rs",
+    "src/stl.rs",
 ]
 
 [cadmpeg-codec-nwd]
@@ -637,6 +639,7 @@ modules = [
 modules = [
     "src/decode.rs",
     "src/parse.rs",
+    "src/stl.rs",
 ]
 
 [cadmpeg-codec-usd]
