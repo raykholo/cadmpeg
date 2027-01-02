@@ -93,6 +93,14 @@ enum Source {
 /// The corners of triangles, in millimetres.
 type Triangles = Vec<[Point3; 3]>;
 
+/// Cached convex decomposition outcome for an unscaled mesh [`Source`].
+#[derive(Clone)]
+enum CachedDecomposition {
+    AlreadyConvex,
+    Pieces(Vec<usize>),
+    Fallback,
+}
+
 pub(super) struct Shapes<'ir> {
     assembly: &'ir Assembly,
     display: DisplayIndex<'ir>,
@@ -104,6 +112,7 @@ pub(super) struct Shapes<'ir> {
     bodies: BTreeMap<&'ir BodyId, &'ir Body>,
     names: Names,
     at: BTreeMap<Source, usize>,
+    decomposed: BTreeMap<Source, CachedDecomposition>,
     pub(super) meshes: Vec<Mesh>,
     /// The bodies that collide as their convex hulls, against their collider.
     pub(super) hulls: BTreeSet<&'ir str>,
@@ -221,6 +230,7 @@ impl<'ir> Shapes<'ir> {
             bodies: bodies.collect(),
             names: Names::default(),
             at: BTreeMap::new(),
+            decomposed: BTreeMap::new(),
             meshes: Vec::new(),
             hulls: BTreeSet::new(),
             flat: BTreeSet::new(),
@@ -256,10 +266,9 @@ impl<'ir> Shapes<'ir> {
             };
             let source = Source::Body(placed.body.clone());
             let colliders = own.iter().chain(&around).copied();
-            let mesh = within
-                .ok()
-                .and_then(|place| self.mesh(source, place, &look, colliders));
-            shapes.extend(mesh);
+            if let Ok(place) = within {
+                shapes.extend(self.mesh(&source, place, &look, colliders));
+            }
             for collider in own {
                 shapes.extend(self.primitive(collider, place));
             }
@@ -295,7 +304,7 @@ impl<'ir> Shapes<'ir> {
                     shown: shown && self.shows(chain),
                 };
                 let source = Source::Mesh(mesh.id.clone());
-                shapes.extend(self.mesh(source, place, &look, around.iter().copied()));
+                shapes.extend(self.mesh(&source, place, &look, around.iter().copied()));
             }
         }
         shapes.retain(|shape| shape.shown || shape.contact.is_some());
@@ -353,54 +362,240 @@ impl<'ir> Shapes<'ir> {
         })
     }
 
-    /// The shape of the mesh of `source` at `place`, which the first mesh
+    /// Ensures the visual mesh for `source` is stored in `self.meshes` and
+    /// returns its index.
+    fn store_visual_mesh(
+        &mut self,
+        source: &Source,
+        mesh: Mesh,
+        cache: bool,
+        look: &Look<'ir, '_>,
+    ) -> usize {
+        if cache {
+            if let Some(&index) = self.at.get(source) {
+                return index;
+            }
+        }
+        self.meshes.push(Mesh {
+            name: self.names.unique(look.name, "mesh"),
+            ..mesh
+        });
+        let index = self.meshes.len() - 1;
+        if cache {
+            self.at.insert(source.clone(), index);
+        }
+        index
+    }
+
+    /// The shape(s) of the mesh of `source` at `place`, which the first mesh
     /// collider of `colliders` collides. A mesh holds the scale of its place
-    /// itself.
+    /// itself. Concave bodies requesting convex decomposition emit the visual
+    /// mesh plus one hidden collision shape per convex piece.
     fn mesh(
         &mut self,
-        source: Source,
+        source: &Source,
         place: Transform,
         look: &Look<'ir, '_>,
         mut colliders: impl Iterator<Item = &'ir Collider>,
-    ) -> Option<Shape> {
+    ) -> Vec<Shape> {
         let turned = place.scaled_rigid(ROTATION_TOLERANCE);
         let turned = turned.filter(|(_, scale)| (scale.get() - 1.0).abs() < UNSCALED);
         let (inside, outside) = match turned {
             Some((rigid, _)) => (Transform::identity(), Pose::of(rigid.into())),
             None => (place, Pose::default()),
         };
-        let known = turned.and_then(|_| self.at.get(&source).copied());
-        let index = if let Some(index) = known {
-            index
-        } else {
-            let mesh = Mesh::of(self.triangles.get(&source)?, inside)?;
-            self.meshes.push(Mesh {
-                name: self.names.unique(look.name, "mesh"),
-                ..mesh
-            });
-            let index = self.meshes.len() - 1;
-            if turned.is_some() {
-                self.at.insert(source, index);
+        let collider = colliders
+            .find(|collider| !collider.shape.is_primitive())
+            .filter(|collider| collider.enabled);
+
+        let wants_decompose = collider.is_some_and(|stated| {
+            matches!(
+                stated.shape,
+                ColliderShape::ConvexDecomposition | ColliderShape::Exact
+            )
+        });
+        if !wants_decompose {
+            let known = turned.and_then(|_| self.at.get(source).copied());
+            let index = if let Some(index) = known {
+                index
+            } else {
+                let Some(tris) = self.triangles.get(source) else {
+                    return Vec::new();
+                };
+                let Some(mesh) = Mesh::of(tris, inside) else {
+                    return Vec::new();
+                };
+                self.store_visual_mesh(source, mesh, turned.is_some(), look)
+            };
+            let mut active = collider;
+            if let Some(stated) = active {
+                if self.meshes[index].is_flat() {
+                    self.flat.insert(look.of);
+                    active = None;
+                } else if stated.shape != ColliderShape::ConvexHull {
+                    self.hulls.insert(look.of);
+                }
             }
-            index
+            return vec![Shape {
+                form: Form::Mesh(index),
+                place: outside,
+                color: look.color,
+                shown: look.shown,
+                contact: active.map(|collider| self.contact(collider)),
+            }];
+        }
+
+        let Some(stated) = collider else {
+            return Vec::new();
         };
-        let collider = colliders.find(|collider| !collider.shape.is_primitive());
-        let mut collider = collider.filter(|collider| collider.enabled);
-        if let Some(stated) = collider {
-            if self.meshes[index].is_flat() {
-                self.flat.insert(look.of);
-                collider = None;
-            } else if stated.shape != ColliderShape::ConvexHull {
+        let base_mesh = if let Some(&idx) = turned.and_then(|_| self.at.get(source)) {
+            self.meshes[idx].clone()
+        } else {
+            let Some(tris) = self.triangles.get(source) else {
+                return Vec::new();
+            };
+            let Some(mesh) = Mesh::of(tris, inside) else {
+                return Vec::new();
+            };
+            mesh
+        };
+        if base_mesh.is_flat() {
+            self.flat.insert(look.of);
+            if !look.shown {
+                return Vec::new();
+            }
+            let index = self.store_visual_mesh(source, base_mesh, turned.is_some(), look);
+            return vec![Shape {
+                form: Form::Mesh(index),
+                place: outside,
+                color: look.color,
+                shown: true,
+                contact: None,
+            }];
+        }
+
+        let cached = if turned.is_some() {
+            self.decomposed.get(source).cloned()
+        } else {
+            None
+        };
+        let (visual_idx_opt, outcome) = if let Some(cached) = cached {
+            (None, cached)
+        } else {
+            match crate::convex::decompose_indexed_mesh(&base_mesh.vertices, &base_mesh.triangles) {
+                crate::convex::MeshDecomposition::AlreadyConvex => {
+                    let outcome = CachedDecomposition::AlreadyConvex;
+                    if turned.is_some() {
+                        self.decomposed.insert(source.clone(), outcome.clone());
+                    }
+                    (None, outcome)
+                }
+                crate::convex::MeshDecomposition::Fallback => {
+                    let outcome = CachedDecomposition::Fallback;
+                    if turned.is_some() {
+                        self.decomposed.insert(source.clone(), outcome.clone());
+                    }
+                    (None, outcome)
+                }
+                crate::convex::MeshDecomposition::Pieces(pieces) => {
+                    let non_flat: Vec<Mesh> = pieces
+                        .into_iter()
+                        .map(|piece| Mesh {
+                            name: String::new(),
+                            vertices: piece.vertices,
+                            triangles: piece.triangles,
+                        })
+                        .filter(|piece| !piece.is_flat())
+                        .collect();
+                    if non_flat.is_empty() {
+                        let outcome = CachedDecomposition::Fallback;
+                        if turned.is_some() {
+                            self.decomposed.insert(source.clone(), outcome.clone());
+                        }
+                        (None, outcome)
+                    } else {
+                        let visual_idx = look.shown.then(|| {
+                            self.store_visual_mesh(
+                                source,
+                                base_mesh.clone(),
+                                turned.is_some(),
+                                look,
+                            )
+                        });
+                        let base_name = visual_idx.map_or_else(
+                            || look.name.unwrap_or("mesh").to_owned(),
+                            |idx| self.meshes[idx].name.clone(),
+                        );
+                        let mut indices = Vec::new();
+                        for (part_idx, piece) in non_flat.into_iter().enumerate() {
+                            let part_num = part_idx + 1;
+                            let candidate = format!("{base_name}_part_{part_num}");
+                            let name = self.names.unique(Some(&candidate), "mesh");
+                            self.meshes.push(Mesh { name, ..piece });
+                            indices.push(self.meshes.len() - 1);
+                        }
+                        let outcome = CachedDecomposition::Pieces(indices);
+                        if turned.is_some() {
+                            self.decomposed.insert(source.clone(), outcome.clone());
+                        }
+                        (visual_idx, outcome)
+                    }
+                }
+            }
+        };
+
+        let contact = self.contact(stated);
+        match outcome {
+            CachedDecomposition::Pieces(piece_indices) => {
+                let mut out = Vec::new();
+                if look.shown {
+                    let visual_idx = visual_idx_opt.unwrap_or_else(|| {
+                        self.store_visual_mesh(source, base_mesh, turned.is_some(), look)
+                    });
+                    out.push(Shape {
+                        form: Form::Mesh(visual_idx),
+                        place: outside,
+                        color: look.color,
+                        shown: true,
+                        contact: None,
+                    });
+                }
+                for piece_idx in piece_indices {
+                    out.push(Shape {
+                        form: Form::Mesh(piece_idx),
+                        place: outside,
+                        color: None,
+                        shown: false,
+                        contact: Some(contact),
+                    });
+                }
+                out
+            }
+            CachedDecomposition::AlreadyConvex => {
+                if stated.shape == ColliderShape::Exact {
+                    self.hulls.insert(look.of);
+                }
+                let index = self.store_visual_mesh(source, base_mesh, turned.is_some(), look);
+                vec![Shape {
+                    form: Form::Mesh(index),
+                    place: outside,
+                    color: look.color,
+                    shown: look.shown,
+                    contact: Some(contact),
+                }]
+            }
+            CachedDecomposition::Fallback => {
                 self.hulls.insert(look.of);
+                let index = self.store_visual_mesh(source, base_mesh, turned.is_some(), look);
+                vec![Shape {
+                    form: Form::Mesh(index),
+                    place: outside,
+                    color: look.color,
+                    shown: look.shown,
+                    contact: Some(contact),
+                }]
             }
         }
-        Some(Shape {
-            form: Form::Mesh(index),
-            place: outside,
-            color: look.color,
-            shown: look.shown,
-            contact: collider.map(|collider| self.contact(collider)),
-        })
     }
 }
 

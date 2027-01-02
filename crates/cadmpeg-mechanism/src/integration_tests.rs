@@ -27,6 +27,7 @@ use cadmpeg_test_support::assembly::{part_definition, translation, two_cubes};
 use cadmpeg_test_support::design::{bare_feature, feature_id};
 use cadmpeg_test_support::model::{quarter_turn_z, scale_xyz};
 
+mod concave;
 mod mates;
 mod robot;
 mod screw;
