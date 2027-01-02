@@ -135,6 +135,33 @@ fn a_repeated_hop_leaves_the_end_of_an_early_edge() {
     assert_eq!(left(12_000), Ok(10));
 }
 
+/// The handle block of an early edge's external reference stands at a fixed distance behind the
+/// eight zero bytes that end the edge, which tells them from a second word of the hop.
+#[test]
+fn a_repeated_hop_leaves_the_end_of_an_early_external_edge() {
+    let left = |zeros: usize| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "01 80 00 00 02 80 00 00 u32:67 u32:99 00 00 u32:2 00*{zeros} 00*8 00*66 u32:733 \
+                 00*12 i32:-12345 i32:-12345 00*4 u32:6000 00*6 03 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([
+            (1, "moCirPatternSurfIdRep_c".into()),
+            (2, "moFR_c".into()),
+            (3, "moSketchExtRef_w".into()),
+        ]);
+        read_with_classes(&bytes, classes, 9, Some(6000), |reader| {
+            reader.obj(None).map(|_| bytes.len() - reader.p)
+        })
+    };
+    let behind = 8 + 82 + 8 + 4 + 4 + 6 + 2 + 8;
+    assert_eq!(left(0), Ok(behind));
+    assert_eq!(left(4), Ok(behind));
+}
+
 /// The values of a cylinder follow the version at once in an early file.
 #[test]
 fn an_early_cylinder_reference_writes_its_values_behind_the_version() {

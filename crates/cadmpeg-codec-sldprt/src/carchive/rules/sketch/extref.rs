@@ -7,10 +7,10 @@ use super::super::feature::before_named_string;
 use super::{
     arc_circle, arc_circle_at, arc_range_before_circle_at, at_off, backed_geometry_at, bad,
     before_handle_gap, blob, body_handle_block, comp_profile_point_end, context_component_at,
-    cseh_tail, cseh_transforms, curve_body_block_at, edge_circle, edge_circle_mark,
-    edge_circle_values, edge_lead_narrow, entname, extent_face_box, extent_face_tail_at, f64s,
-    face_two_handle_box, frame, group_curve_end, handle_run, handle_tail_at,
-    handle_transforms_after_zeros, handle_version, in_context_body_ffs_lead,
+    cseh_tail, cseh_transforms, curve_body_block_at, early_vertex_point, edge_circle,
+    edge_circle_mark, edge_circle_values, edge_lead_narrow, entname, extent_face_box,
+    extent_face_tail_at, f64s, face_two_handle_box, frame, group_curve_end, handle_run,
+    handle_tail_at, handle_transforms_after_zeros, handle_version, in_context_body_ffs_lead,
     in_context_cylinder_at, in_context_face_body_at, isclass, iscomp, isver, line_direction,
     line_handle_in, mate_reference_tail, mate_selection_start, name_tail, named_block_len,
     named_handle, named_handle_9000, named_words_block, named_zero_version_block, objat,
@@ -75,7 +75,7 @@ pub(crate) fn sketchextref(reader: &mut Reader<'_>) -> Res<V> {
     if let Some(value) = sketchextref_end_point_and_block(reader, &entry, at, &me, eclass)? {
         return Ok(value);
     }
-    if let Some(value) = sketchextref_vertex(reader, &entry, at, eclass, in_extent)? {
+    if let Some(value) = sketchextref_vertex(reader, &entry, at, &me, eclass, in_extent)? {
         return Ok(value);
     }
     if let Some(value) = sketchextref_face_and_body(reader, &entry, at, &me, eclass, in_extent)? {
@@ -1069,6 +1069,7 @@ fn sketchextref_vertex(
     reader: &mut Reader<'_>,
     entry: &Ptr,
     at: usize,
+    me: &str,
     eclass: Option<&str>,
     in_extent: bool,
 ) -> Res<Option<V>> {
@@ -1201,6 +1202,13 @@ fn sketchextref_vertex(
         reader.p = at_off(block, len, "named block end")?;
         let nm = V::Str(reader.cstring()?);
         return Ok(Some(V::List(vec![V::from(entry.clone()), V::None, nm])));
+    }
+    if let Some(lead) = early_vertex_point(reader, at)
+        .filter(|_| me == "moPointRef_w" && eclass == Some("moCompVertex_c"))
+    {
+        reader.skip(lead);
+        let point = f64s(reader, 3)?;
+        return Ok(Some(V::List(vec![V::from(entry.clone()), point])));
     }
     if eclass == Some("moCompVertex_c")
         && reader.zeros(at, 6)

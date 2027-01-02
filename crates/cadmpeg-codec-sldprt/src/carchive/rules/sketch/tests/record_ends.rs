@@ -814,3 +814,77 @@ fn the_word_32_of_a_spline_stands_before_its_two_values_of_minus_1000() {
         assert_eq!(found, flags, "{word} {after}");
     }
 }
+
+/// The point reference of a plane through a point on a surface ends before the words of the plane.
+#[test]
+fn an_early_point_of_a_surface_plane_ends_before_the_words_of_the_plane() {
+    let ends = |owner: &str, words: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00*4 u32:7 00*12 i32:-12345 i32:-12345 00*4 u32:6000 f64:0 f64:0.5 f64:2 \
+                 {words} 04 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(4, "moNodeName_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(6000), |reader| {
+            for class in [owner, "moPointRef_w", "moCompSketchEntHandle_c"] {
+                reader.open.push((class.into(), 0));
+            }
+            super::super::near_point_at(reader, 0)
+        })
+    };
+    let plane = "moPntSurfRefPlnData_c";
+    assert!(ends(plane, "u32:1 u32:1 00*4"));
+    assert!(ends("moRefAxis_c", ""));
+    assert!(!ends("moRefAxis_c", "u32:1 u32:1 00*4"));
+    assert!(!ends(plane, "u32:1 u32:7 00*4"));
+}
+
+/// Before `swVersion` 9000 the point of a vertex follows the version of its handle block at once.
+#[test]
+fn an_early_vertex_reference_ends_with_its_point() {
+    let lead = |version: u32, word: u32, after: &str| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00 00 u32:{word} 00*4 u32:7 00*12 i32:-12345 i32:-12345 00*4 u32:{version} \
+                 f64:0.25 f64:0.5 f64:-2 {after} 04 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(4, "moNodeName_c".into())]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            super::super::early_vertex_point(reader, 0)
+        })
+    };
+    assert_eq!(lead(6000, 1, ""), Some(42));
+    assert_eq!(lead(6000, 0, ""), Some(42));
+    assert_eq!(lead(6000, 2, ""), None);
+    assert_eq!(lead(6000, 1, "00*2"), None);
+    assert_eq!(lead(9000, 1, ""), None);
+}
+
+/// A null pointer can stand in place of the backed-up geometry of an early reference.
+#[test]
+fn an_early_handle_block_can_end_with_a_null_pointer() {
+    let left = |version: u32| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!(
+                "00 00 00 00 00*4 u32:7 00*12 i32:-12345 i32:-12345 00*4 u32:{version} 00*6 \
+                 04 80 11*8"
+            ),
+        );
+        let classes = HashMap::from([(4, "moSketchExtRef_w".into())]);
+        read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+            super::super::cseh_tail(reader, true)
+                .ok()
+                .map(|_| bytes.len() - reader.p)
+        })
+    };
+    assert_eq!(left(6000), Some(10));
+    assert_ne!(left(9000), Some(10));
+}

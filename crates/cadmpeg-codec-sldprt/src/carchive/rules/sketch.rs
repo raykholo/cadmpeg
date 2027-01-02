@@ -4615,9 +4615,9 @@ fn plane_point_at(r: &Reader<'_>, block: usize) -> bool {
 /// [`HANDLE_GAP_VERSION`]: the point follows the version at once.
 const NEAR_POINT: usize = 36;
 
-/// Whether the handle block at `block`, with two i32 `-12345`, belongs to a point reference of a
-/// file below [`HANDLE_GAP_VERSION`] and ends with the point (three f64) before the next object.
-fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
+/// Whether the handle block at `block`, with two i32 `-12345`, is one of a file below
+/// [`HANDLE_GAP_VERSION`] whose point (three f64) follows the version at once.
+fn near_point_block(r: &Reader<'_>, block: usize) -> bool {
     const VERSION: usize = 32;
     let coordinate = |index: usize| {
         8_usize
@@ -4631,14 +4631,61 @@ fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
             })
     };
     before_handle_gap(r)
-        && r.open
-            .iter()
-            .rev()
-            .nth(1)
-            .is_some_and(|(class, _)| &**class == "moPointRef_w")
         && off(block, VERSION).is_some_and(|at| handle_version(r, at))
         && (0..3).all(coordinate)
-        && off(block, NEAR_POINT + POINT_BYTES).is_some_and(|at| objat(r, at))
+}
+
+/// Whether the handle block at `block`, with two i32 `-12345`, belongs to a point reference and
+/// ends with the point of [`near_point_block`] before the next object. The point reference of a
+/// plane through a point on a surface is the last of the plane's data, and the plane's own words
+/// follow it.
+fn near_point_at(r: &Reader<'_>, block: usize) -> bool {
+    /// The u32 `1`, u32 `0` or `1` and u32 `0` of a plane feature after its data.
+    const PLANE_WORDS: usize = 12;
+    let owner = |depth: usize| r.open.iter().rev().nth(depth).map(|(class, _)| &**class);
+    let Some(end) = off(block, NEAR_POINT + POINT_BYTES) else {
+        return false;
+    };
+    let plane_words = || {
+        owner(2) == Some("moPntSurfRefPlnData_c")
+            && r.eq(end, &[1, 0, 0, 0])
+            && off(end, 4).is_some_and(|at| r.pu32(at).is_ok_and(|word| word <= 1))
+            && off(end, 8).is_some_and(|at| r.zeros(at, 4))
+            && off(end, PLANE_WORDS).is_some_and(|at| objat(r, at))
+    };
+    owner(1) == Some("moPointRef_w")
+        && near_point_block(r, block)
+        && (objat(r, end) || plane_words())
+}
+
+/// The bytes from the end of a vertex component at `at` to the point of its reference, in a file
+/// below [`HANDLE_GAP_VERSION`]: u16 `0`, u32 `0` or `1` and a handle block with two i32 `-12345`
+/// whose point follows the version at once, before the next object.
+fn early_vertex_point(r: &Reader<'_>, at: usize) -> Option<usize> {
+    const BLOCK: usize = 6;
+    const ID: usize = 4;
+    const PAIR: usize = 20;
+    let block = off(at, BLOCK)?;
+    let head = r.zeros(at, 2)
+        && off(at, 2).is_some_and(|p| r.pu32(p).is_ok_and(|word| word <= 1))
+        && r.zeros(block, ID)
+        && off(block, ID + 4).is_some_and(|p| r.zeros(p, PAIR - ID - 4))
+        && off(block, PAIR).is_some_and(|p| r.eq(p, &M12345[..8]))
+        && off(block, PAIR + 8).is_some_and(|p| r.zeros(p, 4));
+    (head
+        && near_point_block(r, block)
+        && off(block, NEAR_POINT + POINT_BYTES).is_some_and(|p| objat(r, p)))
+    .then_some(BLOCK + NEAR_POINT)
+}
+
+/// Whether the edge reference of a file below `swVersion` 10000 ends with eight zero bytes at `at`
+/// and the handle block of its external reference stands behind them.
+pub(crate) fn edge_end_before_short_block(r: &Reader<'_>, at: usize) -> bool {
+    const EDGE_END: usize = 8;
+    before_named_string(r)
+        && r.zeros(at, EDGE_END + 64)
+        && off(at, EDGE_END + SHORT_BLOCK_PAIR_AT).is_some_and(|p| r.eq(p, &M12345[..8]))
+        && off(at, EDGE_END + SHORT_BLOCK_VERSION_AT).is_some_and(|p| isver(r, p))
 }
 
 /// Whether the handle block at `block`, with two i32 `-12345`, belongs to the vertex where an
@@ -4835,6 +4882,17 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             // Four zero bytes after the version, then the next object or the sketch's list of
             // ascending numbers.
             r.skip(40);
+            return Ok(V::List(vec![V::None, V::None]));
+        }
+        if two
+            && before_handle_gap(r)
+            && off(p, 32).is_some_and(|q| handle_version(r, q))
+            && off(p, 36).is_some_and(|q| r.zeros(q, 6))
+            && off(p, 42).is_some_and(|q| objat(r, q))
+        {
+            // Four zero bytes after the version and a null pointer in place of the backed-up
+            // geometry.
+            r.skip(42);
             return Ok(V::List(vec![V::None, V::None]));
         }
         if let Some(start) = isver(r, p)

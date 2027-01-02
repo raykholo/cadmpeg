@@ -176,6 +176,11 @@ pub(crate) fn rep(r: &mut Reader<'_>) -> Res<V> {
             {
                 break;
             }
+            if i != 0 && super::sketch::edge_end_before_short_block(r, r.p) {
+                // The eight zero bytes that end an early edge and the handle block of its
+                // external reference: no second tail word.
+                break;
+            }
             if i != 0
                 && super::feature::before_named_string(r)
                 && r.zeros(r.p, 4)
