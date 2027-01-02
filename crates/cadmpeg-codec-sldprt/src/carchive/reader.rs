@@ -1088,6 +1088,8 @@ pub(crate) struct WalkedContour {
     pub(crate) at: usize,
     /// Its curves, without the edges that name no curve of the sketch.
     pub(crate) curves: Vec<ContourCurve>,
+    /// Whether each of its edges names a curve of the sketch.
+    pub(crate) whole: bool,
 }
 
 /// The bounding box of a contour (`moBBoxCenterData_c`), in the space of the model in metres.
@@ -1591,6 +1593,10 @@ pub(crate) struct Reader<'b> {
     /// The number of the contour that each component profile with a chooser takes, with the
     /// position after the chooser, in stream order.
     pub(crate) contours: Vec<(usize, u32)>,
+    /// The chain identifiers of the curves that a contour chooser without a contour number takes,
+    /// with the position after the chooser. `None` where it does not hold exactly one contour or
+    /// chain, or where the contour has an edge that names no curve.
+    pub(crate) chosen_curves: Vec<(usize, Option<Vec<u32>>)>,
     /// The lofts read whose guide curves are contours of sketches, in stream order.
     pub(crate) guides: Vec<WalkedGuides>,
     /// The contours read, in stream order.
@@ -1950,6 +1956,7 @@ snapshot_fields! {
         sweeps,
         sketch_chains,
         contours,
+        chosen_curves,
         guides,
         face_refs,
         end_specs,
@@ -2054,6 +2061,7 @@ impl<'b> Reader<'b> {
             sweeps: Vec::new(),
             sketch_chains: Vec::new(),
             contours: Vec::new(),
+            chosen_curves: Vec::new(),
             guides: Vec::new(),
             region_contours: Vec::new(),
             contour_boxes: Vec::new(),
@@ -3342,6 +3350,13 @@ impl<'b> Reader<'b> {
     /// What the component of the sketch or the curve `feature`, whose tag stands at `at`, names:
     /// one contour where it holds a contour chooser.
     fn curve(&self, at: usize, feature: u32) -> Option<WalkedEntity> {
+        if let Some((_, curves)) = self.chosen_curves.last().filter(|(end, _)| *end > at) {
+            let curves = curves.clone()?;
+            return Some(WalkedEntity::Contour(GuideContour {
+                sketch: feature,
+                curves,
+            }));
+        }
         let mut contours = self.contours.iter().rev();
         let Some((_, contour)) = contours.next().filter(|(end, _)| *end > at) else {
             return Some(WalkedEntity::Curve(feature));
@@ -3653,6 +3668,24 @@ impl<'b> Reader<'b> {
     /// Keep the number of the contour that the component profile being read takes.
     pub(crate) fn note_contour(&mut self, contour: u32) {
         self.contours.push((self.p, contour));
+    }
+
+    /// Keep the curves that the contour chooser read since `from` takes of the sketch of the
+    /// component profile being read: those of its one contour or else of its one chain.
+    pub(crate) fn note_chosen_curves(&mut self, from: usize) {
+        let mut contours = self.region_contours.iter().filter(|held| held.at >= from);
+        let curves = match (contours.next(), contours.next()) {
+            (Some(contour), None) => contour
+                .whole
+                .then(|| contour.curves.iter().map(|edge| edge.curve).collect()),
+            (Some(_), Some(_)) => None,
+            (None, _) => {
+                let chains = self.sketch_chains.iter().filter(|chain| chain.end > from);
+                crate::sole::sole(chains).map(|chain| chain.curves.clone())
+            }
+        };
+        let curves = curves.filter(|curves: &Vec<u32>| !curves.is_empty());
+        self.chosen_curves.push((self.p, curves));
     }
 
     /// Keep an object list at `at` of a feature whose lists are kept, with no members.
@@ -4421,12 +4454,13 @@ impl<'b> Reader<'b> {
         }
         let contours = &self.region_contours;
         if let Ok(held) = contours.binary_search_by_key(&target_at, |contour| contour.at) {
-            let curves = contours[held].curves.clone();
+            let WalkedContour { curves, whole, .. } = contours[held].clone();
             let at = self
                 .p
                 .checked_sub(size_of::<u16>())
                 .ok_or(Stop::End(self.p))?;
-            self.region_contours.push(WalkedContour { at, curves });
+            self.region_contours
+                .push(WalkedContour { at, curves, whole });
         }
         if let Some(end) = self.references.get(&target_at).copied() {
             self.repeat_reference(target_at..end)?;

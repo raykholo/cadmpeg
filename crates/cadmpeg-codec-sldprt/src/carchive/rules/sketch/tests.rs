@@ -213,3 +213,33 @@ fn a_reference_plane_writes_six_eight_or_twelve_zero_bytes_before_its_box() {
         assert_eq!(read, Some(46 + zeros));
     }
 }
+
+#[test]
+fn a_contour_chooser_of_a_profile_can_follow_eight_ff_bytes() {
+    use super::{comp_profile_chooser_head, ChooserHead};
+    for (fields, head) in [
+        ("ff*8 01 80 01 00", Some(ChooserHead::Bare)),
+        ("ff*8 02 80 01 00", None),
+        ("ff*8 00*6 01 80", None),
+        (
+            "u32:3 ff*4 u32:0 01 80 01 00",
+            Some(ChooserHead::Numbered(3)),
+        ),
+        ("u32:0 ff*4 u32:0 01 80 01 00", None),
+    ] {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, fields);
+        bytes.extend([0; 16]);
+        let read = crate::test_support::carchive::read_with_classes(
+            &bytes,
+            std::collections::HashMap::from([
+                (1, "moContourChooser_c".into()),
+                (2, "moWireContact_c".into()),
+            ]),
+            3,
+            Some(9000),
+            |reader| comp_profile_chooser_head(reader),
+        );
+        assert_eq!(read, head, "{fields}");
+    }
+}
