@@ -53,8 +53,11 @@ use cadmpeg_ir::report::decode::{Coverage, CoverageKey};
 type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 
 use crate::container::ContainerScan;
-use crate::declaration::{Declaration, declaration_at, declarations};
-use crate::layout::{transformed_reference_enclosure_extent as enclosure_extent, transformed_reference_plane_metadata as trans_plane};
+use crate::declaration::{declaration_at, declarations, Declaration};
+use crate::layout::{
+    transformed_reference_enclosure_extent as enclosure_extent,
+    transformed_reference_plane_metadata as trans_plane,
+};
 use crate::word::{
     class_tag_at, class_tag_before, word_at, Word, CLASS_TAG_BIT, LONG_TAG_WORD, TAG_LEN,
 };
