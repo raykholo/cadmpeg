@@ -4723,16 +4723,28 @@ fn early_vertex_point(r: &Reader<'_>, at: usize) -> Option<usize> {
     .then_some(BLOCK + NEAR_POINT)
 }
 
-/// Whether the face reference of a file below `swVersion` 10000 ends at `at` with twenty zero bytes
-/// before the identifier of its handle block, twelve zero bytes and two i32 `-12345`.
+/// Whether the face reference (twenty zero bytes) or the vertex reference (eighteen) of a file below
+/// `swVersion` 10000 ends at `at`, before the identifier of its handle block, twelve zero bytes and
+/// two i32 `-12345`.
 pub(crate) fn face_end_before_short_block(r: &Reader<'_>, at: usize) -> bool {
-    const ZEROS: usize = 20;
-    const PAIR: usize = ZEROS + 4 + 12;
+    const FACE_ZEROS: usize = 20;
+    const VERTEX_ZEROS: usize = 18;
+    const ID: usize = 4;
+    const ID_ZEROS: usize = 12;
+    let block = |zeros: usize| {
+        let id = off(at, zeros)?;
+        let pair = off(id, ID + ID_ZEROS)?;
+        Some(
+            r.zeros(at, zeros)
+                && r.pu16(id).is_ok_and(|low| low != 0)
+                && r.zeros(off(id, ID)?, ID_ZEROS)
+                && r.eq(pair, &M12345[..8]),
+        )
+    };
     before_named_string(r)
-        && r.zeros(at, ZEROS)
-        && off(at, ZEROS).is_some_and(|p| !r.zeros(p, 4))
-        && off(at, ZEROS + 4).is_some_and(|p| r.zeros(p, PAIR - ZEROS - 4))
-        && off(at, PAIR).is_some_and(|p| r.eq(p, &M12345[..8]))
+        && [FACE_ZEROS, VERTEX_ZEROS]
+            .into_iter()
+            .any(|zeros| block(zeros) == Some(true))
 }
 
 /// Whether the edge reference of a file below `swVersion` 10000 ends with eight zero bytes at `at`
@@ -9184,9 +9196,24 @@ fn entity_body_at(r: &Reader<'_>, q: usize) -> bool {
     !entity || objat(r, r.tag_end(q))
 }
 
+/// The zero bytes between the version at whose end `at` stands and a reference curve's f64 `1`:
+/// [`REF_CURVE_SCALE_LEAD`], or eight in a file below [`HANDLE_GAP_VERSION`].
+fn ref_curve_scale_lead(r: &Reader<'_>, at: usize) -> usize {
+    const EARLY_LEAD: usize = 8;
+    if before_handle_gap(r)
+        && r.zeros(at, EARLY_LEAD)
+        && off(at, EARLY_LEAD).is_some_and(|p| r.pf64(p).is_ok_and(|v| v == 1.0))
+    {
+        EARLY_LEAD
+    } else {
+        REF_CURVE_SCALE_LEAD
+    }
+}
+
 fn ref_curve_tail_end(r: &Reader<'_>, at: usize) -> Option<usize> {
-    let scale = at.checked_add(REF_CURVE_SCALE_LEAD)?;
-    let ok = r.zeros(at, REF_CURVE_SCALE_LEAD)
+    let lead = ref_curve_scale_lead(r, at);
+    let scale = at.checked_add(lead)?;
+    let ok = r.zeros(at, lead)
         && r.pf64(scale).is_ok_and(|v| v == 1.0)
         && off(scale, 8).is_some_and(|p| r.byte(p).is_ok_and(|b| b <= 1))
         && off(scale, 9).is_some_and(|p| r.ffs(p, 8));
@@ -9288,7 +9315,8 @@ pub(crate) fn comprefaxis(r: &mut Reader<'_>) -> Res<V> {
     let tail =
         ref_curve_tail_end(r, r.p).filter(|_| three.is_none() && reach == REF_CURVE_GEOMETRY_REACH);
     if let Some(end) = tail {
-        let flag_at = at_off(r.p, REF_CURVE_SCALE_LEAD + 8, "ref curve flag")?;
+        let scale_at = at_off(r.p, ref_curve_scale_lead(r, r.p), "ref curve scale")?;
+        let flag_at = at_off(scale_at, 8, "ref curve flag")?;
         let flag = r.byte(flag_at)?;
         r.p = end;
         return Ok(V::map([

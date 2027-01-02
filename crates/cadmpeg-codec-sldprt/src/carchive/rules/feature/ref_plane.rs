@@ -1751,6 +1751,32 @@ mod tests {
         assert_eq!(read("f64:0.5", &format!("{long} 00*5 u32:1")), Some(false));
     }
 
+    /// Below `swVersion` 9000 the point can follow the version at once.
+    #[test]
+    fn an_early_end_point_follows_the_version_before_the_next_object() {
+        let end = |version: u32, gap: usize, next: &str| {
+            let mut bytes = Vec::new();
+            push_fields(
+                &mut bytes,
+                &format!(
+                    "00*58 u32:1 00*4 u32:1527 00*12 i32:-12345 i32:-12345 00*4 u32:6000 \
+                     00*{gap} f64:0 f64:0.125 f64:-0.25 f64:0.5 00*4"
+                ),
+            );
+            let end = bytes.len();
+            push_fields(&mut bytes, next);
+            push_fields(&mut bytes, "11*16");
+            let classes = HashMap::from([(1, "moLineRef_w".into())]);
+            read_with_classes(&bytes, classes, 9, Some(version), |reader| {
+                end_point_block_end(reader, 0).map(|found| found == end)
+            })
+        };
+        assert_eq!(end(6000, 0, "01 80"), Some(true));
+        assert_eq!(end(6000, 8, "01 80"), Some(true));
+        assert_eq!(end(6000, 0, "11 11"), None);
+        assert_eq!(end(12_000, 0, "01 80"), None);
+    }
+
     /// The bytes left after a two-point axis with these references, or the stop.
     fn two_point_axis_with(references: &str) -> Result<usize, Stop> {
         let mut bytes = vec![0; 14 * 8];

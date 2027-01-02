@@ -885,15 +885,30 @@ pub(super) fn silhouette_name_block(reader: &Reader<'_>) -> Option<usize> {
 /// The identifier and the point of the end point reference whose handle block with two i32
 /// `-12345` stands at `block`: u32 `1`, u32 `0`, the identifier, twelve zero bytes, the run,
 /// u32 `0`, the version, eight zero bytes, the point (three f64), the fraction along the edge
-/// (an f64) and u32 `0`. The third offset is where that u32 ends.
+/// (an f64) and u32 `0`. The third offset is where that u32 ends. In a file below
+/// [`HANDLE_GAP_VERSION`] the point can follow the version at once, before the next object.
 fn end_point_two_sentinels(reader: &Reader<'_>, block: usize) -> Option<(usize, usize, usize)> {
+    const GAP: usize = 8;
+    before_handle_gap(reader)
+        .then(|| end_point_behind(reader, block, 0))
+        .flatten()
+        .filter(|&(_, _, end)| objat(reader, end))
+        .or_else(|| end_point_behind(reader, block, GAP))
+}
+
+/// [`end_point_two_sentinels`] with `gap` zero bytes between the version and the point.
+fn end_point_behind(
+    reader: &Reader<'_>,
+    block: usize,
+    gap: usize,
+) -> Option<(usize, usize, usize)> {
     const RUN: usize = 8;
     const POINT: usize = 24;
     let id_at = block.checked_add(8)?;
     let run_at = block.checked_add(END_POINT_RUN_AT)?;
     let zero_at = run_at.checked_add(RUN)?;
     let version_at = zero_at.checked_add(4)?;
-    let point_at = version_at.checked_add(12)?;
+    let point_at = version_at.checked_add(4)?.checked_add(gap)?;
     let fraction_at = point_at.checked_add(POINT)?;
     let end = fraction_at.checked_add(12)?;
     (reader.eq(block, &[1, 0, 0, 0, 0, 0, 0, 0])
@@ -901,7 +916,7 @@ fn end_point_two_sentinels(reader: &Reader<'_>, block: usize) -> Option<(usize, 
         && reader.eq(run_at, &M12345[..RUN])
         && reader.zeros(zero_at, 4)
         && isver(reader, version_at)
-        && reader.zeros(version_at.checked_add(4)?, 8)
+        && reader.zeros(version_at.checked_add(4)?, gap)
         && reader
             .pf64(fraction_at)
             .is_ok_and(|fraction| (0.0..=1.0).contains(&fraction))

@@ -61,23 +61,26 @@ pub(super) fn helix_flag(reader: &mut Reader<'_>) -> Res<u32> {
 /// The bytes between a helix's u32 `6` and its two flag words: six zero
 /// bytes and an f64.
 const HELIX_FLAGS_LEAD: usize = 14;
+/// The same bytes in an early file: four zero bytes and the f64.
+const HELIX_EARLY_FLAGS_LEAD: usize = 12;
 
 /// Skips the u16 `0` before the count of a helix's identity hops. An early file writes the count at
-/// once: the feature's last word is that count then, and the first hop stands at the reader.
-fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<()> {
+/// once: the feature's last word is that count then, and the first hop stands at the reader. Returns
+/// whether the helix has this early form.
+fn helix_hops_lead(reader: &mut Reader<'_>) -> Res<bool> {
     if let Some(count_at) = reader.p.checked_sub(2).filter(|&at| {
         super::before_named_string(reader) && !reader.zeros(at, 2) && super::objat(reader, reader.p)
     }) {
         reader.p = count_at;
-        return Ok(());
+        return Ok(true);
     }
     reader.expect_bytes(&[0, 0], "helix u16 0")?;
-    Ok(())
+    Ok(false)
 }
 
 pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
     let count = feature(reader, "moHelix_c")?;
-    helix_hops_lead(reader)?;
+    let early = helix_hops_lead(reader)?;
     let found = reader.u16()?;
     ptrs(reader, usize::from(found))?;
     let mut length = 142_usize;
@@ -96,7 +99,11 @@ pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
     reader.skip(length);
     sketch::blob(reader)?;
     reader.expect_bytes(&[6, 0, 0, 0], "helix u32 6")?;
-    reader.skip(HELIX_FLAGS_LEAD);
+    reader.skip(if early {
+        HELIX_EARLY_FLAGS_LEAD
+    } else {
+        HELIX_FLAGS_LEAD
+    });
     let first = reader.u32()?;
     let flag = helix_flag(reader)?;
     if flag == 0 && first > 1 {
@@ -148,13 +155,16 @@ mod tests {
             let classes = std::collections::HashMap::from([(1, "moWireEdgeIdRep_c".into())]);
             read_with_classes(bytes, classes, 9, Some(version), |reader| {
                 reader.p = 2;
-                helix_hops_lead(reader).ok().map(|()| reader.p)
+                helix_hops_lead(reader).ok().map(|early| (early, reader.p))
             })
         };
         let counted = [1, 0, 1, 0x80, 7, 7, 7, 7, 7, 7];
-        assert_eq!(lead(5000, &counted), Some(0));
+        assert_eq!(lead(5000, &counted), Some((true, 0)));
         assert_eq!(lead(12_000, &counted), None);
-        assert_eq!(lead(5000, &[1, 0, 0, 0, 1, 0, 1, 0x80, 7, 7]), Some(4));
+        assert_eq!(
+            lead(5000, &[1, 0, 0, 0, 1, 0, 1, 0x80, 7, 7]),
+            Some((false, 4))
+        );
         assert_eq!(lead(5000, &[0, 0, 1, 0x80, 7, 7, 7, 7]), None);
     }
 

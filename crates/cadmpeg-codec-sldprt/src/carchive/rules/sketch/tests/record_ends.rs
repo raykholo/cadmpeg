@@ -866,6 +866,25 @@ fn an_early_vertex_reference_ends_with_its_point() {
     assert_eq!(lead(9000, 1, ""), None);
 }
 
+/// Eight zero bytes stand before the f64 `1` of an early reference curve, sixteen from 9000.
+#[test]
+fn the_range_of_an_early_reference_curve_follows_the_version() {
+    let end = |version: u32, zeros: usize| {
+        let mut bytes = Vec::new();
+        push_fields(
+            &mut bytes,
+            &format!("00*{zeros} f64:1 00 ff*8 00*9 01 00*8"),
+        );
+        crate::test_support::carchive::read_with(&bytes, Some(version), |reader| {
+            super::super::ref_curve_tail_end(reader, 0)
+        })
+    };
+    assert_eq!(end(6000, 8), Some(34));
+    assert_eq!(end(6000, 16), Some(42));
+    assert_eq!(end(12_000, 16), Some(42));
+    assert_eq!(end(12_000, 8), None);
+}
+
 /// An edge writes 56 zero bytes before the same words and point.
 #[test]
 fn an_early_edge_reference_can_end_with_a_point() {

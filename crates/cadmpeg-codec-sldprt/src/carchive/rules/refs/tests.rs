@@ -179,9 +179,11 @@ fn a_repeated_hop_leaves_the_end_of_an_early_face() {
             reader.obj(None).map(|_| bytes.len() - reader.p)
         })
     };
-    let behind = 20 + 4 + 12 + 8 + 4 + 4 + 8;
-    assert_eq!(left(20), Ok(behind));
-    assert_eq!(left(24), Ok(behind));
+    let behind = 4 + 12 + 8 + 4 + 4 + 8;
+    assert_eq!(left(20), Ok(behind + 20));
+    // A vertex has two bytes less.
+    assert_eq!(left(18), Ok(behind + 18));
+    assert_eq!(left(24), Ok(behind + 20));
 }
 
 /// The values of a cylinder follow the version at once in an early file.
