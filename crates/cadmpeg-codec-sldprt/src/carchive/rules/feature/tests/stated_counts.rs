@@ -232,3 +232,37 @@ fn framedfeature_propagates_depth_limit_from_sketch_pattern_attempt() {
     assert!(matches!(err, Stop::DepthLimit), "unexpected error: {err:?}");
     assert_eq!(reader.p, 0);
 }
+
+/// `docs/formats/sldprt.md` §2.3: a dimension with an operand count of three can hold two handles.
+/// The sketch's next dimension follows them and stays an entry of its group.
+#[test]
+fn the_next_dimension_is_not_an_operand_of_a_dimension_with_two_handles() {
+    let classes = || {
+        std::collections::HashMap::from([
+            (1, "moNodeName_c".into()),
+            (2, "sgPointHandle".into()),
+            (3, "sgCircleDim".into()),
+        ])
+    };
+    let end = |next: &str| {
+        let mut bytes = Vec::new();
+        cadmpeg_test_support::bytes::push_fields(
+            &mut bytes,
+            "01 80 ff fe ff 02 44 00 32 00 00*7 40 ff*4 00 00 f64:0.25 00 00 00 \
+             u32:21 00*14 u32:15 u16:3 u32:1 00*4 02 80 u16:4 ff*4 02 80 u16:5 ff*4",
+        );
+        let operands_end = bytes.len();
+        cadmpeg_test_support::bytes::push_fields(&mut bytes, next);
+        bytes.extend([0; 64]);
+        let read = crate::test_support::carchive::read_with_classes(
+            &bytes,
+            classes(),
+            4,
+            Some(5000),
+            |reader| super::super::parameter(reader, false).map(|_| reader.p),
+        );
+        read.map(|end| end.checked_sub(operands_end))
+    };
+    assert_eq!(end("03 80 00*4"), Ok(Some(0)));
+    assert_eq!(end("02 80 u16:6 ff*4"), Ok(Some(8)));
+}

@@ -3823,6 +3823,11 @@ pub(crate) fn parameter(r: &mut Reader<'_>, integer: bool) -> Res<V> {
             let x = if ptrs.len() < 2 {
                 r.ptr(None)?
             } else {
+                // The operand count can be larger than the number of handles; the sketch's next
+                // dimension then follows them.
+                if super::sketch::isdim(r, r.p)? {
+                    break;
+                }
                 // A reference after two handles that is no handle is not an operand.
                 let Some(x) = r.form(|r| {
                     let x = r.ptr(None)?;
