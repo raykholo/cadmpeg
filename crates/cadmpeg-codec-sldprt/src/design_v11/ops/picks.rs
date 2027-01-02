@@ -402,6 +402,22 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The whole sketch of the contour that `entity` is, alone or as the one member of a group.
+    pub(super) fn contour_sketch(&self, entity: &WalkedEntity) -> Option<Picked> {
+        match entity {
+            WalkedEntity::Group(members) => match members.as_slice() {
+                [member @ WalkedEntity::Contour(_)] => self.contour_sketch(member),
+                _ => None,
+            },
+            WalkedEntity::Contour(contour) => {
+                let source = contour.sketch;
+                let (record, _) = self.preceding(source).or_else(|| self.repeats(source))?;
+                Some(Picked::new(PickTarget::Sketch(self.sketch_of(&record.id)?)))
+            }
+            _ => None,
+        }
+    }
+
     /// The picks of all `entities`, with each member of a group and each curve of a contour.
     pub(super) fn joined<'e, O: MemberOrder>(
         &self,

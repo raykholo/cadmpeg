@@ -907,6 +907,7 @@ pub(super) struct LoftLosses {
     guides: Vec<(FeatureId, String)>,
     short_forms: Vec<FeatureId>,
     guide_profiles: Vec<FeatureId>,
+    unmatched: Vec<FeatureId>,
 }
 
 impl LoftLosses {
@@ -941,6 +942,7 @@ impl LoftLosses {
             .chain(guides)
             .chain(short_forms)
             .chain(guide_profiles)
+            .chain(super::super::typed::unmatched_contours(&self.unmatched))
             .collect()
     }
 }
@@ -1055,7 +1057,8 @@ fn stored_guides(reader: &mut Reader<'_>, stored: &LoftOperands) -> Vec<Guide> {
 }
 
 /// The sections that the object of the loft lists, where the lanes of the loft
-/// do not name each one.
+/// do not name each one. A section whose contour names a curve that its sketch does not hold
+/// takes the whole sketch.
 fn walked_loft(reader: &mut Reader<'_>) -> Option<(Vec<Section>, Vec<Guide>)> {
     let read = reader.context.read;
     let stored = read.objects.lofts.get(&reader.record.id);
@@ -1070,10 +1073,22 @@ fn walked_loft(reader: &mut Reader<'_>) -> Option<(Vec<Section>, Vec<Guide>)> {
         .first()?
         .items
         .as_deref()?;
-    let sections = items.iter().map(|item| reader.members(item.as_ref()?));
+    let mut unmatched = false;
+    let sections = items.iter().map(|item| {
+        let item = item.as_ref()?;
+        reader.members(item).or_else(|| {
+            let sketch = reader.contour_sketch(item)?;
+            unmatched = true;
+            Some(vec![sketch])
+        })
+    });
     let sections = sections.collect::<Option<Vec<_>>>()?;
     if sections.len() < usize::from(MIN_SECTIONS) {
         return None;
+    }
+    if unmatched {
+        let feature = reader.feature.id.clone();
+        reader.out.lofts.unmatched.push(feature);
     }
     let sections = sections.into_iter().map(|picks| {
         let picks = named(picks.into_iter().map(Some))?;

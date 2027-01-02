@@ -1038,6 +1038,14 @@ pub(crate) fn chain_identifier(payload: &[u8], offset: u64) -> Option<u32> {
     View::u32_le_at(payload, offset.checked_sub(CHAIN_IDENTIFIER)?)
 }
 
+/// Whether the record at `offset` is that of a deleted entity.
+pub(crate) fn deleted_record(payload: &[u8], offset: u64) -> bool {
+    usize::try_from(offset).is_ok_and(|offset| {
+        !external_record(payload, offset)
+            && record_selector(payload, offset).is_some_and(deleted_selector)
+    })
+}
+
 /// The form of a curve record of a spatial sketch that is no line.
 #[derive(Debug, PartialEq)]
 pub(super) enum SpatialForm {

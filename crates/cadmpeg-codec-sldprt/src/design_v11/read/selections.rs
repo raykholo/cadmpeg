@@ -1353,20 +1353,25 @@ fn meeting_faces(
 
 /// The curve records of `sketch` in `lane` that the chain identifiers `chain`
 /// name, in the order of the chain. `None` where an identifier names no curve or
-/// several.
+/// several. A curve can have the identifier of a deleted one, whose record the sketch keeps.
 fn chain_curves<'l>(
     lane: &'l FeatureInputLane,
     chain: &[u32],
     sketch: &records::Feature,
 ) -> Option<Vec<&'l str>> {
+    let payload = &lane.native_payload;
     let curves = chain.iter().map(|identifier| {
-        sole::sole(lane.sketch_entities.iter().filter(|marker| {
+        let markers = lane.sketch_entities.iter().filter(|marker| {
             marker.feature_ref.as_deref() == Some(sketch.id.as_str())
                 && crate::resolved_features::sketch_lists::chain_identifier(
-                    &lane.native_payload,
+                    payload,
                     marker.offset(),
                 ) == Some(*identifier)
-        }))
+        });
+        let (deleted, live): (Vec<_>, Vec<_>) = markers.partition(|marker| {
+            crate::resolved_features::sketch_lists::deleted_record(payload, marker.offset())
+        });
+        sole::sole(if live.is_empty() { deleted } else { live })
     });
     curves
         .map(|marker| marker.map(crate::records::SketchInputEntity::id))

@@ -31,15 +31,17 @@ pub(super) fn with_chained_sketch(
     let sketch = record_id(&native, "Sketch1");
     let lane = &mut native.feature_input_lanes[0];
     let mut payload = lane.native_payload.to_vec();
-    for (identifier, curve) in [
-        (27u32, "sldprt:native:marker#l0"),
-        (24, "sldprt:native:marker#l1"),
-        (4, "sldprt:native:marker#l2"),
+    // The sketch keeps the record of a deleted curve, whose identifier a later curve has.
+    for (identifier, curve, selector) in [
+        (27u32, "sldprt:native:marker#deleted", 5),
+        (27, "sldprt:native:marker#l0", 4),
+        (24, "sldprt:native:marker#l1", 4),
+        (4, "sldprt:native:marker#l2", 4),
     ] {
         payload.extend(identifier.to_le_bytes());
         payload.extend([0; 4]);
         let offset = u64::try_from(payload.len()).unwrap();
-        crate::test_support::sketch_records::sketch_record_head(&mut payload);
+        crate::test_support::sketch_records::coded_record_head(&mut payload, 1, selector);
         push_fields(&mut payload, "00 00 01 00 01 00 00 00 f64:-1.0 00*16");
         let kind = crate::records::SketchInputKind::LineOrCircle;
         let mut marker =
@@ -347,6 +349,57 @@ fn a_loft_of_listed_sections_reports_the_assumed_form_of_its_guides_alone() {
             crate::loss::SldprtLossCode::FeatureComponentSourceFormAssumed,
         );
         assert_eq!(form.is_some(), guide_short_form);
+    }
+}
+
+/// `docs/formats/sldprt.md`, "Block payload families": a section whose contour names a
+/// curve that its sketch does not hold takes the whole sketch.
+#[test]
+fn a_loft_section_of_an_unmatched_contour_takes_the_whole_sketch() {
+    use crate::carchive::reader::{GuideContour, WalkedEntity};
+    use crate::carchive::references::ReferenceList;
+
+    let (ir, read, native, curves) = with_chained_sketch("moBlend_c");
+    let lane = &native.feature_input_lanes[0];
+    let name = lane.names.iter().find(|name| name.value == "Last");
+    let at = usize::try_from(name.unwrap().offset).unwrap();
+    for (chain, known) in [(vec![4, 27], true), (vec![4, 9999], false)] {
+        let contour = |curves| WalkedEntity::Contour(GuideContour { sketch: 8, curves });
+        let group = WalkedEntity::Group(vec![contour(chain)]);
+        let mut exact = crate::resolved_features::profiles::ExactProfiles::default();
+        walk_of(&mut exact, &lane.id).reference_lists = vec![ReferenceList {
+            at,
+            items: Some(vec![Some(contour(vec![4, 27])), Some(group)]),
+        }];
+        let mut objects =
+            super::super::objects(&native.feature_histories, &native.feature_input_lanes);
+        objects.witnessed.exact_profiles = &exact;
+        let (timeline, _, typed) =
+            super::super::typed_timeline_with_read(&ir, &native, None, objects, &read);
+        let Operation::Loft(loft) = &timeline_feature(&timeline, "Last").definition.operation
+        else {
+            panic!("loft")
+        };
+        let [first, second] = loft.sections.as_slice() else {
+            panic!("two sections")
+        };
+        let targets = [first, second].map(|section| {
+            let cadmpeg_ir::design::ops::swept::SectionForm::Profile(profile) = &section.form
+            else {
+                panic!("a profile section")
+            };
+            let Picks::Named(picks) = &profile.picks else {
+                panic!("a named section")
+            };
+            let picks = picks.as_slice().iter().map(|pick| pick.target.clone());
+            picks.collect::<Vec<_>>()
+        });
+        assert_eq!(targets[0], curves);
+        let whole = matches!(targets[1].as_slice(), [PickTarget::Sketch(_)]);
+        assert_eq!(whole, !known);
+        let code = crate::loss::SldprtLossCode::DesignProfileContourUnmatched;
+        let note = super::super::noted(&typed.operations, code);
+        assert_eq!(note.is_some(), !known);
     }
 }
 
