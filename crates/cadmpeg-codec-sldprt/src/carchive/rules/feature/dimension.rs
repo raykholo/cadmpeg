@@ -306,6 +306,14 @@ fn dimhandle_prefix(r: &mut Reader<'_>) -> Res<()> {
     if ver_or(r, 99999) < DIM_HANDLE_FF_VERSION {
         r.skip(DIM_HANDLE_LEAD);
         r.expect_zeros(DIM_HANDLE_ZEROS_BEFORE_11000, "dim handle zero")?;
+        if r.st.part.config
+            && r.zeros(r.p, DIM_HANDLE_CONFIG_ZEROS + 1)
+            && r.p
+                .checked_add(DIM_HANDLE_CONFIG_ZEROS + 1)
+                .is_some_and(|at| r.ffs(at, 4))
+        {
+            r.skip(DIM_HANDLE_CONFIG_ZEROS);
+        }
     } else {
         let lead = if r.st.part.config
             || r.p
@@ -387,6 +395,10 @@ const DIM_HANDLE_BARE_ZEROS: usize = 56;
 
 /// The bytes before a dimension handle's sixteen `ff` bytes.
 const DIM_HANDLE_LEAD: usize = 42;
+
+/// The further zero bytes that the handle of an equation's dimension writes in a `Config-N` stream
+/// before `swVersion` 11000.
+const DIM_HANDLE_CONFIG_ZEROS: usize = 3;
 
 const DIM_HANDLE_RELATION_LEAD: usize = 56;
 
@@ -984,5 +996,26 @@ mod tests {
         assert_eq!(tail(&value), Ok(true));
         let other = [&[0; 13][..], &2.0_f64.to_le_bytes(), &[0; 13]].concat();
         assert!(tail(&other).is_err());
+    }
+
+    /// `docs/formats/sldprt.md` §1: the handle of an equation's dimension before `swVersion` 11000
+    /// holds three more zero bytes than a handle in the history.
+    #[test]
+    fn a_dimension_handle_of_an_early_equation_holds_three_more_zeros() {
+        let read = |zeros: usize, config: bool| {
+            let mut bytes = vec![0; zeros];
+            bytes.extend([0xff; 4]);
+            bytes.extend([0; 6]);
+            let end = bytes.len();
+            bytes.extend([0x31; 32]);
+            crate::test_support::carchive::read_with(&bytes, Some(9000), |r| {
+                r.st.part.config = config;
+                super::dimhandle_prefix(r).is_ok() && r.p == end
+            })
+        };
+        assert!(read(57, false));
+        assert!(read(57, true));
+        assert!(read(60, true));
+        assert!(!read(60, false));
     }
 }

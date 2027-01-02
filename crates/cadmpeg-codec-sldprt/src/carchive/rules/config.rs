@@ -12,9 +12,10 @@ use cadmpeg_core::mfc_string::{text_range, MARKER as STRING_MARKER};
 /// The first `swVersion` whose marker block writes a leading u32.
 const MARKER_COUNTED_SINCE: u32 = 12_000;
 /// The version from which a part writes the long forms of its hatch and body records.
-const PART_LONG_SINCE: u32 = 10_000;
-/// The version from which a marker block holds more than three words.
-const MARKER_WORDS_SINCE: u32 = 9000;
+const PART_LONG_SINCE: u32 = 11_000;
+/// The version from which a face appearance opens its face pointer with a u32, and a view and the
+/// part's end have their longer forms.
+const VIEW_MIDDLE_SINCE: u32 = 10_000;
 /// The version from which a density unit ends with a u16 and a u32.
 const DENSITY_TAIL_SINCE: u32 = 9000;
 /// The first `swVersion` whose marker block writes 82 bytes after its points.
@@ -268,7 +269,12 @@ pub(crate) fn part(r: &mut Reader<'_>) -> Res<V> {
         r.ptr(Some(&["moPrtExplViewManager_c"]))?;
         r.expect_zeros(8, "part view manager zero bytes")?;
         r.expect_bytes(&[0xff; 8], "part view manager ff bytes")?;
-        r.skip(26);
+        r.skip(match version(r)? {
+            11_000.. => 26,
+            10_000.. => 22,
+            9000.. => 10,
+            _ => 6,
+        });
     } else {
         r.expect_zeros(51, "part tail zero bytes")?;
     }
@@ -426,23 +432,12 @@ fn marker_block(r: &mut Reader<'_>) -> Res<()> {
     r.expect_bytes(&[0xbb; 4], "marker bbbbbbbb")?;
     let v = version(r)?;
     if v < MARKER_COUNTED_SINCE {
-        let hatch_at = |len: usize| {
-            r.p.checked_add(len)
-                .is_some_and(|at| isclass(r, at, &["gcXhatch_c"]).unwrap_or(false))
-        };
-        let len = if v < MARKER_WORDS_SINCE {
-            12
-        } else if v < 11_000 {
-            // Some parts of this form leave out a u32.
-            if hatch_at(70) {
-                70
-            } else {
-                74
-            }
-        } else {
-            82
-        };
-        r.skip(len);
+        r.skip(match v {
+            11_000.. => 82,
+            10_000.. => 74,
+            9000.. => 70,
+            _ => 12,
+        });
         return Ok(());
     }
     if r.u32()? == 1 {
@@ -740,7 +735,9 @@ fn appearance(r: &mut Reader<'_>, unpadded: bool) -> Res<()> {
         unpadded,
         |r| r.ptr(None),
     )?;
-    r.u32()?;
+    if version(r)? >= VIEW_MIDDLE_SINCE {
+        r.u32()?;
+    }
     r.ptr(None)?;
     r.skip(12);
     Ok(())
@@ -1088,16 +1085,16 @@ pub(crate) fn view(r: &mut Reader<'_>, class: &str) -> Res<V> {
     if r.u8()? != 0 {
         f64s(r, 9)?;
     }
-    r.skip(if version(r)? >= VIEW_LONG_SINCE {
-        119
-    } else {
-        115
+    r.skip(match version(r)? {
+        VIEW_LONG_SINCE.. => 119,
+        VIEW_MIDDLE_SINCE.. => 115,
+        _ => 95,
     });
     if class == "moAnnotationView_c" {
-        r.skip(if version(r)? >= ANNOTATION_VIEW_LONG_TAIL_SINCE {
-            ANNOTATION_VIEW_TAIL
-        } else {
-            ANNOTATION_VIEW_SHORT_TAIL
+        r.skip(match version(r)? {
+            ANNOTATION_VIEW_LONG_TAIL_SINCE.. => ANNOTATION_VIEW_TAIL,
+            VIEW_MIDDLE_SINCE.. => ANNOTATION_VIEW_SHORT_TAIL,
+            _ => 32,
         });
     } else {
         r.u16()?;
@@ -1193,6 +1190,10 @@ pub(crate) fn sketchblockmgr(r: &mut Reader<'_>) -> Res<V> {
         pmarkrecord(r)?;
     } else {
         r.ptr(Some(&["moPMarkRecord_c"]))?;
+    }
+    if version(r)? < VIEW_MIDDLE_SINCE {
+        // The manager that follows stands behind a few more bytes.
+        return Ok(head);
     }
     r.ptr(Some(&["suObList"]))?;
     r.u32()?;
@@ -1725,7 +1726,7 @@ mod tests {
         };
         assert!(read(8000, 12));
         assert!(read(9000, 70));
-        assert!(read(9000, 74));
+        assert!(read(10_000, 74));
         assert!(!read(8000, 70));
     }
 
@@ -1773,7 +1774,32 @@ mod tests {
                     u32:101 u32:0";
         assert!(read(9000, "00*8"));
         assert!(read(9000, body));
-        assert!(!read(10_000, "00*8"));
+        assert!(!read(11_000, "00*8"));
+    }
+
+    /// `docs/formats/sldprt.md` §2.3: the lengths of views and face appearances by version.
+    #[test]
+    fn early_views_and_face_appearances_are_shorter() {
+        let length = |version: u32, class: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "ff fe ff 01 41 00 00");
+            let start = bytes.len();
+            bytes.extend([0; 200]);
+            read_with(&bytes, Some(version), |r| {
+                super::view(r, class).ok().map(|_| r.p - start)
+            })
+        };
+        assert_eq!(length(9000, "moView_c"), Some(97));
+        assert_eq!(length(10_000, "moView_c"), Some(117));
+        assert_eq!(length(9000, "moAnnotationView_c"), Some(127));
+        assert_eq!(length(10_000, "moAnnotationView_c"), Some(149));
+        let face = |version: u32| {
+            read_with(&[0; 64], Some(version), |r| {
+                super::appearance(r, false).ok().map(|()| r.p)
+            })
+        };
+        assert_eq!(face(9000), Some(20));
+        assert_eq!(face(10_000), Some(24));
     }
 
     /// `docs/formats/sldprt.md` §2.3: a listed document is a part or an assembly.
