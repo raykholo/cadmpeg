@@ -70,7 +70,6 @@ fn temp_axis_values_at_uses_one_billionth_unit_direction_tolerance() {
     let reader = super::Reader::new(&ctx, &loose, 0, HashMap::new(), 0, Some(8_000));
     assert!(!super::temp_axis_values_at(&reader, 0));
 }
-}
 
 /// `docs/formats/sldprt.md`, "Sketch objects": the zero bytes between the version word of a named
 /// edge's handle block and the name, ten below `swVersion` 9000 and eighteen from there.
@@ -99,3 +98,4 @@ fn the_name_of_an_edge_stands_nearer_to_a_zero_version_before_9000() {
     ] {
         assert_eq!(named(file, zeros), expected, "{file} {zeros}");
     }
+}
