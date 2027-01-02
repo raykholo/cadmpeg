@@ -1196,6 +1196,9 @@ pub(crate) fn sketchblockmgr(r: &mut Reader<'_>) -> Res<V> {
         return Ok(head);
     }
     r.ptr(Some(&["suObList"]))?;
+    if version(r)? < PART_LONG_SINCE {
+        return Ok(head);
+    }
     r.u32()?;
     r.cstring()?;
     r.cstring()?;
