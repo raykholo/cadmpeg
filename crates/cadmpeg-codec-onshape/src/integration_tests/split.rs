@@ -657,6 +657,37 @@ fn split_face_projection_and_refusals() {
 }
 
 #[test]
+fn a_part_split_that_consumes_its_tool_reads_active_tool_surfaces_with_a_loss() {
+    for (retained, form) in [(false, "split"), (true, "unresolved")] {
+        let mut tool = query("tool", "cutter");
+        tool["queries"][0]["bodyType"] = json!("SHEET");
+        let result = review::decode(&review::plate_bundle(
+            "splitPart",
+            &json!([
+                query("targets", "target"), tool,
+                {"parameterId":"splitType","value":"PART"},
+                {"parameterId":"keepTools","value":retained},
+                {"parameterId":"keepToolSurfaces","value":true}
+            ]),
+        ));
+        assert_eq!(
+            review::design_operation(result.ir(), "Corner round")["kind"],
+            form
+        );
+        let charged = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code.to_string() == "onshape/history.split-tool-state-assumed")
+            .count();
+        assert_eq!(charged, usize::from(!retained));
+        if !retained {
+            review::validate(result);
+        }
+    }
+}
+
+#[test]
 fn split_sketch_tool_named_only_by_its_feature_id_keeps_all_pieces() {
     let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
         if path.ends_with("/features.json") {

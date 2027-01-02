@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use super::chords::{chords, Bent};
 use super::closing::undivided;
 use super::{
     id, kind, operation, rows, sketch, text, Edge, EdgeKind, FaceRegion, Mapping, Recovery, Ring,
@@ -30,6 +31,13 @@ pub(super) const MEET: f64 = 1e-6;
 const APART: f64 = 1e-3;
 /// Directions closer than this, in radians, are tangent at their vertex.
 const TANGENT: f64 = 1e-7;
+/// A curve that leaves the end of a spline this close to it, in radians, can lie on either side of
+/// its first chord.
+const ALONG_CHORD: f64 = 1e-2;
+/// How near the end of a spline, in millimetres, a curve from that end may be close to it.
+const NEAR_END: f64 = 0.1;
+/// The refusal of a curve that meets a spline between its ends.
+const MET_SPLINE: &str = "a sketch curve meets a spline between its ends, or comes too close to it";
 /// The refusal of two curves that run along one another.
 const OVERLAID: &str = "two sketch curves lie on one another";
 
@@ -205,8 +213,12 @@ struct Face {
 /// The planar arrangement of the sketch curves that bound regions. Half edge
 /// `2 * piece` runs along its curve and `2 * piece + 1` against it.
 pub(super) struct Net {
-    /// The curves of the sketch, then the edges of the sketched face.
+    /// The curves of the sketch, then the edges of the sketched face. A spline is the run of its
+    /// chords.
     edges: Vec<Edge>,
+    bent: Vec<Bent>,
+    /// The sketch holds a text, whose letters are not in the arrangement.
+    lettered: bool,
     vertices: Vec<[f64; 2]>,
     /// The vertices at which one piece ends and nothing else meets it, before such pieces go.
     loose: Vec<usize>,
@@ -385,6 +397,47 @@ fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
         })
 }
 
+/// Refuses a spline that another curve, or the spline itself, meets or nears between its ends.
+fn require_free_run(
+    edges: &[Edge],
+    cuts: &[BTreeSet<usize>],
+    spline: &Bent,
+    recovery: &mut Recovery,
+) -> Mapping<()> {
+    let run = edges.get(spline.edges.clone()).ok_or(BUDGET_LOSS)?;
+    let ([first, ..], [.., last]) = (run, run) else {
+        return Err(BUDGET_LOSS.into());
+    };
+    let ends = [first.a, last.b];
+    if gap(first.a, last.b) <= APART {
+        return Err("the sketch has a closed spline, which this reading does not cover".into());
+    }
+    let own = cuts.get(spline.edges.clone()).ok_or(BUDGET_LOSS)?;
+    if own.iter().any(|cut| cut.len() != 2) {
+        return Err(MET_SPLINE.into());
+    }
+    recovery
+        .budget
+        .work(run.len().checked_mul(edges.len()).ok_or(BUDGET_LOSS)?)?;
+    for (at, other) in edges.iter().enumerate() {
+        if spline.edges.contains(&at) {
+            continue;
+        }
+        let from = ends.map(|end| parameter(other, end).is_some());
+        let met = run.iter().skip(1).map(|chord| chord.a).any(|joint| {
+            let beside_end = ends
+                .iter()
+                .zip(from)
+                .any(|(end, meets)| meets && gap(*end, joint) <= NEAR_END);
+            !beside_end && clearance(other, joint) <= APART
+        });
+        if met {
+            return Err(MET_SPLINE.into());
+        }
+    }
+    Ok(())
+}
+
 fn root(parents: &[usize], mut node: usize) -> usize {
     while let Some(&parent) = parents.get(node) {
         if parent == node {
@@ -442,6 +495,8 @@ impl Net {
     /// A face edge that runs along a sketch curve gives way to it.
     fn new(solved: &SolvedSketch, face: &[FaceEdge], recovery: &mut Recovery) -> Mapping<Self> {
         let mut edges = Vec::new();
+        let mut bent = Vec::new();
+        let mut lettered = false;
         let mut drawn = 0;
         for (entity, of_face) in solved
             .entities
@@ -451,6 +506,22 @@ impl Net {
         {
             let curve = entity.geometry.kind();
             if entity.construction || curve == "point" {
+                continue;
+            }
+            if curve == "text" {
+                lettered = true;
+                continue;
+            }
+            if curve == "nurbs" && !of_face {
+                let (run, domain) = chords(entity)?;
+                recovery.budget.work(run.len())?;
+                let start = edges.len();
+                edges.extend(run);
+                drawn = edges.len();
+                bent.push(Bent {
+                    edges: start..drawn,
+                    domain,
+                });
                 continue;
             }
             if !matches!(curve, "line" | "circle" | "arc") {
@@ -518,6 +589,9 @@ impl Net {
                 }
             }
         }
+        for spline in &bent {
+            require_free_run(&edges, &cuts, spline, recovery)?;
+        }
         recovery.budget.work(
             vertices
                 .len()
@@ -569,6 +643,8 @@ impl Net {
         }
         let mut net = Self {
             edges,
+            bent,
+            lettered,
             vertices,
             loose: Vec::new(),
             parts: Vec::new(),
@@ -581,6 +657,29 @@ impl Net {
         net.prune(recovery)?;
         net.trace(recovery)?;
         Ok(net)
+    }
+
+    fn spline(&self, edge: usize) -> Option<&Bent> {
+        self.bent.iter().find(|spline| spline.edges.contains(&edge))
+    }
+
+    /// Refuses a sketch with a text where the reading takes every region of the sketch.
+    pub(super) fn require_no_text(&self) -> Mapping<()> {
+        if self.lettered {
+            Err("the sketch also has a text curve, which this reading does not cover".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Refuses a sketch with a spline or a text where the reading compares whole curves.
+    fn require_plain(&self) -> Mapping<()> {
+        self.require_no_text()?;
+        if self.bent.is_empty() {
+            Ok(())
+        } else {
+            Err("the sketch also has a nurbs curve, which this reading does not cover".into())
+        }
     }
 
     /// Keeps one piece of those that run along one another, so that each stretch bounds once.
@@ -798,6 +897,11 @@ impl Net {
                 .find(|edge| edge.id == *id)
                 .ok_or("a sketch-region trimming curve is not in the arrangement")
         };
+        for (at, edge) in self.edges.iter().enumerate() {
+            if (edge.id == *id || partners.contains(&edge.id)) && self.spline(at).is_some() {
+                return Err("a sketch-region trimming curve is a spline".into());
+            }
+        }
         let own = find(id)?;
         let partners = partners.iter().map(find).collect::<Result<Vec<_>, _>>()?;
         Ok(self
@@ -935,6 +1039,23 @@ impl Net {
             .into_iter()
             .map(|(at, mut star)| {
                 star.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let close = |from: &(f64, f64, usize), to: &(f64, f64, usize), turn: f64| {
+                    to.0 + turn - from.0 <= ALONG_CHORD
+                        && [from.2, to.2].iter().any(|half| {
+                            self.pieces
+                                .get(half / 2)
+                                .is_some_and(|piece| self.spline(piece.edge).is_some())
+                        })
+                };
+                let wraps = matches!(star.as_slice(), [first, .., last] if close(last, first, TAU));
+                if star.len() > 2
+                    && (wraps
+                        || star
+                            .windows(2)
+                            .any(|pair| matches!(pair, [a, b] if close(a, b, 0.0))))
+                {
+                    return Err("a sketch curve leaves the end of a spline along the spline".into());
+                }
                 let mut ordered = Vec::with_capacity(star.len());
                 for group in star.chunk_by_mut(|a, b| b.0 - a.0 <= TANGENT) {
                     group.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -1182,8 +1303,13 @@ impl Net {
             }
             pinched |= self.tail(half).is_some_and(|at| !met.insert(at));
             let (piece, _) = self.piece(half)?;
-            let next = (piece.edge, half % 2 == 1, piece.range);
+            // The chords of a spline are one use of it.
+            let spline = self.spline(piece.edge);
+            let next = spline.map_or((piece.edge, half % 2 == 1, piece.range), |spline| {
+                (spline.edges.start, half % 2 == 1, spline.domain)
+            });
             match runs.last_mut() {
+                Some(run) if spline.is_some() && run.0 == next.0 && run.1 == next.1 => {}
                 Some(run) if run.0 == next.0 && run.1 == next.1 => extend(&mut run.2, next),
                 _ => runs.push(next),
             }
@@ -1192,8 +1318,10 @@ impl Net {
             if first.0 == last.0 && first.1 == last.1 {
                 let next = *first;
                 runs.remove(0);
-                let run = runs.last_mut().ok_or(BUDGET_LOSS)?;
-                extend(&mut run.2, next);
+                if self.spline(next.0).is_none() {
+                    let run = runs.last_mut().ok_or(BUDGET_LOSS)?;
+                    extend(&mut run.2, next);
+                }
             }
         }
         runs.into_iter()

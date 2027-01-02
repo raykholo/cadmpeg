@@ -742,6 +742,7 @@ pub(in crate::reader) fn profile(
     let mut read = None;
     if !named.beyond {
         let net = Net::of(solved, &[], &mut recovery)?;
+        net.require_plain()?;
         net.require_clear_ends(&mut recovery)?;
         let faces = if value(feature, "operationType") == Some("NEW") {
             selected(feature, ordinal, &net, &plane, &named.curves, inputs)
@@ -769,6 +770,7 @@ pub(in crate::reader) fn profile(
                 return Err(OPEN.into());
             }
             let net = Net::of(solved, edges, &mut recovery)?;
+            net.require_plain()?;
             net.require_clear_ends(&mut recovery)?;
             let faces = changed(
                 feature,
@@ -845,6 +847,7 @@ pub(in crate::reader) fn other_sides(
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
     let net = Net::of(solved, &[], &mut recovery)?;
+    net.require_plain()?;
     net.require_clear_ends(&mut recovery)?;
     let shown = changed(
         feature,

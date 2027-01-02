@@ -618,6 +618,18 @@ Conflict: The solved geometry of a sketch can be that of the default configurati
 
 Note: The decoder moves the frame onto the face along its normal, turns a frame that looks into the material to the outward normal, takes the solved geometry as it is, and charges `sketch.plane-assumed`.
 
+## ONSHAPE-081 — Stroke numbers of a sketch text
+
+Question: How does `.sketch_text.stroke-<n>` number the strokes of a text, and which face does each side of a stroke border?
+
+Known: In a text of one character with one outer outline, side `-1` of stroke `0` borders the character, with its counters open.
+
+Need: Extrude single characters of a text of several characters, a character with two outer outlines, and a counter alone, and compare the stored queries with the faces of the resulting bodies.
+
+Conflict: A number can count the curves of an outline, the outlines of a character or the characters of the text.
+
+Note: The decoder reads stroke `0` of a one-character text on side `-1`, charges `sketch.region-boundary-inferred`, and refuses every other stroke pick.
+
 ## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?

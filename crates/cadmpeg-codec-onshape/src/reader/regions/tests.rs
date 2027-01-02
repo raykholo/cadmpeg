@@ -1623,3 +1623,129 @@ fn the_start_of_a_circle_names_the_piece_that_starts_or_ends_there() {
     let second = face_beside(sketch(across(), false), &[start(-1, Some(1), 1)]);
     assert!(second.is_err_and(|refusal| refusal.contains("trimming is not supported")));
 }
+
+/// A square from 0 to 4 with a spline from corner to corner, and `more` lines.
+fn square_with_spline(
+    bow: f64,
+    more: &[([f64; 2], [f64; 2])],
+) -> Vec<super::super::sketch::SolvedSketch> {
+    let mut sketches = frame_sketches();
+    let sketch = &mut sketches[0];
+    let template = sketch.entities[0].clone();
+    sketch.entities.clear();
+    let corners = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+    let mut geometries: Vec<_> = (0..4)
+        .map(|at| geometry_from_json(&line(corners[at], corners[(at + 1) % 4])))
+        .collect();
+    geometries.extend(more.iter().map(|(a, b)| geometry_from_json(&line(*a, *b))));
+    geometries.push(super::super::sketch::SolvedGeometry::Nurbs {
+        degree: json!(3),
+        knots: [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+            .map(|knot| json!(knot))
+            .to_vec(),
+        points: [[0.0, 0.0], [1.0, 1.0 + bow], [3.0, 3.0 + bow], [4.0, 4.0]]
+            .map(|[u, v]| cadmpeg_ir::math::Point2::new(u, v))
+            .to_vec(),
+    });
+    for (at, geometry) in geometries.into_iter().enumerate() {
+        let mut entity = template.clone();
+        entity.id = SketchEntityId::mint(format!("synthetic:model:sketch-entity#{at}")).unwrap();
+        entity.geometry = geometry;
+        sketch.entities.push(entity);
+    }
+    sketches
+}
+
+#[test]
+fn a_spline_between_two_corners_divides_a_whole_sketch_into_two_regions() {
+    for bow in [0.6, -0.6] {
+        let sketches = square_with_spline(bow, &[]);
+        let mut recovery = Recovery::default();
+        let (_, regions) = whole_regions(
+            sketches[0].id.as_str(),
+            true,
+            Some(2),
+            &sketches,
+            &mut recovery,
+        )
+        .unwrap();
+        let mut reversed = Vec::new();
+        for region in &regions {
+            assert!(region.holes.is_empty());
+            // Two sides of the square and one use of the whole spline.
+            assert_eq!(region.outer.len(), 3, "{region:?}");
+            let spline = region
+                .outer
+                .iter()
+                .find(|usage| usage.entity.as_str().ends_with("#4"))
+                .unwrap();
+            assert_eq!(spline.interval, [0.0, 1.0]);
+            reversed.push(spline.reversed);
+        }
+        reversed.sort_unstable();
+        assert_eq!(reversed, [false, true]);
+        // At `x = 3 u + 3 u² - 2 u³` the spline lies `3 u (1 - u) bow` above the diagonal. The
+        // integral of that over `x` is `2.1 bow`.
+        let net = construction::Net::of(&sketches[0], &[], &mut recovery).unwrap();
+        let mut areas = [0, 1].map(|face| net.face_area(face).unwrap());
+        areas.sort_by(f64::total_cmp);
+        let under = 2.1 * 0.6;
+        assert!((areas[0] - (8.0 - under)).abs() < 1e-3, "{areas:?}");
+        assert!((areas[1] - (8.0 + under)).abs() < 1e-3, "{areas:?}");
+    }
+}
+
+#[test]
+fn a_curve_that_meets_a_spline_between_its_ends_refuses_the_sketch() {
+    // The spline leaves its first corner in the direction (1, 1.6) and turns clockwise.
+    let (sin, cos) = (1.6f64.atan2(1.0) + 0.006).sin_cos();
+    let knee = [2.0 * cos, 2.0 * sin];
+    for (more, reason) in [
+        (vec![([0.0, 4.0], [4.0, 0.0])], "between its ends"),
+        (
+            vec![([0.0, 0.0], knee), (knee, [0.0, 4.0])],
+            "along the spline",
+        ),
+    ] {
+        let sketches = square_with_spline(0.6, &more);
+        let error = whole_regions(
+            sketches[0].id.as_str(),
+            true,
+            None,
+            &sketches,
+            &mut Recovery::default(),
+        )
+        .unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn a_text_divides_no_picked_region_and_refuses_the_whole_sketch() {
+    let mut sketches = square_with_spline(0.6, &[]);
+    let mut text = sketches[0].entities[0].clone();
+    text.id = SketchEntityId::mint("synthetic:model:sketch-entity#text").unwrap();
+    text.geometry = super::super::sketch::SolvedGeometry::Text {
+        anchor: cadmpeg_ir::math::Point2::new(0.5, 2.0),
+        content: cadmpeg_ir::design::ops::sketch::TextContent::new(
+            cadmpeg_core::text::NonBlankString::new("A").unwrap(),
+        ),
+    };
+    sketches[0].entities.push(text);
+    let mut recovery = Recovery::default();
+    let sketch = &sketches[0];
+    let picked = construction::select(
+        sketch,
+        &[construction::Named {
+            source: "0".into(),
+            curve: sketch.entities[0].id.clone(),
+            left: true,
+        }],
+        &mut recovery,
+    )
+    .unwrap();
+    assert_eq!(picked.outer.len(), 3);
+    let error =
+        whole_regions(sketch.id.as_str(), true, None, &sketches, &mut recovery).unwrap_err();
+    assert!(error.contains("text curve"), "{error}");
+}

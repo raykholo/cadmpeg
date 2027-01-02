@@ -563,6 +563,15 @@ fn counter_free(character: char) -> bool {
         )
 }
 
+/// Whether `character` has one outer outline in an upright Latin text font.
+pub(super) fn one_outline(character: char) -> bool {
+    !matches!(character, 'i' | 'j')
+        && matches!(
+            character,
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | ',' | '-' | '+' | '/' | '\''
+        )
+}
+
 /// The count of the characters that `solved` draws, where it draws only texts and each character
 /// has one outer outline in an upright Latin text font.
 fn text_characters(solved: &sketch::SolvedSketch) -> Option<usize> {
@@ -575,14 +584,13 @@ fn text_characters(solved: &sketch::SolvedSketch) -> Option<usize> {
             return None;
         };
         for character in content.content.as_str().chars() {
-            match character {
-                ' ' => {}
-                'i' | 'j' => return None,
-                'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | ',' | '-' | '+' | '/' | '\'' => {
-                    count = count.checked_add(1)?;
-                }
-                _ => return None,
+            if character == ' ' {
+                continue;
             }
+            if !one_outline(character) {
+                return None;
+            }
+            count = count.checked_add(1)?;
         }
     }
     Some(count)

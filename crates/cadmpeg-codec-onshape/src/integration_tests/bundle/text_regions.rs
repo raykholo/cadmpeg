@@ -77,3 +77,93 @@ fn a_construction_text_or_a_thin_wall_fills_no_counter() {
         assert!(!filtered_refusal(&report, FILLED), "{:?}", report.losses());
     }
 }
+
+/// The query of the face on `side` of the curve `name` of the sketch `drawn-profile`.
+fn beside(name: &str, side: i64, id: &str) -> Value {
+    let stored = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+        "operationId":["drawn-profile.imprint"],
+        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":[[
+            {"entityType":"EDGE","historyType":"CREATION","queryType":"IMPRINT",
+                "operationId":["drawn-profile.imprint"],
+                "derivedFrom":{"entityType":"EDGE","historyType":"CREATION",
+                    "queryType":"SKETCH_ENTITY","operationId":["drawn-profile.wireOp"],
+                    "sketchEntityId":name}},side]]}]});
+    json!({"btType":"BTMIndividualQuery-138","deterministicIds":[id],
+        "queryString":region_fixture::query_string(&stored)})
+}
+
+/// The extrude of `picks` in a sketch of the text `label`, which is `content`, and a square,
+/// with the count of inferred boundaries.
+fn picked(content: &str, picks: &[Value]) -> (Value, usize, String) {
+    let bytes = filtered_region_bytes(|value| {
+        let entities = value["features"][0]["entities"].as_array_mut().unwrap();
+        entities.retain(|entity| entity["entityId"] != "hole");
+        entities.push(json!({
+            "btType":"BTMSketchTextEntity-1761", "entityId":"label", "isConstruction":false,
+            "baselineStartX":0.032, "baselineStartY":0.003, "baselineDirectionX":0.01,
+            "baselineDirectionY":0.0, "ascent":0.004, "text":content, "fontName":"Sans"}));
+        value["features"][1]["parameters"][2]["queries"] = json!(picks);
+    });
+    let (model, report) = read(&bytes).unwrap();
+    let inferred = report
+        .losses()
+        .iter()
+        .filter(|loss| loss.code.as_deref() == Some("onshape/sketch.region-boundary-inferred"))
+        .count();
+    (
+        review::design_operation(&model.ir, "raised-plate"),
+        inferred,
+        format!("{:?}", report.losses()),
+    )
+}
+
+fn kinds(operation: &Value) -> Vec<&str> {
+    operation["value"]["profile"]["picks"]["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pick| pick["target"]["kind"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_pick_in_a_sketch_with_a_text_selects_the_text_or_the_drawn_region() {
+    let letter = || beside("label.sketch_text.stroke-0", -1, "letter");
+    for content in ["A", "C\n"] {
+        let (operation, inferred, losses) = picked(content, &[letter()]);
+        assert_eq!(operation["kind"], "extrude", "{losses}");
+        assert_eq!(kinds(&operation), ["sketch_entity"], "{losses}");
+        assert_eq!(inferred, 1, "{losses}");
+    }
+    let (operation, _, losses) = picked("A", &[beside("frame0", 1, "square")]);
+    assert_eq!(operation["kind"], "extrude", "{losses}");
+    assert_eq!(kinds(&operation), ["sketch_region"], "{losses}");
+    assert!(losses.contains("as if no letter divides them"), "{losses}");
+    let (operation, _, losses) = picked("A", &[letter(), beside("frame0", 1, "square")]);
+    assert_eq!(operation["kind"], "extrude", "{losses}");
+    assert_eq!(
+        kinds(&operation),
+        ["sketch_region", "sketch_entity"],
+        "{losses}"
+    );
+}
+
+#[test]
+fn a_pick_at_a_stroke_that_does_not_name_one_letter_stays_refused() {
+    for (content, name, side) in [
+        // Two characters, and one of two outer outlines.
+        ("AB", "label.sketch_text.stroke-0", -1),
+        ("i", "label.sketch_text.stroke-0", -1),
+        // Another stroke, and the other side of the first one.
+        ("A", "label.sketch_text.stroke-1", -1),
+        ("A", "label.sketch_text.stroke-0", 1),
+    ] {
+        let (operation, _, losses) = picked(content, &[beside(name, side, "letter")]);
+        assert_eq!(operation["kind"], "unresolved", "{content} {name}");
+        assert!(losses.contains("has no solved source curve"), "{losses}");
+    }
+    let twice = ["one", "two"].map(|id| beside("label.sketch_text.stroke-0", -1, id));
+    let (operation, _, losses) = picked("A", &twice);
+    assert_eq!(operation["kind"], "unresolved", "{losses}");
+    assert!(losses.contains("name the same letter"), "{losses}");
+}

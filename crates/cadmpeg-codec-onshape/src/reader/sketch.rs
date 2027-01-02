@@ -26,6 +26,7 @@ use super::{
 };
 
 mod face;
+mod interpolated;
 mod outside;
 mod record;
 pub(in crate::reader) use face::FaceEdge;
@@ -682,6 +683,9 @@ pub(super) fn geometry_with_frame(entity: &Value) -> Mapping<(SolvedGeometry, Op
                 },
                 None,
             ))
+        }
+        "BTCurveGeometryInterpolatedSpline-116" => {
+            Ok((interpolated::curve(entity, geometry)?, None))
         }
         other => Err(format!("{other} sketch geometry is not supported yet")),
     }

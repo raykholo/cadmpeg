@@ -22,9 +22,11 @@ use super::selection::{Profile, RingUse, TrimmedRegion};
 use super::sketch::{self, SolvedEntity, SolvedGeometry, SolvedSketch};
 use super::{id, query, rows, text, topology, Mapping};
 
+mod chords;
 mod closing;
 mod construction;
 mod face_edge;
+mod letters;
 mod line_net;
 mod missing;
 mod stretch;
@@ -492,6 +494,7 @@ fn whole_regions(
         return Err("the selected sketch contains unresolved geometry".into());
     }
     let net = construction::Net::of(solved, &[], recovery)?;
+    net.require_no_text()?;
     net.require_clear_ends(recovery)?;
     let faces = net.whole(outermost, recovery)?;
     if ids.is_some_and(|ids| faces.len() != ids) {
@@ -534,6 +537,32 @@ fn named_sketch(source: &Value) -> Mapping<Option<String>> {
 
 /// The profile of an extrude. Its queries can name regions of several sketches in one plane.
 pub(super) fn profiles(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mapping<Profile> {
+    if let Some((texts, others)) = letters::split(queries, inputs)? {
+        let drawn = match others.as_slice() {
+            [] => None,
+            others => Some(profiles(others, inputs)?),
+        };
+        if drawn.as_ref().is_some_and(
+            |drawn| !matches!(drawn, Profile::Regions { sketch, .. } if *sketch == texts.sketch),
+        ) {
+            return Err(
+                "letters of a sketch text beside regions of another sketch are not supported yet"
+                    .into(),
+            );
+        }
+        for entity in &texts.entities {
+            inputs.sampling_report.borrow_mut().push_coded(
+                entity.as_str(),
+                crate::loss::OnshapeLossCode::RegionBoundaryInferred,
+                "the sketch-region query lists the first stroke of a text of one character; the region is read as that character, with its counters open",
+            );
+        }
+        let letters = Profile::Entities(texts);
+        return Ok(match drawn {
+            Some(drawn) => Profile::Several(vec![drawn, letters]),
+            None => letters,
+        });
+    }
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
     for source in queries {
         // A query that names no one sketch can be the second description of a region.
@@ -944,6 +973,18 @@ fn read_profile(
         }
     }
     let sketch = sketch.ok_or("the sketch-region selection is empty")?;
+    let holds_text = sketch::find(&sketches, sketch.as_str()).is_some_and(|solved| {
+        solved.entities.iter().any(|entity| {
+            !entity.construction && matches!(entity.geometry, SolvedGeometry::Text { .. })
+        })
+    });
+    if holds_text {
+        inputs.sampling_report.borrow_mut().push_coded(
+            sketch.as_str(),
+            crate::loss::OnshapeLossCode::RegionArrangementAssumed,
+            "the sketch holds a text, and the file stores no outlines of its letters; the picked regions are read as if no letter divides them",
+        );
+    }
     drop(sketches);
     state_face_edges(&sketch, &regions, inputs)?;
     Ok(Profile::Regions {
@@ -1123,6 +1164,7 @@ fn surrounds_region(
         .ok_or("the selected sketch has no resolved geometry and plane")?;
     let count = |recovery: &mut Recovery| -> Mapping<[usize; 2]> {
         let net = construction::Net::of(solved, &[], recovery)?;
+        net.require_no_text()?;
         net.require_clear_ends(recovery)?;
         Ok([
             net.whole(true, recovery)?.len(),

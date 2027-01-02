@@ -8,6 +8,7 @@
 //! operation (§6) from its stored controls and selections. A loss names
 //! each active input whose design field could not be stated.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -18,6 +19,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::evaluation::{CurrentState, EvaluationStatus};
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::{ContainerId, FeatureId};
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm, Planar, SketchEntity};
 use cadmpeg_ir::design::options::{BodyForm, NativeOption, NativeOptions};
 use cadmpeg_ir::design::refs::Member;
 use cadmpeg_ir::design::scope::DesignScope;
@@ -707,6 +709,23 @@ fn read_regions(sources: &Sources<'_>, inputs: &topology::Inputs<'_>) {
     }
 }
 
+/// The entities that can bound a region. A text is stored without its outlines, so its letters
+/// divide no region of the sketch.
+fn without_texts(entities: &[SketchEntity<Planar>]) -> Cow<'_, [SketchEntity<Planar>]> {
+    let is_text = |entity: &SketchEntity<Planar>| {
+        matches!(&entity.definition, EntityDefinition::Defined { form, .. }
+            if matches!(form.as_ref(), EntityForm::Text(_)))
+    };
+    if !entities.iter().any(is_text) {
+        return Cow::Borrowed(entities);
+    }
+    entities
+        .iter()
+        .filter(|entity| !is_text(entity))
+        .cloned()
+        .collect()
+}
+
 pub(super) fn project<'a>(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -786,6 +805,7 @@ pub(super) fn project<'a>(
         .collect();
     let (parameters, texts) = parameters::project(&history.parameters, &definition, sources);
     let arrangements = cadmpeg_ir::design::regions::Arrangements::default();
+    let curves = without_texts(&ir.design.sketch_entities);
     let mut designed = Vec::with_capacity(sources.features.len());
     let mut preceding = BTreeSet::new();
     let mut seeds = BTreeSet::new();
@@ -800,7 +820,7 @@ pub(super) fn project<'a>(
             preceding: &preceding,
             seeds: &seeds,
             owned: &owned,
-            curves: &ir.design.sketch_entities,
+            curves: &curves,
             arrangements: &arrangements,
             topology: inputs,
             history,

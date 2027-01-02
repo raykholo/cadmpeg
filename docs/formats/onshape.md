@@ -616,7 +616,15 @@ Sketch entity coordinates and body-detail coordinates use metres. Angles use
 radians. Quantity expressions carry their own unit suffixes. A line uses an
 origin, direction and source parameter interval. Circular and elliptical
 curves use their centre, axes and angular interval. Spline records carry their
-degree, controls and knot data. Omitted coordinate fields have value zero.
+degree, controls and knot data. A `BTCurveGeometryInterpolatedSpline-116`
+carries no controls. It states `interpolationPoints`, a derivative and a handle
+at each end, and a parameter interval from 0 to 1. The curve is the cubic spline
+through the points with two continuous derivatives and these end derivatives.
+The parameter step between two points is proportional to the square root of
+their distance. The start handle lies at the first point plus a third of the
+first step times the start derivative, and the end handle lies likewise before
+the last point. The decoder refuses a record whose handles lie elsewhere, a
+periodic one, a trimmed one, and one with `derivatives` at inner points. Omitted coordinate fields have value zero.
 Omitted constraint and optional entity arrays have value empty. Present fields
 keep their declared JSON types. A sketch entity whose geometry the decoder
 cannot read or admit charges `sketch.geometry-not-supported`; the entity keeps
@@ -844,7 +852,9 @@ states `center2d` and `radius`; an `skText` states `lowerLeftCornerPosition2d`,
 `clockWise`; its parameters count from an axis that the row does not state, so
 the decoder takes its angles from the solved points that `startPointId` and
 `endPointId` name. An `skEllipticalArc` states no radii, and an
-`skSplineSegment` states no control points. The decoder keeps the listed radii
+`skSplineSegment` states no control points. An `skInterpolatedSplineSegment` states the points,
+the end derivatives and the handles of its spline, and the decoder takes them.
+The decoder keeps the listed radii
 when the solved end points lie at their solved parameters on the ellipse with
 these radii. End points that lie on the arc in one sense only give the sense in
 which its parameters count. The decoder also charges `sketch.solution-unread` when an end point does not
@@ -1816,9 +1826,12 @@ target body to resolve at the feature input.
 The front side of the default plane `Front` is the side of its normal `-Y`.
 Other tools with no `projectionType` remain unresolved. `projectionType` selects `NORMAL_TO_TARGET` or `DIRECTION`.
 `DIRECTION` uses the sketch normal when `useSketchPlaneDirection` is true;
-otherwise `directionQuery` supplies the direction. Active `useTrimmed` and
-`keepToolSurfaces` controls require an unresolved operation. Unread parameters
-receive `history.parameter-not-projected` losses.
+otherwise `directionQuery` supplies the direction. An active `useTrimmed`
+control requires an unresolved operation, and so does an active
+`keepToolSurfaces` control of a `FACE` split or beside an active `keepTools`.
+For a `PART` split with false retention, the decoder reads the tool as consumed
+when `keepToolSurfaces` is active, and charges `history.split-tool-state-assumed`.
+Unread parameters receive `history.parameter-not-projected` losses.
 
 For `deleteFace`, `entities` selects the faces. `deleteFaceType` selects gap
 closure: `HEAL` extends adjacent faces, `CAP` adds a closing face, and
@@ -2370,6 +2383,18 @@ sketch. The count of its regions is the count of its ids, and the
 count of all selected regions is the count of all distinct ids of the selection.
 Any other count refuses. No id is matched to a region, and the reader records
 `sketch.region-boundary-inferred`.
+
+A region query of an extrude can list one edge whose `sketchEntityId` is the
+identity of a text followed by `.sketch_text.stroke-0`, on side `-1`, without a
+trim. The sketch stores no outline of its texts. Where the text is one character
+with one outer outline, white space aside, the region is that character, with its
+counters open. The profile then selects the text entity, beside the regions of
+the other queries, and the reader records `sketch.region-boundary-inferred` for
+the text. Another stroke, side `1`, a text of several characters and a character
+of several outer outlines, for example `i`, refuse, and so do two ids that name
+the same text. The reader reads the drawn regions of a sketch that holds a text
+as if no letter divides them, and records `sketch.region-arrangement-assumed` for
+the sketch.
 
 A region query can name a boundary curve that neither the sketch in
 `features.json` nor its entry in `sketches.json` holds (ONSHAPE-054). The reader

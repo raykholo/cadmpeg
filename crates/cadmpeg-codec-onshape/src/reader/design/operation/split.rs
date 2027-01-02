@@ -52,6 +52,9 @@ const SHEET_OMITTED: &str = "the rollback states omit the sheet tool, also direc
                              surface extrude that creates it; the sheet is read as present at \
                              the split";
 
+const TOOL_SURFACES: &str = "keepToolSurfaces is active and keepTools is not; the tool is read as \
+                             consumed, which leaves the pieces of a solid target the same";
+
 /// How the rollback states hold the sheet bodies that a split tool selects.
 enum SheetTool {
     Listed,
@@ -384,9 +387,13 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 SplitMethod::Intersect
             };
             for key in ["useTrimmed", "keepToolSurfaces"] {
-                if source.flag(key)? {
+                if !source.flag(key)? {
+                    continue;
+                }
+                if key == "useTrimmed" || face || retained {
                     return Err(format!("split: active {key} has no exact split operation").into());
                 }
+                source.assume(OnshapeLossCode::SplitToolStateAssumed, TOOL_SURFACES);
             }
             source.usage.ignore_false(&["useSketchPlaneDirection"]);
             source.usage.ignore_empty_queries(&["directionQuery"]);
