@@ -699,6 +699,28 @@ fn extref_record_parses_all_entries_when_declared_count_exceeds_two() {
 }
 
 #[test]
+fn an_extref_entry_states_whether_its_section_is_in_the_part() {
+    use crate::test_support::test_sections::external_references;
+
+    let strings = ["own.prt", "other.prt"];
+    let sections = |stream: Vec<u8>| {
+        let part = prt_with_named_payloads(&[("/Root/UG_PART/ExternalReferences", stream)]);
+        let container = container::scan_bytes(part).expect("a part");
+        container.linked_sections()
+    };
+    let stream = external_references(7, &[0, 1, 0, 9], &strings);
+    let read = sections(stream.clone());
+    assert_eq!(
+        read.into_iter().collect::<Vec<_>>(),
+        [(7, [true, false, true, false].into())]
+    );
+    // A record that does not read in full states nothing.
+    let mut cut = stream;
+    cut[37 + 5] += 1;
+    assert!(sections(cut).is_empty());
+}
+
+#[test]
 fn a_directory_path_holds_the_stream_names_of_an_embedded_ole_document() {
     let names = [
         "/Root/UG_PART/UG_PART",

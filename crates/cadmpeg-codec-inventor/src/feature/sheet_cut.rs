@@ -194,4 +194,57 @@ mod tests {
         assert!(note.message.contains("cut_normal_to_flat"));
         assert!(!note.message.contains("cut_across_bends do"));
     }
+
+    #[test]
+    fn cut_across_bends_forces_through_all_and_retains_cut_controls() {
+        use super::super::tests::{test_feature, test_projection_index, test_property};
+        use super::super::{PmDcFeatureEnumFamily, PmDcFeaturePropertyKind};
+        for (slots, across_slot, normal_slot) in [(20, 16, 18), (34, 31, 33)] {
+            let source = test_feature(100, slots, &[(6, 0), (across_slot, 1), (normal_slot, 2)]);
+            let properties = [
+                test_property(
+                    0,
+                    PmDcFeaturePropertyKind::Enumeration {
+                        family: PmDcFeatureEnumFamily::Extent,
+                        type_value: 12,
+                        value: super::super::EXTENT_DISTANCE,
+                    },
+                ),
+                test_property(
+                    1,
+                    PmDcFeaturePropertyKind::Boolean {
+                        name: String::new(),
+                        name_value: 0,
+                        value: true,
+                    },
+                ),
+                test_property(
+                    2,
+                    PmDcFeaturePropertyKind::Boolean {
+                        name: String::new(),
+                        name_value: 0,
+                        value: false,
+                    },
+                ),
+            ];
+            let index = test_projection_index(&properties, &[], &[], &[], &[], &[], &[], &[]);
+            assert_eq!(
+                extent(&source, &index),
+                Some(super::super::EXTENT_THROUGH_ALL)
+            );
+            let options = controls(&source, &index);
+            assert_eq!(
+                options.get(&cadmpeg_ir::codec_name!("inventor:cut_across_bends")),
+                Some(&cadmpeg_ir::design::options::NativeOption::Bool(
+                    cadmpeg_ir::design::dimension::Dimension::Literal(true)
+                ))
+            );
+            assert_eq!(
+                options.get(&cadmpeg_ir::codec_name!("inventor:cut_normal_to_flat")),
+                Some(&cadmpeg_ir::design::options::NativeOption::Bool(
+                    cadmpeg_ir::design::dimension::Dimension::Literal(false)
+                ))
+            );
+        }
+    }
 }

@@ -13,6 +13,8 @@ use crate::layout::{
 };
 
 const WORD: usize = 4;
+/// The first byte of a link row.
+const ROW: u8 = 0x05;
 
 /// A section whose objects all have an object ID.
 #[derive(Debug)]
@@ -88,6 +90,14 @@ pub(super) fn link_rows(section: &[u8]) -> Option<Vec<ExtLink>> {
     read_rows(section, header.row_table, header.rows)
 }
 
+/// The number of link rows that the header of a section states, if a row starts
+/// at the place that it states for them.
+pub(super) fn stated_rows(section: &[u8]) -> Option<usize> {
+    let header = header(section)?;
+    (*section.get(header.row_table)? == ROW).then_some(())?;
+    Some(header.rows).filter(|count| *count > 0)
+}
+
 /// The span of each object in `body`, which ends at the row table. The places
 /// of the classes and of the objects stand behind the declarations, in front of
 /// the object count and the object IDs. The data of the first class follows
@@ -139,7 +149,6 @@ fn object_spans(
 }
 
 fn read_rows(section: &[u8], row_table: usize, count: usize) -> Option<Vec<ExtLink>> {
-    const ROW: u8 = 0x05;
     const ROW_END: u8 = 0x4e;
     let mut at = row_table;
     let byte = |at: &mut usize| {

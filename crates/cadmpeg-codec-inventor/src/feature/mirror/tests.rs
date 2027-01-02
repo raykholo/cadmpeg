@@ -648,3 +648,28 @@ fn sheet_metal_parent_seeds_stand_for_their_ordered_child_features() {
         .resolve(&pattern(19, false, &[7], &[]), &fixture.label, seed)
         .is_none());
 }
+
+#[test]
+fn sheet_metal_parent_mirror_skips_consumed_contour_children() {
+    use crate::feature::sheet_metal::flange::CONTOUR_TYPE;
+    let fixture = Fixture::new(false);
+    let contour = sheet_metal_parent(CONTOUR_TYPE, 6, &[4, 2]);
+    let plate_id = seed(4).expect("plate id");
+    let consumed =
+        std::collections::BTreeMap::from([((segment().as_str().to_owned(), 2), plate_id.clone())]);
+    let index = fixture
+        .index()
+        .with_sheet_metal_parents(std::iter::once(&contour))
+        .with_consumed(&consumed);
+    let resolved = index
+        .resolve(&pattern(19, false, &[7], &[]), &fixture.label, seed)
+        .expect("contour mirror");
+    let Operation::Pattern { seeds, .. } = resolved.operation else {
+        panic!("pattern")
+    };
+    assert!(matches!(&seeds[..], [Seed::Feature(id)] if *id == plate_id));
+    // A bare consumed child participant without its owning plate is refused.
+    assert!(index
+        .resolve(&pattern(19, false, &[3], &[]), &fixture.label, seed)
+        .is_none());
+}

@@ -18,7 +18,8 @@ const EMPTY_LIST_LEN: usize = 4;
 /// Whether a variable fillet's lead stands at the reader, with an edge list after it: a zero
 /// byte, a byte and a u32 that are each `0` or `1`, and a zero byte. A lead of zero bytes is one
 /// only where the head of the end block follows two empty lists, since a face fillet writes zero
-/// bytes and empty lists before its `ff` block.
+/// bytes and empty lists before its `ff` block, or where the second list holds the radius at a point
+/// between the ends of an edge, which only a variable fillet has.
 pub(super) fn lists_at(r: &Reader<'_>) -> Res<bool> {
     let at = |delta: usize| r.p.checked_add(delta);
     let (Some(flag_at), Some(word_at), Some(close_at)) =
@@ -35,7 +36,7 @@ pub(super) fn lists_at(r: &Reader<'_>) -> Res<bool> {
     {
         return Ok(false);
     }
-    Ok((flag, word) != (0, 0) || empty_lists_before_end(r))
+    Ok((flag, word) != (0, 0) || empty_lists_before_end(r) || point_radii_after_empty_list(r))
 }
 
 /// Whether two empty lists and the head of the end block follow the lead at the reader.
@@ -51,6 +52,20 @@ fn empty_lists_before_end(r: &Reader<'_>) -> bool {
         && after
             .checked_add(r.zero_run(after, FILLET_LIST_GAP))
             .is_some_and(|head| fillet_end_at(r, head, FILLET_END_HEAD))
+}
+
+/// Whether an empty list and a list of `pointRadiusObject_c` follow the lead at the reader.
+fn point_radii_after_empty_list(r: &Reader<'_>) -> bool {
+    const SECOND: usize = lead::LEN + EMPTY_LIST_LEN;
+    at_zeros(r, r.p, const { lead::LEN + 2 }, 2)
+        && at_class_ok(r, r.p, SECOND, SUOBLIST)
+        && !at_zeros(r, r.p, const { SECOND + 2 }, 2)
+        && at_class_ok(
+            r,
+            r.p,
+            const { SECOND + EMPTY_LIST_LEN },
+            &["pointRadiusObject_c"],
+        )
 }
 
 /// A variable fillet's end: `suObList` objects, zero bytes, the head of the end block, then zero

@@ -496,7 +496,35 @@ fn corner<'a>(
     })
 }
 
-pub(crate) fn corner_shares_plate<'a>(
+pub(crate) fn corner_seam_option((type_value, value): (i16, u16)) -> Option<&'static str> {
+    match (type_value, value) {
+        (8, 0 | 3) => Some("no_overlap"),
+        (8, 6) => Some("overlap"),
+        _ => None,
+    }
+}
+
+pub(crate) fn corner_gap_measure((type_value, value): (i16, u16)) -> Option<&'static str> {
+    match (type_value, value) {
+        (8, 0) => Some("face_edge_distance"),
+        (8, 3 | 6) => Some("maximum_gap"),
+        _ => None,
+    }
+}
+
+pub(crate) fn corner_relief_shape((type_value, value): (i16, u16)) -> Option<&'static str> {
+    match (type_value, value) {
+        (304 | 501, 100) => Some("round"),
+        (304 | 501, 101) => Some("square"),
+        (304 | 501, 102) => Some("tear"),
+        (304 | 501, 103) => Some("trim_to_bend"),
+        (304 | 501, 4) => Some("linear_weld"),
+        (304 | 501, 5) => Some("arc_weld"),
+        _ => None,
+    }
+}
+
+pub(crate) fn corner_shares_plate_operands<'a>(
     plate: &PmDcFeature,
     corner: &PmDcFeature,
     property: &impl Fn(PmDcReference) -> Option<&'a PmDcFeatureProperty>,
@@ -504,14 +532,27 @@ pub(crate) fn corner_shares_plate<'a>(
     let p = plate.properties.references();
     let c = corner.properties.references();
     c.len() == 7
-        && p.len() >= 16
+        && p.len() >= 13
         && plate.identity.segment_token == corner.identity.segment_token
-        && [(9, 0), (12, 3), (0, 4), (15, 6)]
+        && [(9, 0), (12, 3), (0, 4)]
             .iter()
             .all(|&(left, right)| same(p[left], c[right]))
         && c[1].index() == 0
         && c[5].index() == 0
         && property(c[2]).is_some_and(|p| feature_dimensions(Some(p)))
+}
+
+pub(crate) fn corner_shares_plate<'a>(
+    plate: &PmDcFeature,
+    corner: &PmDcFeature,
+    property: &impl Fn(PmDcReference) -> Option<&'a PmDcFeatureProperty>,
+) -> bool {
+    corner_shares_plate_operands(plate, corner, property)
+        && plate
+            .properties
+            .references()
+            .get(15)
+            .is_some_and(|plate_result| same(*plate_result, corner.properties.references()[6]))
 }
 
 pub(crate) fn unattached_bend<'a>(

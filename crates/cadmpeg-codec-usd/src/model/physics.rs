@@ -620,6 +620,7 @@ impl super::Builder<'_, '_, '_, '_> {
         };
         let mut rejected = BTreeSet::new();
         let mut admitted = BTreeSet::new();
+        let mut rack_prims: Vec<(usize, [String; 2])> = Vec::new();
         for (joint, component) in pending.into_iter().zip(components) {
             let PendingJoint {
                 path,
@@ -660,11 +661,19 @@ impl super::Builder<'_, '_, '_, '_> {
                 continue;
             }
             if matches!(data.kind, JointType::Gear | JointType::RackPinion) {
+                let resolved_joint_id = |target: &str| {
+                    let path = self
+                        .chains
+                        .step(target)
+                        .map_or(target, |step| step.joint_path.as_str());
+                    crate::ids::joint(path)
+                };
                 if let Some(needed) = data
                     .coupled
                     .iter()
                     .flatten()
-                    .map(|target| crate::ids::joint(target))
+                    .map(String::as_str)
+                    .map(resolved_joint_id)
                     .find(|target| rejected.contains(target))
                 {
                     self.tallies.dependents.push(dropped_with(&id, &needed));
@@ -674,7 +683,7 @@ impl super::Builder<'_, '_, '_, '_> {
                 if !data.coupled.iter().all(|target| {
                     target
                         .as_ref()
-                        .is_some_and(|target| admitted.contains(&crate::ids::joint(target)))
+                        .is_some_and(|target| admitted.contains(&resolved_joint_id(target)))
                 }) {
                     let rejection = if data.coupled_ambiguous
                         || data
@@ -810,6 +819,14 @@ impl super::Builder<'_, '_, '_, '_> {
                     self.tallies
                         .joint_properties
                         .push(format!("{path}: the design joint feature"));
+                } else if data.kind == JointType::RackPinion {
+                    if let [Some(hinge), Some(slide)] = data.coupled.as_slice() {
+                        if let Some(index) = self.ir.design.features.len().checked_sub(1) {
+                            if is_rack(&self.ir.design.features[index]) {
+                                rack_prims.push((index, [hinge.clone(), slide.clone()]));
+                            }
+                        }
+                    }
                 }
                 feature
             } else {
@@ -876,16 +893,32 @@ impl super::Builder<'_, '_, '_, '_> {
                 );
             }
         }
-        self.turn_racks();
+        self.turn_racks(&rack_prims);
         Ok(())
     }
 
     /// Turns the ratio of each rack around whose pinion moves against its slide,
     /// as `PhysX` does.
-    fn turn_racks(&mut self) {
-        for index in racks_against(self.ir) {
-            let operation = &mut self.ir.design.features[index].definition.operation;
-            let FeatureOperation::Joint(joint) = operation else {
+    fn turn_racks(&mut self, rack_prims: &[(usize, [String; 2])]) {
+        let mut fallback = None;
+        for (index, [hinge_path, slide_path]) in rack_prims {
+            let against = match (
+                chain::world_axis(self.stage, hinge_path, self.scale),
+                chain::world_axis(self.stage, slide_path, self.scale),
+            ) {
+                (Some(hinge), Some(slide)) => Beside::of(hinge, slide).turns_back(),
+                _ => {
+                    let indices = fallback.get_or_insert_with(|| racks_against(self.ir));
+                    indices.contains(index)
+                }
+            };
+            if !against {
+                continue;
+            }
+            let Some(feature) = self.ir.design.features.get_mut(*index) else {
+                continue;
+            };
+            let FeatureOperation::Joint(joint) = &mut feature.definition.operation else {
                 continue;
             };
             if let Some(Dimension::Literal(ratio)) = rack_ratio(&mut joint.kind) {
@@ -945,10 +978,27 @@ impl super::Builder<'_, '_, '_, '_> {
             sides.push(crate::joint::Side { body, frame });
         }
         let sides: [crate::joint::Side; 2] = sides.try_into().ok()?;
-        let features = &self.joint_features;
-        let mut design = crate::joint::from_source(data, self.scale, sides, drives, &|id| {
-            features.get(id).cloned()
-        })?;
+        let planar_rack = data.kind == JointType::RackPinion
+            && data
+                .coupled
+                .get(1)
+                .and_then(Option::as_deref)
+                .and_then(|slide| self.chains.step(slide))
+                .is_some_and(|step| step.planar);
+        let mut design = if planar_rack {
+            self.planar_rack_coupling(data, sides)?
+        } else {
+            let features = &self.joint_features;
+            let chains = &self.chains;
+            crate::joint::from_source(data, self.scale, sides, drives, &|target| {
+                let (joint_path, freedom) = match chains.step(target) {
+                    Some(step) => (step.joint_path.as_str(), Some(step.freedom)),
+                    None => (target, None),
+                };
+                let feature_id = features.get(&crate::ids::joint(joint_path))?.clone();
+                Some((feature_id, freedom))
+            })?
+        };
         if data.kind == JointType::Generic && !chained {
             design.native_options.insert(
                 cadmpeg_ir::codec_name!("usd:jointType"),
@@ -1008,6 +1058,103 @@ impl super::Builder<'_, '_, '_, '_> {
             )
         });
         Some(id)
+    }
+
+    /// Decodes a `PhysxPhysicsRackAndPinionJoint` whose prismatic target is a
+    /// translation step of a collapsed planar chain into a `Coupling::Linear`
+    /// that names the exact planar translation axis.
+    fn planar_rack_coupling(
+        &self,
+        data: &JointData,
+        sides: [crate::joint::Side; 2],
+    ) -> Option<cadmpeg_ir::design::ops::shared::Joint> {
+        let [Some(hinge_path), Some(slide_path)] = data.coupled.as_slice() else {
+            return None;
+        };
+        let slide_step = self.chains.step(slide_path)?;
+        let slide_id = self
+            .joint_features
+            .get(&crate::ids::joint(&slide_step.joint_path))?
+            .clone();
+        let (hinge_id, hinge_axis) = if let Some(step) = self.chains.step(hinge_path) {
+            let id = self
+                .joint_features
+                .get(&crate::ids::joint(&step.joint_path))?
+                .clone();
+            (id, step.freedom)
+        } else {
+            let id = self
+                .joint_features
+                .get(&crate::ids::joint(hinge_path))?
+                .clone();
+            let feature = self.ir.design.features.iter().find(|f| f.id == id)?;
+            let FeatureOperation::Joint(joint) = &feature.definition.operation else {
+                return None;
+            };
+            let JointKind::Motion { motion, .. } = &joint.kind else {
+                return None;
+            };
+            (id, motion.sole(true)?)
+        };
+        let mut ratio = data.ratio?.to_radians() / self.scale;
+        if let (Some(hinge_line), Some(slide_line)) = (
+            chain::world_axis(self.stage, hinge_path, self.scale),
+            chain::world_axis(self.stage, slide_path, self.scale),
+        ) {
+            if Beside::of(hinge_line, slide_line).turns_back() {
+                ratio = -ratio;
+            }
+        }
+        let start = |prim_path: &str, feature_id: &FeatureId, freedom: DriveAxis| -> f64 {
+            let attr = if freedom.is_rotation() {
+                "state:angular:physics:position"
+            } else {
+                "state:linear:physics:position"
+            };
+            if let Some(stated) = self.stage.find(prim_path).and_then(|prim| {
+                crate::schema::real(prim, attr, &mut crate::schema::Issues::default())
+            }) {
+                return if freedom.is_rotation() {
+                    stated.to_radians()
+                } else {
+                    stated * self.scale
+                };
+            }
+            let joint_sides = JointSides::new(self.ir);
+            self.ir
+                .design
+                .features
+                .iter()
+                .find(|feature| feature.id == *feature_id)
+                .and_then(|feature| {
+                    let FeatureOperation::Joint(joint) = &feature.definition.operation else {
+                        return None;
+                    };
+                    joint_sides.coordinate(feature, joint, freedom)
+                })
+                .unwrap_or(0.0)
+        };
+        let start_hinge = start(hinge_path, &hinge_id, hinge_axis);
+        let start_slide = start(slide_path, &slide_id, slide_step.freedom);
+        let (joints, axes, rate, offset) = if ratio == 0.0 {
+            (
+                [slide_id, hinge_id],
+                [slide_step.freedom, hinge_axis],
+                0.0,
+                start_hinge,
+            )
+        } else {
+            let rate = 1.0 / ratio;
+            (
+                [hinge_id, slide_id],
+                [hinge_axis, slide_step.freedom],
+                rate,
+                start_slide - rate * start_hinge,
+            )
+        };
+        let rate = FiniteReal::new(cadmpeg_ir::math::normalize_zero(rate))?;
+        let offset = FiniteReal::new(cadmpeg_ir::math::normalize_zero(offset))?;
+        crate::joint::linear_coupling(sides, joints, axes, rate, offset)
     }
 }
 

@@ -19,8 +19,8 @@ use super::nurbs_fit::{fit_nurbs_surface_parameter, fit_nurbs_surface_parameter_
 use super::offset::{
     coarse_model_surface_parameters,
     continue_surface_intersection_parameters_with_index_and_seeds_and_budget_and_grid_cache,
-    offset_surface_parameters_for_fit, support_parameter_map_with_index,
-    support_surface_parameters, surface_parameter_domain_with_index,
+    support_parameter_map_with_index, support_surface_parameters,
+    surface_parameter_domain_with_index, swept_or_offset_surface_parameters,
 };
 use super::pcurves::{
     blend_boundary_parameter_from_support_spine_with_index_and_budget,
@@ -3171,15 +3171,14 @@ fn attempt_support_uv_lane(
                             } else {
                                 BlendSectionDomain::Canonical
                             };
-                            let mut parameters =
-                                super::swept::swept_surface_parameters_with_index_and_budget(
-                                    model_index,
-                                    surface_id,
-                                    *point,
-                                    seed,
-                                    solve_tolerance,
-                                    geometry_budget,
-                                )?;
+                            let mut parameters = swept_or_offset_surface_parameters(
+                                model_index,
+                                surface_id,
+                                *point,
+                                seed,
+                                solve_tolerance,
+                                geometry_budget,
+                            )?;
                             if parameters.is_none() && source_chart_available {
                                 if let Some((source_pcurve, source_surface)) =
                                     source_pcurve.zip(other_surface_id)
@@ -3250,16 +3249,6 @@ fn attempt_support_uv_lane(
                                     seed, solve_tolerance, geometry_budget,
                                 )?;
                                 }
-                            }
-                            if parameters.is_none() {
-                                parameters = offset_surface_parameters_for_fit(
-                                    model_index,
-                                    surface_id,
-                                    *point,
-                                    seed,
-                                    solve_tolerance,
-                                    geometry_budget,
-                                )?;
                             }
                             if parameters.is_none() {
                                 parameters = blend_surface_parameters_for_fit_with_grid_and_budget(
@@ -4923,7 +4912,13 @@ fn attach_completed_intersection_pcurves_for_sources_with_budget(
         let mut flush = |pending: &mut Vec<MatchedPcurve<'_>>,
                          owners: &mut Vec<(&cadmpeg_ir::ids::CoedgeId, usize)>|
          -> Result<(), cadmpeg_core::CodecError> {
-            measure_departures(&model_index, geometry_budget, pending, schedule, started)?;
+            measure_departures(
+                &model_index,
+                geometry_budget,
+                pending,
+                schedule.serial_span,
+                started,
+            )?;
             for (statement, (coedge, source_index)) in pending.drain(..).zip(owners.drain(..)) {
                 if let Some(metadata) = statement.metadata() {
                     let departure = statement.raised.map(|raised| DepartureStatement {
@@ -5243,19 +5238,16 @@ pub(super) fn restate_departures_within(
                 .iter()
                 .map(|(statement, geometry)| statement.lane(geometry))
                 .collect();
-            let schedule = if lanes.len() >= 2 {
-                Schedule::at_once(workers)
-            } else {
-                Schedule::default()
-            };
-            measure_departures_within(
-                &index,
-                &budget,
-                &mut matched,
-                schedule,
-                Some(std::time::Instant::now()),
-                statement_work,
-            )?;
+            budget.with_workers(workers, || {
+                measure_departures_within(
+                    &index,
+                    &budget,
+                    &mut matched,
+                    std::time::Duration::ZERO,
+                    Some(std::time::Instant::now()),
+                    statement_work,
+                )
+            })?;
             Ok::<_, cadmpeg_core::CodecError>(
                 matched
                     .iter()
@@ -5500,14 +5492,14 @@ fn measure_departures(
     index: &cadmpeg_ir::index::ModelIndex<'_>,
     budget: &GeometryWorkBudget<'_>,
     statements: &mut [MatchedPcurve<'_>],
-    schedule: Schedule,
+    serial_span: std::time::Duration,
     started: Option<std::time::Instant>,
 ) -> Result<(), cadmpeg_core::CodecError> {
     measure_departures_within(
         index,
         budget,
         statements,
-        schedule,
+        serial_span,
         started,
         COMPLETED_PCURVE_STATEMENT_WORK,
     )
@@ -5517,24 +5509,24 @@ fn measure_departures_within(
     index: &cadmpeg_ir::index::ModelIndex<'_>,
     budget: &GeometryWorkBudget<'_>,
     statements: &mut [MatchedPcurve<'_>],
-    schedule: Schedule,
+    serial_span: std::time::Duration,
     started: Option<std::time::Instant>,
     statement_work: usize,
 ) -> Result<(), cadmpeg_core::CodecError> {
     let mut done = 0;
-    while done < statements.len() && started.is_none_or(|t| t.elapsed() < schedule.serial_span) {
+    while done < statements.len() && started.is_none_or(|t| t.elapsed() < serial_span) {
         statements[done].finish(index, budget, statement_work)?;
         done += 1;
     }
     let rest = &mut statements[done..];
     let min_parallel = if started.is_none() {
         8
-    } else if schedule.serial_span.is_zero() {
+    } else if serial_span.is_zero() {
         2
     } else {
         4
     };
-    if rest.len() < min_parallel || schedule.workers <= 1 {
+    if rest.len() < min_parallel || budget.workers() <= 1 {
         for statement in rest {
             statement.finish(index, budget, statement_work)?;
         }

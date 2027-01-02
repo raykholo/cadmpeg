@@ -3706,15 +3706,46 @@ candidates whose `F0` and `F1` are zero or identify rows in the enclosing
 as an `F0` or `F1` role in a uniquely delimited topology row in the same
 namespace. The enclosing `srf_array` qualification has precedence: when it
 selects exactly one candidate, namespace evidence cannot replace or invalidate
-that candidate. Namespace evidence is a fallback only when no candidate passes
-the enclosing `srf_array` qualification. Exactly one candidate after the
-applicable qualification is valid. Zero or multiple candidates withhold the
-complete row from typed parameter records. The same rule frames the topology
-row. Its scalar walk retains each decoded token with body-relative offset,
+that candidate, except a next edge as stated below. Namespace evidence is a
+fallback only when no candidate passes the enclosing `srf_array` qualification.
+Exactly one candidate after the applicable qualification is valid. Zero or
+multiple candidates withhold the complete row from typed parameter records. The
+same rule frames the topology row. Its scalar walk retains each decoded token with body-relative offset,
 length, and exact bytes.
 Canonical `f7` entity references retain the same span data. Maximal bytes
 claimed by neither class form opaque spans, so the three span sets partition
 the complete body.
+
+The next edge on each side goes around the same face, so its row can confirm the
+face of that side. Here, the row of a next edge is the unique positional row with
+its identifier in the same namespace. It contradicts a candidate if it does not
+name the face on its side, or if the side has no face and the row has two. A
+contradiction does not prove a wrong candidate: rows of a nonvisible namespace
+have next edges on other faces. Another candidate replaces the valid one only if
+all of these conditions are true:
+
+- The row of a next edge contradicts the valid candidate.
+- No complete parameter body ends at the start of the valid candidate.
+- The other candidate has the same `E0` and `E1` and starts at an earlier byte.
+- On each side where the faces of the two candidates are different, the row of the
+  next edge names the face of the other candidate and not that of the valid one.
+- On each side where they are the same, the row of the next edge names the face,
+  or the side has no face.
+- No other candidate with the same `E0` and `E1`, with an earlier or a later
+  start, meets the two conditions for the sides.
+
+Otherwise the valid candidate stays. After a replacement, these conditions apply
+again to the rows whose next edge is the corrected row. Rows that all have the
+same wrong reading of a face do not contradict one another and stay.
+
+Each replacement is the most likely reading and not a proof, because only the
+next edge on that side states the new face. `topology.curve-face-contradicted`
+covers each row with a replacement. It also covers a contradicted row that keeps
+its faces when another face is possible: its parameter body is not empty and not
+complete, and on a contradicted side another candidate with the same `E0` and
+`E1` has another face. If that candidate starts later, the row of the next edge
+must also name its face. All visible rows give one loss and all nonvisible rows
+give one. Each names the first eight rows and counts the others.
 
 ### 4.1 Pcurve endpoints
 
@@ -4371,6 +4402,20 @@ grouping must agree before neutral body/region ownership is assigned. A
 component is solid when every curve used by its admitted face loops has both
 native half-edge faces in the same component; a side outside every closed loop
 still names its face in the source row.
+
+An edge needs a certain vertex with a known position at each of its two ends. The
+ends are the start vertices of the two sides. They are certain only when the next
+edge of at least one side also states where that side ends, and each stated end
+is the start of the other side. A visible curve row without two such vertices
+keeps its curve and its source row and gives no edge.
+`topology.edge-ends-unresolved` names each such row of the transferred components
+once. It does not name a row whose edge is absent for another reason:
+
+- The topology of the part is not transferred.
+- The component of the row remains native.
+- Each face of the row is admitted and has a quilt owner or a null owner.
+- The row bounds only a shell of non-visible or active-datum carrier faces.
+- The layout is legacy ASCII, and no face of the row is admitted.
 
 In an ND layout, faces whose surface rows have a null owner are outside material
 body boundaries. The remaining surface-row owners give the body grouping when
@@ -6487,8 +6532,11 @@ instructions that have one. Later instructions start after `e3`. Identifiers,
 counts and types use compact integers, including `c0..df XX YY`. An identifier
 operand is an integer, `f6` for null, or `f5 <int>` for a reserved value.
 Instruction values use the frame scalar lane with `0d` for 0.25 and `0e` for
-0.5. A following `f2 f7 <class> f8 <count> f7 <same-class> fb e3` array bounds
-the instruction list. Its contents remain unread for placement. All declared
+0.5. The transform array `f2 f7 <class> f8 <count> f7 <same-class> fb e3` bounds
+the instruction list. Its first transform is
+`[f7 <member>] <type> <key> <entity> <twelve scalars>`; each later one starts
+after `[f1] [f7 <class>] e3`. The key and the entity are identifier operands.
+The twelve scalars have the layout of the placement frame. All declared
 instructions must be read, including those whose values do not place the hole.
 An incomplete instruction list or repeated placement instruction leaves the
 entry unread. Duplicate entry keys leave the array unread.
@@ -6508,14 +6556,50 @@ the axis. Without 5528, the origin is already on the axis. Add the profile
 length along +y to obtain the start. The drilling direction is −y. The profile
 length is a placement input here; it supplies no hole depth by itself.
 
+One instruction names the geometry that the hole starts on, in `geometry1`. Its
+value is zero.
+
+| Start instruction | `geometry1` |
+|---|---|
+| 5 | The face that the hole is placed on. |
+| 26 | The datum plane that the hole starts on. |
+
+A null or reserved `geometry1`, another value, or more than one start
+instruction names no start. A transform of type 29 is a frame on the plane that
+its entity names; its z column is the plane normal. A frame of the named
+geometry agrees when its plane holds the start of the hole and its normal is
+parallel to the drilling direction. A frame that does not agree leaves the start
+unread. Without a frame, the named face is the start face. Instruction 98 names
+in `geometry1` the plane that mirrored the hole. A mirrored hole can keep the
+face of its source, so an entry with instruction 98 needs an agreeing frame. A
+type-26 start always needs one. An incomplete transform array leaves the start
+unread and keeps the placement.
+
+A transform of type 20 marks a pattern copy. The type-12 transform of the entry
+is then the placement frame of the pattern leader, and instruction 5 names the
+start face of the leader. Without a type-29 frame of that face, the copy has this
+start face only if its start lies in the plane through the start of the leader,
+normal to the same drilling direction. A copy that moves along the drilling
+direction, or that turns it, does not start there. A named start that is left
+unread, on a hole that has no other start face, records
+`feature.hole-start-operands-unread`.
+
+The start identifier of type 5 names a visible surface row when one has it. An
+identifier that only a hidden or datum row has names the datum plane feature
+that owns the row, when that feature comes before the hole. Any other identifier
+stays a native pick of the hole: it names a face that no later body has. The
+stored start fills a missing start face. A generated start face at the same
+start stays.
+
 A stored placement fills a missing position. It replaces a generated placement
 only when both axes are the same line, independent of sense. It then supplies
 the stored drilling sense without `feature.hole-direction-assumed`. A different
 axis keeps the generated placement and records `feature.hole-placement-conflict`.
 When the generated placement is directed and has another start, its entry face is
-not the start face and is left out. The depth of that bore then goes from the
-stored start to the far end of the generated bore, along the stored sense. A
-bore that lies behind the stored start leaves no depth. An operand that is left
+not the start face. The named start replaces it, or it is left out. The depth of
+that bore then goes from the stored start to the far end of the generated bore,
+along the stored sense. A bore that lies behind the stored start leaves no
+depth. An operand that is left
 out records `feature.hole-start-operands-unread`. A depth, an entry face or a
 counterbore without a generated start stays as it is.
 Apply this placement only to a feature in the model with current visible
@@ -6750,9 +6834,10 @@ states. In both forms, the ordered table identifiers equal the entry
 identifiers. This structure establishes the simple cylindrical form
 independently of whether the cylinder parameters are evaluable. A complete
 positional cylinder frame supplies the stored hole-axis position, axis, blind
-length, and diameter. The table does not identify a placement face. When no agreeing keyed
-definition placement is read, the design projection assumes that the cylinder
-axis sign is the drilling sense and records `feature.hole-direction-assumed`.
+length, and diameter. The table does not identify a placement face; the keyed
+definition entry can name it. When no agreeing keyed definition placement is
+read, the design projection assumes that the cylinder axis sign is the drilling
+sense and records `feature.hole-direction-assumed`.
 
 A class-917 circular section sweep uses the same four-entry order: first cap
 plane, second cap plane, first cylinder use, and second cylinder use. The cap

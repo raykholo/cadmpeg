@@ -106,7 +106,7 @@ pub(crate) const FEATURE_HISTORY_STATES: &str = "feature_history_states";
 pub(crate) const PM_DC_SHEET_METAL_STYLES: &str = "pm_dc_sheet_metal_styles";
 // Present when a readable PmDc segment holds a flange or contour-flange record.
 pub(crate) const PM_DC_SHEET_METAL_FLANGES: &str = "pm_dc_sheet_metal_flanges";
-// Optional: written only for FACE_TYPE records referenced as participants of a mirror feature.
+// Optional: written only for FACE_TYPE records referenced as participants of a pattern or mirror feature.
 pub(crate) const PM_DC_SHEET_METAL_FACES: &str = "pm_dc_sheet_metal_faces";
 // Present when a PmApp segment (supported version) holds an unfold-rule record.
 pub(crate) const PM_APP_SHEET_METAL_UNFOLD_RULES: &str = "pm_app_sheet_metal_unfold_rules";

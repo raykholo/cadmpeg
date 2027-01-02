@@ -1193,3 +1193,306 @@ fn sweep_orientation_avoids_sweep_cancellation_and_bounds_operand_error() {
         flux.closure_error()
     );
 }
+
+#[test]
+fn swept_subset_directrix_matches_model_evaluator_at_interior_and_ends() {
+    use crate::budget::PassAllowance;
+    use crate::cached_values::Placement;
+    use crate::canonical::surface::Chart;
+    use crate::canonical::Carrier;
+    use crate::context::Eval;
+    use crate::owners::Owners;
+    use crate::test_support::builders::service_context;
+    use cadmpeg_ir::geometry::curve_payloads::SubsetCurveConstruction;
+    use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
+    use cadmpeg_ir::geometry::ProceduralCurve;
+    use cadmpeg_ir::ids::ProceduralCurveId;
+
+    let placement = Placement::of(
+        Transform::affine([
+            [-1.5, 0.25, 0.0, 4.0],
+            [0.0, 2.0, -0.3, -2.0],
+            [0.2, 0.0, 1.25, 1.0],
+        ])
+        .unwrap(),
+    )
+    .unwrap();
+
+    let add_subset = |ir: &mut CadIr,
+                      id_name: &str,
+                      source: &CurveId,
+                      range: [f64; 2],
+                      sense: bool|
+     -> CurveId {
+        let curve_id = CurveId::mint(format!("test:model:curve#{id_name}")).unwrap();
+        let proc_id = ProceduralCurveId::mint(format!("test:model:proc-curve#{id_name}")).unwrap();
+        ir.geometry.curves.push(Curve::new(
+            curve_id.clone(),
+            CurveGeometry::Procedural {
+                construction: proc_id.clone(),
+                cache: None,
+            },
+        ));
+        ir.geometry.procedural_curves.push(ProceduralCurve::new(
+            proc_id,
+            ProceduralCurveDefinition::Subset(
+                SubsetCurveConstruction::try_new(source.clone(), range, sense, None).unwrap(),
+            ),
+        ));
+        curve_id
+    };
+
+    let set_directrix = |ir: &mut CadIr, directrix: CurveId| {
+        let construction = &mut ir.geometry.procedural_surfaces[0];
+        let ProceduralSurfaceDefinition::Extrusion(ext) = construction.definition() else {
+            panic!("expected extrusion");
+        };
+        let direction = *ext.direction();
+        let parameter_interval = ext.parameter_interval();
+        let replacement =
+            ProceduralSurfaceDefinition::Extrusion(ExtrusionSurfaceConstruction::legacy(
+                directrix,
+                parameter_interval,
+                direction,
+                None,
+                None,
+            ));
+        *construction = ProceduralSurface::new(
+            construction.id.clone(),
+            replacement,
+            construction.record_bounds(),
+        );
+    };
+
+    let check_case = |label: &str, ir: &CadIr, expected_domain: [f64; 2]| {
+        let owners = Owners::new(ir);
+        let side_surface = owners
+            .surface(ir.geometry.faces[0].surface.as_str())
+            .unwrap();
+        let carrier = Carrier::resolve_in(&owners, side_surface, placement).unwrap();
+        let Chart::Procedural(chart) = carrier.chart().unwrap() else {
+            panic!("{label}: expected procedural chart");
+        };
+        assert!(chart.sweep.is_some(), "{label}: expected resolved sweep");
+        let [low, high] = chart.clamps[0].expect("subset domain clamp");
+        assert!(
+            (low - expected_domain[0]).abs() <= 1.0e-12
+                && (high - expected_domain[1]).abs() <= 1.0e-12,
+            "{label}: domain [{low}, {high}] != {expected_domain:?}"
+        );
+        let ctx = service_context();
+        let pass = PassAllowance::new(1 << 24);
+        let slice = pass.face_slice();
+        let eval = Eval {
+            ctx: &ctx,
+            index: &owners.index,
+            work: &slice,
+        };
+        let mid = low + 0.5 * (high - low);
+        let quarter = low + 0.25 * (high - low);
+        for u in [low, quarter, mid, high] {
+            for v in [-2.5, 0.0] {
+                let got = chart
+                    .swept(&eval, u, v)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{label}: swept returned None at u={u}, v={v}"));
+                let expected = eval
+                    .work
+                    .evaluate(&ctx, |admission| {
+                        cadmpeg_ir::eval::model_surface_partials_by_id(
+                            admission,
+                            &owners.index,
+                            chart.surface,
+                            u,
+                            v,
+                        )
+                    })
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "{label}: model_surface_partials_by_id failed at u={u}, v={v}: {err:?}"
+                        )
+                    });
+                let expected = placement.partials(expected.point, expected.du, expected.dv);
+                assert!(
+                    got.point.distance(expected.point) <= 1.0e-12,
+                    "{label} point mismatch at u={u}, v={v}"
+                );
+                assert!(
+                    (got.du - expected.du).norm() <= 1.0e-12,
+                    "{label} du mismatch at u={u}, v={v}"
+                );
+                assert!(
+                    (got.dv - expected.dv).norm() <= 1.0e-12,
+                    "{label} dv mismatch at u={u}, v={v}"
+                );
+            }
+        }
+        for outside in [low - 1.0e-6, high + 1.0e-6] {
+            assert!(
+                chart.swept(&eval, outside, 0.0).unwrap().is_none(),
+                "{label}: expected None outside domain at u={outside}"
+            );
+            let err = eval.work.evaluate(&ctx, |admission| {
+                cadmpeg_ir::eval::model_surface_partials_by_id(
+                    admission,
+                    &owners.index,
+                    chart.surface,
+                    outside,
+                    0.0,
+                )
+            });
+            assert!(
+                matches!(
+                    err,
+                    Err(crate::failure::MeasureFailure::Unavailable {
+                        reason: crate::reason::UnavailableReason::EvaluationNoValue,
+                        ..
+                    })
+                ),
+                "{label}: expected EvaluationNoValue outside domain at u={outside}, got {err:?}"
+            );
+        }
+    };
+
+    let base_directrix = CurveId::mint("test:model:curve#bspline-directrix").unwrap();
+
+    // Forward subset: [0.5, 2.5], sense = true -> u in [0.0, 2.0], leaf = 0.5 + u.
+    let mut forward = swept_bspline_pad(SweepKind::NeutralExtrusion, [0.4, -0.2], 5.0, false);
+    let forward_id = add_subset(&mut forward, "sub-fwd", &base_directrix, [0.5, 2.5], true);
+    set_directrix(&mut forward, forward_id);
+    check_case("forward", &forward, [0.0, 2.0]);
+
+    // Reversed subset: [0.5, 2.5], sense = false -> u in [0.0, 2.0], leaf = 2.5 - u.
+    let mut reversed = swept_bspline_pad(SweepKind::NeutralExtrusion, [0.4, -0.2], 5.0, false);
+    let reversed_id = add_subset(&mut reversed, "sub-rev", &base_directrix, [0.5, 2.5], false);
+    set_directrix(&mut reversed, reversed_id);
+    check_case("reversed", &reversed, [0.0, 2.0]);
+
+    // Nested subset falls back to the general evaluator (`sweep == None`).
+    let mut nested = swept_bspline_pad(SweepKind::NeutralExtrusion, [0.4, -0.2], 5.0, false);
+    let inner = add_subset(&mut nested, "sub-inner", &base_directrix, [0.2, 2.8], false);
+    let outer = add_subset(&mut nested, "sub-outer", &inner, [0.4, 2.0], false);
+    set_directrix(&mut nested, outer);
+    let owners = Owners::new(&nested);
+    let side_surface = owners
+        .surface(nested.geometry.faces[0].surface.as_str())
+        .unwrap();
+    let carrier = Carrier::resolve_in(&owners, side_surface, placement).unwrap();
+    let Chart::Procedural(chart) = carrier.chart().unwrap() else {
+        panic!("nested: expected procedural chart");
+    };
+    assert!(chart.sweep.is_none(), "nested subset must not resolve");
+    let ctx = service_context();
+    let pass = PassAllowance::new(1 << 24);
+    let slice = pass.face_slice();
+    let eval = Eval {
+        ctx: &ctx,
+        index: &owners.index,
+        work: &slice,
+    };
+    for u in [0.0, 0.8, 1.6] {
+        let got = chart.partials(&eval, u, -1.0).unwrap();
+        let expected = eval
+            .work
+            .evaluate(&ctx, |admission| {
+                cadmpeg_ir::eval::model_surface_partials_by_id(
+                    admission,
+                    &owners.index,
+                    chart.surface,
+                    u,
+                    -1.0,
+                )
+            })
+            .unwrap();
+        let expected = placement.partials(expected.point, expected.du, expected.dv);
+        assert!(got.point.distance(expected.point) <= 1.0e-12);
+        assert!((got.du - expected.du).norm() <= 1.0e-12);
+        assert!((got.dv - expected.dv).norm() <= 1.0e-12);
+    }
+
+    // Mapped extrusion with parameter_interval over a subset does not resolve directly.
+    let mut mapped_sub = swept_bspline_pad(SweepKind::NeutralExtrusion, [0.4, -0.2], 5.0, false);
+    let mapped_sub_id = add_subset(
+        &mut mapped_sub,
+        "sub-mapped",
+        &base_directrix,
+        [0.5, 2.5],
+        false,
+    );
+    let proc_id = mapped_sub.geometry.procedural_surfaces[0].id.clone();
+    let direction = match mapped_sub.geometry.procedural_surfaces[0].definition() {
+        ProceduralSurfaceDefinition::Extrusion(ext) => ext.direction().get(),
+        _ => panic!("expected extrusion"),
+    };
+    let mapped_ext = ExtrusionSurfaceConstruction::try_new(
+        mapped_sub_id,
+        Some([0.0, 2.0]),
+        direction,
+        Some(Point3::new(0.0, 0.0, 0.0)),
+        CacheContract::from_form(None),
+    )
+    .unwrap();
+    mapped_sub.geometry.procedural_surfaces[0] = ProceduralSurface::new(
+        proc_id,
+        ProceduralSurfaceDefinition::Extrusion(mapped_ext),
+        Some(RecordBounds::try_from([Some(3.0), Some(7.0), None, None]).unwrap()),
+    );
+    mapped_sub.finalize();
+    let owners = Owners::new(&mapped_sub);
+    let side_surface = owners
+        .surface(mapped_sub.geometry.faces[0].surface.as_str())
+        .unwrap();
+    let carrier = Carrier::resolve_in(&owners, side_surface, placement).unwrap();
+    assert!(
+        !matches!(carrier.chart(), Ok(Chart::Procedural(chart)) if chart.sweep.is_some()),
+        "mapped extrusion over subset must not resolve directly"
+    );
+    let ctx = service_context();
+    let pass = PassAllowance::new(1 << 24);
+    let slice = pass.face_slice();
+    for u in [3.0, 5.0, 7.0] {
+        let got = slice.evaluate(&ctx, |admission| {
+            cadmpeg_ir::eval::model_surface_partials_by_id(
+                admission,
+                &owners.index,
+                &side_surface.id,
+                u,
+                -1.0,
+            )
+        });
+        assert!(got.is_ok(), "general evaluator failed at u={u}: {got:?}");
+    }
+
+    // Collinear subset keeps seeds and clamp untouched when sweep resolution is refused.
+    let mut collinear = swept_bspline_pad(SweepKind::NeutralExtrusion, [0.0, 0.0], 5.0, false);
+    let line_id = CurveId::mint("test:model:curve#collinear-line").unwrap();
+    collinear.geometry.curves.push(Curve::new(
+        line_id.clone(),
+        CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+            NurbsCurve::new(
+                1,
+                vec![0.0, 0.0, 3.0, 3.0],
+                NurbsPoles3::from_lanes(
+                    vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.0, 0.0, 3.0)],
+                    None,
+                )
+                .unwrap(),
+                false,
+            )
+            .unwrap(),
+        )),
+    ));
+    let collinear_sub = add_subset(&mut collinear, "sub-collinear", &line_id, [0.5, 2.5], true);
+    set_directrix(&mut collinear, collinear_sub);
+    let owners = Owners::new(&collinear);
+    let side_surface = owners
+        .surface(collinear.geometry.faces[0].surface.as_str())
+        .unwrap();
+    let carrier = Carrier::resolve_in(&owners, side_surface, placement).unwrap();
+    let Chart::Procedural(chart) = carrier.chart().unwrap() else {
+        panic!("collinear: expected procedural chart");
+    };
+    assert!(chart.sweep.is_none(), "collinear subset must not resolve");
+    assert_eq!(chart.clamps[0], None);
+    assert_eq!(chart.seeds[0], [0.0, 0.0]);
+}

@@ -427,8 +427,9 @@ fn project_fixture_with_spacings(
     }
     let transforms = [transform];
     let index = test_projection_index(&properties, &raw, &neutral, &[], &[], &[], &transforms, &[]);
+    let seeds = SeedContext::default();
     let projected = with_bytes(&[], |ctx, _| {
-        super::project(ctx, source, &index, &operands, &history)
+        super::project(ctx, source, &index, &operands, &history, &seeds)
     });
     let Some(projected) = projected else {
         let losses = native_losses(std::iter::once(source), Nodes::EMPTY, &properties);
@@ -449,7 +450,7 @@ fn project_fixture_with_spacings(
     let signature = pattern_signature(&feature);
     let reads = |source: &PmDcPatternFeature, index: &ProjectionIndex<'_>, operands: &Operands| {
         with_bytes(&[], |ctx, _| {
-            super::project(ctx, source, index, operands, &history)
+            super::project(ctx, source, index, operands, &history, &seeds)
         })
         .and_then(Result::ok)
         .is_some_and(|read_result| {
@@ -724,7 +725,8 @@ fn project_fixture_with_spacings(
         source,
         &shifted_index,
         &operands,
-        &history
+        &history,
+        &seeds,
     ))
     .is_none());
     let losses = native_losses(std::iter::once(source), Nodes::EMPTY, &properties);
@@ -1244,6 +1246,137 @@ fn oblique_work_axis_scaled_by_seven_matches_cached_span() {
         feature.is_some(),
         "oblique work axis scaled by 7 must match cached span"
     );
+}
+
+fn sheet_metal_parent(
+    type_id: [u8; 16],
+    ordinal: u32,
+    children: &[u32],
+) -> crate::feature::sheet_metal::flange::Flange {
+    let mut bytes = content_at(73, 19, &[]);
+    push_fields(&mut bytes, "i32:-1 u16:2 u16:0x3000");
+    let count = u32::try_from(children.len()).expect("count");
+    bytes.extend_from_slice(&count.to_le_bytes());
+    if count != 0 {
+        for value in [1_u32, 0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    for child in children {
+        bytes.extend_from_slice(&(0x8000_0000 | (child + 1)).to_le_bytes());
+    }
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    let payload = with_bytes(&bytes, |_, view| {
+        crate::feature::sheet_metal::flange::parse(view, 19)
+    })
+    .expect("sheet-metal parent");
+    Located::new(
+        payload,
+        RecordTypeId::from_bytes(type_id),
+        segment(),
+        ordinal,
+    )
+}
+
+#[test]
+fn rectangular_pattern_expands_sheet_metal_parents_and_skips_consumed_contour_children() {
+    use crate::feature::sheet_metal::flange::{CONTOUR_TYPE, FACE_TYPE, TYPE};
+    let mut source = pattern(19, false);
+    source.edit(|payload| {
+        payload.participants = reference_list(&[7]);
+    });
+    let id_of = |ordinal: u32| {
+        let mut identity = source.identity.clone();
+        identity.record_ordinal = ordinal;
+        history_feature_id(&identity).expect("seed id")
+    };
+    let mut history = history::History::default();
+    for (record, ordinal) in [(2, 1), (4, 2), (5, 3), (20, 7)] {
+        history.placements.insert(
+            record,
+            history::HistoryPlacement {
+                ordinal,
+                kind: history::HistoryNodeKind::Feature,
+                below_end_of_part: false,
+                model_history: true,
+                model_root: 0,
+                holder: crate::feature::history::WorkGeometryHolder::User,
+            },
+        );
+    }
+    let placement = history.placement(20).expect("pattern placement");
+    let mut operands = Operands::default();
+    for child in [2, 4, 5] {
+        operands.note_record("generated", child, super::super::FEATURE_TYPE);
+    }
+
+    let seed_ids = |seeds: Vec<Seed>| -> Vec<_> {
+        seeds
+            .into_iter()
+            .map(|seed| match seed {
+                Seed::Feature(id) => id,
+                Seed::Bodies(_) => panic!("expected feature seed"),
+            })
+            .collect()
+    };
+
+    for type_id in [FACE_TYPE, TYPE, CONTOUR_TYPE] {
+        operands.raw.insert(("generated".into(), 6), Some(type_id));
+        let parent = sheet_metal_parent(type_id, 6, &[2, 4, 5]);
+        let consumed = BTreeMap::new();
+        let context = SeedContext::new(std::iter::once(&parent), &consumed);
+        let seeds = feature_seeds(&source, &history, placement, &context, Some(&operands))
+            .expect("parent expanded")
+            .expect("valid ids");
+        assert_eq!(seed_ids(seeds), vec![id_of(2), id_of(4), id_of(5)]);
+    }
+
+    // Consumed contour bend (4) and corner (5) collapse to the owning plate (2).
+    operands
+        .raw
+        .insert(("generated".into(), 6), Some(CONTOUR_TYPE));
+    let contour = sheet_metal_parent(CONTOUR_TYPE, 6, &[2, 4, 5]);
+    let consumed = BTreeMap::from([
+        (("generated".to_owned(), 4), id_of(2)),
+        (("generated".to_owned(), 5), id_of(2)),
+    ]);
+    let context = SeedContext::new(std::iter::once(&contour), &consumed);
+    let seeds = feature_seeds(&source, &history, placement, &context, Some(&operands))
+        .expect("contour parent expanded")
+        .expect("valid ids");
+    assert_eq!(seed_ids(seeds), vec![id_of(2)]);
+
+    // Bare consumed child without owning plate is refused.
+    let mut bare_consumed = source.clone();
+    bare_consumed.edit(|payload| {
+        payload.participants = reference_list(&[5]);
+    });
+    assert!(feature_seeds(
+        &bare_consumed,
+        &history,
+        placement,
+        &context,
+        Some(&operands),
+    )
+    .is_none());
+
+    // Empty parent, duplicate child, or non-feature child are refused.
+    for bad in [
+        sheet_metal_parent(TYPE, 6, &[]),
+        sheet_metal_parent(TYPE, 6, &[2, 2]),
+    ] {
+        operands.raw.insert(("generated".into(), 6), Some(TYPE));
+        let empty_consumed = BTreeMap::new();
+        let bad_ctx = SeedContext::new(std::iter::once(&bad), &empty_consumed);
+        assert!(feature_seeds(&source, &history, placement, &bad_ctx, Some(&operands)).is_none());
+    }
+    let bad_child = sheet_metal_parent(TYPE, 6, &[2, 4]);
+    operands
+        .raw
+        .insert(("generated".into(), 4), Some(super::super::WORK_PLANE_TYPE));
+    let empty_consumed = BTreeMap::new();
+    let bad_ctx = SeedContext::new(std::iter::once(&bad_child), &empty_consumed);
+    assert!(feature_seeds(&source, &history, placement, &bad_ctx, Some(&operands)).is_none());
 }
 
 mod body_seeds;

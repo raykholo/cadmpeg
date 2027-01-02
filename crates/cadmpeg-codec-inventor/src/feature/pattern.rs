@@ -29,7 +29,7 @@ use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::NonzeroVector3;
 use cadmpeg_ir::scalar::PositiveLength;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) const SUPPRESSION_TYPE: [u8; 16] = [
     0xbe, 0xf0, 0x6e, 0x8d, 0x35, 0x4c, 0xc7, 0xaa, 0xd7, 0xc8, 0x8d, 0xb7, 0xea, 0x9b, 0x0f, 0xfb,
@@ -993,44 +993,138 @@ fn fixed_extensions(source: &PmDcPatternFeature, count: u32) -> bool {
             .all(|(index, value)| *value == if index == 5 { count } else { 0 })
 }
 
+#[derive(Default)]
+pub(super) struct SeedContext<'a> {
+    parents: HashMap<(&'a str, u32), Option<&'a super::sheet_metal::flange::Flange>>,
+    consumed: Option<&'a BTreeMap<(String, u32), cadmpeg_ir::design::ids::FeatureId>>,
+}
+
+impl<'a> SeedContext<'a> {
+    pub(super) fn new(
+        parents: impl Iterator<Item = &'a super::sheet_metal::flange::Flange>,
+        consumed: &'a BTreeMap<(String, u32), cadmpeg_ir::design::ids::FeatureId>,
+    ) -> Self {
+        Self {
+            parents: cadmpeg_core::decode::unique_index(parents.filter_map(|parent| {
+                super::sheet_metal::flange::FlangeKind::of(parent)?;
+                Some((
+                    (
+                        parent.identity.segment_token.as_str(),
+                        parent.identity.record_ordinal,
+                    ),
+                    parent,
+                ))
+            })),
+            consumed: Some(consumed),
+        }
+    }
+}
+
 pub(super) fn feature_seeds(
     source: &PmDcPatternFeature,
     history: &history::History,
     placement: history::HistoryPlacement,
+    context: &SeedContext<'_>,
+    operands: Option<&Operands>,
 ) -> Option<Result<Vec<super::operation::Seed>, CodecError>> {
+    let token = source.identity.segment_token.as_str();
     let mut seeds = Vec::new();
     let mut distinct = HashSet::new();
+    let mut emitted = HashSet::new();
     for reference in source.participants.references() {
         let ordinal = reference.record_ordinal()?;
-        if !history.seed(ordinal, placement)?.model_history || !distinct.insert(ordinal) {
+        if !distinct.insert(ordinal) {
+            return None;
+        }
+        if let Some(parent) = context.parents.get(&(token, ordinal)) {
+            let parent = parent.as_ref()?;
+            if operands.is_some_and(|operands| !is_parent_seed_record(source, ordinal, operands)) {
+                return None;
+            }
+            let children = parent.children.references();
+            if children.is_empty() {
+                return None;
+            }
+            let mut parent_emitted = false;
+            for child in children {
+                let child = child.record_ordinal()?;
+                if !distinct.insert(child)
+                    || operands
+                        .is_some_and(|operands| !is_child_seed_record(source, child, operands))
+                    || !history.seed(child, placement)?.model_history
+                {
+                    return None;
+                }
+                if let Some(owner) = context
+                    .consumed
+                    .and_then(|consumed| consumed.get(&(token.to_owned(), child)))
+                {
+                    if emitted.contains(owner) {
+                        continue;
+                    }
+                    return None;
+                }
+                let mut identity = source.identity.clone();
+                identity.record_ordinal = child;
+                match history_feature_id(&identity) {
+                    Ok(id) => {
+                        emitted.insert(id.clone());
+                        seeds.push(super::operation::Seed::Feature(id));
+                        parent_emitted = true;
+                    }
+                    Err(error) => return Some(Err(error)),
+                }
+            }
+            if !parent_emitted {
+                return None;
+            }
+            continue;
+        }
+        if operands.is_some_and(|operands| !is_direct_seed_record(source, ordinal, operands))
+            || !history.seed(ordinal, placement)?.model_history
+            || context
+                .consumed
+                .is_some_and(|consumed| consumed.contains_key(&(token.to_owned(), ordinal)))
+        {
             return None;
         }
         let mut identity = source.identity.clone();
         identity.record_ordinal = ordinal;
         match history_feature_id(&identity) {
-            Ok(id) => seeds.push(super::operation::Seed::Feature(id)),
+            Ok(id) => {
+                emitted.insert(id.clone());
+                seeds.push(super::operation::Seed::Feature(id));
+            }
             Err(error) => return Some(Err(error)),
         }
     }
     (!seeds.is_empty()).then_some(Ok(seeds))
 }
 
-fn is_seed_record(
-    source: &PmDcPatternFeature,
-    reference: crate::pmdc::PmDcReference,
-    operands: &Operands,
-) -> bool {
-    reference.record_ordinal().is_some_and(|ordinal| {
-        let key = (source.identity.segment_token.as_str().to_owned(), ordinal);
-        operands
-            .raw
-            .get(&key)
-            .copied()
-            .flatten()
-            .is_some_and(|type_id| {
-                type_id == super::FEATURE_TYPE || super::PATTERN_FEATURE_TYPES.contains(&type_id)
-            })
+fn raw_type_at(source: &PmDcPatternFeature, ordinal: u32, operands: &Operands) -> Option<[u8; 16]> {
+    let key = (source.identity.segment_token.as_str().to_owned(), ordinal);
+    operands.raw.get(&key).copied().flatten()
+}
+
+fn is_direct_seed_record(source: &PmDcPatternFeature, ordinal: u32, operands: &Operands) -> bool {
+    raw_type_at(source, ordinal, operands).is_some_and(|type_id| {
+        type_id == super::FEATURE_TYPE || super::PATTERN_FEATURE_TYPES.contains(&type_id)
     })
+}
+
+fn is_parent_seed_record(source: &PmDcPatternFeature, ordinal: u32, operands: &Operands) -> bool {
+    matches!(
+        raw_type_at(source, ordinal, operands),
+        Some(
+            super::sheet_metal::flange::TYPE
+                | super::sheet_metal::flange::CONTOUR_TYPE
+                | super::sheet_metal::flange::FACE_TYPE
+        )
+    )
+}
+
+fn is_child_seed_record(source: &PmDcPatternFeature, ordinal: u32, operands: &Operands) -> bool {
+    raw_type_at(source, ordinal, operands) == Some(super::FEATURE_TYPE)
 }
 
 fn body_seed(
@@ -1066,6 +1160,7 @@ pub(super) fn project(
     index: &ProjectionIndex<'_>,
     operands: &Operands,
     history: &history::History,
+    seed_context: &SeedContext<'_>,
 ) -> Option<Result<FeatureResult, CodecError>> {
     let construction = construction(source, index, operands)?;
     let placement = history.placement(source.identity.record_ordinal)?;
@@ -1076,15 +1171,7 @@ pub(super) fn project(
     let seeds = if bodies_mode {
         vec![super::operation::Seed::Bodies(body_seed(source, index)?)]
     } else {
-        if !source
-            .participants
-            .references()
-            .iter()
-            .all(|reference| is_seed_record(source, *reference, operands))
-        {
-            return None;
-        }
-        match feature_seeds(source, history, placement)? {
+        match feature_seeds(source, history, placement, seed_context, Some(operands))? {
             Ok(seeds) => seeds,
             Err(error) => return Some(Err(error)),
         }

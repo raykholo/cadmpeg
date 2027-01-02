@@ -22,7 +22,9 @@ use cadmpeg_ir::transform::Transform;
 
 use super::joint_component;
 use crate::schema::physics::JointType;
-use crate::schema::physx::{axis_freedom, split, Freedom, DEGREES, DISTANCE};
+use crate::schema::physx::{
+    applied, axis_freedom, read as read_physx, split, Freedom, Read, DEGREES, DISTANCE,
+};
 use crate::schema::{real, reals, token, Issues};
 use crate::stage::Prim;
 
@@ -301,7 +303,11 @@ impl crate::model::Builder<'_, '_, '_, '_> {
                         [&parsed.lead_path, &parsed.dep_path]
                             .into_iter()
                             .all(|target| {
-                                self.admitted_joints.contains(target)
+                                let admitted = self.admitted_joints.contains(target)
+                                    || self.chains.step(target).is_some_and(|step| {
+                                        self.admitted_joints.contains(&step.joint_path)
+                                    });
+                                admitted
                                     && self
                                         .stage
                                         .find(target)
@@ -390,33 +396,46 @@ impl crate::model::Builder<'_, '_, '_, '_> {
                 };
                 if !matches!(
                     coupling,
-                    Coupling::Gear { .. } | Coupling::RackPinion { .. }
+                    Coupling::Gear { .. } | Coupling::RackPinion { .. } | Coupling::Linear { .. }
                 ) {
                     continue;
                 }
                 let Some(coupled) = couplings.of(feature) else {
                     continue;
                 };
-                let (first_end, second_end, rate) = match coupled.rate {
-                    Some(rate) => (coupled.ends[0], coupled.ends[1], rate),
-                    None => match coupling {
-                        Coupling::RackPinion {
-                            ratio: Some(Dimension::Literal(ratio)),
-                            ..
-                        } if ratio.get() == 0.0 => (coupled.ends[1], coupled.ends[0], 0.0),
-                        _ => continue,
-                    },
+                let (first_end, second_end, rate, offset) = match coupling {
+                    Coupling::Linear { ratio, offset, .. } => {
+                        (coupled.ends[0], coupled.ends[1], ratio.get(), offset.get())
+                    }
+                    _ => {
+                        let (first_end, second_end, rate) = match coupled.rate {
+                            Some(rate) => (coupled.ends[0], coupled.ends[1], rate),
+                            None => match coupling {
+                                Coupling::RackPinion {
+                                    ratio: Some(Dimension::Literal(ratio)),
+                                    ..
+                                } if ratio.get() == 0.0 => (coupled.ends[1], coupled.ends[0], 0.0),
+                                _ => continue,
+                            },
+                        };
+                        let start = |end: cadmpeg_ir::queries::followers::Coordinate<'_>| {
+                            let motion = motions.get(&end.feature.id);
+                            motion
+                                .and_then(|motion| {
+                                    state_position(
+                                        &joint_states,
+                                        &end.feature.id,
+                                        end.freedom,
+                                        motion,
+                                    )
+                                })
+                                .or_else(|| sides.coordinate(end.feature, end.joint, end.freedom))
+                                .unwrap_or(0.0)
+                        };
+                        let offset = start(second_end) - rate * start(first_end);
+                        (first_end, second_end, rate, offset)
+                    }
                 };
-                let start = |end: cadmpeg_ir::queries::followers::Coordinate<'_>| {
-                    let motion = motions.get(&end.feature.id);
-                    motion
-                        .and_then(|motion| {
-                            state_position(&joint_states, &end.feature.id, end.freedom, motion)
-                        })
-                        .or_else(|| sides.coordinate(end.feature, end.joint, end.freedom))
-                        .unwrap_or(0.0)
-                };
-                let offset = start(second_end) - rate * start(first_end);
                 if !rate.is_finite() || !offset.is_finite() {
                     continue;
                 }
@@ -447,6 +466,17 @@ impl crate::model::Builder<'_, '_, '_, '_> {
 
         // Gather candidates from NewtonMimicAPI, then PhysxMimicJointAPI, then MjcTendon.
         let mut candidates = Vec::new();
+        let chain_mimic_prims: Vec<(String, bool)> = self
+            .chains
+            .step_paths()
+            .map(|(path, _)| (path.to_owned(), true))
+            .chain(
+                self.joint_paths
+                    .keys()
+                    .filter(|path| self.chains.step(path).is_none())
+                    .map(|path| (path.clone(), false)),
+            )
+            .collect();
         for target_base in ["NewtonMimicAPI", "PhysxMimicJointAPI"] {
             for settings in &self.ir.model.solver_settings {
                 let (base, instance) = split(&settings.schema);
@@ -601,6 +631,26 @@ impl crate::model::Builder<'_, '_, '_, '_> {
                     prim_path: follower_path.clone(),
                 });
             }
+            // Read mimics authored on a collapsed chain step, or on a plain
+            // joint targeting a collapsed chain step.
+            let stage = self.stage;
+            for (follower_path, is_chain_step) in &chain_mimic_prims {
+                let Some(follower_prim) = stage.find(follower_path) else {
+                    continue;
+                };
+                let schemas: Vec<String> = applied(follower_prim)
+                    .into_iter()
+                    .filter(|schema| split(schema).0 == target_base)
+                    .map(str::to_owned)
+                    .collect();
+                for schema in schemas {
+                    if let Some(candidate) =
+                        self.chain_mimic_candidate(follower_prim, &schema, *is_chain_step, &motions)
+                    {
+                        candidates.push(candidate);
+                    }
+                }
+            }
         }
 
         // Parse MjcTendon prims.
@@ -614,13 +664,20 @@ impl crate::model::Builder<'_, '_, '_, '_> {
                 continue;
             };
             let resolved = (|| {
-                let leader_id = self.joint_paths.get(&parsed.lead_path)?.clone();
-                let follower_id = self.joint_paths.get(&parsed.dep_path)?.clone();
-                if leader_id == follower_id {
+                let resolve_joint = |prim_path: &str| -> Option<(FeatureId, DriveAxis)> {
+                    if let Some(step) = self.chains.step(prim_path) {
+                        let id = self.joint_paths.get(&step.joint_path)?.clone();
+                        return Some((id, step.freedom));
+                    }
+                    let id = self.joint_paths.get(prim_path)?.clone();
+                    let axis = single_dof(motions.get(&id)?)?;
+                    Some((id, axis))
+                };
+                let (leader_id, leader_axis) = resolve_joint(&parsed.lead_path)?;
+                let (follower_id, follower_axis) = resolve_joint(&parsed.dep_path)?;
+                if leader_id == follower_id && leader_axis == follower_axis {
                     return None;
                 }
-                let leader_axis = single_dof(motions.get(&leader_id)?)?;
-                let follower_axis = single_dof(motions.get(&follower_id)?)?;
                 let u_lead = if leader_axis.is_rotation() {
                     1.0
                 } else {
@@ -718,7 +775,11 @@ impl crate::model::Builder<'_, '_, '_, '_> {
                 .get(&candidate.relation.second.0)
                 .cloned()
                 .unwrap_or([None, None]);
-            let bodies = pick_bodies(&leader_bodies, &follower_bodies);
+            let bodies = if candidate.relation.first.0 == candidate.relation.second.0 {
+                leader_bodies
+            } else {
+                pick_bodies(&leader_bodies, &follower_bodies)
+            };
             let (component, routes) =
                 joint_component(&placements, &occurrences, &candidate.prim_path, &bodies)
                     .unwrap_or_else(|| (crate::ids::stage(), [None, None]));
@@ -764,5 +825,194 @@ impl crate::model::Builder<'_, '_, '_, '_> {
             self.admit("usd_joint_feature")?;
         }
         Ok(())
+    }
+
+    fn chain_mimic_candidate(
+        &mut self,
+        follower_prim: &Prim<'_>,
+        schema: &str,
+        is_chain_step: bool,
+        motions: &BTreeMap<FeatureId, JointMotion>,
+    ) -> Option<Candidate> {
+        let (base, instance) = split(schema);
+        let (rel_name, rate_attr, offset_attr, is_physx) = if base == "NewtonMimicAPI" {
+            (
+                "newton:mimicJoint".to_owned(),
+                "newton:mimicCoef1".to_owned(),
+                "newton:mimicCoef0".to_owned(),
+                false,
+            )
+        } else {
+            let inst = instance?;
+            (
+                format!("physxMimicJoint:{inst}:referenceJoint"),
+                format!("physxMimicJoint:{inst}:gearing"),
+                format!("physxMimicJoint:{inst}:offset"),
+                true,
+            )
+        };
+        let (targets, unmapped) = follower_prim.relationship_targets_checked(&rel_name);
+        if unmapped || targets.len() != 1 {
+            return None;
+        }
+        let leader_path = &targets[0];
+        let leader_step = self.chains.step(leader_path).cloned();
+        if !is_chain_step && leader_step.is_none() {
+            return None;
+        }
+        let (follower_id, follower_axis) = if is_chain_step {
+            let step = self.chains.step(&follower_prim.path)?;
+            let id = self.joint_paths.get(&step.joint_path)?.clone();
+            (id, step.freedom)
+        } else {
+            let id = self.joint_paths.get(&follower_prim.path)?.clone();
+            let motion = motions.get(&id)?;
+            let axis = if is_physx {
+                resolve_axis(motion, instance)?
+            } else {
+                single_dof(motion)?
+            };
+            (id, axis)
+        };
+        let follower_freedom = if follower_axis.is_rotation() {
+            Freedom::Angular
+        } else {
+            Freedom::Linear
+        };
+        let mut local_issues = Issues::default();
+        let mut unread = Vec::new();
+        let values = read_physx(
+            self.stage,
+            follower_prim,
+            schema,
+            Some(follower_freedom),
+            if is_chain_step {
+                &mut self.issues
+            } else {
+                &mut local_issues
+            },
+            &mut unread,
+        );
+        if is_chain_step {
+            for name in unread {
+                self.tallies
+                    .solver_properties
+                    .push(format!("{}.{name}", follower_prim.path));
+            }
+        }
+        let value_map: BTreeMap<&str, &Read> = values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value))
+            .collect();
+        let (leader_id, leader_axis) = if let Some(step) = leader_step {
+            let id = self.joint_paths.get(&step.joint_path)?.clone();
+            if is_physx {
+                let ref_axis_attr = format!(
+                    "physxMimicJoint:{}:referenceJointAxis",
+                    instance.unwrap_or_default()
+                );
+                if let Some(Read::Token(stated)) = value_map.get(ref_axis_attr.as_str()) {
+                    let matches = crate::joint::drive_axis(stated) == Some(step.freedom)
+                        || axis_freedom(stated).is_some_and(|kind| {
+                            (kind == Freedom::Angular) == step.freedom.is_rotation()
+                        });
+                    if !matches {
+                        return None;
+                    }
+                } else if follower_prim.has_attribute(&ref_axis_attr) {
+                    return None;
+                }
+            }
+            (id, step.freedom)
+        } else {
+            let id = self.joint_paths.get(leader_path)?.clone();
+            let leader_motion = motions.get(&id)?;
+            let axis = if is_physx {
+                let ref_axis_attr = format!(
+                    "physxMimicJoint:{}:referenceJointAxis",
+                    instance.unwrap_or_default()
+                );
+                let ref_axis = match value_map.get(ref_axis_attr.as_str()) {
+                    Some(Read::Token(value)) => Some(value.as_str()),
+                    _ => None,
+                };
+                if follower_prim.has_attribute(&ref_axis_attr) && ref_axis.is_none() {
+                    return None;
+                }
+                match ref_axis {
+                    Some(stated) => resolve_axis(leader_motion, Some(stated))?,
+                    None => single_dof(leader_motion).or_else(|| {
+                        (leader_motion.leaves(DriveAxis::Rotation { axis: FrameAxis::Z })
+                            == Some(true))
+                        .then_some(DriveAxis::Rotation { axis: FrameAxis::Z })
+                    })?,
+                }
+            } else {
+                single_dof(leader_motion)?
+            };
+            (id, axis)
+        };
+        if leader_id == follower_id && leader_axis == follower_axis {
+            self.tallies.joint_properties.push(format!(
+                "{}: {rel_name} (self-reference)",
+                follower_prim.path
+            ));
+            return None;
+        }
+        let raw_rate = if follower_prim.has_attribute(&rate_attr) {
+            match value_map.get(rate_attr.as_str()) {
+                Some(Read::Real(value, dim)) => *value * self.physx_factor(*dim),
+                _ => return None,
+            }
+        } else {
+            let dim_of = |axis: DriveAxis| {
+                if axis.is_rotation() {
+                    DEGREES
+                } else {
+                    DISTANCE
+                }
+            };
+            let dim = dim_of(follower_axis).over(dim_of(leader_axis))?;
+            self.physx_factor(dim)
+        };
+        let raw_offset = if follower_prim.has_attribute(&offset_attr) {
+            match value_map.get(offset_attr.as_str()) {
+                Some(Read::Real(value, dim)) => *value * self.physx_factor(*dim),
+                _ => return None,
+            }
+        } else {
+            0.0
+        };
+        let (rate, offset) = if is_physx {
+            (-raw_rate, -raw_offset)
+        } else {
+            (raw_rate, raw_offset)
+        };
+        if !rate.is_finite() || !offset.is_finite() {
+            return None;
+        }
+        let enabled = if is_physx {
+            true
+        } else if follower_prim.has_attribute("newton:mimicEnabled") {
+            match value_map.get("newton:mimicEnabled") {
+                Some(Read::Bool(value)) => *value,
+                _ => return None,
+            }
+        } else {
+            true
+        };
+        Some(Candidate {
+            relation: StatedRelation {
+                first: (leader_id, leader_axis),
+                second: (follower_id, follower_axis),
+                rate: normalize_zero(rate),
+                offset: normalize_zero(offset),
+                enabled,
+                source: format!("{}.{schema}", follower_prim.path),
+            },
+            feature_id: crate::ids::joint_feature(&format!("{}.{schema}", follower_prim.path)),
+            name: Some(format!("{}_mimic", follower_prim.display_name())),
+            prim_path: follower_prim.path.clone(),
+        })
     }
 }

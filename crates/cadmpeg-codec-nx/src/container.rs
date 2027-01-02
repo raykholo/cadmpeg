@@ -29,6 +29,7 @@ use membership::ObjectIdMembers;
 pub(crate) mod source_image;
 use source_image::SourceImage;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use cadmpeg_container::compound::{CompoundEntry, CompoundPrefixProbe, CompoundSnapshot};
@@ -822,6 +823,26 @@ impl<'a> Container<'a> {
         let mut parts = self.linked_parts()?;
         let part = parts.part(segment, section)?;
         parts.name(part).map(str::to_owned)
+    }
+
+    /// For each segment, whether each section that its link rows name is in this
+    /// part. The sections stand in the order of their numbers.
+    pub(crate) fn linked_sections(&self) -> BTreeMap<u32, Rc<[bool]>> {
+        let payload = crate::om::unique_candidate(
+            self.external_reference_payloads()
+                .into_iter()
+                .filter(|(entry, _)| entry.name == PART_EXTERNAL_REFERENCES),
+        );
+        let records = payload.and_then(|(_, payload)| {
+            let records = parse_extref_record_index(payload)?.into_iter();
+            Some(records.filter_map(|record| {
+                let end = record.offset.checked_add(record.byte_len)?;
+                let entries = extref_entries::record_entries(payload.get(record.offset..end)?)?;
+                let own = entries.into_iter().map(|[name, ..]| name == 0);
+                Some((record.record_id, own.collect()))
+            }))
+        });
+        records.into_iter().flatten().collect()
     }
 
     /// Whether the external references name a part other than the part that

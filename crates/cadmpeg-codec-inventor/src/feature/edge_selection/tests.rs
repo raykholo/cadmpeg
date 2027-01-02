@@ -615,3 +615,98 @@ fn versions_16_17_and_19_to_21_omit_the_qualifier_word() {
         .map_or(true, |parsed| parsed.is_none()));
     assert!(selector(View::over_retained(&without), 29).map_or(true, |parsed| parsed.is_none()));
 }
+
+#[test]
+fn generated_sources_admit_longer_legacy_sweep_tails_and_known_naming_families() {
+    let entity = |index, name: &str| Record {
+        index,
+        name: name.into(),
+        tokens: Vec::new().into(),
+        offset: 0,
+        len: 0,
+    };
+    let sweep = "NMx_Sweep_Generated_Brep_tag-NMx_Brep_Name_tag-NMx_Brep_tag";
+    let bpatch = "NMx_BPatch_Tag-NMx_Brep_Name_tag-NMx_Brep_tag";
+    let loft = "NMx_Loft_Surface_Brep_tag-NMx_Brep_Name_tag-NMx_Brep_tag";
+    for schema in [38_u32, 40, 41, 42, 43] {
+        let s = i64::from(schema);
+        let records = vec![
+            entity(0, "face"),
+            entity(1, "edge"),
+            // 11-integer symmetric sweep tail (DE-09)
+            legacy_attribute(
+                2,
+                0,
+                sweep,
+                s,
+                &[1, 61, -1, 3, 0, 4106, 0, 0, 0, 0, 0, 0, 1, 4096],
+            ),
+            // 9-integer sweep tail
+            legacy_attribute(3, 1, sweep, s, &[1, 62, -1, 3, 0, 18, 0, 0, 0, 0, 0, 0]),
+            // Boundary patch face tag (6 integers)
+            legacy_attribute(4, 0, bpatch, s, &[1, 63, -1, 0, 0, 0, 0, 0, 0]),
+            // Loft tag with 2 sections (1 + 2 * 5 = 11 integers)
+            legacy_attribute(
+                5,
+                0,
+                loft,
+                s,
+                &[1, 64, -1, 2, 1, 2, 258, 0, 0, 3, 4, 258, 0, 0],
+            ),
+        ];
+        let (sources, complete) = generated_sources(&records, schema);
+        assert!(complete, "schema {schema}");
+        for key in [61, 62, 63, 64] {
+            assert!(sources.contains_key(&key), "schema {schema} key {key}");
+        }
+        // Truncated sweep tail (< 3 integers) stays incomplete.
+        let short_sweep = [
+            entity(0, "face"),
+            legacy_attribute(2, 0, sweep, s, &[1, 61, -1, 3, 0]),
+        ];
+        assert!(
+            !generated_sources(&short_sweep, schema).1,
+            "schema {schema}"
+        );
+        // Malformed loft tail (section count mismatches length) stays incomplete.
+        let bad_loft = [
+            entity(0, "face"),
+            legacy_attribute(2, 0, loft, s, &[1, 64, -1, 2, 1, 2]),
+        ];
+        assert!(!generated_sources(&bad_loft, schema).1, "schema {schema}");
+        // Wrong BPatch tail length stays incomplete.
+        let bad_bpatch = [
+            entity(0, "face"),
+            legacy_attribute(2, 0, bpatch, s, &[1, 63, -1, 0, 0, 0]),
+        ];
+        assert!(!generated_sources(&bad_bpatch, schema).1, "schema {schema}");
+    }
+    for schema in [41_u32, 44] {
+        let mut records = vec![entity(0, "face")];
+        for (i, family) in [
+            "INV_NMX_HOLE_TAG",
+            "INV_NMX_BASE_TAG",
+            "INV_NMX_IMPORT_TAG",
+            "INV_NMX_BPATCH_TAG",
+            "INV_NMX_ORDERED_GEN_TAG",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            records.push(attribute(
+                i + 1,
+                0,
+                family,
+                &[1, 70 + i64::try_from(i).expect("i"), -1, 0],
+            ));
+        }
+        let (sources, complete) = generated_sources(&records, schema);
+        assert!(complete, "custom schema {schema}");
+        for key in 70..75 {
+            assert!(
+                sources.contains_key(&key),
+                "custom schema {schema} key {key}"
+            );
+        }
+    }
+}

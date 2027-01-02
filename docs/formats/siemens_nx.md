@@ -258,8 +258,8 @@ A size-framed OM section can identify its internal record area with a
 section-relative little-endian pointer after its type registry. The pointer is
 valid only when it is the unique `u32 LE` word whose target is forward from the
 pointer, remains inside the same size-framed section, and begins with three
-`u32 LE` control words followed by `04|05 01 text_length:u8 "NX " product_text
-00`. When this pointer exists, the field registry ends at the pointer word;
+`u32 LE` control words followed by `04|05 01 text_length:u8 product_text 00`. The
+`product_text` begins with `NX ` or, in the version 2606, with `Designcenter `. When this pointer exists, the field registry ends at the pointer word;
 every length-framed `m_` declaration before it belongs to that registry. The
 pointed record area extends to the size-framed section boundary.
 Legacy feature-history sections use the same section boundary and operation
@@ -267,17 +267,24 @@ headers with a legacy record-area pointer form. The section must declare
 `UGS::FEATURE_RECORD`. A unique five-byte lane `01 relative:u32 LE` identifies
 the pointer; the record-area control prefix begins at
 `section_offset + relative + 1`. It contains three `u32 LE` control words,
-followed by `01 text_length:u8 "NX " product_text 00`, and extends to the
+followed by `01 text_length:u8 product_text 00`, and extends to the
 size-framed section boundary. The legacy product frame is selected only for a
 feature-history section and does not change the modern product-frame grammar.
 Feature-history sections are traversed in ascending physical section-offset
 order. Multiple validated segment-index links to one section identify one
 semantic feature-history section; the complete segment-link set remains raw
-container linkage. Operations within a section retain record order.
+container linkage. A part that declares `UGS::FEATURE_RECORD` and gives no operation
+charges `nx/feature.history-unread`. This includes a section whose frame does not read. Operations within a section retain record order.
 Within a feature-history record area, an operation header is encoded as the
-marker `80 cd 01 04 01, shifted-f64, ff ff`, four object-index slots, then
-an optional `03 length:u8 name 00` label frame. The shifted binary64 value is
-finite and uses the common shifted-IEEE encoding. An index below 128 is one byte. Values
+marker `80 cd 01 status 01, real, ff ff`, four object-index slots, then
+an optional `03 length:u8 name 00` label frame. The first four fields are shorts (§3.4): the
+kind of the object, 205, then 0, the status, and 0. The status is `04` (3), or `80 83`
+(131), which is 3 and the bit 128. Only a `SKETCH` is known to have this bit. The entities of a
+sketch have the same field as `attr` (§7.1). The bit does not change the other fields.
+Its meaning is not known, and the decoder charges `feature.state-omitted` for it. The
+real is finite and has any form of a scalar atom (§2.3), such as `2f a4 7a e1 47 ae 14 7b` for 0.04 or
+`03` for 0.5. A labeled operation with other numbers, and a header that does not read behind
+this marker, charge `history.operation-header-unread`. An index below 128 is one byte. Values
 through 4095 use `80..8f low:u8` and decode as `(prefix - 80) * 256 + low`.
 Larger values use `90 value:u16 BE`; `ff` is null. The four slots retain their
 decoded values and exact serialized tokens. When present, `name` contains printable
@@ -843,7 +850,7 @@ lists and the node sequence.
 
 ### 3.3 NX object-model framing
 
-An indexed object-model section carries an entity-boundary array followed by an object count and object-ID array. Boundary slot zero is zero. Subsequent values are monotonic offsets relative to the section base. Object IDs in slots `1..count` pair with entity spans bounded by adjacent boundary values. In a size-framed part section, the ID table is followed by `(04|05|06) 01 text_length:u8 "NX "`.
+An indexed object-model section carries an entity-boundary array followed by an object count and object-ID array. Boundary slot zero is zero. Subsequent values are monotonic offsets relative to the section base. Object IDs in slots `1..count` pair with entity spans bounded by adjacent boundary values. In a size-framed part section, the ID table is followed by `(04|05|06) 01 text_length:u8 product_text 00`, where `product_text` begins with `NX ` or `Designcenter `.
 
 An offset-only object-model store instead carries an absolute boundary array,
 then a record count. Boundary slot zero bounds the store root/control block;
@@ -858,7 +865,7 @@ without a distinct root/control block numbers its first column block zero.
 
 An offset-only store contains exactly one self-framed product/version header in
 the combined control and first-data-block span:
-`(04|05) 01 text_length:u8 "NX " version_text 00`. `text_length` equals the
+`(04|05) 01 text_length:u8 product_text 00`. `text_length` equals the
 printable text length plus two. Store metadata may precede the header inside
 either bounded block. An ID-bounded store in a size-framed part section uses the
 same header with first byte `04`, `05`, or `06`.
@@ -1223,7 +1230,7 @@ or record position, and retains persistent-handle bytes as serialized. Equal
 canonical graphs in the same directory entry remain position-dependent because
 no serialized owner distinguishes them.
 
-The bytes at `oid_end` begin `(04|05|06) 01, declared_len:u8, version_text[declared_len-2], 00`. `version_text` is printable ASCII beginning with `NX ` and may end in a space. The registry then has a reference-list region, a class region, and a member region. A reference-list declaration is `declared_len:u8, name[declared_len-1], code:u8`; `name` is printable ASCII beginning with `UGS::`, and the region ends with `01`. A class declaration is `declared_len:u8, name[declared_len-1], storage_code:token, base:token, schema_fingerprint[8], reference:token`; the class region normally ends with `02`. An alternate class/member boundary may place one opaque separator byte between the final class tail and the first member declaration; that byte is outside both declarations. A member declaration has the same length framing with a printable name, followed by `storage_code:token, owner:token`. Plain printable declarations after a complete `m_` head form independent fields when their exact frames consume the bounded lane and their owners join same-section classes. Class and field ordinals count declarations in their own regions. Incomplete declarations retain their bounded raw bytes without borrowing following bytes.
+The bytes at `oid_end` begin `(04|05|06) 01, declared_len:u8, version_text[declared_len-2], 00`. `version_text` is printable ASCII beginning with `NX ` or `Designcenter ` and may end in a space. The registry then has a reference-list region, a class region, and a member region. A reference-list declaration is `declared_len:u8, name[declared_len-1], code:u8`; `name` is printable ASCII beginning with `UGS::`, and the region ends with `01`. A class declaration is `declared_len:u8, name[declared_len-1], storage_code:token, base:token, schema_fingerprint[8], reference:token`; the class region normally ends with `02`. An alternate class/member boundary may place one opaque separator byte between the final class tail and the first member declaration; that byte is outside both declarations. A member declaration has the same length framing with a printable name, followed by `storage_code:token, owner:token`. Plain printable declarations after a complete `m_` head form independent fields when their exact frames consume the bounded lane and their owners join same-section classes. Class and field ordinals count declarations in their own regions. Incomplete declarations retain their bounded raw bytes without borrowing following bytes.
 
 The part member `m_objectStateCollection` has trailing code `78`. The code is
 not a section-local class ordinal: the UG_PART class registry declares
@@ -1243,7 +1250,7 @@ The offset-only form does not assign one fixed-width object ID to every record. 
 
 A bounded offset-only store control lane selects one control-array form. A zero-prefixed form is an atomic array of four-byte words wholly contained in the control block. Each word is `00, value:u24 LE`; the array is nonempty and its byte length is divisible by four. Values retain their zero-based word order and byte offsets. A nonzero prefix byte or incomplete final word excludes this form. When the same bytes also form the prefix of a product-anchored lane that crosses the control boundary mid-value, the complete product-anchored lane is authoritative; both forms decode the overlapping prefix values identically.
 
-A product-anchored form has an optional one-to-three-byte unsigned little-endian leading value, followed by a nonempty aligned array of `value:u32 LE`, followed immediately by the unique self-framed `04|05 01 ... "NX " ... 00` product record in the control block or first column block. The lane begins at the control-block start. It continues through the first column block only when the physical control boundary splits one aligned array value. An aligned control boundary does not extend the lane into the first column block. The leading value width equals the product-record offset from the control-block start modulo four and aligns the following array to its own four-byte boundary. A value smaller than the same section's total control-plus-column block count addresses the block at that ordinal; other values remain unbound. Bytes following the product record belong to independent bounded fields in the block that carries them. Multiple product records in the control-plus-first-column span or a partial aligned value invalidates this form.
+A product-anchored form has an optional one-to-three-byte unsigned little-endian leading value, followed by a nonempty aligned array of `value:u32 LE`, followed immediately by the unique self-framed `04|05 01 ... product_text 00` product record in the control block or first column block. The lane begins at the control-block start. It continues through the first column block only when the physical control boundary splits one aligned array value. An aligned control boundary does not extend the lane into the first column block. The leading value width equals the product-record offset from the control-block start modulo four and aligns the following array to its own four-byte boundary. A value smaller than the same section's total control-plus-column block count addresses the block at that ordinal; other values remain unbound. Bytes following the product record belong to independent bounded fields in the block that carries them. Multiple product records in the control-plus-first-column span or a partial aligned value invalidates this form.
 
 Independently of the control-block form, complete `e0, handle:u32 BE` and four-byte high-nibble-`c` tagged-reference tokens are retained in byte order within the bounded control block. Record-ordinal tokens are not defined for offset-only control storage and are excluded.
 
@@ -1366,7 +1373,7 @@ Exact native records and labels retain source order, and each label retains its 
 the chain. Neutral feature ordinals and dependency precedence follow the chain. Where the
 table or the links do not give one chain of all operations but the stand-in, also where
 a `DELETE` that names a body stands outside it, they order the labels by
-descending absolute source offset. Record areas are ordered by the ascending absolute
+descending absolute source offset, and charge `history.operation-order-assumed`. Record areas are ordered by the ascending absolute
 source offset of their first label.
 
 **Edge names.** An object of the section can be the name record of an edge. The record
@@ -1659,7 +1666,8 @@ supply a Boolean suppression value or a unique operation-to-state-object binding
 
 The object state-counter map is the contiguous suffix
 `05, row_kind:u8, object_index, introduced_state, modified_state, 4e`.
-Modern row kinds are `01` and `02`. `object_index` is the object id and
+Its rows are those of the external-object link table below, and `row_kind` is the
+`section_kind` of that table. `object_index` is the object id and
 `introduced_state` and `modified_state` are the two save numbers of a row (§3.4).
 The map retains every row and its exact trailing bytes. A section
 without the field-declared group table may carry message records directly before
@@ -1683,7 +1691,7 @@ A `SKETCH` operation carries one ordered counted-reference field beginning `01 0
 
 Cross-section projection from `feature_history` into the `model` and `expressions` OM sections uses three framing structures:
 
-- **Extended `feature_history` external-object link table.** At the end of a `feature_history` OM section (immediately before the 16-byte section trailer ending in `c0 d1 f1 ed`), a contiguous sequence of rows `05, section_kind:u8, object_id, introduced, modified, 4e` maps each zero-based `f0`/`f1` feature reference index to `(section_kind, object_id)`. `section_kind` is `01` or `02`; `object_id` uses the 1..4-byte state-index encoding (`01..7f`, `80..8f lo`, `90|f1 hi lo`, `a0..af hi lo`, `c0..df b1 b2 b3`). The one-byte form is the id plus one, so it holds the ids 0 to 126, and the longer forms start at 127; `introduced` and `modified` are the two save numbers of a row (§3.4).
+- **Extended external-object link table.** At the end of an OM section with links, such as the `feature_history` (immediately before the 16-byte section trailer ending in `c0 d1 f1 ed`), a contiguous sequence of rows `05, section_kind:u8, object_id, introduced, modified, 4e` maps each zero-based `f0`/`f1` feature reference index to `(section_kind, object_id)`. `section_kind` is the number of the section that holds the object. It counts the entries of the `EXTREFSTREAM` record whose ID is that of the segment, from 1, and the section is in this part where slot zero of its entry is 0 (§9.1). An object of another part can have the id of an object of this part, so a row to a section of another part, or to a number without an entry, names no object of this part. It keeps its index. Where the segment has no such record, the decoder takes the numbers 1 and 2 as sections of this part, and a row with a higher number names no object. The header of the section states the number of rows and the place of the first one (§3.4); a table with another number of readable rows has no known indices. `object_id` uses the 1..4-byte state-index encoding (`01..7f`, `80..8f lo`, `90|f1 hi lo`, `a0..af hi lo`, `c0..df b1 b2 b3`). The one-byte form is the id plus one, so it holds the ids 0 to 126, and the longer forms start at 127; `introduced` and `modified` are the two save numbers of a row (§3.4).
 - **`model` OM section indexed object table.** Inside a framed `OM` section (`ff ff ff ff 00 00 00 00, payload_len:u32 BE, "OM"`), the table is the end of the array of places of §3.4: `00 00 00 00`, one place for each object in ascending order, `count:u32 LE`, and `object_ids[count]:u32 LE`. An object starts at its place, with its two save numbers (§3.4), and ends at the next place. The table holds more places than object IDs, because the classes of the layout caches do not have `UGS::OM::TaggedObject` among their bases: there is one `UGS::LAYOUT_layout_cache` for each layout with a cache, and one `UGS::LAYOUT_view_cache` for each view in it. A part whose drawing is open has a cache for each view of the sheet. An object reference selects a place, also behind the last object ID. The first object without an object ID is a layout cache. The reader finds it as the first cache that a layout lists (**Named views**) and knows the object IDs of the objects before it only: a join by the object ID of a later object does not resolve.
 - **`expressions` OM section indexed object table.** Inside a framed `OM` section declaring `UGS::EXP_expression`, the index table has the same structure, and the number of places can equal `count`. The forms below follow the two save numbers of the object. Named expressions begin `04, len:u8, name[len-2], 00` and carry either a direct numeric literal formula `04, len:u8, text[len-2], 00` or an evaluated OM scalar after `ff 00 (0a|0b) 00*10 11 <number> <b1> <b2> (01 00 | <number> 01 [00])` before `ff`, `00 00 ff`, or `f0 00`; unnamed constant scalar expressions begin `00 00 ff 00 00 21 01 01 01`, followed by `01 01 00` or `41 01`, one OM scalar, and a terminating `ff` (with optional zero padding).
 

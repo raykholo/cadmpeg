@@ -131,6 +131,24 @@ fn a_variable_fillet_states_a_radius_at_each_vertex() {
     assert_eq!(size("VarFillet_c", &partly).0, None);
 }
 
+/// The radii at the ends of an edge do not state a fillet that has a further radius between them.
+#[test]
+fn a_fillet_with_a_radius_between_the_ends_of_an_edge_states_no_size() {
+    let vertex = |local| Some(WalkedEntity::Vertex((local..local + 3).map(side).collect()));
+    let edge = Some(WalkedEntity::Edge(vec![side(1), side(2)]));
+    let ends = [
+        (RadiusForm::Vertex, "D1", vertex(1)),
+        (RadiusForm::Vertex, "D2", vertex(2)),
+    ];
+    for name in ["D3", ""] {
+        let mut sizes = ends.to_vec();
+        sizes.push((RadiusForm::Between, name, edge.clone()));
+        assert_eq!(size("VarFillet_c", &sizes).0, None, "{name:?}");
+    }
+    let alone = [(RadiusForm::Between, "D1", edge)];
+    assert_eq!(size("VarFillet_c", &alone).0, None);
+}
+
 #[test]
 fn a_fillet_with_two_sizes_keeps_its_conic_profile() {
     let vertex = |local| Some(WalkedEntity::Vertex((local..local + 3).map(side).collect()));

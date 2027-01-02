@@ -424,21 +424,17 @@ impl LocalOccurrencePaths {
         })
     }
 
-    pub(crate) fn resolve_id(&self, stream: &str, id: &OccurrenceId) -> Option<OccurrenceId> {
-        let key = cadmpeg_ir::ids::Identity::from(id.clone()).key();
-        self.resolve(stream, &[key.as_str().to_owned()])
-            .map(|(id, _)| id)
-    }
-
-    pub(crate) fn expanded(&self, stream: &str, id: &OccurrenceId) -> Option<OccurrenceId> {
-        let key = cadmpeg_ir::ids::Identity::from(id.clone()).key();
-        if self
-            .paths
-            .contains_key(&(stream.to_owned(), vec![key.as_str().to_owned()]))
-        {
-            self.resolve_id(stream, id)
+    pub(crate) fn expanded_key(
+        &self,
+        stream: &str,
+        key: &str,
+        fallback: &OccurrenceId,
+    ) -> Option<OccurrenceId> {
+        let path = vec![key.to_ascii_lowercase()];
+        if self.paths.contains_key(&(stream.to_owned(), path.clone())) {
+            self.resolve(stream, &path).map(|(id, _)| id)
         } else {
-            Some(id.clone())
+            Some(fallback.clone())
         }
     }
 
@@ -811,6 +807,99 @@ mod tests {
         invalid["placement_source"]["occurrence_guid"] = cadmpeg_core::json!("part.f3d");
         assert!(
             json::from_value::<cadmpeg_f3d_native::records::xref::XrefReference>(invalid).is_err()
+        );
+    }
+
+    #[test]
+    fn spaced_library_occurrence_key_resolves_through_paths_and_expanded_key() {
+        use cadmpeg_f3d_native::records::feature::assembly_features::{
+            DesignComponentOccurrence, DesignComponentOccurrenceDraft,
+            DesignComponentOccurrencePlacement,
+        };
+        use cadmpeg_f3d_native::records::mesh::DesignOccurrenceKey;
+
+        const STREAM: &str = "f3d:Design/BulkStream.dat";
+        const RAW_KEY: &str =
+            "Wurth_Connectors_WR-TBL Wire Protector|24746875|691101710002|24746886|24746888J1";
+        let key = DesignOccurrenceKey::try_from(RAW_KEY.to_owned()).unwrap();
+        let parent_key = DesignOccurrenceKey::try_from(
+            "Connector-JST-XH|20165666|B2B-XH-H|21520415|21520416X4".to_owned(),
+        )
+        .unwrap();
+        let carrier = |record_index: u32, key: &DesignOccurrenceKey| {
+            DesignComponentOccurrence::try_new(DesignComponentOccurrenceDraft {
+                id: format!("{STREAM}:design-component-occurrence#{record_index}"),
+                class_tag: "257".to_owned().try_into().unwrap(),
+                record_index,
+                byte_offset: u64::from(record_index),
+                component_record_index: u64::from(record_index),
+                component_guid: format!("00000000-0000-4000-8000-{record_index:012}")
+                    .try_into()
+                    .unwrap(),
+                occurrence_guid: key.clone(),
+                placement: DesignComponentOccurrencePlacement::Base,
+                owner_entity: 1,
+            })
+            .unwrap()
+        };
+        let parent_carrier = carrier(10, &parent_key);
+        let child_carrier = carrier(20, &key);
+        let parent_id = crate::record_ids::neutral_component_occurrence_id(&parent_key);
+        let child_own_id = crate::record_ids::neutral_component_occurrence_id(&key);
+        let child_nested_id =
+            cadmpeg_f3d_native::ids::nested_occurrence_id(&parent_id, &child_own_id);
+        let def_root =
+            cadmpeg_ir::ids::ProductDefinitionId::mint("f3d:model:component#root").unwrap();
+        let def_parent =
+            cadmpeg_ir::ids::ProductDefinitionId::mint("f3d:model:component#parent").unwrap();
+        let def_child =
+            cadmpeg_ir::ids::ProductDefinitionId::mint("f3d:model:component#child").unwrap();
+        let mut root_def = cadmpeg_ir::products::ProductDefinition::new(
+            def_root,
+            cadmpeg_ir::products::Storage::Embedded,
+        );
+        root_def.occurrences.push(parent_id.clone());
+        let mut parent_def = cadmpeg_ir::products::ProductDefinition::new(
+            def_parent.clone(),
+            cadmpeg_ir::products::Storage::Embedded,
+        );
+        parent_def.occurrences.push(child_nested_id.clone());
+        let child_def = cadmpeg_ir::products::ProductDefinition::new(
+            def_child.clone(),
+            cadmpeg_ir::products::Storage::Embedded,
+        );
+        let mut parent_occ = Occurrence::new(
+            parent_id.clone(),
+            def_parent,
+            Some(cadmpeg_ir::transform::Transform::identity()),
+        );
+        parent_occ.native_ref = cadmpeg_ir::native::native_record_id(parent_carrier.id.clone());
+        let mut child_occ = Occurrence::new(
+            child_nested_id.clone(),
+            def_child,
+            Some(cadmpeg_ir::transform::Transform::identity()),
+        );
+        child_occ.native_ref = cadmpeg_ir::native::native_record_id(child_carrier.id.clone());
+        let paths = LocalOccurrencePaths::new(
+            &[parent_carrier, child_carrier],
+            &[],
+            &[root_def, parent_def, child_def],
+            &[parent_occ, child_occ],
+            &[],
+        );
+        assert_eq!(
+            paths.expanded_key(STREAM, key.as_str(), &child_own_id),
+            Some(child_nested_id.clone())
+        );
+        assert_eq!(
+            paths.resolve(
+                STREAM,
+                &[
+                    parent_key.as_str().to_ascii_lowercase(),
+                    key.as_str().to_ascii_lowercase()
+                ]
+            ),
+            Some((child_nested_id, 2))
         );
     }
 }

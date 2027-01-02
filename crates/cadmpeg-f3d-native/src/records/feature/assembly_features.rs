@@ -835,14 +835,14 @@ pub struct DesignAttributedOccurrenceFrame {
     /// Source identity flag between the ordinal and carrier GUID.
     pub guid_marker: Option<u8>,
     pub source_transform: Option<SketchPlacementMatrix>,
-    /// The ordinal prefix, widened to u16 for a one-byte prefix.
+    /// The ordinal prefix, widened to u16 for a zero- or one-byte prefix.
     pub ordinal_prefix: u16,
-    /// Stored width of the ordinal prefix: 1 or 2 bytes.
+    /// Stored width of the ordinal prefix: 0, 1, or 2 bytes.
     pub ordinal_prefix_bytes: u8,
     pub path_discriminator: u32,
-    /// Cross-segment identity target after the occurrence key; zero for null.
+    /// Same-segment or cross-segment identity target after the occurrence key; zero for null.
     pub key_record_index: u64,
-    /// Segment ID of the identity target; zero with a null target.
+    /// Segment ID of the identity target; zero for same-segment or null.
     pub key_segment_index: u32,
     /// Local reference to the source design record, when the frame stores one.
     pub source_record_index: Option<u64>,
@@ -1046,12 +1046,19 @@ impl DesignComponentOccurrence {
         Ok(self)
     }
 
-    fn short_key_bytes(&self) -> u64 {
+    fn shift_offset_for_key(&self, offset: u64) -> Option<u64> {
         let units = self.occurrence_guid.as_str().encode_utf16().count();
-        GUID_KEY_UNITS
-            .checked_sub(units)
-            .and_then(|shorter| shorter.checked_mul(2))
-            .map_or(0, cadmpeg_core::decode::u64_from_index)
+        if units >= GUID_KEY_UNITS {
+            let extra = u64::try_from(units.checked_sub(GUID_KEY_UNITS)?)
+                .ok()?
+                .checked_mul(2)?;
+            offset.checked_add(extra)
+        } else {
+            let less = u64::try_from(GUID_KEY_UNITS.checked_sub(units)?)
+                .ok()?
+                .checked_mul(2)?;
+            offset.checked_sub(less)
+        }
     }
 
     pub fn instance_name(&self) -> Option<&str> {
@@ -1068,11 +1075,13 @@ impl DesignComponentOccurrence {
     }
 
     fn owner_entity_offset_checked(&self, name_bytes: u64) -> Option<u64> {
-        self.byte_offset
+        let base = self
+            .byte_offset
             .checked_add(Self::empty_attributes_shift())?
             .checked_add(PLACED_OWNER_OFFSET)?
             .checked_add(self.source_reference_shift())?
-            .checked_add(name_bytes)
+            .checked_add(name_bytes)?;
+        self.shift_offset_for_key(base)
     }
 
     fn empty_attributes_shift() -> u64 {
@@ -1163,12 +1172,16 @@ impl DesignComponentOccurrence {
         match (frame.ordinal_prefix_bytes, frame.ordinal_prefix) {
             (2, _) => {}
             (1, 0 | 1) if frame.guid_marker.is_none() => {}
+            (0, 0) if frame.guid_marker.is_none() => {}
+            (0, _) => {
+                return Err("a zero-byte ordinal prefix is zero and has no source flag".into());
+            }
             (1, _) => {
                 return Err(
                     "a one-byte ordinal prefix is zero or one and has no source flag".into(),
                 );
             }
-            _ => return Err("an ordinal prefix is one or two bytes".into()),
+            _ => return Err("an ordinal prefix is zero, one, or two bytes".into()),
         }
         let offsets = [
             Some(draft.byte_offset),
@@ -1261,12 +1274,24 @@ impl DesignComponentOccurrence {
     }
 
     pub fn lacks_attribute_run(&self) -> bool {
-        const UNMARKED_CARRIER_GUID: u64 = cadmpeg_core::decode::u64_from_index(
-            crate::layout::local_component_occurrence_unmarked_prefix::CARRIER_GUID + 4,
+        const UNMARKED_BASE_CARRIER_GUID: u64 = cadmpeg_core::decode::u64_from_index(
+            crate::layout::local_component_occurrence_unmarked_prefix::CARRIER_GUID + 4 - 1,
         );
-        matches!(&self.frame, DesignComponentOccurrenceFrame::Attributed(frame)
-        if frame.component_guid_offset.checked_sub(self.byte_offset)
-            == Some(UNMARKED_CARRIER_GUID))
+        let DesignComponentOccurrenceFrame::Attributed(frame) = &self.frame else {
+            return false;
+        };
+        if !frame.attributes.is_empty() || !frame.property_names.is_empty() {
+            return false;
+        }
+        let source_bytes = match frame.guid_marker {
+            None => 0,
+            Some(0) => 1 + MATRIX_BYTES,
+            Some(_) => 1,
+        };
+        let expected = UNMARKED_BASE_CARRIER_GUID
+            .checked_add(u64::from(frame.ordinal_prefix_bytes))
+            .and_then(|offset| offset.checked_add(source_bytes));
+        expected.is_some() && frame.component_guid_offset.checked_sub(self.byte_offset) == expected
     }
 
     pub fn grounded_to_parent(&self) -> Option<bool> {
@@ -1396,12 +1421,13 @@ impl DesignComponentOccurrence {
                     | DesignComponentOccurrencePlacement::Identity { .. } => BASE_OWNER_OFFSET,
                     DesignComponentOccurrencePlacement::Explicit { .. } => PLACED_OWNER_OFFSET,
                 };
-                self.byte_offset
+                let base = self
+                    .byte_offset
                     .checked_add(shift)?
                     .checked_add(placement_offset)?
                     .checked_add(self.instance_name_bytes()?)?
-                    .checked_add(self.source_reference_shift())?
-                    .checked_sub(self.short_key_bytes())
+                    .checked_add(self.source_reference_shift())?;
+                self.shift_offset_for_key(base)
             }
             DesignComponentOccurrenceFrame::FixedTyped { separated, role } => {
                 Self::typed_owner_offset(&self.placement, *separated, role.as_deref())
@@ -1460,18 +1486,22 @@ impl DesignComponentOccurrence {
                     DesignComponentOccurrenceFrame::Attributed(frame) => frame
                         .transform_offset
                         .or_else(|| self.byte_offset.checked_add(209))?,
-                    DesignComponentOccurrenceFrame::Fixed => self
-                        .byte_offset
-                        .checked_add(209)?
-                        .checked_add(self.source_reference_shift())?
-                        .checked_sub(self.short_key_bytes())?,
-                    DesignComponentOccurrenceFrame::EmptyAttributes => self
-                        .byte_offset
-                        .checked_add(cadmpeg_core::decode::u64_from_index(
-                            crate::layout::local_component_occurrence_empty_attributes_prefix::LEN,
-                        ))?
-                        .checked_add(self.source_reference_shift())?
-                        .checked_sub(self.short_key_bytes())?,
+                    DesignComponentOccurrenceFrame::Fixed => {
+                        let base = self
+                            .byte_offset
+                            .checked_add(209)?
+                            .checked_add(self.source_reference_shift())?;
+                        self.shift_offset_for_key(base)?
+                    }
+                    DesignComponentOccurrenceFrame::EmptyAttributes => {
+                        let base = self
+                            .byte_offset
+                            .checked_add(cadmpeg_core::decode::u64_from_index(
+                                crate::layout::local_component_occurrence_empty_attributes_prefix::LEN,
+                            ))?
+                            .checked_add(self.source_reference_shift())?;
+                        self.shift_offset_for_key(base)?
+                    }
                     DesignComponentOccurrenceFrame::FixedTyped { separated, .. } => self
                         .byte_offset
                         .checked_add(cadmpeg_core::decode::u64_from_index(if *separated {
@@ -1608,12 +1638,12 @@ struct DesignAttributedOccurrenceWire {
         deserialize_with = "deserialize_source_transform"
     )]
     source_transform: Option<SketchPlacementMatrix>,
-    /// The ordinal prefix, widened to u16 for a one-byte prefix.
+    /// The ordinal prefix, widened to u16 for a zero- or one-byte prefix.
     ordinal_prefix: u16,
-    /// Stored width of the ordinal prefix: 1 or 2 bytes.
+    /// Stored width of the ordinal prefix: 0, 1, or 2 bytes.
     ordinal_prefix_bytes: u8,
     path_discriminator: u32,
-    /// Cross-segment identity target after the occurrence key; zero for null.
+    /// Same-segment or cross-segment identity target after the occurrence key; zero for null.
     key_record_index: u64,
     key_segment_index: u32,
     /// Local reference to the source design record, when the frame stores one.

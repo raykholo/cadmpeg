@@ -40,8 +40,8 @@ use super::text::{api_schemas, float, floats, quoted, Names};
 use super::Writer;
 use crate::schema::physics::STILL;
 use cadmpeg_ir::math::normalize_zero;
-use chain::Chain;
-use coupling::Couplings;
+use chain::{Chain, StepBody};
+use coupling::{Coord, Couplings};
 
 pub(super) const PHYSICS: &str = "Physics";
 const MESH_COLLISION: &str = "PhysicsMeshCollisionAPI";
@@ -132,8 +132,9 @@ pub(super) struct Plan {
     /// The joints of an articulation whose first connector is on the component
     /// that the joint holds.
     child_first: BTreeSet<FeatureId>,
-    /// The joints that are written as chains.
-    chained: BTreeSet<FeatureId>,
+    /// The joints that are written as chains, with their ordered
+    /// `(written_freedom, source_freedom)` steps.
+    chain_steps: BTreeMap<FeatureId, Vec<(DriveAxis, DriveAxis)>>,
     couplings: Couplings,
     joint_settings: BTreeMap<String, PrimPhysics>,
     material_settings: BTreeMap<PhysicalMaterialId, PrimPhysics>,
@@ -145,16 +146,55 @@ pub(super) struct Plan {
 }
 
 /// The sides of a joint.
-struct Attached {
+pub(super) struct Attached {
     /// The component, `None` for the world, and the frame of each side.
-    sides: [(Option<OccurrenceId>, Transform); 2],
+    pub(super) sides: [(Option<OccurrenceId>, Transform); 2],
     /// The place of the second frame in the first, in millimetres of the
     /// document, where the document places both.
-    apart: Option<Transform>,
+    pub(super) apart: Option<Transform>,
     /// The place of each component in the document.
-    places: [Option<Transform>; 2],
+    pub(super) places: [Option<Transform>; 2],
     /// The scale of each component where it stands.
-    scales: [f64; 2],
+    pub(super) scales: [f64; 2],
+}
+
+/// Resolves the sides of `joint` and marks its components as rigid bodies.
+fn attach_joint(
+    feature: &Feature,
+    joint: &Joint,
+    resolved: &JointSides<'_>,
+    attached: &mut BTreeMap<FeatureId, Attached>,
+    rigid: &mut BTreeSet<OccurrenceId>,
+    add: &mut impl FnMut(&PhysicsTarget, &str, Vec<String>),
+) {
+    let Some(pair) = resolved.of(feature, joint) else {
+        return;
+    };
+    let place = |id: &OccurrenceId| resolved.placement(Some(id));
+    if joint.meeting(place).is_none() {
+        return;
+    }
+    let places = pair.map(|side| resolved.placement(side.component));
+    let sides = Attached {
+        apart: resolved.apart(&pair),
+        places,
+        scales: places.map(|placed| {
+            let rigid = placed.and_then(|placed| placed.scaled_rigid(ROTATION_TOLERANCE));
+            rigid.map_or(1.0, |(_, scale)| scale.get())
+        }),
+        sides: pair.map(|side| (side.component.cloned(), side.frame)),
+    };
+    let components = pair.map(|side| side.component.cloned());
+    attached.insert(feature.id.clone(), sides);
+    for occurrence in components.into_iter().flatten() {
+        if rigid.insert(occurrence.clone()) {
+            add(
+                &PhysicsTarget::Occurrence { occurrence },
+                "PhysicsRigidBodyAPI",
+                Vec::new(),
+            );
+        }
+    }
 }
 
 /// `frame`, in the coordinates of a component that stands at `scale`, moved by
@@ -258,25 +298,18 @@ fn mass_lines(
 type GenericAxisBounds = (&'static str, [Option<f64>; 2]);
 
 impl Plan {
-    /// The component that `joint` moves, with its frame: where it can be either
-    /// one, the one that `other` does not move against.
-    fn moving(&self, joint: &FeatureId, other: &FeatureId) -> Option<(&OccurrenceId, &Transform)> {
-        let [first, second] = &self.attached.get(joint)?.sides;
-        let base = |side: &&(Option<OccurrenceId>, Transform)| {
-            let other = self.attached.get(other);
-            other.is_some_and(|other| other.sides.iter().any(|(on, _)| *on == side.0))
-        };
-        let sides = if self.child_first.contains(joint) {
-            [first, second]
-        } else {
-            [second, first]
-        };
-        let mut held = sides
-            .into_iter()
-            .filter(|(component, _)| component.is_some());
-        let only = held.clone().find(|side| !base(side));
-        let (component, frame) = only.or_else(|| held.next())?;
-        Some((component.as_ref()?, frame))
+    fn step_bodies(&self, coord: &Coord) -> Option<[(StepBody, Transform); 2]> {
+        chain::step_bodies(&self.attached, &self.child_first, &self.chain_steps, coord)
+    }
+
+    fn moving(&self, coord: &Coord, other: &Coord) -> Option<(StepBody, Transform)> {
+        chain::moving(
+            &self.attached,
+            &self.child_first,
+            &self.chain_steps,
+            coord,
+            other,
+        )
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -429,42 +462,21 @@ impl Plan {
         }
         let resolved = std::cell::LazyCell::new(|| JointSides::new(ir));
         let mut attached = BTreeMap::new();
-        let mut couplings = Couplings::new(ir, length);
         for feature in &joints {
             let FeatureOperation::Joint(joint) = &feature.definition.operation else {
                 continue;
             };
-            if joint_type(joint).is_none() && couplings.prim(&feature.id).is_none() {
+            if joint_type(joint).is_none() {
                 continue;
             }
-            let Some(pair) = resolved.of(feature, joint) else {
-                continue;
-            };
-            let place = |id: &OccurrenceId| resolved.placement(Some(id));
-            if joint.meeting(place).is_none() {
-                continue;
-            }
-            let places = pair.map(|side| resolved.placement(side.component));
-            let sides = Attached {
-                apart: resolved.apart(&pair),
-                places,
-                scales: places.map(|placed| {
-                    let rigid = placed.and_then(|placed| placed.scaled_rigid(ROTATION_TOLERANCE));
-                    rigid.map_or(1.0, |(_, scale)| scale.get())
-                }),
-                sides: pair.map(|side| (side.component.cloned(), side.frame)),
-            };
-            let components = pair.map(|side| side.component.cloned());
-            attached.insert(feature.id.clone(), sides);
-            for occurrence in components.into_iter().flatten() {
-                if rigid.insert(occurrence.clone()) {
-                    add(
-                        &PhysicsTarget::Occurrence { occurrence },
-                        "PhysicsRigidBodyAPI",
-                        Vec::new(),
-                    );
-                }
-            }
+            attach_joint(
+                feature,
+                joint,
+                &resolved,
+                &mut attached,
+                &mut rigid,
+                &mut add,
+            );
         }
         let mut joint_settings: BTreeMap<String, PrimPhysics> = BTreeMap::new();
         for articulation in &model.articulations {
@@ -511,6 +523,28 @@ impl Plan {
                 .is_some_and(|sides| sides.apart.is_some());
             placed && !with_settings.contains(joint)
         });
+        let chain_steps = chain::collect_steps(&joints, &chained, &attached, &resolved);
+        let has_step = |id: &FeatureId, freedom: DriveAxis| {
+            chain_steps
+                .get(id)
+                .is_some_and(|steps| steps.iter().any(|(_, source)| *source == freedom))
+        };
+        let mut couplings = Couplings::new(ir, length, has_step);
+        for feature in &joints {
+            let FeatureOperation::Joint(joint) = &feature.definition.operation else {
+                continue;
+            };
+            if joint_type(joint).is_none() && couplings.prim(&feature.id).is_some() {
+                attach_joint(
+                    feature,
+                    joint,
+                    &resolved,
+                    &mut attached,
+                    &mut rigid,
+                    &mut add,
+                );
+            }
+        }
         let mut filtered: BTreeMap<OccurrenceId, BTreeSet<OccurrenceId>> = BTreeMap::new();
         for joint in &chained {
             if let [(Some(first), _), (Some(second), _)] = &attached[joint].sides {
@@ -717,12 +751,12 @@ impl Plan {
             })
             .collect();
         if !attached.is_empty() {
-            couplings.put_beside(ir, &resolved, |joint| child_first.contains(joint));
             couplings.follow(
                 ir,
                 length,
                 &resolved,
                 |joint| attached.contains_key(joint),
+                has_step,
                 |first, second| {
                     model.articulations.is_empty()
                         || tree_of
@@ -730,8 +764,16 @@ impl Plan {
                             .is_some_and(|tree| tree_of.get(second) == Some(tree))
                 },
             );
+            chain::resolve_beside(
+                &mut couplings,
+                &joints,
+                &attached,
+                &child_first,
+                &chain_steps,
+                &resolved,
+            );
         }
-        for settings in model.solver_settings.iter().chain(&couplings.mimics) {
+        for settings in &model.solver_settings {
             if super::physx::settings_holder(settings).is_none() {
                 unwritten_settings += settings.values.len().max(1);
                 continue;
@@ -795,7 +837,8 @@ impl Plan {
                 .any(|primitive| any_mark(&primitive.physics.1))
             || joint_settings.values().any(|(_, lines)| any_mark(lines))
             || material_settings.values().any(|(_, lines)| any_mark(lines))
-            || scene_settings.values().any(|(_, lines)| any_mark(lines));
+            || scene_settings.values().any(|(_, lines)| any_mark(lines))
+            || couplings.has_placeholders();
         Self {
             occurrences,
             bodies,
@@ -818,7 +861,7 @@ impl Plan {
             rigid,
             outside,
             child_first,
-            chained,
+            chain_steps,
             couplings,
             joint_settings,
             material_settings,
@@ -1230,7 +1273,13 @@ impl Writer<'_> {
         let mut sides = Vec::new();
         let mut scales = attached.scales;
         let mut places = attached.places;
-        let aside = self.physics.couplings.aside(&feature.id);
+        let sole_freedom = match (joint_type, &joint.kind) {
+            ("PhysicsRevoluteJoint", JointKind::Motion { motion, .. }) => motion.sole(true),
+            ("PhysicsPrismaticJoint", JointKind::Motion { motion, .. }) => motion.sole(false),
+            _ => None,
+        };
+        let aside =
+            sole_freedom.and_then(|freedom| self.physics.couplings.aside(&feature.id, freedom));
         for ((((component, frame), step), scale), place) in attached
             .sides
             .iter()
@@ -1294,10 +1343,19 @@ impl Writer<'_> {
                 half_turn.compose(back).ok()?.compose(half_turn).ok()
             });
         }
-        let on = |side: usize, member: &FeatureId| {
-            let component = &attached.sides[side].0;
-            let member = self.physics.attached.get(member);
-            member.is_some_and(|member| member.sides.iter().any(|(on, _)| on == component))
+        let on = |side: usize, member: &Coord| {
+            let body = match &attached.sides[side].0 {
+                Some(id) => StepBody::Occurrence(id.clone()),
+                None => StepBody::World,
+            };
+            let Some(member_bodies) = self.physics.step_bodies(member) else {
+                return false;
+            };
+            if self.physics.chain_steps.contains_key(&member.0) {
+                member_bodies[1].0 == body
+            } else {
+                member_bodies.iter().any(|(on, _)| *on == body)
+            }
         };
         let coupled_last = coupling
             .as_ref()
@@ -1316,13 +1374,22 @@ impl Writer<'_> {
             if on(if coupled_last { 1 - side } else { side }, own) {
                 continue;
             }
-            let Some((component, frame)) = self.physics.moving(own, other) else {
+            let Some((body, frame)) = self.physics.moving(own, other) else {
                 return false;
             };
-            let Some(path) = self.paths.get(component) else {
-                return false;
+            let path = match body {
+                StepBody::World => None,
+                StepBody::Occurrence(component) => {
+                    let Some(path) = self.paths.get(&component) else {
+                        return false;
+                    };
+                    Some(path.clone())
+                }
+                StepBody::Link { joint, after } => {
+                    Some(super::physx::link_placeholder(joint.as_str(), after))
+                }
             };
-            sides[side] = (Some(path.clone()), *frame);
+            sides[side] = (path, frame);
             apart = None;
         }
         if sides.iter().all(|(body, _)| body.is_none()) {
@@ -1330,14 +1397,36 @@ impl Writer<'_> {
         }
         // The coordinate that is the zero of the prim, and its value in the
         // units of the limits.
-        let zero = self.physics.couplings.zero(&feature.id);
+        let chain_steps = self.physics.chain_steps.get(&feature.id).cloned();
+        let mut chain_zeros = BTreeMap::new();
+        let mut chain_asides = BTreeMap::new();
+        let mut chain_mimics = BTreeMap::new();
+        let zero = sole_freedom.map_or(0.0, |freedom| {
+            self.physics.couplings.zero(&feature.id, freedom)
+        });
         let turns = joint_type == "PhysicsRevoluteJoint";
         let shown_zero = if turns {
             zero.to_degrees()
         } else {
             zero / self.millimetres_per_unit
         };
-        if zero != 0.0 {
+        if let Some(steps) = &chain_steps {
+            for &(written, source) in steps {
+                let z = self.physics.couplings.zero(&feature.id, source);
+                if z != 0.0 {
+                    chain_zeros.insert(written, z);
+                }
+                if let Some(aside) = self.physics.couplings.aside(&feature.id, source) {
+                    chain_asides.insert(written, aside);
+                }
+                if let Some(mimic) = self.physics.couplings.mimic(&feature.id, source) {
+                    chain_mimics.insert(written, mimic.clone());
+                }
+            }
+            if !chain::apply_zeros(&mut sides, scales[0], &chain_zeros) {
+                return false;
+            }
+        } else if zero != 0.0 {
             let step = coupling::moved(zero, turns);
             let Some(frame) = step.and_then(|step| stepped(sides[0].1, step, scales[0])) else {
                 return false;
@@ -1509,12 +1598,18 @@ impl Writer<'_> {
         {
             applied.push(format!("PhysicsLimitAPI:{axis}"));
         }
-        let (settings_schemas, settings_lines) = self
+        let (mut settings_schemas, mut settings_lines) = self
             .physics
             .joint_settings
             .get(feature.id.as_str())
             .cloned()
             .unwrap_or_default();
+        if let Some((schemas, lines)) =
+            sole_freedom.and_then(|freedom| self.physics.couplings.mimic(&feature.id, freedom))
+        {
+            settings_schemas.extend(schemas.iter().cloned());
+            settings_lines.extend(lines.iter().cloned());
+        }
         let positions: Vec<(&'static str, f64)> = apart
             .map(|apart| positions(joint, joint_type, generic, &apart))
             .unwrap_or_default()
@@ -1532,8 +1627,21 @@ impl Writer<'_> {
                 }
             })
             .map(|(instance, position)| {
-                let zero = if turns { shown_zero } else { zero };
-                (instance, position - zero)
+                let shift = if chain_steps.is_some() {
+                    let raw = crate::joint::drive_axis(instance)
+                        .and_then(|freedom| chain_zeros.get(&freedom).copied())
+                        .unwrap_or(0.0);
+                    if instance.starts_with("rot") {
+                        raw.to_degrees()
+                    } else {
+                        raw
+                    }
+                } else if turns {
+                    shown_zero
+                } else {
+                    zero
+                };
+                (instance, position - shift)
             })
             .filter(|(_, position)| position.abs() > STILL)
             .map(|(instance, position)| match instance {
@@ -1549,8 +1657,7 @@ impl Writer<'_> {
                     .any(|stated| stated.contains(&schema))
             })
             .collect();
-        let first_place = places[0].filter(|_| self.physics.chained.contains(&feature.id));
-        if let Some(place) = first_place {
+        if let (Some(place), Some(steps)) = (places[0], chain_steps) {
             self.unwritten.joint_properties += joint.native_options.len();
             let Ok(sides) = sides.try_into() else {
                 return false;
@@ -1561,11 +1668,16 @@ impl Writer<'_> {
                 source_name: feature.name.as_deref(),
                 name,
                 joint,
+                steps,
                 sides,
                 place,
+                second_place: places[1],
                 limits: limits.collect(),
                 positions,
                 drives,
+                zeros: chain_zeros,
+                asides: chain_asides,
+                mimics: chain_mimics,
             };
             return self.chain(&chain, names);
         }
@@ -1583,11 +1695,17 @@ impl Writer<'_> {
         metadata.extend(super::display_name(feature.name.as_deref(), &name));
         self.prim_head(&format!("def {joint_type}"), &name, &metadata);
         self.out.open();
+        let path = self.out.path();
         self.target_paths.insert(
             super::physx::joint_placeholder(feature.id.as_str()),
-            self.out.path(),
+            path.clone(),
         );
-        let path = self.out.path();
+        if let Some(freedom) = sole_freedom {
+            self.target_paths.insert(
+                super::physx::joint_step_placeholder(feature.id.as_str(), freedom),
+                path.clone(),
+            );
+        }
         self.scene.hold_prim(feature.id.as_str(), &path);
         for line in &settings_lines {
             self.out.line(line);

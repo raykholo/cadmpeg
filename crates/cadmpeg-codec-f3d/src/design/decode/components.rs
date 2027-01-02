@@ -889,6 +889,7 @@ fn attributed_component_occurrence_frame(
     }
     parse_attributed_component_occurrence_frame(ctx, bytes, start, end, stream, 2)
         .or_else(|| parse_attributed_component_occurrence_frame(ctx, bytes, start, end, stream, 1))
+        .or_else(|| parse_attributed_component_occurrence_frame(ctx, bytes, start, end, stream, 0))
 }
 
 fn parse_attributed_component_occurrence_frame(
@@ -916,15 +917,17 @@ fn parse_attributed_component_occurrence_frame(
     }
     let mut reference_end = attributed_prefix::COMPONENT_REFERENCE;
     let component = component_reference(frame, &mut reference_end)?;
-    let (discriminator_at, marker_at) = if component.1.is_some() {
+    let (discriminator_at, marker_at, terminator_at) = if component.1.is_some() {
         (
             typed_attributed_prefix::PATH_DISCRIMINATOR,
+            typed_attributed_prefix::ATTRIBUTES_MARKER,
             typed_attributed_prefix::ATTRIBUTES_MARKER,
         )
     } else {
         (
             attributed_prefix::PATH_DISCRIMINATOR,
             attributed_prefix::ATTRIBUTES_MARKER,
+            unmarked_prefix::PATH_TERMINATOR,
         )
     };
     let marker_value = if component.1.is_some() {
@@ -932,58 +935,72 @@ fn parse_attributed_component_occurrence_frame(
     } else {
         attributed_prefix::ATTRIBUTES_MARKER_VALUE
     };
-    let unmarked = ordinal_prefix_bytes == 1
-        && component.1.is_none()
-        && frame.get(unmarked_prefix::PATH_TERMINATOR)
-            == Some(&unmarked_prefix::PATH_TERMINATOR_VALUE);
-    if reference_end != discriminator_at
-        || (!unmarked && frame.get(marker_at) != Some(&marker_value))
-    {
+    if reference_end != discriminator_at {
         return None;
     }
     let component_record_index = component.0;
-    let properties = PropertyBlock::read(frame, marker_at)?;
-    let mut at = properties.end();
-    let mut attributes = ctx
-        .alloc_filled(
-            properties.count(),
-            DesignOccurrenceAttribute {
-                name: String::new(),
-                value: DesignOccurrenceAttributeValue::Bool(false),
-            },
-            "F3D occurrence attributes",
-        )
-        .ok()?;
-    for (attribute, property) in attributes.iter_mut().zip(properties.iter()) {
-        *attribute = DesignOccurrenceAttribute {
-            name: property.key.to_owned(),
-            value: match property.value {
-                PropertyValue::Bool(value) => DesignOccurrenceAttributeValue::Bool(value),
-                PropertyValue::Text(text) => std::str::from_utf8(text)
-                    .ok()
-                    .filter(|text| {
-                        text.bytes()
-                            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
-                    })
-                    .map_or(DesignOccurrenceAttributeValue::Unread, |text| {
-                        DesignOccurrenceAttributeValue::Text(text.to_owned())
-                    }),
-                PropertyValue::WideText(text) => {
-                    DesignOccurrenceAttributeValue::InternedText(text.to_owned_string())
-                }
-                PropertyValue::Unsigned(value) => DesignOccurrenceAttributeValue::Unsigned(value),
-                PropertyValue::Real(value) => cadmpeg_ir::scalar::FiniteReal::new(value).map_or(
-                    DesignOccurrenceAttributeValue::Unread,
-                    DesignOccurrenceAttributeValue::Real,
-                ),
-                PropertyValue::Reference => DesignOccurrenceAttributeValue::Unread,
-            },
-        };
-    }
-    let (property_names, property_map_record_index, persistent_key) = if let Some(prelude) =
-        (!unmarked)
-            .then(|| occurrence_property_prelude(ctx, frame, at, record_index, component))
-            .flatten()
+    let (attributes, prelude, mut at) = if frame.get(marker_at) == Some(&marker_value) {
+        if let Some(properties) = PropertyBlock::read(frame, marker_at) {
+            let mut attributes = ctx
+                .alloc_filled(
+                    properties.count(),
+                    DesignOccurrenceAttribute {
+                        name: String::new(),
+                        value: DesignOccurrenceAttributeValue::Bool(false),
+                    },
+                    "F3D occurrence attributes",
+                )
+                .ok()?;
+            for (attribute, property) in attributes.iter_mut().zip(properties.iter()) {
+                *attribute = DesignOccurrenceAttribute {
+                    name: property.key.to_owned(),
+                    value: match property.value {
+                        PropertyValue::Bool(value) => DesignOccurrenceAttributeValue::Bool(value),
+                        PropertyValue::Text(text) => std::str::from_utf8(text)
+                            .ok()
+                            .filter(|text| {
+                                text.bytes()
+                                    .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+                            })
+                            .map_or(DesignOccurrenceAttributeValue::Unread, |text| {
+                                DesignOccurrenceAttributeValue::Text(text.to_owned())
+                            }),
+                        PropertyValue::WideText(text) => {
+                            DesignOccurrenceAttributeValue::InternedText(text.to_owned_string())
+                        }
+                        PropertyValue::Unsigned(value) => {
+                            DesignOccurrenceAttributeValue::Unsigned(value)
+                        }
+                        PropertyValue::Real(value) => cadmpeg_ir::scalar::FiniteReal::new(value)
+                            .map_or(
+                                DesignOccurrenceAttributeValue::Unread,
+                                DesignOccurrenceAttributeValue::Real,
+                            ),
+                        PropertyValue::Reference => DesignOccurrenceAttributeValue::Unread,
+                    },
+                };
+            }
+            let at = properties.end();
+            let prelude = occurrence_property_prelude(ctx, frame, at, record_index, component);
+            (attributes, prelude, at)
+        } else {
+            let prelude =
+                occurrence_property_prelude(ctx, frame, marker_at, record_index, component)?;
+            let end = prelude.end;
+            (Vec::new(), Some(prelude), end)
+        }
+    } else if frame.get(terminator_at) == Some(&unmarked_prefix::PATH_TERMINATOR_VALUE) {
+        let after_terminator = terminator_at.checked_add(1)?;
+        let prelude =
+            occurrence_property_prelude(ctx, frame, after_terminator, record_index, component)
+                .or_else(|| {
+                    occurrence_property_prelude(ctx, frame, terminator_at, record_index, component)
+                });
+        (Vec::new(), prelude, after_terminator)
+    } else {
+        return None;
+    };
+    let (property_names, property_map_record_index, persistent_key) = if let Some(prelude) = prelude
     {
         at = prelude.end;
         (
@@ -995,9 +1012,10 @@ fn parse_attributed_component_occurrence_frame(
         (Vec::new(), None, None)
     };
     let ordinal_prefix = match ordinal_prefix_bytes {
+        0 => 0,
         1 => match frame.get(at)? {
             0 => 0,
-            1 if !unmarked => 1,
+            1 => 1,
             _ => return None,
         },
         2 => View::u16_le_at(frame, at)?,
@@ -1011,7 +1029,7 @@ fn parse_attributed_component_occurrence_frame(
         .get(after_ordinal.checked_add(attributed_source::SOURCE_FLAG)?)
         .copied()
         .filter(|marker| *marker <= 1);
-    if ordinal_prefix_bytes == 1 && guid_marker.is_some() {
+    if ordinal_prefix_bytes < 2 && guid_marker.is_some() {
         return None;
     }
     let source_transform = if guid_marker == Some(attributed_source::SOURCE_FLAG_VALUE) {
@@ -1033,65 +1051,120 @@ fn parse_attributed_component_occurrence_frame(
         1..=cadmpeg_f3d_native::records::mesh::OCCURRENCE_KEY_UNIT_LIMIT,
     )?;
     let mut key_end = after_key;
-    let (key_record_index, key_segment_index) =
+    let (key_record_index, key_segment_index, key_is_local) =
         match cadmpeg_f3d_native::bytes::take_owned_reference(frame, &mut key_end)? {
             cadmpeg_f3d_native::bytes::Reference::CrossSegment {
                 target,
                 inline_type_guid: None,
                 segment,
                 ..
-            } => (target, segment),
-            cadmpeg_f3d_native::bytes::Reference::Null => (0, 0),
+            } => (target, segment, false),
+            cadmpeg_f3d_native::bytes::Reference::Local {
+                target,
+                inline_type_guid: None,
+            } if target != 0 => (target, 0, true),
+            cadmpeg_f3d_native::bytes::Reference::Null => (0, 0, false),
             _ => return None,
         };
-    let mut repeat_end = key_end;
-    let source_record_index = if key_record_index == 0 && key_segment_index == 0 {
-        None
-    } else if frame.get(key_end) == Some(&0) {
-        repeat_end = repeat_end.checked_add(1)?;
-        None
-    } else {
-        match cadmpeg_f3d_native::bytes::take_reference(frame, &mut repeat_end)?.local()? {
-            (target, None) if target != 0 => Some(target),
+    let fixed_shape = component.1.is_none()
+        && attributes.is_empty()
+        && property_names.is_empty()
+        && ordinal_prefix_bytes == 0;
+    if fixed_shape && key_record_index == 0 && key_segment_index == 0 {
+        return None;
+    }
+    let tail = |flag_at: usize, source_record_index: Option<u64>| -> Option<_> {
+        let after_flag = flag_at.checked_add(1)?;
+        let (placement, transform_offset, tail_at) = match frame.get(flag_at)? {
+            1 if ordinal.get() == 1 => (DesignComponentOccurrencePlacement::Base, None, after_flag),
+            1 => (
+                DesignComponentOccurrencePlacement::Identity { ordinal },
+                None,
+                after_flag,
+            ),
+            0 => {
+                let transform =
+                    super::scopes::shared_frames::rigid_transform_at(frame, after_flag)?;
+                (
+                    DesignComponentOccurrencePlacement::Explicit { ordinal, transform },
+                    Some(after_flag),
+                    after_flag.checked_add(MATRIX_BYTES)?,
+                )
+            }
             _ => return None,
+        };
+        let (instance_name, after_name) = lp_utf16_bounded(frame, tail_at, 0..=frame.len() / 2)?;
+        let owner_marker_at = after_name.checked_add(5)?;
+        if frame.get(after_name..owner_marker_at)? != [0; 5] {
+            return None;
+        }
+        let mut owner_end = owner_marker_at;
+        let owner_reference = cadmpeg_f3d_native::bytes::take_reference(frame, &mut owner_end)?;
+        let (owner_entity, owner_type) = owner_reference.into_local()?;
+        if owner_type.is_some() != component.1.is_some()
+            || owner_end != frame.len()
+            || owner_type.is_some_and(|guid| !guid.eq_ignore_ascii_case(OWNER_TYPE_GUID))
+        {
+            return None;
+        }
+        Some((
+            placement,
+            transform_offset,
+            instance_name,
+            owner_marker_at,
+            owner_entity,
+            owner_type,
+            source_record_index,
+        ))
+    };
+    let (
+        placement,
+        transform_offset,
+        instance_name,
+        owner_marker_at,
+        owner_entity,
+        owner_type,
+        source_record_index,
+    ) = if key_record_index == 0 && key_segment_index == 0 {
+        let mut repeat_end = key_end;
+        if component_reference(frame, &mut repeat_end)? != component {
+            return None;
+        }
+        tail(repeat_end, None)?
+    } else if frame.get(key_end) == Some(&0) {
+        let mut repeat_end = key_end.checked_add(1)?;
+        if component_reference(frame, &mut repeat_end)? != component {
+            return None;
+        }
+        tail(repeat_end, None)?
+    } else {
+        let direct = (key_is_local && !fixed_shape)
+            .then(|| {
+                let mut repeat_end = key_end;
+                if component_reference(frame, &mut repeat_end)? != component {
+                    return None;
+                }
+                tail(repeat_end, None)
+            })
+            .flatten();
+        match direct {
+            Some(found) => found,
+            None => {
+                let mut repeat_end = key_end;
+                let source =
+                    match cadmpeg_f3d_native::bytes::take_reference(frame, &mut repeat_end)?
+                        .local()?
+                    {
+                        (target, None) if target != 0 => target,
+                        _ => return None,
+                    };
+                if component_reference(frame, &mut repeat_end)? != component {
+                    return None;
+                }
+                tail(repeat_end, Some(source))?
+            }
         }
     };
-    if component_reference(frame, &mut repeat_end)? != component {
-        return None;
-    }
-    let flag_at = repeat_end;
-    let after_flag = flag_at.checked_add(1)?;
-    let (placement, transform_offset, tail_at) = match frame.get(flag_at)? {
-        1 if ordinal.get() == 1 => (DesignComponentOccurrencePlacement::Base, None, after_flag),
-        1 => (
-            DesignComponentOccurrencePlacement::Identity { ordinal },
-            None,
-            after_flag,
-        ),
-        0 => {
-            let transform = super::scopes::shared_frames::rigid_transform_at(frame, after_flag)?;
-            (
-                DesignComponentOccurrencePlacement::Explicit { ordinal, transform },
-                Some(after_flag),
-                after_flag.checked_add(MATRIX_BYTES)?,
-            )
-        }
-        _ => return None,
-    };
-    let (instance_name, after_name) = lp_utf16_bounded(frame, tail_at, 0..=frame.len() / 2)?;
-    let marker_at = after_name.checked_add(5)?;
-    if frame.get(after_name..marker_at)? != [0; 5] {
-        return None;
-    }
-    let mut owner_end = marker_at;
-    let owner_reference = cadmpeg_f3d_native::bytes::take_reference(frame, &mut owner_end)?;
-    let (owner_entity, owner_type) = owner_reference.local()?;
-    if owner_type.is_some() != component.1.is_some()
-        || owner_end != frame.len()
-        || owner_type.is_some_and(|guid| !guid.eq_ignore_ascii_case(OWNER_TYPE_GUID))
-    {
-        return None;
-    }
     let absolute = |offset: usize| u64::try_from(start.checked_add(offset)?).ok();
     let mut occurrence = DesignComponentOccurrence::try_new_attributed(
         DesignComponentOccurrenceDraft {
@@ -1130,7 +1203,7 @@ fn parse_attributed_component_occurrence_frame(
                 Some(offset) => Some(absolute(offset)?),
                 None => None,
             },
-            owner_entity_offset: absolute(marker_at.checked_add(1)?)?,
+            owner_entity_offset: absolute(owner_marker_at.checked_add(1)?)?,
         },
     )
     .ok()?;
@@ -1340,8 +1413,34 @@ struct FixedFrameShape {
 }
 
 impl FixedFrameShape {
-    fn short_key_bytes(self) -> Option<usize> {
-        GUID_UNITS_USIZE.checked_sub(self.key_units)?.checked_mul(2)
+    fn shift_for_key(self, at: usize) -> Option<usize> {
+        if self.key_units >= GUID_UNITS_USIZE {
+            let extra = self
+                .key_units
+                .checked_sub(GUID_UNITS_USIZE)?
+                .checked_mul(2)?;
+            at.checked_add(extra)
+        } else {
+            let less = GUID_UNITS_USIZE
+                .checked_sub(self.key_units)?
+                .checked_mul(2)?;
+            at.checked_sub(less)
+        }
+    }
+
+    fn unshift_for_key(self, length: usize) -> Option<usize> {
+        if self.key_units >= GUID_UNITS_USIZE {
+            let extra = self
+                .key_units
+                .checked_sub(GUID_UNITS_USIZE)?
+                .checked_mul(2)?;
+            length.checked_sub(extra)
+        } else {
+            let less = GUID_UNITS_USIZE
+                .checked_sub(self.key_units)?
+                .checked_mul(2)?;
+            length.checked_add(less)
+        }
     }
 
     /// Bytes a source reference adds in place of the separator byte.
@@ -1363,7 +1462,7 @@ impl FixedFrameShape {
             at_shifted
         };
         if at >= prefix::COMPONENT_REFERENCE_REPEAT - 1 {
-            at_shifted.checked_sub(self.short_key_bytes()?)
+            self.shift_for_key(at_shifted)
         } else {
             Some(at_shifted)
         }
@@ -1375,19 +1474,20 @@ impl FixedFrameShape {
             prefix::OCCURRENCE_GUID.checked_add(shift)?,
         )?)
         .ok()
-        .filter(|units| (1..=GUID_UNITS_USIZE).contains(units))?;
+        .filter(|units| {
+            (1..=cadmpeg_f3d_native::records::mesh::OCCURRENCE_KEY_UNIT_LIMIT).contains(units)
+        })?;
         let mut shape = Self {
             shift,
             key_units,
             name_units: 0,
             source: None,
         };
-        let source_at = (if shift == 0 {
+        let source_at = shape.shift_for_key(if shift == 0 {
             sourced_prefix::SOURCE_REFERENCE
         } else {
             empty_sourced_prefix::SOURCE_REFERENCE
-        })
-        .checked_sub(shape.short_key_bytes()?)?;
+        })?;
         shape.source = match frame.get(source_at)? {
             0 => None,
             1 if zeros_in(
@@ -1468,9 +1568,8 @@ fn fixed_component_occurrence_frame(
             return None;
         }
         let record_index = View::u32_le_at(bytes, after_tag)?;
-        let frame_length = end
-            .checked_sub(start)?
-            .checked_add(shape.short_key_bytes()?)?
+        let frame_length = shape
+            .unshift_for_key(end.checked_sub(start)?)?
             .checked_sub(shift)?
             .checked_sub(shape.source_bytes())?
             .checked_sub(name_bytes)?;
@@ -2184,6 +2283,7 @@ mod tests {
     mod instance_names;
     mod leading_flag;
     mod original;
+    mod pcb_occurrences;
     mod unmarked;
 
     use super::{attributed_component_occurrence, root_instance_component};

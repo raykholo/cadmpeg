@@ -65,20 +65,22 @@ impl Sources<'_> {
     /// placed several times.
     fn keyed_in(&self, stream: &str, key: &DesignOccurrenceKey) -> Option<OccurrenceId> {
         let named = crate::record_ids::neutral_component_occurrence_id(key);
-        self.paths.expanded(stream, &named).or_else(|| {
-            let mut carriers = self.carriers.iter().filter(|carrier| {
-                cadmpeg_f3d_native::ids::native_stream(&carrier.id) == Some(stream)
-                    && carrier
-                        .occurrence_guid
-                        .as_str()
-                        .eq_ignore_ascii_case(key.as_str())
-            });
-            let carrier = carriers.next()?;
-            if carriers.next().is_some() {
-                return None;
-            }
-            Some(self.placed_by(&carrier.id)?.id.clone())
-        })
+        self.paths
+            .expanded_key(stream, key.as_str(), &named)
+            .or_else(|| {
+                let mut carriers = self.carriers.iter().filter(|carrier| {
+                    cadmpeg_f3d_native::ids::native_stream(&carrier.id) == Some(stream)
+                        && carrier
+                            .occurrence_guid
+                            .as_str()
+                            .eq_ignore_ascii_case(key.as_str())
+                });
+                let carrier = carriers.next()?;
+                if carriers.next().is_some() {
+                    return None;
+                }
+                Some(self.placed_by(&carrier.id)?.id.clone())
+            })
     }
 }
 
@@ -220,14 +222,17 @@ fn derived(
 /// The one projected occurrence of the key `key` in `stream`.
 fn keyed(stream: &str, key: &DesignOccurrenceKey, sources: &Sources<'_>) -> Option<OccurrenceId> {
     let id = crate::record_ids::neutral_component_occurrence_id(key);
-    let path = cadmpeg_ir::ids::Identity::from(id.clone())
-        .key()
-        .as_str()
-        .to_ascii_lowercase();
-    if sources.paths.ambiguous(stream, &[path]) {
+    let path = [key.as_str().to_ascii_lowercase()];
+    if sources.paths.ambiguous(stream, &path) {
         return sources.keyed_in(stream, key);
     }
-    Some(sources.paths.resolve_id(stream, &id).unwrap_or(id)).filter(|id| sources.projected(id))
+    Some(
+        sources
+            .paths
+            .resolve(stream, &path)
+            .map_or(id, |(resolved, _)| resolved),
+    )
+    .filter(|id| sources.projected(id))
 }
 
 /// A path of occurrence keys that a step of a component-mirror item copies:

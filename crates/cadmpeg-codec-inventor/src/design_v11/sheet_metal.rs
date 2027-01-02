@@ -155,7 +155,7 @@ pub(super) fn project(
                 )),
             );
         }
-        let enum_setting = |reference: PmDcReference, prefix: &str| {
+        let enum_pair = |reference: PmDcReference| {
             reference
                 .record_ordinal()
                 .and_then(|ordinal| {
@@ -163,6 +163,9 @@ pub(super) fn project(
                 })
                 .and_then(Option::as_ref)
                 .and_then(|property| crate::feature::sheet_metal::operands::enumeration(property))
+        };
+        let enum_setting = |reference: PmDcReference, prefix: &str| {
+            enum_pair(reference)
                 .and_then(|(family, value)| {
                     cadmpeg_core::text::NonBlankString::new(format!(
                         "inventor:{prefix}:{family}:{value}"
@@ -172,6 +175,10 @@ pub(super) fn project(
                     cadmpeg_ir::design::options::NativeOption::Text(Dimension::Literal(text))
                 })
         };
+        let corner_relief_shape = enum_pair(style.corner_relief_form)
+            .and_then(crate::feature::sheet_metal::operands::corner_relief_shape)
+            .and_then(cadmpeg_core::text::NonBlankString::new)
+            .map(|text| cadmpeg_ir::design::options::NativeOption::Text(Dimension::Literal(text)));
         let length_setting = |reference: PmDcReference| {
             let value = length(style, reference)?;
             Some(cadmpeg_ir::design::options::NativeOption::Length(
@@ -182,6 +189,10 @@ pub(super) fn project(
             (
                 cadmpeg_ir::codec_name!("inventor:corner_relief_form"),
                 enum_setting(style.corner_relief_form, "corner_relief"),
+            ),
+            (
+                cadmpeg_ir::codec_name!("inventor:corner_relief_shape"),
+                corner_relief_shape,
             ),
             (
                 cadmpeg_ir::codec_name!("inventor:corner_relief_size"),
