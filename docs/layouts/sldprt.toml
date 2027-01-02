@@ -22575,7 +22575,7 @@ anchor = "the second-slot drafted tail of 28 bytes"
 size = 28
 endianness = "little"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature/extrusion_block.rs"
-note = "The bytes of a swVersion 9000 drafted block after a second display object, before its moFromEndSpec_c object."
+note = "The bytes of a drafted block of swVersion 9000 or below after a second display object, before its moFromEndSpec_c object."
 
 [[record.field]]
 name = "leading_zeros"

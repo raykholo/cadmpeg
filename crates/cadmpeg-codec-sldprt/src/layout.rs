@@ -5757,7 +5757,7 @@ pub(crate) mod hole_instance_tail {
 /// Spec §Extrusion feature objects. Record length 28 B.
 ///
 /// ```text
-/// The bytes of a swVersion 9000 drafted block after a second display object, before its moFromEndSpec_c object.
+/// The bytes of a drafted block of swVersion 9000 or below after a second display object, before its moFromEndSpec_c object.
 /// ```
 pub(crate) mod extrusion_drafted_second_slot_tail {
     /// Record length in bytes. Spec §Extrusion feature objects.

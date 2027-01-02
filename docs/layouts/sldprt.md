@@ -6843,7 +6843,7 @@ Parsed by:
 
 Spec §Extrusion feature objects · layout: byte offsets · size: 28 B
 
-The bytes of a swVersion 9000 drafted block after a second display object, before its moFromEndSpec_c object.
+The bytes of a drafted block of swVersion 9000 or below after a second display object, before its moFromEndSpec_c object.
 
 Parsed by:
 - `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature/extrusion_block.rs`

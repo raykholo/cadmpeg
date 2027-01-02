@@ -68,14 +68,14 @@ pub(super) fn drafted_block(reader: &mut Reader<'_>) -> Res<()> {
 pub(crate) const EXTRUSION_OVERLAP_VERSION: u32 = 9000;
 
 /// The length of a drafted block's bytes after a second display object, which stands in the two
-/// bytes after the pointer slot, in a file of `swVersion` 9000: twenty zero bytes, u32 `1` and four
+/// bytes after the pointer slot, in a file of `swVersion` 9000 or below: twenty zero bytes, u32 `1` and four
 /// zero bytes before a `moFromEndSpec_c` object. Later files end the block with the compact tail.
 pub(super) fn second_slot_tail_len(reader: &Reader<'_>) -> Res<Option<usize>> {
     let Some(at) = reader.p.checked_add(DRAFTED_SECOND_SLOT.len) else {
         return Ok(None);
     };
     let tail = reader.slice(reader.p, DRAFTED_SECOND_SLOT.len);
-    Ok((ver_or(reader, 99999) == EXTRUSION_OVERLAP_VERSION
+    Ok((ver_or(reader, 99999) <= EXTRUSION_OVERLAP_VERSION
         && DRAFTED_SECOND_SLOT.at(tail, 0)
         && isclass(reader, at, &["moFromEndSpec_c"])?)
     .then_some(DRAFTED_SECOND_SLOT.len))
@@ -230,7 +230,7 @@ fn short_block_at(reader: &Reader<'_>, start: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::drafted_tail_len;
+    use super::{drafted_tail_len, second_slot_tail_len};
     use crate::test_support::carchive::read_with_classes;
     use cadmpeg_test_support::bytes::push_fields;
     use std::collections::HashMap;
@@ -252,5 +252,24 @@ mod tests {
         }
         assert_eq!(length(10_000, "moFromEndSpec_c"), None);
         assert_eq!(length(4700, "moEndSpec_c"), None);
+    }
+
+    /// `docs/formats/sldprt.md`, "Extrusion feature objects": twenty zero bytes, u32 `1` and four
+    /// zero bytes after a second display object, before the `moFromEndSpec_c` object.
+    #[test]
+    fn a_second_display_object_leaves_a_28_byte_tail_up_to_version_9000() {
+        let length = |version: u32, class: &str| {
+            let mut bytes = Vec::new();
+            push_fields(&mut bytes, "00*20 u32:1 00*4 01 80 11*16");
+            let classes = HashMap::from([(1, class.into())]);
+            read_with_classes(&bytes, classes, 2, Some(version), |reader| {
+                second_slot_tail_len(reader).expect("the tail")
+            })
+        };
+        for version in [4700, 6000, 9000] {
+            assert_eq!(length(version, "moFromEndSpec_c"), Some(28), "{version}");
+        }
+        assert_eq!(length(10_000, "moFromEndSpec_c"), None);
+        assert_eq!(length(6000, "moEndSpec_c"), None);
     }
 }
